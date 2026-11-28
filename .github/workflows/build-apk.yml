@@ -455,7 +455,7 @@ jobs:
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
           srch browser none sa_browser; seen 'google' sa_browser "browser: address and search bar"
-          srch services none sa_services; seen 'Uber' sa_services "services: rides listed"; seen 'Social and messages' sa_services "services: social and messages group"
+          srch services none sa_services; seen 'ChatGPT' sa_services "services: AI assistants listed"; seen 'Claude' sa_services "services: own-account AI apps"
           srch agent none sa_agent; seen 'Agent mode' sa_agent "AI tasks: mode chooser"; seen 'Trusted automation' sa_agent "AI tasks: three modes"
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
           srch agent_jobs none sa_jobs; seen 'never applies by itself' sa_jobs "jobs: never applies by itself"; seen 'Track a job' sa_jobs "jobs: tracker"
