@@ -518,6 +518,32 @@ suspend fun runAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = t
     false
 }
 
+/**
+ * Action cards saved with an AI conversation, so after a restart they still show what was done and keep Undo.
+ * Cards that were not done yet come back as "expired" (ask again): an old offer is never run after a restart.
+ */
+object AiActionStore {
+    fun toJson(a: AiAction): org.json.JSONObject = org.json.JSONObject().apply {
+        put("k", a.kind); put("t", a.title); a.dateMillis?.let { put("d", it) }; put("tm", a.time); a.amount?.let { put("am", it) }
+        put("c", a.category); put("me", a.method); put("ac", a.account); put("p", a.payee); put("mb", a.member); put("r", a.repeat)
+        put("pv", a.private); put("sv", a.service); put("q", a.query); put("pl", a.place); put("col", a.collection)
+        put("s", if (a.state in setOf("added", "undone")) a.state else "expired"); put("e", a.error)
+        a.created?.let { put("cc", it.collection); put("ci", it.id); put("cp", it.private) }
+        a.undoAt?.let { put("u", it) }
+    }
+
+    fun fromJson(o: org.json.JSONObject): AiAction = AiAction(
+        kind = o.optString("k"), title = o.optString("t"),
+        dateMillis = if (o.has("d")) o.optLong("d") else null, time = o.optString("tm"),
+        amount = if (o.has("am")) o.optDouble("am") else null, category = o.optString("c"), method = o.optString("me"),
+        account = o.optString("ac"), payee = o.optString("p"), member = o.optString("mb"), repeat = o.optString("r"),
+        private = o.optBoolean("pv"), service = o.optString("sv"), query = o.optString("q"), place = o.optString("pl"),
+        collection = o.optString("col"), state = o.optString("s", "expired"), error = o.optString("e"),
+        created = if (o.has("ci")) com.familyhub.app.data.remote.RecordRepository.Created(o.optString("cc"), o.optString("ci"), o.optBoolean("cp")) else null,
+        undoAt = if (o.has("u")) o.optLong("u") else null
+    )
+}
+
 /** True if a done action can be undone from its card. */
 fun canUndo(a: AiAction) = a.created != null || a.undoAt != null
 

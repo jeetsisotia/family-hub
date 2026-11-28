@@ -24,6 +24,11 @@ fun main() {
     check("reactions: one per person, fixed order", M.reactionCounts(mapOf("u1" to "😂", "u2" to "❤️", "u3" to "😂")) == listOf("❤️" to 1, "😂" to 2))
     check("comments are trimmed and limited", M.cleanComment("  hi  ") == "hi" && M.cleanComment("   ") == null && M.cleanComment("x".repeat(900))!!.length == 500)
     check("at most 12 photos per memory", M.canAddPhotos(10, 2) && !M.canAddPhotos(11, 2))
+    val day = 86_400_000L
+    val parts = listOf(M.Part("p1_0", now - 2 * day), M.Part("p1_1", now - 2 * day), M.Part("p2_0", now - 2 * day), M.Part("p3_0", now - 3_600_000L), M.Part("p4_0", 0L))
+    val orphans = M.orphanParts(parts, setOf("p1"), now)
+    check("cleanup: only unreferenced parts older than a day", orphans == listOf("p2_0"), orphans)
+    check("cleanup: part ids map to their photo", M.photoIdOf("abc_def_3") == "abc_def")
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

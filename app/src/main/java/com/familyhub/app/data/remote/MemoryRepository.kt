@@ -64,6 +64,27 @@ object MemoryRepository {
         return ChatMedia.join((0 until p.parts).map { n -> col.document(ChatMedia.partId(p.id, n)).get().await().getString("data") })
     }
 
+    /**
+     * Removes photo parts no memory points to (memory deleted for good, or a save that stopped halfway), older than a
+     * day. Admins clean the family's; everyone else only their own. [memories] must include deleted memories, so photos
+     * in Recently deleted are kept. Returns how many parts were removed.
+     */
+    suspend fun cleanupOrphans(familyId: String, uid: String, admin: Boolean, memories: List<Rec>): Int {
+        if (DemoChats.active(familyId) || familyId.isBlank()) return 0
+        val referenced = memories.flatMap { photos(it) }.map { it.id }.toSet()
+        val now = System.currentTimeMillis()
+        fun at(d: com.google.firebase.firestore.DocumentSnapshot) = d.getTimestamp("at")?.toDate()?.time ?: 0L
+        var removed = 0
+        val server = com.google.firebase.firestore.Source.SERVER
+        val fam = partsCol(familyId, uid, false).let { if (admin) it else it.whereEqualTo("ownerUid", uid) }.get(server).await().documents
+        val mine = partsCol(familyId, uid, true).get(server).await().documents
+        for ((docs, private) in listOf(fam to false, mine to true)) {
+            val orphan = com.familyhub.app.family.MemoryMath.orphanParts(docs.map { com.familyhub.app.family.MemoryMath.Part(it.id, at(it)) }, referenced, now)
+            for (id in orphan) { partsCol(familyId, uid, private).document(id).delete().await(); removed++ }
+        }
+        return removed
+    }
+
     /** The stored parts of a photo as they are (for backups). */
     suspend fun fetchParts(familyId: String, uid: String, private: Boolean, p: Photo): List<String> {
         if (DemoChats.active(familyId)) return emptyList()

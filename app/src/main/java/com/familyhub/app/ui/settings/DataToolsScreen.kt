@@ -401,6 +401,24 @@ fun DataToolsScreen(env: AppEnv) {
                 )
             }
             item {
+                ToolCard(Icons.Rounded.CleaningServices, "Free up photo storage",
+                    "Removes memory photo pieces that no memory uses any more (a memory deleted for good, or a photo whose " +
+                        "upload stopped halfway). Photos of memories in Recently deleted are kept. " +
+                        if (env.isAdmin) "As an admin you clean the whole family's." else "Only the ones you added.") {
+                    OutlinedButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            message = try {
+                                val memories = env.repo.fetchFromServer(env.familyId, env.uid, "items").filter { it["type"] == "memory" }
+                                val n = com.familyhub.app.data.remote.MemoryRepository.cleanupOrphans(env.familyId, env.uid, env.isAdmin, memories)
+                                if (n == 0) "Nothing to clean up." else "Removed ${plural(n, "unused photo piece", "unused photo pieces")}."
+                            } catch (e: Exception) { "Could not clean up: ${e.message?.take(80)}. Connect to the internet and try again." }
+                            busy = false
+                        }
+                    }) { Text("Clean up") }
+                }
+            }
+            item {
                 Text(
                     if (env.isAdmin) "You are ${if (env.isOwner) "the Super Admin" else "a Family Admin"} of ${env.family.name}."
                     else "Backups, restores, resets and deleting for good are done by ${env.family.name}'s admins.",

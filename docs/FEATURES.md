@@ -55,7 +55,7 @@ Everything listed as Done is a working screen on real data, not a placeholder. S
 | Manual records | Done | Vitals (weight, blood pressure, sugar and so on), workouts, water, habits, medicines with reminders, periods, and doctors and reports with photos |
 | Family health | Done | Family steps board, plus the blood group and details each member chooses to share |
 | No made-up values | Done | A missing reading shows "—". Step-based distance and calories are labelled "(est.)". BMI uses the standard WHO bands and says it is not a diagnosis. There is no AI diagnosis, and health data is never sent to the AI. |
-| Nutrition | Partly | There is a meal planner, but no food or calorie diary |
+| Nutrition | Done | Meal planner and a Food diary (Health → Food diary) with calories per meal, today's total and the 7-day average |
 | Health goals | Partly | Step and water goals. Other goals go in the general Goals section. |
 
 ## 5. Home
@@ -131,3 +131,19 @@ Everything listed as Done is a working screen on real data, not a placeholder. S
   - usage limits
 
 Details: `PROGRESS.md`, `docs/AI-SETUP.md`, `docs/VERIFICATION-REPORT-2.md`.
+
+
+## Added 28 Nov 2026
+
+| Feature | Status | Notes |
+|---|---|---|
+| Section access per member | Done (rules need publishing) | Family → member ⋮ → Access…: None / View only / Full per section, enforced by Firestore rules |
+| Update checker | Done | Settings → App updates; a GitHub Release is published for each build that passes the checks |
+| Expense splitting | Done | Settle up: equally, exact amounts, percentages or shares; fewest payments; Record payment; per trip |
+| Trip planner | Done | Countdown, who is going, documents to carry, packing progress |
+| Memories albums | Done (rules need publishing) | Up to 12 photos per memory, reactions, comments, "On this day", albums |
+| Offline and sync | Done | Sync notice, edit-conflict protection, restore verified on the server, memory photos in backups |
+| Free up photo storage | Done | Data & backup → removes memory photo pieces no memory uses (kept while in Recently deleted) |
+| AI action cards after restart | Done | Done actions keep Undo; unanswered offers come back as "Not done, ask again" |
+| Bank SMS | Changed | Share → Family Hub or Paste SMS (no inbox reading, so Play Protect does not block the app) |
+| Android 9 (Galaxy Note 8) | Done | Installs and runs; checked on an Android 9 emulator in every build and installed on the real Note 8 |

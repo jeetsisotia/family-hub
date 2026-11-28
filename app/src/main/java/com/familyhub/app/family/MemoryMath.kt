@@ -38,4 +38,16 @@ object MemoryMath {
     fun cleanComment(t: String): String? = t.trim().take(500).ifBlank { null }
 
     fun canAddPhotos(current: Int, adding: Int) = current + adding <= MAX_PHOTOS
+
+    /** A stored photo part: its document id ("<photoId>_<n>"), and when it was saved. */
+    data class Part(val docId: String, val atMillis: Long)
+
+    fun photoIdOf(partDocId: String): String = partDocId.substringBeforeLast('_')
+
+    /**
+     * Parts no memory points to any more (the memory was deleted for good, or saving stopped halfway), older than a
+     * day so an upload in progress is never touched. A photo of a memory in Recently deleted is still referenced and kept.
+     */
+    fun orphanParts(parts: List<Part>, referencedPhotoIds: Set<String>, now: Long, minAgeMs: Long = 86_400_000L): List<String> =
+        parts.filter { photoIdOf(it.docId) !in referencedPhotoIds && it.atMillis in 1..(now - minAgeMs) }.map { it.docId }
 }

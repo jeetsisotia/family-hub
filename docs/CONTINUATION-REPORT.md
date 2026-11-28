@@ -331,3 +331,19 @@ Reported: Samsung Galaxy Note 8, Play Protect "App blocked to protect your devic
     Remaining: (1) "paste bank SMS button" on the sample import screen — the result text now at the top pushes the
     button below the visible part of that test screen (the Android 9 run of the same build sees the button);
     (2) typing indicator — unresolved, see above; on the phone checklist.
+
+## 28 Nov — Stabilisation (bundle p92)
+
+Context: 2.1.120 installed on the real Galaxy Note 8 (user report, 28 Nov); Play Protect resolved — not changed further.
+Review: all requested features were already built and tested, so nothing was rebuilt. Done in this bundle:
+- **Free up photo storage** (Data & backup): removes memory photo parts no memory record points to (memory deleted for
+  good, or upload stopped between saving parts and linking them), older than a day; photos of memories in Recently
+  deleted are kept. Admins clean the family's, others only their own. Chat attachments need no cleanup: parts and
+  message are saved in one batch, and "delete for everyone" removes the parts. Tests: memory-test +2.
+- **AI action cards after a restart**: saved with the conversation (phone-only file). Done actions keep Undo (category
+  changes undo through the change log; added records through their id). Offers not acted on come back as "Not done…
+  ask again" — never run after a restart.
+- **Small screen + large text**: emulator screenshots at 360 dp and 130% font, light and dark, for 19 screens
+  (`bigfont_*` on the demo-screenshots branch) for review; crash check covers them.
+- **Typing indicator check**: prints the chat screen's first nodes when the line is missing, to find the cause.
+- Docs: README (releases, new features), FEATURES (food diary was already built; 28 Nov additions), LIMITATIONS.

@@ -37,7 +37,7 @@
 - **Code changes:** the assistant can make previewed, confirmable changes to settings (categories, the family budget, the theme), plus everyday entries. It cannot change the app's code or run database commands. Your brief asked for that limit. Bigger changes are made in the repository and shipped as a new APK.
 - **Privacy on the free Gemini tier:** Google may use what is sent to improve its products. Family Hub sends only the question and the non-sensitive context needed to answer it: never health data, ID numbers or notes. Money questions the app recognises (spend, top category, EMIs, card bills, dues, balances, savings) are answered on the phone and not sent at all. A paid Gemini key removes this use.
 - **AI keys:** no key is built into the APK. Each person adds their own Gemini key, which is kept encrypted on the phone (see AI-SETUP.md).
-- **AI action cards in the Gemini chat** are kept while the app is open. After a restart the chat text remains but the Change/Undo buttons do not. A category change made by the AI can still be undone from Finance → Categories → Recent changes.
+- **AI action cards in the Gemini chat** are saved with the conversation: after a restart, done actions still show and keep **Undo**. Offers you had not acted on come back as "Not done… ask again" — an old offer is never run after a restart.
 - **Finding a transaction by words:** the assistant matches the words you give against the entry's title, notes, payee, account and card. If the name in Finance is different (for example an SMS "VPA 98xxxx@ybl"), add the amount ("change category of ₹645 to Shopping").
 
 ### Family and access

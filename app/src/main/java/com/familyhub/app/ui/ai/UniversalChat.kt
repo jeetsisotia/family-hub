@@ -73,7 +73,7 @@ data class UMsg(
     val error: Boolean = false,
     /** Handled on the phone as a FamilyHub action: never sent to the AI as history. */
     val local: Boolean = false,
-    /** Action cards (confirm, result, Undo); shown while the app is open, not saved. */
+    /** Action cards (confirm, result, Undo); saved with the conversation (see AiActionStore). */
     val actions: List<AiAction> = emptyList()
 )
 data class Conversation(val id: String, val title: String, val updatedAt: Long, val messages: List<UMsg>)
@@ -96,7 +96,9 @@ object ChatStore {
                 val src = m.optJSONArray("s") ?: JSONArray()
                 UMsg(m.optBoolean("me"), m.optString("x"), m.optString("a"),
                     (0 until src.length()).map { k -> src.getJSONObject(k).let { ChatSource(it.optString("t"), it.optString("u")) } },
-                    m.optBoolean("w"), m.optString("md"), m.optBoolean("e"), m.optBoolean("l"))
+                    m.optBoolean("w"), m.optString("md"), m.optBoolean("e"), m.optBoolean("l"),
+                    // Action cards: what was done keeps its Undo; offers not acted on come back as expired.
+                    (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } })
             })
         }.sortedByDescending { it.updatedAt }
     } catch (e: Exception) { emptyList() }
@@ -109,7 +111,8 @@ object ChatStore {
                 val src = JSONArray()
                 m.sources.forEach { src.put(JSONObject().put("t", it.title).put("u", it.url)) }
                 ms.put(JSONObject().put("me", m.fromUser).put("x", m.text).put("a", m.attachment).put("s", src)
-                    .put("w", m.searched).put("md", m.model).put("e", m.error).put("l", m.local))
+                    .put("w", m.searched).put("md", m.model).put("e", m.error).put("l", m.local)
+                    .put("ac", JSONArray().also { ac -> m.actions.forEach { ac.put(AiActionStore.toJson(it)) } }))
             }
             arr.put(JSONObject().put("id", c.id).put("t", c.title).put("u", c.updatedAt).put("m", ms))
         }

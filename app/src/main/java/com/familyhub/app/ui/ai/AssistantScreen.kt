@@ -562,6 +562,10 @@ fun AiActionCard(
                                     if (canUndo(a)) TextButton(onClick = { onUndo(a) }) { Text("Undo") }
                                 }
                                 "undone" -> Text("Undone", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                                "expired" -> Text(
+                                    "Not done. The app was closed since; ask again to do this.",
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium
+                                )
                                 "saving" -> Text(
                                     "Saving… waiting for the server to confirm",
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium
