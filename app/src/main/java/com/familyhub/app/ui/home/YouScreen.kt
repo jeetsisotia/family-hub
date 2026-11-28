@@ -67,7 +67,7 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("staff", "Staff", Icons.Rounded.Badge), LibItem("emergency", "Emergency info", Icons.Rounded.LocalHospital),
         LibItem("shared_with_me", "Shared with you", Icons.Rounded.Share), LibItem("activity", "Activity", Icons.Rounded.History))),
     LibCategory("AI & automation", BrandColors.Violet, listOf(
-        LibItem("agent", "AI tasks", Icons.Rounded.SmartToy), LibItem("automations", "Automations", Icons.Rounded.Bolt),
+        LibItem("agent_tasks", "Tasks for me", Icons.Rounded.SmartToy), LibItem("agent", "Agents", Icons.Rounded.Hub), LibItem("automations", "Automations", Icons.Rounded.Bolt),
         LibItem("agent_trip", "Plan a trip", Icons.Rounded.Luggage), LibItem("agent_cab", "Book a cab", Icons.Rounded.LocalTaxi),
         LibItem("ai_memory", "AI memory", Icons.Rounded.Psychology), LibItem("model_lab", "Model lab", Icons.Rounded.Science))),
     LibCategory("Apps & tools", Color(0xFF8E8E93), listOf(

@@ -316,11 +316,11 @@ private fun CoverNote(env: AppEnv, t: Task) {
 // ---------- Cab ----------
 
 @Composable
-fun CabAgentScreen(env: AppEnv) {
+fun CabAgentScreen(env: AppEnv, initialService: String = "uber", initialDrop: String = "") {
     val ctx = LocalContext.current
     var pickup by remember { mutableStateOf("") }
-    var drop by remember { mutableStateOf("") }
-    var service by remember { mutableStateOf("uber") }
+    var drop by remember { mutableStateOf(initialDrop) }
+    var service by remember { mutableStateOf(initialService) }
     val problems = AgentLogic.cabProblems(AgentLogic.Cab(pickup, drop, service))
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Book a cab", env.onBack)
@@ -464,9 +464,9 @@ fun CareerProfileScreen(env: AppEnv) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TripAgentScreen(env: AppEnv) {
+fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
     val ctx = LocalContext.current
-    var dest by remember { mutableStateOf("") }
+    var dest by remember { mutableStateOf(initialDest) }
     var from by remember { mutableStateOf("") }
     var budget by remember { mutableStateOf("") }
     var people by remember { mutableStateOf("2") }

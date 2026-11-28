@@ -71,7 +71,7 @@ private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowserScreen(env: AppEnv, startUrl: String = "") {
+fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = null) {
     val ctx = LocalContext.current
     val engine = remember { with(BrowserStore) { ctx.searchEngine } }  // Google unless changed
     val tabs = remember { mutableStateListOf(BrowserTab(1L, false, startUrl.ifBlank { GOOGLE })) }
@@ -89,6 +89,8 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
     var pendingPermission by remember { mutableStateOf<Pair<String, (Boolean, Boolean) -> Unit>?>(null) }
     var external by remember { mutableStateOf<Uri?>(null) }
     var bookmarked by remember(tab.url) { mutableStateOf(BrowserStore.isBookmarked(ctx, tab.url)) }
+    var agentGoal by remember { mutableStateOf(initialGoal) }
+    var askGoal by remember { mutableStateOf(false) }
 
     fun load(t: BrowserTab, typed: String) {
         val u = BrowserStore.toUrl(typed, engine)
@@ -160,6 +162,12 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
                                 tab.view?.let { applyDesktop(it, tab.desktop); it.reload() }
                             })
                         DropdownMenuItem(text = { Text("Full screen") }, leadingIcon = { Icon(Icons.Rounded.Fullscreen, null) }, onClick = { menu = false; fullScreen = true })
+                        // Google blocks signing in with a Google account inside apps; Chrome keeps that sign-in.
+                        DropdownMenuItem(text = { Text("Open in Chrome") }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
+                            onClick = { menu = false; runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+                        DropdownMenuItem(text = { Text("AI agent: do a task here") }, leadingIcon = { Icon(Icons.Rounded.SmartToy, null) },
+                            enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
+                                !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; askGoal = true })
                         DropdownMenuItem(text = { Text("Assistant on this page") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
                             enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
                                 !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; sheet = "agent" })
@@ -219,6 +227,9 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
                     }
                 )
             }
+            agentGoal?.let { g ->
+                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g) { agentGoal = null } } }
+            }
             if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 Icon(Icons.Rounded.FullscreenExit, "Exit full screen")
             }
@@ -226,6 +237,24 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
     }
 
     // ---------- Dialogs and sheets ----------
+
+    if (askGoal) {
+        var goal by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { askGoal = false },
+            title = { Text("What should the agent do?") },
+            text = {
+                Column {
+                    OutlinedTextField(goal, { goal = it }, Modifier.fillMaxWidth(), minLines = 2,
+                        placeholder = { Text("Find the cheapest Delhi to Goa flight next Friday") })
+                    Text("It works step by step on this page and stops before paying, booking, submitting, sending or signing in. It never types passwords or codes.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(enabled = goal.isNotBlank(), onClick = { askGoal = false; agentGoal = goal.trim() }) { Text("Start") } },
+            dismissButton = { TextButton(onClick = { askGoal = false }) { Text("Cancel") } }
+        )
+    }
 
     pendingDownload?.let { (url, name, mime) ->
         AlertDialog(

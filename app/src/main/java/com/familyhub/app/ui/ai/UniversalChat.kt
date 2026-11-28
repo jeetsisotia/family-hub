@@ -371,6 +371,14 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         // FamilyHub actions first, worked out on the phone with the same code as the FamilyHub actions screen.
         // They do not need web search, and nothing from Finance is sent to the model for them.
         val asked = msgs.lastOrNull()?.takeIf { it.fromUser && !regenerate && sendAttachment == null }?.text.orEmpty()
+        // Tasks go to the agents ("book cab to office", "plan a trip to Goa", "find the cheapest flight…"),
+        // instead of the AI saying it can't. Every agent still stops before booking, paying or submitting.
+        if (asked.isNotBlank()) com.familyhub.app.ui.platform.AgentRouting.routeFor(env, asked, context)?.let { (route, what) ->
+            val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
+            persist(conv.copy(messages = mine + UMsg(false, what, local = true), updatedAt = System.currentTimeMillis()))
+            env.navigate(route)
+            return
+        }
         val localAction = if (asked.isBlank()) null else FinanceActions.handle(asked, env)
             ?: PlannerAnswers.handle(asked, env)
             ?: AppCommands.handle(asked, env, null)?.takeIf { it.actions.isNotEmpty() }
@@ -461,6 +469,8 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         }
     }
 
+    // A question typed in Search or ask is sent straight away.
+    LaunchedEffect(Unit) { com.familyhub.app.ui.platform.AgentRouting.takePrompt()?.takeIf { it.isNotBlank() }?.let { input = it; ask() } }
     LaunchedEffect(messages.size, partial.length / 200) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(if (busy) messages.size else messages.size - 1)
     }

@@ -60,6 +60,23 @@ private fun providerError(name: String, code: Int, text: String): AiException {
 
 private fun textOf(m: GeminiClient.Msg) = m.parts.mapNotNull { it.text }.joinToString("\n")
 
+/** Reads a server-sent-events stream line by line ("data: …"), calling [onData] for each payload. */
+private fun sse(url: String, headers: Map<String, String>, body: String, onData: (String) -> Unit): Int {
+    val c = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
+        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("Accept", "text/event-stream")
+    }
+    try {
+        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = c.responseCode
+        if (code !in 200..299) { lastSseError = c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty(); return code }
+        c.inputStream.bufferedReader().useLines { lines -> lines.forEach { l -> if (l.startsWith("data:")) onData(l.removePrefix("data:").trim()) } }
+        return code
+    } finally { c.disconnect() }
+}
+@Volatile private var lastSseError = ""
+
 object OpenAiClient : AiProvider {
     override val id = "openai"
     override val displayName = "OpenAI"
@@ -93,6 +110,25 @@ object OpenAiClient : AiProvider {
         AiSession.record(inT + outT, false)
         ProviderSettings.addCost(ctx, id, inT, outT)
         GeminiClient.Reply(out.ifBlank { "(No answer.)" }, emptyList(), "OpenAI · $model", inT + outT, false)
+    }
+
+    /** Streams the answer as it is written (OpenAI chat completions with stream=true). */
+    suspend fun chatStream(req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply = withContext(Dispatchers.IO) {
+        val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
+        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your OpenAI key in AI settings → Providers.") }
+        AiSession.limitMessage()?.let { throw AiException(it) }
+        val model = req.model.takeIf { it.startsWith("gpt") || it.startsWith("o") } ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
+        val body = JSONObject(buildBody(req, model)).put("stream", true).put("stream_options", JSONObject().put("include_usage", true)).toString()
+        val sb = StringBuilder(); var inT = 0L; var outT = 0L
+        val code = sse("https://api.openai.com/v1/chat/completions", mapOf("Authorization" to "Bearer $key"), body) { d ->
+            if (d == "[DONE]") return@sse
+            val o = runCatching { JSONObject(d) }.getOrNull() ?: return@sse
+            o.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.optString("content")?.takeIf { it.isNotEmpty() && it != "null" }?.let { sb.append(it); onText(sb.toString()) }
+            o.optJSONObject("usage")?.let { u -> inT = u.optLong("prompt_tokens"); outT = u.optLong("completion_tokens") }
+        }
+        if (code !in 200..299) throw providerError(displayName, code, lastSseError)
+        AiSession.record(inT + outT, false); ProviderSettings.addCost(ctx, id, inT, outT)
+        GeminiClient.Reply(sb.toString().ifBlank { "(No answer.)" }, emptyList(), "OpenAI · $model", inT + outT, false)
     }
 
     override suspend fun listModels(key: String): List<String> = withContext(Dispatchers.IO) {
@@ -150,6 +186,27 @@ object AnthropicClient : AiProvider {
         AiSession.record(inT + outT, false)
         ProviderSettings.addCost(ctx, id, inT, outT)
         GeminiClient.Reply(out.ifBlank { "(No answer.)" }, emptyList(), "Claude · $model", inT + outT, false)
+    }
+
+    /** Streams the answer as it is written (Anthropic Messages API with stream=true). */
+    suspend fun chatStream(req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply = withContext(Dispatchers.IO) {
+        val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
+        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your Anthropic key in AI settings → Providers.") }
+        AiSession.limitMessage()?.let { throw AiException(it) }
+        val model = req.model.takeIf { it.startsWith("claude") } ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
+        val body = JSONObject(buildBody(req, model)).put("stream", true).toString()
+        val sb = StringBuilder(); var inT = 0L; var outT = 0L
+        val code = sse("https://api.anthropic.com/v1/messages", headers(key), body) { d ->
+            val o = runCatching { JSONObject(d) }.getOrNull() ?: return@sse
+            when (o.optString("type")) {
+                "message_start" -> inT = o.optJSONObject("message")?.optJSONObject("usage")?.optLong("input_tokens") ?: 0L
+                "content_block_delta" -> o.optJSONObject("delta")?.takeIf { it.optString("type") == "text_delta" }?.optString("text")?.let { sb.append(it); onText(sb.toString()) }
+                "message_delta" -> outT = o.optJSONObject("usage")?.optLong("output_tokens") ?: outT
+            }
+        }
+        if (code !in 200..299) throw providerError(displayName, code, lastSseError)
+        AiSession.record(inT + outT, false); ProviderSettings.addCost(ctx, id, inT, outT)
+        GeminiClient.Reply(sb.toString().ifBlank { "(No answer.)" }, emptyList(), "Claude · $model", inT + outT, false)
     }
 
     override suspend fun listModels(key: String): List<String> = withContext(Dispatchers.IO) {
@@ -214,7 +271,7 @@ object AiRouter {
 
     fun anyConnected(ctx: Context) = ProviderKeys.connected(ctx).isNotEmpty()
 
-    /** Streams with Gemini; other providers give the whole answer at once. Web search only with Gemini. */
+    /** Streams with every provider (Gemini, OpenAI and Claude). Web search only with Gemini. */
     suspend fun chatStream(ctx: Context, req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply {
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
@@ -223,8 +280,12 @@ object AiRouter {
         var last: Exception? = null
         for ((n, id) in ids.withIndex()) {
             try {
-                val r = if (id == "gemini") GeminiClient.chatStream(req, onText)
-                    else provider(id).chat(req.copy(webSearch = false, model = if (n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL) req.model else "")).also { onText(it.text) }
+                val r2 = req.copy(webSearch = false, model = if (n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL) req.model else "")
+                val r = when (id) {
+                    "gemini" -> GeminiClient.chatStream(req, onText)
+                    "openai" -> OpenAiClient.chatStream(r2, onText)
+                    else -> AnthropicClient.chatStream(r2, onText)
+                }
                 if (n > 0) {
                     AuditLog.add(ctx, "AI router", "Answered by ${ProviderKeys.label(id)} after ${ProviderKeys.label(ids[0])} failed", "Fallback you allowed")
                     return r.copy(model = r.model + " (fallback)")

@@ -61,11 +61,11 @@ val ExtraRouteIds: Set<String> = setOf(
     "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
     "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
-    "you", "command_centre", "family_inbox", "decisions", "study", "research", "capture_inbox", "plugins", "ai_memory", "model_lab", "agent_trip"
+    "you", "notifications", "omni", "agent_tasks", "command_centre", "family_inbox", "decisions", "study", "research", "capture_inbox", "plugins", "ai_memory", "model_lab", "agent_trip"
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
-private val DetailPrefixes = listOf("acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:")
+private val DetailPrefixes = listOf("acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
 
 fun isExtraRoute(route: String?): Boolean =
     route != null && (route in ExtraRouteIds || DetailPrefixes.any { route.startsWith(it) })
@@ -79,6 +79,10 @@ fun ExtraRoute(route: String, env: AppEnv) {
         route.startsWith("chat:") -> { com.familyhub.app.ui.chat.ChatScreen(env, route.removePrefix("chat:"), env.onBack); return }
         route.startsWith("memory:") -> { com.familyhub.app.ui.modules.MemoryDetailScreen(env, route.removePrefix("memory:")); return }
         route.startsWith("browser:") -> { androidx.compose.runtime.key(route) { com.familyhub.app.ui.browser.BrowserScreen(env, route.removePrefix("browser:")) }; return }
+        route.startsWith("webagent:") -> { androidx.compose.runtime.key(route) { com.familyhub.app.ui.browser.BrowserScreen(env, initialGoal = route.removePrefix("webagent:")) }; return }
+        route.startsWith("cab:") -> { val p = route.removePrefix("cab:").split('|', limit = 2)
+            androidx.compose.runtime.key(route) { com.familyhub.app.ui.agent.CabAgentScreen(env, p.getOrElse(0) { "uber" }, p.getOrElse(1) { "" }) }; return }
+        route.startsWith("trip:") -> { androidx.compose.runtime.key(route) { com.familyhub.app.ui.agent.TripAgentScreen(env, route.removePrefix("trip:")) }; return }
         route.startsWith("tool:") -> { com.familyhub.app.ui.tools.ToolScreen(env, route.removePrefix("tool:")); return }
     }
     when (route) {
@@ -181,6 +185,9 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "shared_with_me" -> com.familyhub.app.ui.platform.SharedWithFamilyScreen(env)
         "children" -> com.familyhub.app.ui.platform.ChildrenScreen(env)
         "you" -> com.familyhub.app.ui.home.YouScreen(env)
+        "notifications" -> com.familyhub.app.ui.home.NotificationCentreScreen(env)
+        "omni" -> com.familyhub.app.ui.platform.OmniScreen(env)
+        "agent_tasks" -> com.familyhub.app.ui.platform.AgentTasksScreen(env)
         "command_centre" -> com.familyhub.app.ui.platform.CommandCentreScreen(env)
         "family_inbox" -> com.familyhub.app.ui.platform.FamilyInboxScreen(env)
         "decisions" -> com.familyhub.app.ui.platform.DecisionsScreen(env)

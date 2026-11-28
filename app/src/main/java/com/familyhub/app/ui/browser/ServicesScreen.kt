@@ -27,6 +27,10 @@ data class Service(val name: String, val url: String, val pkg: String? = null)
 data class ServiceGroup(val title: String, val icon: ImageVector, val items: List<Service>)
 
 val SERVICE_GROUPS: List<ServiceGroup> = listOf(
+    ServiceGroup("AI assistants (sign in with your account)", Icons.Rounded.AutoAwesome, listOf(
+        Service("ChatGPT", "https://chatgpt.com", "com.openai.chatgpt"), Service("Claude", "https://claude.ai", "com.anthropic.claude"),
+        Service("Gemini", "https://gemini.google.com", "com.google.android.apps.bard"), Service("Perplexity", "https://www.perplexity.ai", "ai.perplexity.app.android"),
+        Service("Copilot", "https://copilot.microsoft.com", "com.microsoft.copilot"))),
     ServiceGroup("Rides", Icons.Rounded.LocalTaxi, listOf(
         Service("Uber", "https://m.uber.com", "com.ubercab"), Service("Ola", "https://book.olacabs.com", "com.olacabs.customer"),
         Service("Rapido", "https://www.rapido.bike", "com.rapido.passenger"), Service("Google Maps", "https://maps.google.com", "com.google.android.apps.maps"))),

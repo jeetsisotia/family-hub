@@ -91,12 +91,13 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
     var editing by remember { mutableStateOf(false) }
     val accent by animateColorAsState(if (family) BrandColors.Family else BrandColors.Personal, tween(400), label = "accent")
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Header(env, family, accent) { v -> family = v; prefs(ctx).edit().putBoolean("family", v).apply() }
+        Header(env, family, accent, alerts.count { it.overdue }) { v -> family = v; prefs(ctx).edit().putBoolean("family", v).apply() }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
             val mine: (Rec) -> Boolean = { r -> if (fam) r[PRIVATE_FLAG] != true else r[PRIVATE_FLAG] == true }
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { TodayBlock(env, fam, mine, alerts, accent) }
                 item { QuickBlock(env, fam, accent) { editing = true } }
+                item { com.familyhub.app.ui.platform.SuggestedTasksCard(env) }
                 item { AiBlock(env) }
                 item { MoneyBlock(env, mine, fam, alerts) }
                 if (fam) item { FamilyBlock(env, chatBadge) }
@@ -107,7 +108,7 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
 }
 
 @Composable
-private fun Header(env: AppEnv, family: Boolean, accent: Color, onSwitch: (Boolean) -> Unit) {
+private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int, onSwitch: (Boolean) -> Unit) {
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Hello" }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
@@ -116,6 +117,10 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, onSwitch: (Boole
                 Text(hello, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
                 Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
+            IconButton(onClick = { env.navigate("notifications") }) {
+                BadgedBox(badge = { if (alertCount > 0) Badge { Text("$alertCount") } }) { Icon(Icons.Rounded.NotificationsNone, "Notifications") }
+            }
+            Spacer(Modifier.width(4.dp))
             Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.18f)).clickable { env.navigate("you") }
                 .semantics { contentDescription = "You" }, contentAlignment = Alignment.Center) {
                 Text(env.profile.name.take(1).uppercase().ifBlank { "A" }, fontWeight = FontWeight.Bold, color = accent)
@@ -124,7 +129,7 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, onSwitch: (Boole
         Spacer(Modifier.height(12.dp))
         // One search and command bar for the whole app.
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f))
-            .clickable { env.navigate("search") }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            .clickable { env.navigate("omni") }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
             Spacer(Modifier.width(8.dp))
             Text("Search or ask…", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.weight(1f))

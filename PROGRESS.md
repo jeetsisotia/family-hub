@@ -927,3 +927,11 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - 28 Nov (p85–p86): CI fixes, releases publishing (build-114, build-116), travel summary fix. Phone checklist in CONTINUATION-REPORT.
 - 28 Nov (p88): READ_SMS removed (Play Protect block) → Share/Paste bank SMS; CI permission + signature audit; Android 9 job; 3 emulator checks fixed.
 - 28 Nov (p92): Stabilisation — photo storage cleanup, AI action cards kept after restart, large-text screenshots, docs refresh.
+
+## p102 — AI that does the work (Hark-style tasks)
+- The AI chat no longer refuses tasks: "book cab to office" opens the cab agent with your saved Office address; trips, jobs and web tasks ("find the cheapest flight…") go to their agents.
+- Search or ask (Home): one box with Do it for me, Ask AI, Search Google, Find in ALZÉRA, and Ask ChatGPT/Claude/Gemini with your own account.
+- Proactive "I can do these for you" on Home and a Tasks screen (Suggested, Needs you, Running, Done), built from events, bills, renewals, birthdays, ID expiry and trips. Health data is never used.
+- Web agent (plan → act → observe) inside the browser, visible on the page, with Pause/Stop/Take over; it always stops before paying, booking, submitting or sending. Streaming for Gemini, OpenAI and Claude. Notification centre.
+- Browser: Open in Chrome (for Google sign-in); AI assistants group in Services.
+- Tests: agent-test adds intent, place-matching and suggestion checks.
