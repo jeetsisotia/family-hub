@@ -441,7 +441,14 @@ jobs:
           srch sync_offline none sync_off; seen '2 changes will sync' sync_off "sync: offline notice with waiting changes"
           srch sync_saved none sync_ok; seen 'All changes saved' sync_ok "sync: all changes saved"
           # ---- Bank SMS by share or paste (no SMS-reading permission) ----
-          srch import none imp_screen; seen 'Paste SMS' imp_screen "import: paste bank SMS button"
+          srch import none imp_screen
+          # The sample results sit at the top of this screen, so the buttons can be just below the visible part: scroll once.
+          if ! grep -q 'Paste SMS' shots/imp_screen.xml; then
+            adb shell am start -W -n $PKG/.DemoActivity --es route import >/dev/null 2>&1; sleep 8
+            adb shell input swipe $((SW / 2)) $((SH * 7 / 10)) $((SW / 2)) $((SH * 4 / 10)) 400; sleep 2
+            screen_text imp_screen2; adb shell am force-stop $PKG; cat shots/imp_screen2.xml >> shots/imp_screen.xml
+          fi
+          seen 'Paste SMS' imp_screen "import: paste bank SMS button"
           seen 'cannot read your SMS inbox' imp_screen "import: says the app cannot read the SMS inbox"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
