@@ -14,11 +14,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// ALZÉRA "Noir & Champagne": warm ivory or onyx backgrounds, midnight ink and champagne-gold accents.
-// (The old names are kept so every screen picks up the new palette.)
-val IosBlue = Color(0xFF1F2A48)      // midnight ink
-val IosBlueDark = Color(0xFFD9B871)  // champagne gold
-val IosGrayBg = Color(0xFFF6F2EA)    // ivory
+// Light: iPhone style (system gray, white glass, iOS blue). Dark: ALZÉRA black and champagne gold.
+val IosBlue = Color(0xFF007AFF)
+val IosBlueDark = Color(0xFFD9B871)  // champagne gold (dark mode accent)
+val IosGrayBg = Color(0xFFF2F2F7)
 val Champagne = Color(0xFFC9A35B)
 val IosBlack = Color(0xFF000000)
 
@@ -30,27 +29,27 @@ val LocalGlassDark = staticCompositionLocalOf { false }
 private val LightColors = lightColorScheme(
     primary = IosBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEFE5CF),
-    onPrimaryContainer = Color(0xFF3A2C10),
-    secondary = Color(0xFF8C8272),
+    primaryContainer = Color(0xFFD6E8FF),
+    onPrimaryContainer = Color(0xFF00244D),
+    secondary = Color(0xFF8E8E93),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xB3EFE5CF),
-    onSecondaryContainer = Color(0xFF3A2C10),
-    tertiary = Color(0xFFA9802F),
+    secondaryContainer = Color(0x99D6E8FF),
+    onSecondaryContainer = Color(0xFF00244D),
+    tertiary = Color(0xFF34C759),
     background = Color.Transparent,
-    onBackground = Color(0xFF17140F),
-    surface = Color(0xB3FFFDF8),
-    onSurface = Color(0xFF17140F),
-    surfaceVariant = Color(0x8CFFFBF2),
-    onSurfaceVariant = Color(0xFF6F6657),
+    onBackground = Color(0xFF1C1C1E),
+    surface = Color(0xA6FFFFFF),
+    onSurface = Color(0xFF1C1C1E),
+    surfaceVariant = Color(0x80FFFFFF),
+    onSurfaceVariant = Color(0xFF6C6C70),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFBF8F2), // bottom sheets: opaque, so the screen behind never shows through
-    surfaceContainer = Color(0xFFFBF8F2),
-    surfaceContainerHigh = Color(0xFFFDFBF7),
-    surfaceContainerHighest = Color(0xB3FFFDF8),
-    outline = Color(0xFFCDBFA6),
-    outlineVariant = Color(0x245A4524),
-    error = Color(0xFFC4372C)
+    surfaceContainerLow = Color(0xFFF7F7FA), // bottom sheets: opaque, so the screen behind never shows through
+    surfaceContainer = Color(0xFFF7F7FA),
+    surfaceContainerHigh = Color(0xFFF9F9FB),
+    surfaceContainerHighest = Color(0xA6FFFFFF),
+    outline = Color(0xFFB8B8BE),
+    outlineVariant = Color(0x1F3C3C43),
+    error = Color(0xFFFF3B30)
 )
 
 private val DarkColors = darkColorScheme(
@@ -117,14 +116,14 @@ object ThemeChoice {
     const val SYSTEM = "system"
     const val LIGHT = "light"
     const val DARK = "dark"
-    // Black and gold by default; Light or the phone's setting can be chosen in Settings → Appearance.
-    val mode = androidx.compose.runtime.mutableStateOf(DARK)
+    // Follows the phone: black and gold at night, iPhone style by day (Settings → Appearance to fix one).
+    val mode = androidx.compose.runtime.mutableStateOf(SYSTEM)
     private var loaded = false
 
     fun load(ctx: android.content.Context) {
         if (loaded) return
         loaded = true
-        mode.value = ctx.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(KEY, DARK) ?: DARK
+        mode.value = ctx.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(KEY, SYSTEM) ?: SYSTEM
     }
 
     fun set(ctx: android.content.Context, value: String) {
@@ -147,10 +146,10 @@ fun themeIsDark(): Boolean {
 
 // Reduce transparency: the same colours with solid surfaces.
 private val LightSolidColors = LightColors.copy(
-    surface = Color(0xFFFFFDF8),
-    surfaceVariant = Color(0xFFF6F2EA),
-    surfaceContainerHighest = Color(0xFFFFFDF8),
-    secondaryContainer = Color(0xFFEFE5CF)
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFF2F2F7),
+    surfaceContainerHighest = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD6E8FF)
 )
 
 private val DarkSolidColors = DarkColors.copy(
