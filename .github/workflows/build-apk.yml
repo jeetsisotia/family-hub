@@ -472,6 +472,7 @@ jobs:
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'MONEY' az_you "you: app library by category"; seen 'Find anything in' az_you "you: library search"
+          srch themes none az_themes; seen 'Titanium' az_themes "themes: ten themes to choose"; seen 'Automatic' az_themes "themes: appearance switch"
           srch agent_tasks none az_tasks; seen 'Give me a task' az_tasks "tasks: agent does tasks for you"; seen 'always stops before paying' az_tasks "tasks: stops before paying"
           srch omni none az_omni; seen 'Search or ask' az_omni "search or ask: one box"; seen 'book cab to office' az_omni "search or ask: task examples"
           srch notifications none az_notif; seen 'Notifications' az_notif "notification centre opens"
