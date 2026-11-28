@@ -14,7 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,7 +72,7 @@ fun AiOrb(size: Dp = 36.dp, modifier: Modifier = Modifier) {
                 .clip(CircleShape)
                 .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.08f))))
         )
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
     }
 }
 
@@ -168,9 +168,9 @@ fun AiInputBar(
         }
         Spacer(modifier = Modifier.width(6.dp))
         if (value.isBlank()) {
-            AiRoundButton(Icons.Rounded.Mic, "Speak", enabled = !busy, onClick = onMic)
+            AiRoundButton(Icons.Outlined.Mic, "Speak", enabled = !busy, onClick = onMic)
         } else {
-            AiRoundButton(Icons.Rounded.ArrowUpward, "Send", enabled = !busy, onClick = onSend)
+            AiRoundButton(Icons.Outlined.ArrowUpward, "Send", enabled = !busy, onClick = onSend)
         }
     }
 }
@@ -260,6 +260,6 @@ fun PageAiButton(description: String, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.padding(end = 4.dp).glass(CircleShape, strong = true).aiGlowBorder(CircleShape, 1.2.dp)
     ) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = description, tint = AiAccent, modifier = Modifier.size(22.dp))
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = description, tint = AiAccent, modifier = Modifier.size(22.dp))
     }
 }

@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -84,13 +84,13 @@ fun ArrangeScreen(
                                 val r = routes.removeAt(index)
                                 routes.add(index - 1, r)
                             }
-                        }, enabled = index > 0) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up") }
+                        }, enabled = index > 0) { Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move up") }
                         IconButton(onClick = {
                             if (index < routes.size - 1) {
                                 val r = routes.removeAt(index)
                                 routes.add(index + 1, r)
                             }
-                        }, enabled = index < routes.size - 1) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down") }
+                        }, enabled = index < routes.size - 1) { Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move down") }
                         Switch(checked = visible, onCheckedChange = { on -> hiddenNow[route] = !on })
                     }
                 }

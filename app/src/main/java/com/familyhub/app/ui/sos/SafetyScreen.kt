@@ -18,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -183,7 +183,7 @@ fun SafetyScreen(env: AppEnv) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("sos") }) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFF453A), modifier = Modifier.size(32.dp))
+                        Icon(Icons.Outlined.Warning, contentDescription = null, tint = Color(0xFFFF453A), modifier = Modifier.size(32.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("SOS", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -244,7 +244,7 @@ fun SafetyScreen(env: AppEnv) {
                                 }.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.MyLocation, contentDescription = null)
+                                Icon(Icons.Outlined.MyLocation, contentDescription = null)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text("Share my live location…", fontWeight = FontWeight.SemiBold)
                             }
@@ -365,13 +365,13 @@ fun SafetyScreen(env: AppEnv) {
                                     )
                                 }
                                 IconButton(onClick = { SafetyStore.saveContacts(context, SafetyLogic.move(contacts, i, i - 1)); saveCloud() }, enabled = i > 0) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up")
+                                    Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move up")
                                 }
                                 IconButton(onClick = { SafetyStore.saveContacts(context, SafetyLogic.move(contacts, i, i + 1)); saveCloud() }, enabled = i < contacts.size - 1) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down")
+                                    Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move down")
                                 }
                                 IconButton(onClick = { openDialer(context, c.phone) }) {
-                                    Icon(Icons.Rounded.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF34C759))
+                                    Icon(Icons.Outlined.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF34C759))
                                 }
                             }
                         }
@@ -380,7 +380,7 @@ fun SafetyScreen(env: AppEnv) {
                             enabled = contacts.size < 10,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
+                            Icon(Icons.Outlined.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Add contact")
                         }
@@ -627,7 +627,7 @@ private fun SharedLocationRow(familyId: String, member: FamilyMember, now: Long,
         modifier = Modifier.fillMaxWidth().clickable { onOpen(l) }.padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = if (f == Freshness.LIVE) Color(0xFF34C759) else Color(0xFFFF9F0A))
+        Icon(Icons.Outlined.MyLocation, contentDescription = null, tint = if (f == Freshness.LIVE) Color(0xFF34C759) else Color(0xFFFF9F0A))
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(member.name.ifBlank { l.name }, fontWeight = FontWeight.SemiBold)
@@ -676,7 +676,7 @@ private fun ContactDialog(
                 CheckRow("Low-battery alerts", low) { low = it }
                 CheckRow("Safe-arrival alerts", arrival) { arrival = it }
                 if (!isNew) TextButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFFF453A))
+                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = Color(0xFFFF453A))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Remove contact", color = Color(0xFFFF453A))
                 }

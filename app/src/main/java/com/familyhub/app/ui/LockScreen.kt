@@ -5,7 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,7 +45,7 @@ fun LockScreen(onUnlock: () -> Unit) {
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = Color.White)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text("Unlock", color = Color.White, fontWeight = FontWeight.Bold)
                 }

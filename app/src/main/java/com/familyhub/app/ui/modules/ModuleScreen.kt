@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -311,7 +311,7 @@ fun ModuleScreen(
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.padding(start = 4.dp, end = 8.dp).glass(CircleShape, strong = true)
-                    ) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back") }
+                    ) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Back") }
                 } else {
                     Spacer(modifier = Modifier.width(12.dp))
                 }
@@ -327,7 +327,7 @@ fun ModuleScreen(
                     IconButton(
                         onClick = onExport,
                         modifier = Modifier.padding(end = 4.dp).glass(CircleShape, strong = true)
-                    ) { Icon(Icons.Rounded.FileDownload, contentDescription = "Export report") }
+                    ) { Icon(Icons.Outlined.FileDownload, contentDescription = "Export report") }
                 }
             }
             val err = error
@@ -379,7 +379,7 @@ fun ModuleScreen(
                                 unfocusedBorderColor = Color.White.copy(alpha = 0.6f)
                             ),
                             placeholder = { Text("Search") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) }
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }
                         )
                     }
                 }
@@ -509,7 +509,7 @@ fun ModuleScreen(
             shape = RoundedCornerShape(22.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
-        ) { Icon(Icons.Rounded.Add, contentDescription = "Add") }
+        ) { Icon(Icons.Outlined.Add, contentDescription = "Add") }
 
         if (showForm) {
             val current = editing
@@ -604,7 +604,7 @@ private fun RecordCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (rec[PRIVATE_FLAG] == true) {
                         Icon(
-                            Icons.Rounded.Lock,
+                            Icons.Outlined.Lock,
                             contentDescription = "Only me",
                             modifier = Modifier.size(14.dp).padding(end = 2.dp),
                             tint = MaterialTheme.colorScheme.primary
@@ -642,12 +642,12 @@ private fun RecordCard(
                 Row {
                     if (phone.isNotBlank()) {
                         IconButton(onClick = { onCall(phone) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Outlined.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            Icons.Rounded.Delete,
+                            Icons.Outlined.Delete,
                             contentDescription = "Delete",
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                         )
@@ -1069,7 +1069,7 @@ private fun RecordForm(
                                 selected = chosen == f.id,
                                 onClick = { draft["targetFamilyId"] = f.id },
                                 label = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(Icons.Rounded.FamilyRestroom, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                leadingIcon = { Icon(Icons.Outlined.FamilyRestroom, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             )
                         }
                     }
@@ -1185,7 +1185,7 @@ private fun TimeField(label: String, value: String, onChange: (String) -> Unit) 
         }
         if (parsed != null) {
             IconButton(onClick = { onChange("") }) {
-                Icon(Icons.Rounded.Close, contentDescription = "All day (no time)")
+                Icon(Icons.Outlined.Close, contentDescription = "All day (no time)")
             }
         }
     }
@@ -1230,7 +1230,7 @@ private fun DateField(label: String, value: Long?, required: Boolean, onChange: 
         }
         if (!required && value != null) {
             IconButton(onClick = { onChange(null) }) {
-                Icon(Icons.Rounded.Close, contentDescription = "Clear date")
+                Icon(Icons.Outlined.Close, contentDescription = "Clear date")
             }
         }
     }
@@ -1325,13 +1325,13 @@ private fun VisibilityPicker(value: String, onChange: (String) -> Unit) {
                 selected = value == VIS_FAMILY,
                 onClick = { onChange(VIS_FAMILY) },
                 label = { Text("Family") },
-                leadingIcon = { Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                leadingIcon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
             GlassFilterChip(
                 selected = value == VIS_PRIVATE,
                 onClick = { onChange(VIS_PRIVATE) },
                 label = { Text("Only me") },
-                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
         }
     }
@@ -1371,7 +1371,7 @@ fun NoAccessScreen(title: String, onBack: (() -> Unit)?) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
+            Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
             Spacer(modifier = Modifier.height(12.dp))
             Text("No access", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(

@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -97,7 +97,7 @@ fun GymScreen(env: AppEnv) {
         when (tab) {
             0 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
+                    Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
                 }
                 items(PLANS, key = { it.name }) { p ->
                     GlassCard(onClick = { plan = p; logging = true }) {
@@ -127,7 +127,7 @@ private fun ExerciseLibrary() {
     val muscles = listOf("All") + EXERCISES.map { it.muscle }.distinct()
     Column {
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true, placeholder = { Text("Search exercises") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) })
+            leadingIcon = { Icon(Icons.Outlined.Search, null) })
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(muscles) { m -> FilterChip(selected = muscle == m, onClick = { muscle = m }, label = { Text(m) }) }
         }
@@ -185,7 +185,7 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
             }
         }
         item {
-            OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Add, null); Text("Add exercise") }
+            OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add, null); Text("Add exercise") }
             Button(enabled = sets.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
                 val minutes = ((System.currentTimeMillis() - started) / 60_000L).coerceAtLeast(1L).toInt()
                 val data = mapOf(

@@ -10,7 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,12 +49,12 @@ private fun tzOffset(now: Long = System.currentTimeMillis()) = TimeZone.getDefau
 // ---------------------------------------------------------------------------------------------------------------
 
 private fun kindIcon(k: Timeline.Kind): ImageVector = when (k) {
-    Timeline.Kind.MONEY -> Icons.Rounded.CurrencyRupee
-    Timeline.Kind.TASK -> Icons.Rounded.TaskAlt
-    Timeline.Kind.EVENT -> Icons.Rounded.CalendarMonth
-    Timeline.Kind.REMINDER -> Icons.Rounded.Alarm
-    Timeline.Kind.DOCUMENT -> Icons.Rounded.FolderShared
-    Timeline.Kind.OTHER -> Icons.Rounded.History
+    Timeline.Kind.MONEY -> Icons.Outlined.CurrencyRupee
+    Timeline.Kind.TASK -> Icons.Outlined.TaskAlt
+    Timeline.Kind.EVENT -> Icons.Outlined.CalendarMonth
+    Timeline.Kind.REMINDER -> Icons.Outlined.Alarm
+    Timeline.Kind.DOCUMENT -> Icons.Outlined.FolderShared
+    Timeline.Kind.OTHER -> Icons.Outlined.History
 }
 
 private fun dayLabel(t: Long, now: Long = System.currentTimeMillis()): String {
@@ -98,7 +98,7 @@ fun ActivityTimelineScreen(env: AppEnv) {
         }
         if (shown.isEmpty()) {
             EmptyState(
-                Icons.Rounded.History,
+                Icons.Outlined.History,
                 if (all.isEmpty()) "No family activity yet" else "Nothing for this filter",
                 if (all.isEmpty()) "When anyone in the family adds an expense, finishes a task, adds an event or updates a document, it shows here. " +
                     "\"Only me\" and health records never appear."
@@ -223,7 +223,7 @@ fun RecurringScreen(env: AppEnv) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (suggestions.isEmpty()) item {
-                EmptyState(Icons.Rounded.EventRepeat, "No new recurring payments found",
+                EmptyState(Icons.Outlined.EventRepeat, "No new recurring payments found",
                     "Suggestions need at least 3 monthly, 4 weekly or 2 yearly payments to the same payee. Ones you already track or dismissed are left out.",
                     actionLabel = if (dismissed.isNotEmpty()) "Show dismissed again" else null,
                     onAction = if (dismissed.isNotEmpty()) ({ RecurringPrefs.restoreAll(ctx, env.familyId); refresh++ }) else null)

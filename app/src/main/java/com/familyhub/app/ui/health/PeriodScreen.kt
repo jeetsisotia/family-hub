@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -175,9 +175,9 @@ fun PeriodScreen(env: AppEnv) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         val month = monthStart(now, monthOffset)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { monthOffset -= 1 }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }
+                            IconButton(onClick = { monthOffset -= 1 }) { Icon(Icons.Outlined.ChevronLeft, "Previous month") }
                             Text(monthLabel(month), modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-                            IconButton(onClick = { if (monthOffset < 6) monthOffset += 1 }) { Icon(Icons.Rounded.ChevronRight, "Next month") }
+                            IconButton(onClick = { if (monthOffset < 6) monthOffset += 1 }) { Icon(Icons.Outlined.ChevronRight, "Next month") }
                         }
                         MonthGrid(month, today) { day -> PeriodMath.dayKind(day, periods, p) }
                         LegendRow()
@@ -232,7 +232,7 @@ fun PeriodScreen(env: AppEnv) {
                                         )
                                     }
                                     IconButton(onClick = { confirmDelete = r }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
                                     }
                                 }
                             }

@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,8 +109,8 @@ fun rememberCallStarter(go: (video: Boolean, calleeUid: String, calleeName: Stri
 fun androidx.compose.foundation.layout.RowScope.CallButtons(otherUid: String, otherName: String) {
     val busy = CallManager.ui.collectAsState().value.phase.let { it != CallPhase.IDLE && it != CallPhase.ENDED }
     val start = rememberCallStarter { video, uid, name -> CallManager.startCall(uid, name, video) }
-    IconButton(enabled = !busy, onClick = { start(false, otherUid, otherName) }) { Icon(Icons.Rounded.Call, "Voice call (Beta)") }
-    IconButton(enabled = !busy, onClick = { start(true, otherUid, otherName) }) { Icon(Icons.Rounded.Videocam, "Video call (Beta)") }
+    IconButton(enabled = !busy, onClick = { start(false, otherUid, otherName) }) { Icon(Icons.Outlined.Call, "Voice call (Beta)") }
+    IconButton(enabled = !busy, onClick = { start(true, otherUid, otherName) }) { Icon(Icons.Outlined.Videocam, "Video call (Beta)") }
 }
 
 private fun stateText(c: CallRecord, me: String): Pair<String, Boolean> {
@@ -155,7 +155,7 @@ fun CallsScreen(env: AppEnv) {
                 Button(
                     onClick = { showGroup = true }, enabled = !busy && gUi.phase == com.familyhub.app.calling.GroupPhase.IDLE && others.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                ) { Icon(Icons.Rounded.Groups, null); Spacer(Modifier.width(8.dp)); Text("Start a group call") }
+                ) { Icon(Icons.Outlined.Groups, null); Spacer(Modifier.width(8.dp)); Text("Start a group call") }
                 if (showGroup) GroupCallStartDialog(env) { showGroup = false }
             }
             item { Text("Call someone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp)) }
@@ -166,8 +166,8 @@ fun CallsScreen(env: AppEnv) {
                         PersonAvatar(name = m.name, photoData = m.photoData, photoUrl = m.photoUrl, size = 40.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(m.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        IconButton(enabled = !busy, onClick = { start(false, m.uid, m.name) }) { Icon(Icons.Rounded.Call, "Voice call ${m.name}") }
-                        IconButton(enabled = !busy, onClick = { start(true, m.uid, m.name) }) { Icon(Icons.Rounded.Videocam, "Video call ${m.name}") }
+                        IconButton(enabled = !busy, onClick = { start(false, m.uid, m.name) }) { Icon(Icons.Outlined.Call, "Voice call ${m.name}") }
+                        IconButton(enabled = !busy, onClick = { start(true, m.uid, m.name) }) { Icon(Icons.Outlined.Videocam, "Video call ${m.name}") }
                     }
                 }
             }
@@ -178,7 +178,7 @@ fun CallsScreen(env: AppEnv) {
                 val missed = g.hostUid != env.uid && env.uid !in g.joined && g.state == "ended"
                 GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Groups, null, tint = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Groups, null, tint = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(g.names.filterKeys { it != env.uid }.values.joinToString(", ").ifBlank { "Group call" }, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -194,7 +194,7 @@ fun CallsScreen(env: AppEnv) {
                 GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            if (c.video) Icons.Rounded.Videocam else Icons.Rounded.Call, null,
+                            if (c.video) Icons.Outlined.Videocam else Icons.Outlined.Call, null,
                             tint = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.width(12.dp))
@@ -280,8 +280,8 @@ fun CallOverlay(env: AppEnv?) {
 
             when (ui.phase) {
                 CallPhase.INCOMING -> Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    RoundAction(Icons.Rounded.CallEnd, "Decline", Color(0xFFFF3B30)) { CallManager.decline() }
-                    RoundAction(if (ui.video) Icons.Rounded.Videocam else Icons.Rounded.Call, "Answer", Color(0xFF34C759)) {
+                    RoundAction(Icons.Outlined.CallEnd, "Decline", Color(0xFFFF3B30)) { CallManager.decline() }
+                    RoundAction(if (ui.video) Icons.Outlined.Videocam else Icons.Outlined.Call, "Answer", Color(0xFF34C759)) {
                         answer(ui.video, ui.peerUid, ui.peerName)
                     }
                 }
@@ -291,14 +291,14 @@ fun CallOverlay(env: AppEnv?) {
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Color.White.copy(alpha = 0.14f)).padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SmallAction(if (ui.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (ui.muted) "Unmute" else "Mute", ui.muted) { CallManager.toggleMute() }
-                        SmallAction(Icons.Rounded.VolumeUp, "Speaker", ui.speaker) { CallManager.toggleSpeaker() }
-                        if (CallManager.hasBluetooth()) SmallAction(Icons.Rounded.Bluetooth, "Bluetooth", ui.bluetooth) { CallManager.toggleBluetooth() }
+                        SmallAction(if (ui.muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (ui.muted) "Unmute" else "Mute", ui.muted) { CallManager.toggleMute() }
+                        SmallAction(Icons.Outlined.VolumeUp, "Speaker", ui.speaker) { CallManager.toggleSpeaker() }
+                        if (CallManager.hasBluetooth()) SmallAction(Icons.Outlined.Bluetooth, "Bluetooth", ui.bluetooth) { CallManager.toggleBluetooth() }
                         if (ui.video) {
-                            SmallAction(if (ui.cameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, "Camera", !ui.cameraOn) { CallManager.toggleCamera() }
-                            SmallAction(Icons.Rounded.FlipCameraAndroid, "Flip", false) { CallManager.switchCamera() }
+                            SmallAction(if (ui.cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff, "Camera", !ui.cameraOn) { CallManager.toggleCamera() }
+                            SmallAction(Icons.Outlined.FlipCameraAndroid, "Flip", false) { CallManager.switchCamera() }
                         }
-                        RoundAction(Icons.Rounded.CallEnd, null, Color(0xFFFF3B30), 52) { CallManager.hangUp() }
+                        RoundAction(Icons.Outlined.CallEnd, null, Color(0xFFFF3B30), 52) { CallManager.hangUp() }
                     }
                 }
             }

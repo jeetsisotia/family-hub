@@ -11,7 +11,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.tileBrush
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,15 +29,15 @@ import com.familyhub.app.ui.hub.Hubs
  * library (Finance, Health, Family and All modules keep their own pages; while one is open the bar highlights You).
  */
 enum class PrimaryTab(val label: String, val icon: ImageVector, val inBar: Boolean = true) {
-    HOME("Home", Icons.Rounded.Home),
-    CHATS("Chats", Icons.Rounded.ChatBubbleOutline),
-    AI("AI", Icons.Rounded.AutoAwesome),
-    BROWSE("Browse", Icons.Rounded.Language),
-    YOU("You", Icons.Rounded.AccountCircle),
-    FINANCE("Finance", Icons.Rounded.AccountBalanceWallet, inBar = false),
-    HEALTH("Health", Icons.Rounded.FavoriteBorder, inBar = false),
-    FAMILY("Family", Icons.Rounded.Groups, inBar = false),
-    MORE("All modules", Icons.Rounded.GridView, inBar = false);
+    HOME("Home", Icons.Outlined.Home),
+    CHATS("Chats", Icons.Outlined.ChatBubbleOutline),
+    AI("AI", Icons.Outlined.AutoAwesome),
+    BROWSE("Browse", Icons.Outlined.Language),
+    YOU("You", Icons.Outlined.AccountCircle),
+    FINANCE("Finance", Icons.Outlined.AccountBalanceWallet, inBar = false),
+    HEALTH("Health", Icons.Outlined.FavoriteBorder, inBar = false),
+    FAMILY("Family", Icons.Outlined.Groups, inBar = false),
+    MORE("All modules", Icons.Outlined.GridView, inBar = false);
 
     /** The bar item to highlight for this page (Finance, Health, Family and All modules open from You). */
     val barTab: PrimaryTab get() = if (inBar) this else YOU
@@ -55,12 +55,12 @@ data class SecondaryDestination(val route: String, val title: String, val icon: 
  */
 val MoreDestinations: List<SecondaryDestination> =
     listOf(
-        SecondaryDestination("assistant", "AI Assistant", Icons.Rounded.AutoAwesome, "Ask anything, or act on family records"),
+        SecondaryDestination("assistant", "AI Assistant", Icons.Outlined.AutoAwesome, "Ask anything, or act on family records"),
         SecondaryDestination(Hubs.apps.route, Hubs.apps.title, Hubs.apps.icon, Hubs.apps.subtitle),
-        SecondaryDestination("safety", "Family safety", Icons.Rounded.Shield, "SOS, live location, check-ins, emergency card"),
-        SecondaryDestination("calendar", "Calendar", Icons.Rounded.CalendarMonth, "Events and birthdays"),
-        SecondaryDestination("activity", "Family activity", Icons.Rounded.History, "Who added, changed or finished what"),
-        SecondaryDestination("weekly_brief", "Weekly brief", Icons.Rounded.Summarize, "The week ahead in one place"),
+        SecondaryDestination("safety", "Family safety", Icons.Outlined.Shield, "SOS, live location, check-ins, emergency card"),
+        SecondaryDestination("calendar", "Calendar", Icons.Outlined.CalendarMonth, "Events and birthdays"),
+        SecondaryDestination("activity", "Family activity", Icons.Outlined.History, "Who added, changed or finished what"),
+        SecondaryDestination("weekly_brief", "Weekly brief", Icons.Outlined.Summarize, "The week ahead in one place"),
         SecondaryDestination(Hubs.reminders.route, Hubs.reminders.title, Hubs.reminders.icon, Hubs.reminders.subtitle),
         SecondaryDestination(Hubs.home.route, Hubs.home.title, Hubs.home.icon, Hubs.home.subtitle),
         SecondaryDestination(Hubs.life.route, Hubs.life.title, Hubs.life.icon, Hubs.life.subtitle)
@@ -73,7 +73,7 @@ val MoreDestinations: List<SecondaryDestination> =
             }
             .map { SecondaryDestination(it.route, it.title, it.icon) } +
         listOf(
-            SecondaryDestination("settings", "Settings", Icons.Rounded.Settings, "Profile, families, appearance, backup")
+            SecondaryDestination("settings", "Settings", Icons.Outlined.Settings, "Profile, families, appearance, backup")
         )
 
 /** Which group each More row belongs to. */

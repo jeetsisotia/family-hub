@@ -7,7 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -101,7 +101,7 @@ fun FamiliesScreen(
                                 modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tileBrush(f.name.length)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Home, contentDescription = null, tint = Color.White)
+                                Icon(Icons.Outlined.Home, contentDescription = null, tint = Color.White)
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -109,7 +109,7 @@ fun FamiliesScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (active) {
                                         Icon(
-                                            Icons.Rounded.CheckCircle, contentDescription = null,
+                                            Icons.Outlined.CheckCircle, contentDescription = null,
                                             tint = Color(0xFF34C759), modifier = Modifier.size(14.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -126,7 +126,7 @@ fun FamiliesScreen(
                             }
                             if (f.ownerUid != uid) {
                                 IconButton(onClick = { leaving = f }) {
-                                    Icon(Icons.Rounded.Logout, contentDescription = "Leave family")
+                                    Icon(Icons.Outlined.Logout, contentDescription = "Leave family")
                                 }
                             }
                         }

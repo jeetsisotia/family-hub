@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -209,7 +209,7 @@ fun ProfileScreen(
                             FilledTonalButton(onClick = {
                                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }) {
-                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (photo.isBlank()) "Add photo" else "Change photo")
                             }
@@ -333,7 +333,7 @@ fun ProfileScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                                Icon(Icons.Outlined.Fingerprint, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Unlock to view or edit")
                             }
@@ -348,7 +348,7 @@ fun ProfileScreen(
                                 }
                             }
                             TextButton(onClick = { idsUnlocked = false }) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Lock again")
                             }

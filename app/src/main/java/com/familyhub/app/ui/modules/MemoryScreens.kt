@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -107,7 +107,7 @@ fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
                     Text("Photos (${photos.size})", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     if (canEdit) TextButton(enabled = !busy, onClick = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Icon(Icons.Rounded.AddAPhoto, null); Spacer(Modifier.width(6.dp)); Text("Add photos") }
+                    }) { Icon(Icons.Outlined.AddAPhoto, null); Spacer(Modifier.width(6.dp)); Text("Add photos") }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (photos.isEmpty()) Text(if (canEdit) "No photos yet. Add some to make this an album." else "No photos yet.",
@@ -143,7 +143,7 @@ fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
                             Text(c.text)
                         }
                         if (c.uid == env.uid || env.isAdmin) IconButton(onClick = { scope.launch { runCatching { MemoryRepository.deleteNote(env.familyId, c.id) } } }) {
-                            Icon(Icons.Rounded.DeleteOutline, "Delete comment")
+                            Icon(Icons.Outlined.DeleteOutline, "Delete comment")
                         }
                     }
                 }
@@ -157,7 +157,7 @@ fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
                 val t = MemoryMath.cleanComment(comment) ?: return@IconButton
                 comment = ""
                 scope.launch { runCatching { MemoryRepository.addComment(env.familyId, memoryId, env.uid, env.profile.name, t) }.onFailure { error = "Could not post: ${it.message}" } }
-            }) { Icon(Icons.Rounded.Send, "Post comment") }
+            }) { Icon(Icons.Outlined.Send, "Post comment") }
         }
     }
     viewing?.let { p ->
@@ -167,7 +167,7 @@ fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
                 if (img != null) Image(img, "Photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
-                    IconButton(onClick = { viewing = null }) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
+                    IconButton(onClick = { viewing = null }) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
                     Spacer(Modifier.weight(1f))
                     if (canEdit && (p.byUid == env.uid || env.isAdmin)) IconButton(onClick = {
                         viewing = null
@@ -179,7 +179,7 @@ fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
                                 MemoryRepository.deletePhoto(env.familyId, env.uid, private, p)
                             }.onFailure { error = "Could not remove the photo: ${it.message}" }
                         }
-                    }) { Icon(Icons.Rounded.Delete, "Remove photo", tint = Color.White) }
+                    }) { Icon(Icons.Outlined.Delete, "Remove photo", tint = Color.White) }
                 }
             }
         }

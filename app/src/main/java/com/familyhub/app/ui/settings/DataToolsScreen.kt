@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -401,7 +401,7 @@ fun DataToolsScreen(env: AppEnv) {
                 )
             }
             item {
-                ToolCard(Icons.Rounded.CleaningServices, "Free up photo storage",
+                ToolCard(Icons.Outlined.CleaningServices, "Free up photo storage",
                     "Removes memory photo pieces that no memory uses any more (a memory deleted for good, or a photo whose " +
                         "upload stopped halfway). Photos of memories in Recently deleted are kept. " +
                         if (env.isAdmin) "As an admin you clean the whole family's." else "Only the ones you added.") {
@@ -429,17 +429,17 @@ fun DataToolsScreen(env: AppEnv) {
             message?.let { m -> item { Text(m, fontWeight = FontWeight.Medium) } }
             if (env.isAdmin) {
                 item {
-                    ToolCard(Icons.Rounded.CloudDownload, "Back up", "Save every entry you can see (shared and your Only me ones) to a file on this phone or Drive.") {
+                    ToolCard(Icons.Outlined.CloudDownload, "Back up", "Save every entry you can see (shared and your Only me ones) to a file on this phone or Drive.") {
                         Button(onClick = { saveBackup.launch(fileName()) }, enabled = !busy && raw.isNotEmpty()) { Text("Save backup file") }
                     }
                 }
                 item {
-                    ToolCard(Icons.Rounded.Restore, "Restore", "Add back entries from a backup file. Entries you already have are not changed.") {
+                    ToolCard(Icons.Outlined.Restore, "Restore", "Add back entries from a backup file. Entries you already have are not changed.") {
                         OutlinedButton(onClick = { openBackup.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, enabled = !busy) { Text("Choose backup file") }
                     }
                 }
                 item {
-                    ToolCard(Icons.Rounded.DeleteSweep, "Reset", "Start fresh. A backup file is saved first, and you type RESET to confirm.") {
+                    ToolCard(Icons.Outlined.DeleteSweep, "Reset", "Start fresh. A backup file is saved first, and you type RESET to confirm.") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = { askReset = "finance" }, enabled = !busy) { Text("Reset Finance entries") }
                             OutlinedButton(onClick = { askReset = "health" }, enabled = !busy) { Text("Reset my health records") }
@@ -476,7 +476,7 @@ fun DataToolsScreen(env: AppEnv) {
                                 catch (e: Exception) { message = "Could not restore: ${e.message}" }
                             }
                         }) { Text("Restore") }
-                        if (env.isAdmin) IconButton(onClick = { confirmPurge = c to r }) { Icon(Icons.Rounded.DeleteForever, "Delete for good", tint = Color(0xFFD93025)) }
+                        if (env.isAdmin) IconButton(onClick = { confirmPurge = c to r }) { Icon(Icons.Outlined.DeleteForever, "Delete for good", tint = Color(0xFFD93025)) }
                     }
                 }
             }

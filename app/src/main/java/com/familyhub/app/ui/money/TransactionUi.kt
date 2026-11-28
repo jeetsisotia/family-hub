@@ -14,7 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,21 +47,21 @@ private fun rupee(v: Double): String = rupees.format(v).removeSuffix(".00")
 fun recKey(r: Rec): String = (r[PRIVATE_FLAG] == true).toString() + r.str("id")
 
 fun categoryIcon(category: String): ImageVector = when (category.lowercase()) {
-    "groceries" -> Icons.Rounded.LocalGroceryStore
-    "rent" -> Icons.Rounded.House
-    "utilities" -> Icons.Rounded.Bolt
-    "education" -> Icons.Rounded.School
-    "health" -> Icons.Rounded.MedicalServices
-    "transport" -> Icons.Rounded.DirectionsBus
-    "travel" -> Icons.Rounded.FlightTakeoff
-    "fuel" -> Icons.Rounded.LocalGasStation
-    "dining" -> Icons.Rounded.Restaurant
-    "shopping" -> Icons.Rounded.ShoppingBag
-    "entertainment" -> Icons.Rounded.Movie
-    "emi" -> Icons.Rounded.AccountBalance
-    "insurance" -> Icons.Rounded.Shield
-    "salary" -> Icons.Rounded.Payments
-    else -> Icons.Rounded.ReceiptLong
+    "groceries" -> Icons.Outlined.LocalGroceryStore
+    "rent" -> Icons.Outlined.House
+    "utilities" -> Icons.Outlined.Bolt
+    "education" -> Icons.Outlined.School
+    "health" -> Icons.Outlined.MedicalServices
+    "transport" -> Icons.Outlined.DirectionsBus
+    "travel" -> Icons.Outlined.FlightTakeoff
+    "fuel" -> Icons.Outlined.LocalGasStation
+    "dining" -> Icons.Outlined.Restaurant
+    "shopping" -> Icons.Outlined.ShoppingBag
+    "entertainment" -> Icons.Outlined.Movie
+    "emi" -> Icons.Outlined.AccountBalance
+    "insurance" -> Icons.Outlined.Shield
+    "salary" -> Icons.Outlined.Payments
+    else -> Icons.Outlined.ReceiptLong
 }
 
 private val categoryColors = listOf(
@@ -114,7 +114,7 @@ fun TransactionRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (selected) Icons.Rounded.Check else categoryIcon(category),
+                    if (selected) Icons.Outlined.Check else categoryIcon(category),
                     contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)
                 )
             }
@@ -122,7 +122,7 @@ fun TransactionRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (rec[PRIVATE_FLAG] == true) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Only me", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Lock, contentDescription = "Only me", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     Text(
@@ -180,7 +180,7 @@ fun TransactionRow(
             }
             if (selecting && !selected) {
                 Spacer(modifier = Modifier.width(6.dp))
-                Icon(Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f))
+                Icon(Icons.Outlined.RadioButtonUnchecked, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f))
             }
         }
     }
@@ -331,8 +331,8 @@ fun TransactionSheet(
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             Spacer(modifier = Modifier.height(12.dp))
 
-            SheetAction(Icons.Rounded.Edit, "Edit details") { onEdit() }
-            SheetAction(Icons.Rounded.Category, "Change category") { showCategories = !showCategories }
+            SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
+            SheetAction(Icons.Outlined.Category, "Change category") { showCategories = !showCategories }
             if (showCategories) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -363,19 +363,19 @@ fun TransactionSheet(
             }
             if (type == "BILL" || type == "EMI") {
                 val paid = rec.bool("isPaid")
-                SheetAction(if (paid) Icons.Rounded.Undo else Icons.Rounded.TaskAlt, if (paid) "Mark as not paid" else "Mark as paid") {
+                SheetAction(if (paid) Icons.Outlined.Undo else Icons.Outlined.TaskAlt, if (paid) "Mark as not paid" else "Mark as paid") {
                     onSet(rec, mapOf("isPaid" to !paid))
                 }
             }
             val excluded = rec.bool("notExpense")
             SheetAction(
-                if (excluded) Icons.Rounded.AddCircleOutline else Icons.Rounded.RemoveCircleOutline,
+                if (excluded) Icons.Outlined.AddCircleOutline else Icons.Outlined.RemoveCircleOutline,
                 if (excluded) "Count it again" else if (type == "INCOME") "Not income (exclude from totals)" else "Not an expense",
                 note = if (excluded) "It's left out of spending and budgets now" else "Self transfers, card bill payments, money moved between your accounts"
             ) { onSet(rec, mapOf("notExpense" to !excluded)) }
 
             if (type == "INCOME" && rec.str("refundOf").isBlank()) {
-                SheetAction(Icons.Rounded.CallMerge, "This is a refund…", note = "Merge it into the purchase it refunds") { showRefunds = !showRefunds }
+                SheetAction(Icons.Outlined.CallMerge, "This is a refund…", note = "Merge it into the purchase it refunds") { showRefunds = !showRefunds }
                 if (showRefunds) {
                     val targets = remember(all) { refundTargets(rec, all).take(8) }
                     RefundPicker(targets, empty = "No earlier purchase of at least ${rupee(amount)} in the last 60 days.") { target ->
@@ -385,7 +385,7 @@ fun TransactionSheet(
                     }
                 }
             } else if (type != "INCOME") {
-                SheetAction(Icons.Rounded.CallMerge, "Merge a refund", note = "Pick the refund credit; only the net amount counts") { showRefunds = !showRefunds }
+                SheetAction(Icons.Outlined.CallMerge, "Merge a refund", note = "Pick the refund credit; only the net amount counts") { showRefunds = !showRefunds }
                 if (showRefunds) {
                     val candidates = remember(all) { refundCandidates(rec, all).take(8) }
                     RefundPicker(candidates, empty = "No credits found within 60 days after this purchase.") { r ->
@@ -396,7 +396,7 @@ fun TransactionSheet(
                 }
             }
             if (refund > 0) {
-                SheetAction(Icons.Rounded.CallSplit, "Undo refund merge", note = "Counts the full ${rupee(amount)} again") {
+                SheetAction(Icons.Outlined.CallSplit, "Undo refund merge", note = "Counts the full ${rupee(amount)} again") {
                     all.filter { it.str("refundOf") == rec.str("id") }.forEach { r ->
                         onSet(r, mapOf("refundOf" to "", "notExpense" to false))
                     }
@@ -405,7 +405,7 @@ fun TransactionSheet(
                 }
             }
             if (rec.str("refundOf").isNotBlank()) {
-                SheetAction(Icons.Rounded.CallSplit, "Unmerge this refund") {
+                SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") {
                     all.firstOrNull { it.str("id") == rec.str("refundOf") }?.let { t ->
                         onSet(t, mapOf("refundAmount" to ((t.num("refundAmount") ?: 0.0) - amount).coerceAtLeast(0.0)))
                     }
@@ -414,9 +414,9 @@ fun TransactionSheet(
                 }
             }
             if (onAskAi != null) {
-                SheetAction(Icons.Rounded.AutoAwesome, "Ask AI about this") { onAskAi() }
+                SheetAction(Icons.Outlined.AutoAwesome, "Ask AI about this") { onAskAi() }
             }
-            SheetAction(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
+            SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
         }
     }
 }
@@ -510,18 +510,18 @@ fun BulkActionBar(
     GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), shape = RoundedCornerShape(22.dp), strong = true) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Stop selecting") }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Stop selecting") }
                 Text("$count selected", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (count < total) TextButton(onClick = onSelectAll) { Text("Select all") }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
-                AssistChip(onClick = { pickCategory = true }, label = { Text("Category") }, leadingIcon = { Icon(Icons.Rounded.Category, null, Modifier.size(16.dp)) })
-                AssistChip(onClick = { onNotExpense(true) }, label = { Text("Not an expense") }, leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null, Modifier.size(16.dp)) })
-                AssistChip(onClick = { onNotExpense(false) }, label = { Text("Count again") }, leadingIcon = { Icon(Icons.Rounded.AddCircleOutline, null, Modifier.size(16.dp)) })
-                AssistChip(onClick = { onPrivate(true) }, label = { Text("Only me") }, leadingIcon = { Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp)) })
-                AssistChip(onClick = { onPrivate(false) }, label = { Text("Family") }, leadingIcon = { Icon(Icons.Rounded.Groups, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { pickCategory = true }, label = { Text("Category") }, leadingIcon = { Icon(Icons.Outlined.Category, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { onNotExpense(true) }, label = { Text("Not an expense") }, leadingIcon = { Icon(Icons.Outlined.RemoveCircleOutline, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { onNotExpense(false) }, label = { Text("Count again") }, leadingIcon = { Icon(Icons.Outlined.AddCircleOutline, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { onPrivate(true) }, label = { Text("Only me") }, leadingIcon = { Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { onPrivate(false) }, label = { Text("Family") }, leadingIcon = { Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp)) })
                 AssistChip(onClick = { confirmDelete = true }, label = { Text("Delete") },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error) })
+                    leadingIcon = { Icon(Icons.Outlined.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error) })
             }
         }
     }

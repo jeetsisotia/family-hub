@@ -14,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,12 +33,12 @@ import kotlinx.coroutines.delay
 private data class Feature(val label: String, val icon: ImageVector)
 
 private val features = listOf(
-    Feature("Calendar", Icons.Rounded.CalendarMonth),
-    Feature("Finance", Icons.Rounded.AccountBalanceWallet),
-    Feature("Reminders", Icons.Rounded.NotificationsActive),
-    Feature("Documents", Icons.Rounded.FolderShared),
-    Feature("Health", Icons.Rounded.Favorite),
-    Feature("Travel", Icons.Rounded.FlightTakeoff)
+    Feature("Calendar", Icons.Outlined.CalendarMonth),
+    Feature("Finance", Icons.Outlined.AccountBalanceWallet),
+    Feature("Reminders", Icons.Outlined.NotificationsActive),
+    Feature("Documents", Icons.Outlined.FolderShared),
+    Feature("Health", Icons.Outlined.Favorite),
+    Feature("Travel", Icons.Outlined.FlightTakeoff)
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -154,7 +154,7 @@ fun LoginScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
+                                imageVector = Icons.Outlined.ErrorOutline,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error
                             )
@@ -187,7 +187,7 @@ fun LoginScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Text("Signing in...", style = MaterialTheme.typography.titleMedium, color = Color.White)
                         } else {
-                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Outlined.AccountCircle, contentDescription = null, tint = Color.White)
                             Spacer(modifier = Modifier.width(12.dp))
                             Text("Continue with Google", style = MaterialTheme.typography.titleMedium, color = Color.White)
                         }
@@ -197,7 +197,7 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
+                        imageVector = Icons.Outlined.Lock,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
                         modifier = Modifier.size(14.dp)

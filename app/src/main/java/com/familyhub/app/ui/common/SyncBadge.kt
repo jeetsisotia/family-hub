@@ -4,9 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,9 +28,9 @@ fun SyncBadge(modifier: Modifier = Modifier, always: Boolean = false) {
     val s by SyncStatus.flow.collectAsState()
     if (!always && s.level == SyncMath.Level.SAVED) return
     val (icon, tint) = when (s.level) {
-        SyncMath.Level.SAVED -> Icons.Rounded.CloudDone to MaterialTheme.colorScheme.primary
-        SyncMath.Level.SYNCING -> Icons.Rounded.CloudSync to MaterialTheme.colorScheme.tertiary
-        else -> Icons.Rounded.CloudOff to MaterialTheme.colorScheme.error
+        SyncMath.Level.SAVED -> Icons.Outlined.CloudDone to MaterialTheme.colorScheme.primary
+        SyncMath.Level.SYNCING -> Icons.Outlined.CloudSync to MaterialTheme.colorScheme.tertiary
+        else -> Icons.Outlined.CloudOff to MaterialTheme.colorScheme.error
     }
     Row(
         modifier.clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 6.dp),

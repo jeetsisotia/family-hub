@@ -10,7 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -116,7 +116,7 @@ fun DuplicatesScreen(env: AppEnv) {
             if (groups.isEmpty()) item {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF34C759)); Spacer(Modifier.width(10.dp))
+                        Icon(Icons.Outlined.CheckCircle, null, tint = Color(0xFF34C759)); Spacer(Modifier.width(10.dp))
                         Text("No suspected duplicates.")
                     }
                 }

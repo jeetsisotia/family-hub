@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -169,7 +169,7 @@ fun StatementImportScreen(env: AppEnv) {
                         Button(onClick = {
                             pick.launch(arrayOf("text/*", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "application/octet-stream"))
                         }, enabled = !busy) {
-                            Icon(Icons.Rounded.UploadFile, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                             Text(if (fileName.isBlank()) "Choose file" else "Choose another file")
                         }
                         if (fileName.isNotBlank()) Text("$fileName • ${plural(rows.size, "line")} read", style = MaterialTheme.typography.labelMedium)

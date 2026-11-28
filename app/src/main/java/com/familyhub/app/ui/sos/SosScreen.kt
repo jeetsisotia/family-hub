@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -190,7 +190,7 @@ fun SosScreen(env: AppEnv) {
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+                        Icon(Icons.Outlined.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
                         Text(countdown?.let { "$it" } ?: "SOS", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
                         Text(
                             if (countdown != null) "Sending alert… tap to cancel" else "Tap to alert your contacts",
@@ -244,7 +244,7 @@ fun SosScreen(env: AppEnv) {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC20F0F)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Call, contentDescription = null)
+                    Icon(Icons.Outlined.Call, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Call 112 (opens the dialer)")
                 }
@@ -265,7 +265,7 @@ fun SosScreen(env: AppEnv) {
                                         Text(listOf(c.relation, c.phone).filter { it.isNotBlank() }.joinToString(" • "),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Icon(Icons.Rounded.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF34C759))
+                                    Icon(Icons.Outlined.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF34C759))
                                 }
                             }
                         }
@@ -292,14 +292,14 @@ fun SosScreen(env: AppEnv) {
                         )
                     } catch (_: Exception) { }
                 }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Share, contentDescription = null)
+                    Icon(Icons.Outlined.Share, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Share SOS by another app (you tap send)")
                 }
             }
             item {
                 OutlinedButton(onClick = { env.navigate("safety") }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null)
+                    Icon(Icons.Outlined.Shield, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Family safety: contacts, location, alerts")
                 }
@@ -319,7 +319,7 @@ fun SosScreen(env: AppEnv) {
                                 Text(what, modifier = Modifier.weight(1f))
                                 Text(num, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Icon(Icons.Rounded.Phone, contentDescription = "Dial $num", tint = Color(0xFF34C759))
+                                Icon(Icons.Outlined.Phone, contentDescription = "Dial $num", tint = Color(0xFF34C759))
                             }
                         }
                     }

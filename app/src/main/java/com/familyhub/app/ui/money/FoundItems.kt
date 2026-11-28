@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,13 +49,13 @@ fun alertKindLabel(kind: String): String = when (kind) {
 }
 
 fun alertIcon(kind: String): ImageVector = when (kind) {
-    "card_due", "card" -> Icons.Rounded.CreditCard
-    "bill_due" -> Icons.Rounded.ReceiptLong
-    "subscription" -> Icons.Rounded.Subscriptions
-    "policy" -> Icons.Rounded.Shield
-    "action" -> Icons.Rounded.TaskAlt
-    "account" -> Icons.Rounded.AccountBalance
-    else -> Icons.Rounded.Notifications
+    "card_due", "card" -> Icons.Outlined.CreditCard
+    "bill_due" -> Icons.Outlined.ReceiptLong
+    "subscription" -> Icons.Outlined.Subscriptions
+    "policy" -> Icons.Outlined.Shield
+    "action" -> Icons.Outlined.TaskAlt
+    "account" -> Icons.Outlined.AccountBalance
+    else -> Icons.Outlined.Notifications
 }
 
 private val kindColors = mapOf(
@@ -247,7 +247,7 @@ fun FoundEventRow(ev: PhoneEvent, checked: Boolean, onCheck: (Boolean) -> Unit) 
             Box(
                 modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF5E5CE6)),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+            ) { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(ev.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

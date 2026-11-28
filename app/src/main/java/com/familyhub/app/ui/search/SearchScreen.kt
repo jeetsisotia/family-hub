@@ -13,12 +13,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.NorthWest
-import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NorthWest
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -112,7 +112,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
     val docs = remember(env.data, env.members) { buildSearchDocs(env) }
-    val icons: Map<String, ImageVector> = remember { AllModules.associate { it.title to it.icon } + ("People" to Icons.Rounded.People) }
+    val icons: Map<String, ImageVector> = remember { AllModules.associate { it.title to it.icon } + ("People" to Icons.Outlined.People) }
     val order = remember { AllModules.map { it.title } + "People" }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var section by rememberSaveable { mutableStateOf<String?>(null) }
@@ -172,9 +172,9 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
             if (query.isNotBlank()) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = { com.familyhub.app.ui.platform.AgentRouting.handPrompt(query); env.navigate("ai_tab") }, label = { Text("Ask AI") },
-                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp)) })
+                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) })
                     AssistChip(onClick = { env.navigate("browser:https://www.google.com/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")) }, label = { Text("Search Google") },
-                        leadingIcon = { Icon(Icons.Rounded.Language, null, Modifier.size(16.dp)) })
+                        leadingIcon = { Icon(Icons.Outlined.Language, null, Modifier.size(16.dp)) })
                 }
             }
             if (remote.isNotEmpty()) {
@@ -189,7 +189,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
             when {
                 query.isBlank() -> {
                     if (recent.isEmpty()) {
-                        item { EmptyState(icon = Icons.Rounded.History, title = "Search all of FamilyHub", message = "Find bills, payments, documents, events, people, shopping items and more. Searches stay on this phone.") }
+                        item { EmptyState(icon = Icons.Outlined.History, title = "Search all of FamilyHub", message = "Find bills, payments, documents, events, people, shopping items and more. Searches stay on this phone.") }
                     } else {
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,23 +202,23 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                                 Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable { query = r }.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text(r, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                IconButton(onClick = { recent = recent - r; RecentSearches.save(ctx, recent) }) { Icon(Icons.Rounded.Close, "Remove $r from recent searches", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { recent = recent - r; RecentSearches.save(ctx, recent) }) { Icon(Icons.Outlined.Close, "Remove $r from recent searches", modifier = Modifier.size(18.dp)) }
                             }
                         }
                     }
                 }
                 hitsAll.isEmpty() -> item {
-                    EmptyState(icon = Icons.Rounded.History, title = "No results for \"$query\"", message = "Try fewer words, another spelling, or an amount like 1200.")
+                    EmptyState(icon = Icons.Outlined.History, title = "No results for \"$query\"", message = "Try fewer words, another spelling, or an amount like 1200.")
                 }
                 else -> {
                     if (suggestions.isNotEmpty() && section == null) {
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(suggestions) { s ->
-                                    AssistChip(onClick = { query = s }, label = { Text(s, maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.NorthWest, null, Modifier.size(16.dp)) })
+                                    AssistChip(onClick = { query = s }, label = { Text(s, maxLines = 1) }, leadingIcon = { Icon(Icons.Outlined.NorthWest, null, Modifier.size(16.dp)) })
                                 }
                             }
                         }
@@ -229,7 +229,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                             Modifier.fillMaxWidth().riseIn(0).glass(RoundedCornerShape(18.dp)).clickable { open(h) }.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(icons[d.section] ?: Icons.Rounded.History, null, tint = accent, modifier = Modifier.size(22.dp))
+                            Icon(icons[d.section] ?: Icons.Outlined.History, null, tint = accent, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(highlight(d.title, h.titleRanges, accent), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

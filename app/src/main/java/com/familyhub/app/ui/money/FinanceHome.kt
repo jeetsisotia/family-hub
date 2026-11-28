@@ -19,7 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,9 +107,9 @@ private fun monthTitle(r: FinanceMonth.Range) = SimpleDateFormat("MMMM yyyy", Lo
 @Composable
 private fun MonthBar(offset: Int, onChange: (Int) -> Unit, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        IconButton(onClick = { onChange(offset - 1) }) { Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous month") }
+        IconButton(onClick = { onChange(offset - 1) }) { Icon(Icons.Outlined.ChevronLeft, contentDescription = "Previous month") }
         Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        IconButton(onClick = { onChange(offset + 1) }, enabled = offset < 0) { Icon(Icons.Rounded.ChevronRight, contentDescription = "Next month") }
+        IconButton(onClick = { onChange(offset + 1) }, enabled = offset < 0) { Icon(Icons.Outlined.ChevronRight, contentDescription = "Next month") }
     }
 }
 
@@ -139,7 +139,7 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
     ) {
         if (selected != null) {
             Icon(
-                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                 contentDescription = if (selected) "Selected" else "Not selected",
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                 modifier = Modifier.padding(end = 8.dp)
@@ -273,7 +273,7 @@ fun FinanceDashboard(env: AppEnv) {
                 }
                 item {
                     Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Icon(Icons.Outlined.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Add transaction")
                     }
@@ -383,7 +383,7 @@ fun TransactionsScreen(env: AppEnv) {
                 TextButton(onClick = { pickFor = true }) { Text("Category", fontWeight = FontWeight.SemiBold) }
             }
         } else ScreenTopBar(title = "Transactions", onBack = env.onBack, compact = true) {
-            IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.Add, contentDescription = "Add transaction") }
+            IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, contentDescription = "Add transaction") }
         }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 48.dp),
@@ -425,8 +425,8 @@ fun TransactionsScreen(env: AppEnv) {
                 GlassInputField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search name, shop, amount") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear") } },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear") } },
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -673,7 +673,7 @@ fun TransactionForm(env: AppEnv, existing: Rec?, initialKind: FinanceMonth.Kind,
                         leadingIcon = { CategoryBadge(c, items, 22) }, label = { Text(c) }
                     )
                 }
-                AssistChip(onClick = { newCategory = true }, label = { Text("New") }, leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) })
+                AssistChip(onClick = { newCategory = true }, label = { Text("New") }, leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) })
             }
             GlassInputField(
                 value = title, onValueChange = { title = it.take(120) }, label = { Text("Description (optional)") },
@@ -681,26 +681,26 @@ fun TransactionForm(env: AppEnv, existing: Rec?, initialKind: FinanceMonth.Kind,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(fmt.format(Date(dateMillis)), maxLines = 1)
                 }
             }
             Box {
                 OutlinedButton(onClick = { pickSource = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(if (source.startsWith("card:")) Icons.Rounded.CreditCard else Icons.Rounded.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(if (source.startsWith("card:")) Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(source.substringAfter(":").ifBlank { if (kind == FinanceMonth.Kind.INCOME) "Received in: not set" else "Paid from: not set" }, maxLines = 1)
                 }
                 com.familyhub.app.core.theme.GlassDropdownMenu(expanded = pickSource, onDismissRequest = { pickSource = false }) {
                     DropdownMenuItem(text = { Text("Not set") }, onClick = { source = ""; pickSource = false })
                     accounts.forEach { a ->
-                        DropdownMenuItem(text = { Text(a.str("title")) }, leadingIcon = { Icon(Icons.Rounded.AccountBalance, contentDescription = null) },
+                        DropdownMenuItem(text = { Text(a.str("title")) }, leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null) },
                             onClick = { source = "account:" + a.str("title"); pickSource = false })
                     }
                     if (kind == FinanceMonth.Kind.EXPENSE) cards.forEach { c ->
                         DropdownMenuItem(text = { Text(c.str("title") + (c.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" } ?: "")) },
-                            leadingIcon = { Icon(Icons.Rounded.CreditCard, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null) },
                             onClick = { source = "card:" + c.str("title"); pickSource = false })
                     }
                 }
@@ -714,7 +714,7 @@ fun TransactionForm(env: AppEnv, existing: Rec?, initialKind: FinanceMonth.Kind,
             }
             if (!showReceipt) {
                 TextButton(onClick = { showReceipt = true }) {
-                    Icon(Icons.Rounded.AttachFile, contentDescription = null)
+                    Icon(Icons.Outlined.AttachFile, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Add a receipt (optional)")
                 }
@@ -865,7 +865,7 @@ fun CategoriesScreen(env: AppEnv) {
     }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Categories", onBack = env.onBack, compact = true) {
-            IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.Add, contentDescription = "New category") }
+            IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, contentDescription = "New category") }
         }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 48.dp),
@@ -886,9 +886,9 @@ fun CategoriesScreen(env: AppEnv) {
                                     Text(c.name, fontWeight = FontWeight.Medium)
                                     Text(c.kind + " · used ${used[FinanceMonth.normName(c.name)] ?: 0} times", style = MaterialTheme.typography.bodySmall)
                                 }
-                                IconButton(onClick = { applyTo = c.name }) { Icon(Icons.Rounded.PlaylistAddCheck, contentDescription = "Apply ${c.name} to existing transactions") }
-                                IconButton(onClick = { editing = c }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit ${c.name}") }
-                                IconButton(onClick = { deleting = c; moveTo = "Other" }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete ${c.name}") }
+                                IconButton(onClick = { applyTo = c.name }) { Icon(Icons.Outlined.PlaylistAddCheck, contentDescription = "Apply ${c.name} to existing transactions") }
+                                IconButton(onClick = { editing = c }) { Icon(Icons.Outlined.Edit, contentDescription = "Edit ${c.name}") }
+                                IconButton(onClick = { deleting = c; moveTo = "Other" }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete ${c.name}") }
                             }
                         }
                     }
@@ -904,7 +904,7 @@ fun CategoriesScreen(env: AppEnv) {
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(c, modifier = Modifier.weight(1f))
                                 Text("used ${used[FinanceMonth.normName(c)] ?: 0}", style = MaterialTheme.typography.bodySmall)
-                                IconButton(onClick = { applyTo = c }) { Icon(Icons.Rounded.PlaylistAddCheck, contentDescription = "Apply $c to existing transactions") }
+                                IconButton(onClick = { applyTo = c }) { Icon(Icons.Outlined.PlaylistAddCheck, contentDescription = "Apply $c to existing transactions") }
                             }
                         }
                     }

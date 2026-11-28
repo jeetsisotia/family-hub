@@ -17,9 +17,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -314,7 +314,7 @@ fun GlassSearchBar(
             .animateContentSize(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Search, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -336,12 +336,12 @@ fun GlassSearchBar(
         }
         if (value.isNotEmpty()) {
             Icon(
-                Icons.Rounded.Close, contentDescription = "Clear search", tint = tint,
+                Icons.Outlined.Close, contentDescription = "Clear search", tint = tint,
                 modifier = Modifier.padding(start = 6.dp).size(22.dp).clip(CircleShape).clickable { onValueChange("") }
             )
         } else if (onVoice != null) {
             Icon(
-                Icons.Rounded.Mic, contentDescription = "Search by voice", tint = MaterialTheme.colorScheme.primary,
+                Icons.Outlined.Mic, contentDescription = "Search by voice", tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 6.dp).size(22.dp).clip(CircleShape).clickable { onVoice() }
             )
         }

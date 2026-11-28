@@ -10,7 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -56,7 +56,7 @@ private fun AlertRow(alert: AlertItem, onClick: () -> Unit) {
     com.familyhub.app.core.theme.GlassNotificationCard(
         title = alert.title.ifBlank { "(untitled)" },
         subtitle = "${alert.label} • ${fmt.format(Date(alert.dateMillis))}",
-        icon = if (alert.overdue) Icons.Rounded.WarningAmber else Icons.Rounded.Notifications,
+        icon = if (alert.overdue) Icons.Outlined.WarningAmber else Icons.Outlined.Notifications,
         accent = if (alert.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         trailing = whenText,
         urgent = alert.overdue,
@@ -247,7 +247,7 @@ fun FamilyScreen(
                             clipboard.setText(AnnotatedString(family.inviteCode))
                             Toast.makeText(context, "Invite code copied", Toast.LENGTH_SHORT).show()
                         }) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Copy", maxLines = 1, softWrap = false)
                         }
@@ -261,12 +261,12 @@ fun FamilyScreen(
                             }
                             context.startActivity(Intent.createChooser(send, "Invite to Family Hub"))
                         }) {
-                            Icon(Icons.Rounded.Share, contentDescription = null)
+                            Icon(Icons.Outlined.Share, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Share", maxLines = 1, softWrap = false)
                         }
                         TextButton(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { showQr = true }) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = null)
+                            Icon(Icons.Outlined.QrCode2, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("QR", maxLines = 1, softWrap = false)
                         }
@@ -348,14 +348,14 @@ fun FamilyScreen(
                             } catch (e: Exception) {
                                 Toast.makeText(context, "Could not open the phone app.", Toast.LENGTH_SHORT).show()
                             }
-                        }) { Icon(Icons.Rounded.Call, contentDescription = "Call ${m.name}") }
+                        }) { Icon(Icons.Outlined.Call, contentDescription = "Call ${m.name}") }
                     }
                     // A Family Admin may remove members, but not other admins.
                     val canRemove = isOwner || (isAdmin && !m.isAdmin)
                     if (m.uid != currentUid && !isSuper(m) && (isOwner || canRemove)) {
                         var menu by remember { mutableStateOf(false) }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options for ${m.name}") }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Options for ${m.name}") }
                             com.familyhub.app.core.theme.GlassDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (isOwner) DropdownMenuItem(
                                     text = { Text(if (m.isAdmin) "Remove as Family Admin" else "Make Family Admin") },
@@ -386,7 +386,7 @@ fun PendingApprovalScreen(familyName: String, status: String, onLeave: () -> Uni
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            Icons.Rounded.HourglassTop,
+            Icons.Outlined.HourglassTop,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(48.dp)
@@ -449,22 +449,22 @@ fun SettingsScreen(
                     com.familyhub.app.core.theme.GroupedRow(
                         title = user.name.ifBlank { "Signed in" },
                         note = user.email,
-                        icon = Icons.Rounded.AccountCircle,
+                        icon = Icons.Outlined.AccountCircle,
                         tile = 0,
                         divider = onOpen != null,
                         onClick = onOpen?.let { open -> { open("profile") } }
                     )
                     if (onOpen != null) {
-                        com.familyhub.app.core.theme.GroupedRow("My Families", note = "Switch, create or join a family", icon = Icons.Rounded.Diversity3, tile = 7, divider = false) { onOpen("families") }
+                        com.familyhub.app.core.theme.GroupedRow("My Families", note = "Switch, create or join a family", icon = Icons.Outlined.Diversity3, tile = 7, divider = false) { onOpen("families") }
                     }
                 }
             }
             if (onOpen != null) {
                 item {
                     com.familyhub.app.core.theme.GroupedSection(title = "Layout and data") {
-                        com.familyhub.app.core.theme.GroupedRow("Arrange Home", note = "Move Home categories up or down, or hide them", icon = Icons.Rounded.Dashboard, tile = 1) { onOpen("arrange_home") }
-                        com.familyhub.app.core.theme.GroupedRow("Arrange More", note = "Order and hide the More icons", icon = Icons.Rounded.Tune, tile = 2) { onOpen("arrange") }
-                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Rounded.Backup, tile = 6, divider = false) { onOpen("data_tools") }
+                        com.familyhub.app.core.theme.GroupedRow("Arrange Home", note = "Move Home categories up or down, or hide them", icon = Icons.Outlined.Dashboard, tile = 1) { onOpen("arrange_home") }
+                        com.familyhub.app.core.theme.GroupedRow("Arrange More", note = "Order and hide the More icons", icon = Icons.Outlined.Tune, tile = 2) { onOpen("arrange") }
+                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
                     }
                 }
             }
@@ -535,7 +535,7 @@ fun SettingsScreen(
                 ) {
                     com.familyhub.app.core.theme.GroupedRow(
                         "Sign out / switch Google account",
-                        icon = Icons.Rounded.Logout,
+                        icon = Icons.Outlined.Logout,
                         tile = 3,
                         divider = false,
                         onClick = { confirmSignOut = true }

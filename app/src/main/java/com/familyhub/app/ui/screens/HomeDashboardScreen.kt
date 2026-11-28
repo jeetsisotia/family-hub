@@ -7,7 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -106,10 +106,10 @@ fun HomeDashboardScreen(
                     }
                     com.familyhub.app.core.theme.GlassDropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
                         listOf(
-                            Triple("profile", "Manage my profile", Icons.Rounded.AccountCircle),
-                            Triple("families", "My families", Icons.Rounded.Diversity3),
-                            Triple("arrange_home", "Arrange Home", Icons.Rounded.Dashboard),
-                            Triple("settings", "Settings", Icons.Rounded.Settings)
+                            Triple("profile", "Manage my profile", Icons.Outlined.AccountCircle),
+                            Triple("families", "My families", Icons.Outlined.Diversity3),
+                            Triple("arrange_home", "Arrange Home", Icons.Outlined.Dashboard),
+                            Triple("settings", "Settings", Icons.Outlined.Settings)
                         ).forEach { (route, label, icon) ->
                             DropdownMenuItem(
                                 text = { Text(label) },
@@ -158,10 +158,10 @@ fun HomeDashboardScreen(
         // Everyday actions: a few round buttons, like a phone's control row.
         item {
             val actions: List<Triple<String, String, ImageVector>> = listOf(
-                Triple("transactions", "Spending", Icons.Rounded.ReceiptLong),
-                Triple("reminders", "Reminders", Icons.Rounded.Alarm),
-                Triple("calendar", "Calendar", Icons.Rounded.CalendarMonth),
-                Triple("assistant", "Ask AI", Icons.Rounded.AutoAwesome)
+                Triple("transactions", "Spending", Icons.Outlined.ReceiptLong),
+                Triple("reminders", "Reminders", Icons.Outlined.Alarm),
+                Triple("calendar", "Calendar", Icons.Outlined.CalendarMonth),
+                Triple("assistant", "Ask AI", Icons.Outlined.AutoAwesome)
             )
             Row(modifier = Modifier.fillMaxWidth().riseIn(2), horizontalArrangement = Arrangement.SpaceEvenly) {
                 actions.forEach { (route, label, icon) ->

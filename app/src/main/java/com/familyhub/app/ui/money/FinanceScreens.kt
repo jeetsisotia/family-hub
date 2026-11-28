@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -191,11 +191,11 @@ fun HomeGlance(env: AppEnv, familyView: Boolean) {
 }
 
 private fun dueIcon(kind: String) = when (kind) {
-    "card" -> Icons.Rounded.CreditCard
-    "emi" -> Icons.Rounded.RequestQuote
-    "subscription" -> Icons.Rounded.Subscriptions
-    "policy" -> Icons.Rounded.Shield
-    else -> Icons.Rounded.ReceiptLong
+    "card" -> Icons.Outlined.CreditCard
+    "emi" -> Icons.Outlined.RequestQuote
+    "subscription" -> Icons.Outlined.Subscriptions
+    "policy" -> Icons.Outlined.Shield
+    else -> Icons.Outlined.ReceiptLong
 }
 
 private fun statusColor(s: String) = when (s) { "PAID" -> Green; "OVERDUE" -> Red; else -> Amber }
@@ -291,12 +291,12 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                     }
                 } else Text("Add a bank account in Accounts to track which account paid.", style = MaterialTheme.typography.labelSmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { pick.launch("image/*") }) { Icon(Icons.Rounded.AttachFile, null); Text(if (proof == null) "Add payment proof" else "Proof added ✓") }
+                    TextButton(onClick = { pick.launch("image/*") }) { Icon(Icons.Outlined.AttachFile, null); Text(if (proof == null) "Add payment proof" else "Proof added ✓") }
                 }
                 Button(
                     onClick = { val a = amount.toDoubleOrNull() ?: d.amount; act { DueActions.markPaid(env, d, a, account, proof) } },
                     enabled = !busy && (amount.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()
-                ) { Icon(Icons.Rounded.TaskAlt, null); Spacer(Modifier.width(6.dp)); Text("Mark as paid") }
+                ) { Icon(Icons.Outlined.TaskAlt, null); Spacer(Modifier.width(6.dp)); Text("Mark as paid") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { act { DueActions.snooze(env, d, System.currentTimeMillis() + Ledger.DAY) } }, enabled = !busy) { Text("Snooze 1 day") }
                     OutlinedButton(onClick = { act { DueActions.snooze(env, d, System.currentTimeMillis() + 3 * Ledger.DAY) } }, enabled = !busy) { Text("3 days") }
@@ -307,7 +307,7 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                         val t = Calendar.getInstance().apply { clear(); set(y, m, day, 12, 0, 0) }.timeInMillis
                         act { DueActions.reschedule(env, d, t) }
                     }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.EditCalendar, null); Spacer(Modifier.width(6.dp)); Text("Reschedule") }
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.EditCalendar, null); Spacer(Modifier.width(6.dp)); Text("Reschedule") }
             } else {
                 Text("Paid ✓", color = Green, fontWeight = FontWeight.Bold)
                 if (d.paidTxnId != null) {
@@ -316,7 +316,7 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                     if (proofImg != null) androidx.compose.foundation.Image(proofImg, contentDescription = "Payment proof", modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)))
                     else if (com.familyhub.app.ui.common.LocalPhotos.isLocal(rec?.str("proofPhoto"))) Text(com.familyhub.app.ui.common.photoElsewhereText(), style = MaterialTheme.typography.bodySmall)
                     Text(listOfNotNull(rec?.str("account")?.takeIf { it.isNotBlank() }?.let { "From $it" }, rec?.let { formatDate((it["paidOnMillis"] as? Number)?.toLong()) }).joinToString(" • "))
-                    TextButton(onClick = { pick.launch("image/*") }) { Icon(Icons.Rounded.AttachFile, null); Text(if (proofImg == null) "Add payment proof" else "Replace proof") }
+                    TextButton(onClick = { pick.launch("image/*") }) { Icon(Icons.Outlined.AttachFile, null); Text(if (proofImg == null) "Add payment proof" else "Replace proof") }
                 }
                 TextButton(onClick = { onDismiss(); env.navigate("finance") }) { Text("View in Finance") }
             }
@@ -335,8 +335,8 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                             else -> "finance"
                         }
                     )
-                }) { Icon(Icons.Rounded.Edit, null); Text("Edit") }
-                TextButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, null, tint = Red); Text(if (d.sourceCollection == "expenses") "Delete" else "Skip this month", color = Red) }
+                }) { Icon(Icons.Outlined.Edit, null); Text("Edit") }
+                TextButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, null, tint = Red); Text(if (d.sourceCollection == "expenses") "Delete" else "Skip this month", color = Red) }
             }
         }
     }
@@ -363,9 +363,9 @@ fun DueCalendarScreen(env: AppEnv) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { offset--; selectedDay = null }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }
+                            IconButton(onClick = { offset--; selectedDay = null }) { Icon(Icons.Outlined.ChevronLeft, "Previous month") }
                             Text(SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(from)), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            IconButton(onClick = { offset++; selectedDay = null }) { Icon(Icons.Rounded.ChevronRight, "Next month") }
+                            IconButton(onClick = { offset++; selectedDay = null }) { Icon(Icons.Outlined.ChevronRight, "Next month") }
                         }
                         Row { listOf("M", "T", "W", "T", "F", "S", "S").forEach { Text(it, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
                         val cells = firstDow + daysIn
@@ -426,7 +426,7 @@ fun AccountsScreen(env: AppEnv) {
                         Text("Total in accounts", style = MaterialTheme.typography.labelMedium)
                         Text(inr(balances.sumOf { it.second.balance }), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            Button(onClick = { env.navigate("transfer") }) { Icon(Icons.Rounded.SwapHoriz, null); Spacer(Modifier.width(4.dp)); Text("Transfer") }
+                            Button(onClick = { env.navigate("transfer") }) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(4.dp)); Text("Transfer") }
                             OutlinedButton(onClick = { env.navigate("debit_cards") }) { Text("Debit cards") }
                         }
                     }
@@ -439,7 +439,7 @@ fun AccountsScreen(env: AppEnv) {
                 GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("acct:" + a.str("id")) }) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp).clip(CircleShape).background(if (b.kind == "Cash" || b.kind == "Wallet") Color(0xFFFF9F0A) else Color(0xFF34C759)), contentAlignment = Alignment.Center) {
-                            Icon(if (b.kind == "Cash" || b.kind == "Wallet") Icons.Rounded.Payments else Icons.Rounded.AccountBalance, null, tint = Color.White)
+                            Icon(if (b.kind == "Cash" || b.kind == "Wallet") Icons.Outlined.Payments else Icons.Outlined.AccountBalance, null, tint = Color.White)
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -739,8 +739,8 @@ fun TransferScreen(env: AppEnv) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { accounts.forEach { a -> GlassFilterChip(from == a, { from = a }, { Text(a) }) } }
             Text("To", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                accounts.filter { it != from }.forEach { a -> GlassFilterChip(to == a, { to = a }, { Text(a) }, leadingIcon = { Icon(Icons.Rounded.AccountBalance, null, Modifier.size(16.dp)) }) }
-                cards.forEach { c -> GlassFilterChip(to == "card:$c", { to = "card:$c" }, { Text(c) }, leadingIcon = { Icon(Icons.Rounded.CreditCard, null, Modifier.size(16.dp)) }) }
+                accounts.filter { it != from }.forEach { a -> GlassFilterChip(to == a, { to = a }, { Text(a) }, leadingIcon = { Icon(Icons.Outlined.AccountBalance, null, Modifier.size(16.dp)) }) }
+                cards.forEach { c -> GlassFilterChip(to == "card:$c", { to = "card:$c" }, { Text(c) }, leadingIcon = { Icon(Icons.Outlined.CreditCard, null, Modifier.size(16.dp)) }) }
             }
             GlassInputField(amount, { s -> amount = s.filter { it.isDigit() || it == '.' } }, label = { Text("Amount (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             GlassInputField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -111,10 +111,10 @@ fun ShoppingListsScreen(env: AppEnv) {
             ScreenTopBar(title = "Shopping lists", onBack = env.onBack)
             if (lists.size > 1) ChoiceChips(lists.map { it.name }, list, { list = it }, Modifier.padding(horizontal = 16.dp), scroll = true)
             GlassInputField(query, { query = it }, placeholder = { Text("Search items, lists or people") }, singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(14.dp),
+                leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
             if (all.isEmpty()) {
-                EmptyState(Icons.Rounded.ShoppingCart, "No shopping lists yet", "Add milk, groceries or anything the family needs. Make separate lists for groceries, the house or a party.",
+                EmptyState(Icons.Outlined.ShoppingCart, "No shopping lists yet", "Add milk, groceries or anything the family needs. Make separate lists for groceries, the house or a party.",
                     Modifier.padding(top = 24.dp), actionLabel = "Add an item", onAction = { adding = true })
                 return@Column
             }
@@ -138,7 +138,7 @@ fun ShoppingListsScreen(env: AppEnv) {
                 if (showBought) items(bought.take(60), key = { "b" + it.s("id") + it[PRIVATE_FLAG] }) { r -> ShopRow(r, list.isBlank(), { toggle(r, it) }, { editing = r }, null) }
             }
         }
-        GlassFloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) { Icon(Icons.Rounded.Add, "Add item") }
+        GlassFloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) { Icon(Icons.Outlined.Add, "Add item") }
     }
     if (adding || editing != null) ShopItemDialog(env, editing, list.ifBlank { lists.firstOrNull()?.name ?: ShoppingLists.DEFAULT_LIST }, lists.map { it.name }) { adding = false; editing = null }
 }
@@ -268,16 +268,16 @@ fun CalendarOverview(env: AppEnv) {
                 modifier = Modifier.fillMaxWidth()
             )
             if (view != "Agenda") Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { monthOffset--; picked = null }) { Icon(Icons.Rounded.ChevronLeft, "Previous") }
+                IconButton(onClick = { monthOffset--; picked = null }) { Icon(Icons.Outlined.ChevronLeft, "Previous") }
                 Text(if (view == "Month") SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(from)) else dayFmt.format(Date(from)) + " – " + dayFmt.format(Date(to)),
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { monthOffset++; picked = null }) { Icon(Icons.Rounded.ChevronRight, "Next") }
+                IconButton(onClick = { monthOffset++; picked = null }) { Icon(Icons.Outlined.ChevronRight, "Next") }
             }
             if (env.memberNames.size > 1) ChoiceChips(env.memberNames, who, { who = it }, scroll = true)
             if (cats.size > 1) ChoiceChips(cats, cat, { cat = it }, scroll = true)
             if (clashes.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x22FF3B30)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.WarningAmber, null, tint = Color(0xFFFF3B30), modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFFFF3B30), modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                     Text("${clashes.size} clash${if (clashes.size > 1) "es" else ""}: " + clashes.take(2).joinToString("; ") {
                         "${it.first.rec.s("title")} and ${it.second.rec.s("title")} (${dayFmt.format(Date(it.first.start))})" }, style = MaterialTheme.typography.labelMedium)
                 }

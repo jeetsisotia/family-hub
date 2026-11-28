@@ -12,8 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,7 +64,7 @@ fun ScreenTopBar(
             IconButton(
                 onClick = onBack,
                 modifier = Modifier.padding(start = 4.dp, end = 8.dp).glass(CircleShape, strong = true)
-            ) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back") }
+            ) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Back") }
         } else {
             Spacer(modifier = Modifier.width(12.dp))
         }
@@ -182,7 +182,7 @@ fun DatePickField(label: String, value: Long?, onChange: (Long?) -> Unit, modifi
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
-            trailingIcon = { Icon(Icons.Rounded.Event, contentDescription = null) },
+            trailingIcon = { Icon(Icons.Outlined.Event, contentDescription = null) },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )

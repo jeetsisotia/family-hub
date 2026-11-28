@@ -1,7 +1,7 @@
 package com.familyhub.app.ui.modules
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.familyhub.app.data.remote.Rec
 import java.util.Calendar
@@ -119,7 +119,7 @@ val financeCategories = listOf(
 )
 
 val CalendarModule = ModuleDef(
-    route = "calendar", title = "Calendar", icon = Icons.Rounded.CalendarMonth,
+    route = "calendar", title = "Calendar", icon = Icons.Outlined.CalendarMonth,
     collection = "events",
     titleKey = "title", subtitleKeys = listOf("timeText", "category", "notes"),
     fields = listOf(
@@ -153,7 +153,7 @@ private fun Map<String, Any?>.t(k: String) = (this[k] as? String).orEmpty()
 private val notMove: (Map<String, Any?>) -> Boolean = { m -> m.t("type") !in MONEY_MOVES }
 
 val FinanceModule = ModuleDef(
-    route = "finance", title = "Finance", icon = Icons.Rounded.AccountBalanceWallet,
+    route = "finance", title = "Finance", icon = Icons.Outlined.AccountBalanceWallet,
     collection = "expenses",
     titleKey = "title", subtitleKeys = listOf("type", "category", "memberName"),
     fields = listOf(
@@ -208,7 +208,7 @@ val FinanceModule = ModuleDef(
 )
 
 val HouseholdModule = ModuleDef(
-    route = "household", title = "Household", icon = Icons.Rounded.HomeWork,
+    route = "household", title = "Household", icon = Icons.Outlined.HomeWork,
     collection = "tasks", typeValue = "TASK", defaultType = true,
     titleKey = "title", subtitleKeys = listOf("subtitle", "assignedToName"),
     fields = listOf(
@@ -223,7 +223,7 @@ val HouseholdModule = ModuleDef(
 )
 
 val ShoppingModule = ModuleDef(
-    route = "shopping", title = "Shopping", icon = Icons.Rounded.ShoppingCart,
+    route = "shopping", title = "Shopping", icon = Icons.Outlined.ShoppingCart,
     collection = "tasks", typeValue = "SHOPPING",
     titleKey = "title", subtitleKeys = listOf("subtitle"),
     fields = listOf(
@@ -242,7 +242,7 @@ val ShoppingModule = ModuleDef(
 )
 
 val TravelModule = ModuleDef(
-    route = "travel", title = "Travel", icon = Icons.Rounded.FlightTakeoff,
+    route = "travel", title = "Travel", icon = Icons.Outlined.FlightTakeoff,
     collection = "trips",
     titleKey = "destination", subtitleKeys = listOf("travellers", "transportDetails", "hotelDetails"),
     fields = listOf(
@@ -264,7 +264,7 @@ val TravelModule = ModuleDef(
 )
 
 val VaultModule = ModuleDef(
-    route = "home_vault", title = "Home Vault", icon = Icons.Rounded.Inventory2,
+    route = "home_vault", title = "Home Vault", icon = Icons.Outlined.Inventory2,
     collection = "items", typeValue = "vault",
     subtitleKeys = listOf("category", "brand", "model"),
     fields = listOf(
@@ -288,7 +288,7 @@ val VaultModule = ModuleDef(
 )
 
 val DocumentsModule = ModuleDef(
-    route = "documents", title = "Documents", icon = Icons.Rounded.FolderShared,
+    route = "documents", title = "Documents", icon = Icons.Outlined.FolderShared,
     collection = "items", typeValue = "document",
     subtitleKeys = listOf("category", "holder", "number"),
     fields = listOf(
@@ -311,7 +311,7 @@ val DocumentsModule = ModuleDef(
 )
 
 val HealthModule = ModuleDef(
-    route = "health", title = "Health", icon = Icons.Rounded.MedicalServices,
+    route = "health", title = "Health", icon = Icons.Outlined.MedicalServices,
     collection = "items", typeValue = "health",
     subtitleKeys = listOf("memberName", "category", "notes"),
     fields = listOf(
@@ -327,7 +327,7 @@ val HealthModule = ModuleDef(
 )
 
 val VehiclesModule = ModuleDef(
-    route = "vehicles", title = "Vehicles", icon = Icons.Rounded.DirectionsCar,
+    route = "vehicles", title = "Vehicles", icon = Icons.Outlined.DirectionsCar,
     collection = "items", typeValue = "vehicle",
     subtitleKeys = listOf("category", "regNumber"),
     fields = listOf(
@@ -353,7 +353,7 @@ val VehiclesModule = ModuleDef(
 )
 
 val PropertyModule = ModuleDef(
-    route = "property", title = "Property", icon = Icons.Rounded.Apartment,
+    route = "property", title = "Property", icon = Icons.Outlined.Apartment,
     collection = "items", typeValue = "property",
     subtitleKeys = listOf("category", "location"),
     fields = listOf(
@@ -370,7 +370,7 @@ val PropertyModule = ModuleDef(
 )
 
 val SubscriptionsModule = ModuleDef(
-    route = "subscriptions", title = "Subscriptions", icon = Icons.Rounded.Subscriptions,
+    route = "subscriptions", title = "Subscriptions", icon = Icons.Outlined.Subscriptions,
     collection = "items", typeValue = "subscription",
     subtitleKeys = listOf("category", "cycle"),
     fields = listOf(
@@ -391,7 +391,7 @@ val SubscriptionsModule = ModuleDef(
 )
 
 val LoansModule = ModuleDef(
-    route = "loans", title = "Loans & EMIs", icon = Icons.Rounded.AccountBalance,
+    route = "loans", title = "Loans & EMIs", icon = Icons.Outlined.AccountBalance,
     collection = "items", typeValue = "loan",
     subtitleKeys = listOf("loanType", "lender"),
     fields = listOf(
@@ -424,7 +424,7 @@ val LoansModule = ModuleDef(
 )
 
 val StaffModule = ModuleDef(
-    route = "staff", title = "Staff", icon = Icons.Rounded.Badge,
+    route = "staff", title = "Staff", icon = Icons.Outlined.Badge,
     collection = "items", typeValue = "staff",
     subtitleKeys = listOf("category", "phone"),
     fields = listOf(
@@ -441,7 +441,7 @@ val StaffModule = ModuleDef(
 )
 
 val EmergencyModule = ModuleDef(
-    route = "emergency", title = "Emergency", icon = Icons.Rounded.LocalHospital,
+    route = "emergency", title = "Emergency", icon = Icons.Outlined.LocalHospital,
     collection = "items", typeValue = "emergency",
     subtitleKeys = listOf("category", "phone", "notes"),
     fields = listOf(
@@ -456,7 +456,7 @@ val EmergencyModule = ModuleDef(
 )
 
 val NoticesModule = ModuleDef(
-    route = "notices", title = "Notice Board", icon = Icons.Rounded.Campaign,
+    route = "notices", title = "Notice Board", icon = Icons.Outlined.Campaign,
     collection = "items", typeValue = "notice",
     subtitleKeys = listOf("notes", "createdByName"),
     fields = listOf(
@@ -468,7 +468,7 @@ val NoticesModule = ModuleDef(
 )
 
 val SettleModule = ModuleDef(
-    route = "settle", title = "Settle Up", icon = Icons.Rounded.SwapHoriz,
+    route = "settle", title = "Settle Up", icon = Icons.Outlined.SwapHoriz,
     collection = "items", typeValue = "settle",
     subtitleKeys = listOf("paidBy", "notes"),
     fields = listOf(
@@ -490,7 +490,7 @@ val SettleModule = ModuleDef(
 )
 
 val MemoriesModule = ModuleDef(
-    route = "memories", title = "Memories", icon = Icons.Rounded.PhotoLibrary,
+    route = "memories", title = "Memories", icon = Icons.Outlined.PhotoLibrary,
     collection = "items", typeValue = "memory",
     subtitleKeys = listOf("album", "category", "notes"),
     fields = listOf(
@@ -507,7 +507,7 @@ val MemoriesModule = ModuleDef(
 )
 
 val MaintenanceModule = ModuleDef(
-    route = "maintenance", title = "Maintenance", icon = Icons.Rounded.Build,
+    route = "maintenance", title = "Maintenance", icon = Icons.Outlined.Build,
     collection = "items", typeValue = "maintenance",
     subtitleKeys = listOf("category", "vendor"),
     fields = listOf(
@@ -531,7 +531,7 @@ val MaintenanceModule = ModuleDef(
 )
 
 val NotesModule = ModuleDef(
-    route = "notes", title = "Family Notes", icon = Icons.Rounded.StickyNote2,
+    route = "notes", title = "Family Notes", icon = Icons.Outlined.StickyNote2,
     collection = "items", typeValue = "note",
     subtitleKeys = listOf("notes"),
     fields = listOf(
@@ -544,7 +544,7 @@ val NotesModule = ModuleDef(
 )
 
 val MealsModule = ModuleDef(
-    route = "meals", title = "Meal Planner", icon = Icons.Rounded.Restaurant,
+    route = "meals", title = "Meal Planner", icon = Icons.Outlined.Restaurant,
     collection = "items", typeValue = "meal",
     subtitleKeys = listOf("category", "notes"),
     fields = listOf(
@@ -558,7 +558,7 @@ val MealsModule = ModuleDef(
 )
 
 val ChoresModule = ModuleDef(
-    route = "chores", title = "Chores", icon = Icons.Rounded.CleaningServices,
+    route = "chores", title = "Chores", icon = Icons.Outlined.CleaningServices,
     collection = "items", typeValue = "chore",
     subtitleKeys = listOf("assignedTo", "repeat"),
     fields = listOf(
@@ -575,7 +575,7 @@ val ChoresModule = ModuleDef(
 )
 
 val BirthdaysModule = ModuleDef(
-    route = "birthdays", title = "Birthdays", icon = Icons.Rounded.Cake,
+    route = "birthdays", title = "Birthdays", icon = Icons.Outlined.Cake,
     collection = "items", typeValue = "birthday",
     subtitleKeys = listOf("category", "notes"),
     fields = listOf(
@@ -591,7 +591,7 @@ val BirthdaysModule = ModuleDef(
 )
 
 val PetsModule = ModuleDef(
-    route = "pets", title = "Pets", icon = Icons.Rounded.Pets,
+    route = "pets", title = "Pets", icon = Icons.Outlined.Pets,
     collection = "items", typeValue = "pet",
     subtitleKeys = listOf("category", "vetName"),
     fields = listOf(
@@ -607,7 +607,7 @@ val PetsModule = ModuleDef(
 )
 
 val SchoolModule = ModuleDef(
-    route = "school", title = "School", icon = Icons.Rounded.School,
+    route = "school", title = "School", icon = Icons.Outlined.School,
     collection = "items", typeValue = "school",
     subtitleKeys = listOf("category", "childName"),
     fields = listOf(
@@ -624,7 +624,7 @@ val SchoolModule = ModuleDef(
 )
 
 val GoalsModule = ModuleDef(
-    route = "goals", title = "Savings Goals", icon = Icons.Rounded.Savings,
+    route = "goals", title = "Savings Goals", icon = Icons.Outlined.Savings,
     collection = "items", typeValue = "goal",
     subtitleKeys = listOf("savedInr", "notes"),
     fields = listOf(
@@ -642,7 +642,7 @@ val GoalsModule = ModuleDef(
 
 /** Savings challenges: 52-week, a fixed amount every day or week, or no-spend days (worked out from Finance). */
 val ChallengesModule = ModuleDef(
-    route = "challenges", title = "Savings Challenges", icon = Icons.Rounded.EmojiEvents,
+    route = "challenges", title = "Savings Challenges", icon = Icons.Outlined.EmojiEvents,
     collection = "items", typeValue = "challenge",
     subtitleKeys = listOf("kind", "savedInr"),
     fields = listOf(
@@ -663,7 +663,7 @@ val ChallengesModule = ModuleDef(
 // ---------- daily life: medicines, reminders, vitals, habits, cards ----------
 
 val MedicinesModule = ModuleDef(
-    route = "medicines", title = "Medicines", icon = Icons.Rounded.Medication,
+    route = "medicines", title = "Medicines", icon = Icons.Outlined.Medication,
     collection = "items", typeValue = "medicine",
     subtitleKeys = listOf("memberName", "dose", "times", "food"),
     fields = listOf(
@@ -683,7 +683,7 @@ val MedicinesModule = ModuleDef(
 )
 
 val RemindersModule = ModuleDef(
-    route = "reminders", title = "Reminders", icon = Icons.Rounded.Alarm,
+    route = "reminders", title = "Reminders", icon = Icons.Outlined.Alarm,
     collection = "items", typeValue = "reminder",
     subtitleKeys = listOf("timeText", "repeat", "memberName", "notes"),
     fields = listOf(
@@ -704,7 +704,7 @@ val RemindersModule = ModuleDef(
 )
 
 val FoodModule = ModuleDef(
-    route = "food", title = "Food diary", icon = Icons.Rounded.Restaurant,
+    route = "food", title = "Food diary", icon = Icons.Outlined.Restaurant,
     collection = "items", typeValue = "food",
     subtitleKeys = listOf("meal", "kcalText", "memberName"),
     fields = listOf(
@@ -730,7 +730,7 @@ val VITAL_KINDS = listOf(
 )
 
 val VitalsModule = ModuleDef(
-    route = "vitals", title = "Vitals", icon = Icons.Rounded.MonitorHeart,
+    route = "vitals", title = "Vitals", icon = Icons.Outlined.MonitorHeart,
     collection = "items", typeValue = "vital", titleKey = "kind",
     subtitleKeys = listOf("value", "memberName", "notes"),
     fields = listOf(
@@ -746,7 +746,7 @@ val VitalsModule = ModuleDef(
 )
 
 val HabitsModule = ModuleDef(
-    route = "habits", title = "Daily Habits", icon = Icons.Rounded.SelfImprovement,
+    route = "habits", title = "Daily Habits", icon = Icons.Outlined.SelfImprovement,
     collection = "items", typeValue = "habit",
     subtitleKeys = listOf("notes"),
     fields = listOf(
@@ -760,7 +760,7 @@ val HabitsModule = ModuleDef(
 val WORKOUT_KINDS = listOf("Walk", "Run", "Cycling", "Yoga", "Gym", "Swimming", "Sports", "Dance", "Other")
 
 val WorkoutsModule = ModuleDef(
-    route = "workouts", title = "Workouts", icon = Icons.Rounded.FitnessCenter,
+    route = "workouts", title = "Workouts", icon = Icons.Outlined.FitnessCenter,
     collection = "items", typeValue = "workout", titleKey = "activity",
     subtitleKeys = listOf("minutesText", "memberName", "notes"),
     fields = listOf(
@@ -781,7 +781,7 @@ val WorkoutsModule = ModuleDef(
 )
 
 val CardsModule = ModuleDef(
-    route = "card_list", title = "Credit Cards", icon = Icons.Rounded.CreditCard,
+    route = "card_list", title = "Credit Cards", icon = Icons.Outlined.CreditCard,
     collection = "items", typeValue = "card",
     subtitleKeys = listOf("bank", "last4"),
     fields = listOf(
@@ -804,7 +804,7 @@ val CardsModule = ModuleDef(
 )
 
 val PoliciesModule = ModuleDef(
-    route = "policies", title = "Insurance policies", icon = Icons.Rounded.Shield,
+    route = "policies", title = "Insurance policies", icon = Icons.Outlined.Shield,
     collection = "items", typeValue = "policy",
     subtitleKeys = listOf("category", "insurer"),
     fields = listOf(
@@ -824,7 +824,7 @@ val PoliciesModule = ModuleDef(
 )
 
 val AccountsModule = ModuleDef(
-    route = "accounts", title = "Bank accounts", icon = Icons.Rounded.AccountBalance,
+    route = "accounts", title = "Bank accounts", icon = Icons.Outlined.AccountBalance,
     collection = "items", typeValue = "account",
     subtitleKeys = listOf("bank", "last4"),
     fields = listOf(
@@ -844,7 +844,7 @@ val AccountsModule = ModuleDef(
 )
 
 val DebitCardsModule = ModuleDef(
-    route = "debit_cards", title = "Debit cards", icon = Icons.Rounded.CreditCard,
+    route = "debit_cards", title = "Debit cards", icon = Icons.Outlined.CreditCard,
     collection = "items", typeValue = "debit_card",
     subtitleKeys = listOf("account", "last4"),
     fields = listOf(
@@ -858,7 +858,7 @@ val DebitCardsModule = ModuleDef(
 )
 
 val CategoriesModule = ModuleDef(
-    route = "categories", title = "Money categories", icon = Icons.Rounded.Category,
+    route = "categories", title = "Money categories", icon = Icons.Outlined.Category,
     collection = "items", typeValue = "category",
     subtitleKeys = listOf("parent", "kind"),
     fields = listOf(
@@ -896,11 +896,11 @@ object FinanceShortcutRegistry {
     )
 
     fun icon(route: String): ImageVector = when (route) {
-        "insights" -> Icons.Rounded.PieChart
-        "due_calendar" -> Icons.Rounded.EventNote
-        "cards" -> Icons.Rounded.CreditCard
-        "import" -> Icons.Rounded.MarkEmailRead
-        else -> Icons.Rounded.ChevronRight
+        "insights" -> Icons.Outlined.PieChart
+        "due_calendar" -> Icons.Outlined.EventNote
+        "cards" -> Icons.Outlined.CreditCard
+        "import" -> Icons.Outlined.MarkEmailRead
+        else -> Icons.Outlined.ChevronRight
     }
 }
 

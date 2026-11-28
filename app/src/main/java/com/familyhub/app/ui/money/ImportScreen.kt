@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -378,7 +378,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             item {
                 Button(onClick = { scanEverything() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Scan Gmail and calendar")
                 }
@@ -415,7 +415,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             item {
                 OutlinedButton(onClick = { env.navigate("statement_import") }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Import a bank statement or Axio export (CSV / Excel)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

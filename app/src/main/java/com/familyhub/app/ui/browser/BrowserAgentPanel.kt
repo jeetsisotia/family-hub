@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -157,7 +157,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(8.dp)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.SmartToy, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.SmartToy, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Web agent", fontWeight = FontWeight.Bold)
@@ -165,7 +165,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                 }
                 if (running) TextButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
                 TextButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; log("Stopped by you.", "stop") }) { Text(if (running) "Stop" else "Close") }
-                if (!running) IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close agent") }
+                if (!running) IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close agent") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(askEach, { askEach = it }); Spacer(Modifier.width(6.dp))

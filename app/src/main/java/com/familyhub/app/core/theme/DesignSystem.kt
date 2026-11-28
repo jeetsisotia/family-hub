@@ -13,10 +13,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -292,7 +292,7 @@ fun GroupedRow(
                     trailing()
                 }
                 onClick != null -> Icon(
-                    Icons.Rounded.ChevronRight,
+                    Icons.Outlined.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
                 )
@@ -349,7 +349,7 @@ fun GlassSearchField(
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Box(modifier = Modifier.weight(1f)) {
             if (value.isEmpty()) {
@@ -366,7 +366,7 @@ fun GlassSearchField(
         }
         if (value.isNotEmpty()) {
             Icon(
-                Icons.Rounded.Close,
+                Icons.Outlined.Close,
                 contentDescription = "Clear search",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                 modifier = Modifier.size(20.dp).clip(CircleShape).clickable { onValueChange("") }
@@ -415,7 +415,7 @@ fun EmptyState(
 @Composable
 fun ErrorState(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     EmptyState(
-        icon = Icons.Rounded.CloudOff,
+        icon = Icons.Outlined.CloudOff,
         title = "Couldn't load this",
         message = message,
         modifier = modifier,

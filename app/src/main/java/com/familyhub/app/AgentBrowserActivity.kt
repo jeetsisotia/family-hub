@@ -17,9 +17,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,11 +71,11 @@ class AgentBrowserActivity : ComponentActivity() {
                 BackHandler(enabled = canBack) { web?.goBack() }
                 Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Rounded.Close, contentDescription = "Close") }
+                        IconButton(onClick = { finish() }) { Icon(Icons.Outlined.Close, contentDescription = "Close") }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(12.dp), tint = Color(0xFF34C759))
+                                Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(12.dp), tint = Color(0xFF34C759))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(host, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -87,7 +87,7 @@ class AgentBrowserActivity : ComponentActivity() {
                             } catch (e: Exception) {
                                 // No other app can open it; stay here.
                             }
-                        }) { Icon(Icons.Rounded.OpenInNew, contentDescription = "Open in the app or browser") }
+                        }) { Icon(Icons.Outlined.OpenInNew, contentDescription = "Open in the app or browser") }
                     }
                     if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                     Text(

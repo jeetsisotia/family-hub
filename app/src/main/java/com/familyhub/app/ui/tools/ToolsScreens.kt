@@ -41,7 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -72,23 +72,23 @@ import java.util.TimeZone
 data class ToolDef(val id: String, val title: String, val icon: ImageVector, val about: String)
 
 val TOOLS: List<ToolDef> = listOf(
-    ToolDef("calculator", "Calculator", Icons.Rounded.Calculate, "Basic and scientific"),
-    ToolDef("converter", "Converter", Icons.Rounded.SwapHoriz, "Units and currency"),
-    ToolDef("stopwatch", "Stopwatch", Icons.Rounded.Timer, "With laps"),
-    ToolDef("timer", "Timer", Icons.Rounded.HourglassBottom, "Countdown"),
-    ToolDef("alarm", "Alarm", Icons.Rounded.Alarm, "Set in your clock app"),
-    ToolDef("world_clock", "World clock", Icons.Rounded.Public, "Times around the world"),
-    ToolDef("compass", "Compass", Icons.Rounded.Explore, "Needs a compass sensor"),
-    ToolDef("torch", "Torch", Icons.Rounded.FlashlightOn, "Camera flash"),
-    ToolDef("qr", "QR codes", Icons.Rounded.QrCodeScanner, "Scan or make one"),
-    ToolDef("scanner", "Document scanner", Icons.Rounded.DocumentScanner, "Photos to PDF"),
-    ToolDef("recorder", "Voice notes", Icons.Rounded.Mic, "Record and play back"),
-    ToolDef("translate", "Translator", Icons.Rounded.Translate, "Google Translate"),
-    ToolDef("weather", "Weather", Icons.Rounded.WbSunny, "Forecast on the web"),
-    ToolDef("device", "Device info", Icons.Rounded.PhoneAndroid, "Battery, storage, hardware"),
-    ToolDef("network", "Network info", Icons.Rounded.Wifi, "Connection details"),
-    ToolDef("files", "Family Hub files", Icons.Rounded.Folder, "Recordings, scans, downloads"),
-    ToolDef("smart_home", "Smart home & remote", Icons.Rounded.Home, "What this phone supports")
+    ToolDef("calculator", "Calculator", Icons.Outlined.Calculate, "Basic and scientific"),
+    ToolDef("converter", "Converter", Icons.Outlined.SwapHoriz, "Units and currency"),
+    ToolDef("stopwatch", "Stopwatch", Icons.Outlined.Timer, "With laps"),
+    ToolDef("timer", "Timer", Icons.Outlined.HourglassBottom, "Countdown"),
+    ToolDef("alarm", "Alarm", Icons.Outlined.Alarm, "Set in your clock app"),
+    ToolDef("world_clock", "World clock", Icons.Outlined.Public, "Times around the world"),
+    ToolDef("compass", "Compass", Icons.Outlined.Explore, "Needs a compass sensor"),
+    ToolDef("torch", "Torch", Icons.Outlined.FlashlightOn, "Camera flash"),
+    ToolDef("qr", "QR codes", Icons.Outlined.QrCodeScanner, "Scan or make one"),
+    ToolDef("scanner", "Document scanner", Icons.Outlined.DocumentScanner, "Photos to PDF"),
+    ToolDef("recorder", "Voice notes", Icons.Outlined.Mic, "Record and play back"),
+    ToolDef("translate", "Translator", Icons.Outlined.Translate, "Google Translate"),
+    ToolDef("weather", "Weather", Icons.Outlined.WbSunny, "Forecast on the web"),
+    ToolDef("device", "Device info", Icons.Outlined.PhoneAndroid, "Battery, storage, hardware"),
+    ToolDef("network", "Network info", Icons.Outlined.Wifi, "Connection details"),
+    ToolDef("files", "Family Hub files", Icons.Outlined.Folder, "Recordings, scans, downloads"),
+    ToolDef("smart_home", "Smart home & remote", Icons.Outlined.Home, "What this phone supports")
 )
 
 @Composable
@@ -232,7 +232,7 @@ private fun Converter() {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         pick("From", from) { from = it }
-        IconButton(onClick = { val f = from; from = to; to = f }) { Icon(Icons.Rounded.SwapHoriz, "Swap") }
+        IconButton(onClick = { val f = from; from = to; to = f }) { Icon(Icons.Outlined.SwapHoriz, "Swap") }
         pick("To", to) { to = it }
     }
     val v = value.toDoubleOrNull()
@@ -338,7 +338,7 @@ private fun Compass() {
     }
     val dirs = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
     Text("${azimuth.toInt()}° " + dirs[((azimuth + 22.5f) / 45f).toInt() % 8], Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 44.sp, fontWeight = FontWeight.Bold)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Navigation, "Points north", Modifier.size(200.dp).rotate(-azimuth)) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Navigation, "Points north", Modifier.size(200.dp).rotate(-azimuth)) }
     Text("Hold the phone flat, away from metal and magnets. Move it in a figure 8 if it seems wrong.", style = MaterialTheme.typography.bodySmall)
 }
 
@@ -352,7 +352,7 @@ private fun Torch() {
     if (id == null) { Text("This phone has no camera flash, so the torch can't work here."); return }
     Button(onClick = {
         runCatching { cm.setTorchMode(id, !on); on = !on }.onFailure { Toast.makeText(ctx, "The camera is busy in another app", Toast.LENGTH_SHORT).show() }
-    }, Modifier.fillMaxWidth().height(120.dp)) { Icon(if (on) Icons.Rounded.FlashlightOff else Icons.Rounded.FlashlightOn, null); Spacer(Modifier.width(8.dp)); Text(if (on) "Turn off" else "Turn on", fontSize = 22.sp) }
+    }, Modifier.fillMaxWidth().height(120.dp)) { Icon(if (on) Icons.Outlined.FlashlightOff else Icons.Outlined.FlashlightOn, null); Spacer(Modifier.width(8.dp)); Text(if (on) "Turn off" else "Turn on", fontSize = 22.sp) }
     Text("The torch turns off when you leave this screen.", style = MaterialTheme.typography.bodySmall)
 }
 
@@ -424,7 +424,7 @@ private fun DocScanner() {
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) shoot() else Toast.makeText(ctx, "Camera permission is needed", Toast.LENGTH_SHORT).show() }
     Text("Photograph each page on a flat, well-lit surface. The pages become one PDF.")
     Button(onClick = { if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) shoot() else perm.launch(Manifest.permission.CAMERA) },
-        Modifier.fillMaxWidth()) { Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp)); Text(if (pages.isEmpty()) "Photograph first page" else "Add page ${pages.size + 1}") }
+        Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PhotoCamera, null); Spacer(Modifier.width(6.dp)); Text(if (pages.isEmpty()) "Photograph first page" else "Add page ${pages.size + 1}") }
     pages.forEachIndexed { i, f -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Page ${i + 1}", Modifier.weight(1f)); TextButton(onClick = { pages.remove(f); f.delete() }) { Text("Remove") } } }
     if (pages.isNotEmpty()) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("File name") }, singleLine = true)
@@ -477,12 +477,12 @@ private fun Recorder() {
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) start() else Toast.makeText(ctx, "Microphone permission is needed", Toast.LENGTH_SHORT).show() }
     if (recorder == null) Button(onClick = {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start() else perm.launch(Manifest.permission.RECORD_AUDIO)
-    }, Modifier.fillMaxWidth().height(64.dp)) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(6.dp)); Text("Record") }
+    }, Modifier.fillMaxWidth().height(64.dp)) { Icon(Icons.Outlined.Mic, null); Spacer(Modifier.width(6.dp)); Text("Record") }
     else Button(onClick = {
         runCatching { recorder?.stop() }; recorder?.release(); recorder = null
         files = toolDir(ctx, "voice").listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
     }, Modifier.fillMaxWidth().height(64.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-        Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop  " + ToolMath.clock(now - started))
+        Icon(Icons.Outlined.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop  " + ToolMath.clock(now - started))
     }
     Text("Recordings stay on this phone. Share one to keep it elsewhere.", style = MaterialTheme.typography.bodySmall)
     files.forEach { f ->
@@ -493,9 +493,9 @@ private fun Recorder() {
                     if (playing == f.path) { playing = null } else {
                         player = MediaPlayer().apply { setDataSource(f.path); prepare(); start(); setOnCompletionListener { playing = null } }; playing = f.path
                     }
-                }) { Icon(if (playing == f.path) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, "Play") }
-                IconButton(onClick = { share(ctx, f, "audio/mp4") }) { Icon(Icons.Rounded.Share, "Share") }
-                IconButton(onClick = { f.delete(); files = files - f }) { Icon(Icons.Rounded.Delete, "Delete") }
+                }) { Icon(if (playing == f.path) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, "Play") }
+                IconButton(onClick = { share(ctx, f, "audio/mp4") }) { Icon(Icons.Outlined.Share, "Share") }
+                IconButton(onClick = { f.delete(); files = files - f }) { Icon(Icons.Outlined.Delete, "Delete") }
             } })
     }
 }
@@ -597,8 +597,8 @@ private fun FilesTool() {
         ListItem(headlineContent = { Text(f.name) }, supportingContent = { Text("${f.length() / 1024} KB · " + SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(f.lastModified()))) },
             modifier = Modifier.clickable { openFile(ctx, f, mime) },
             trailingContent = { Row {
-                IconButton(onClick = { share(ctx, f, mime) }) { Icon(Icons.Rounded.Share, "Share") }
-                IconButton(onClick = { f.delete(); files = all() }) { Icon(Icons.Rounded.Delete, "Delete") }
+                IconButton(onClick = { share(ctx, f, mime) }) { Icon(Icons.Outlined.Share, "Share") }
+                IconButton(onClick = { f.delete(); files = all() }) { Icon(Icons.Outlined.Delete, "Delete") }
             } })
     }
 }

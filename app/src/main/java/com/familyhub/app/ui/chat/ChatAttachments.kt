@@ -25,12 +25,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -239,14 +239,14 @@ fun PhotoViewer(familyId: String, chatId: String, a: Attachment, onClose: () -> 
                     .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
             ) else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
                 file?.getOrNull()?.let { f ->
                     IconButton(onClick = {
                         val send = Intent(Intent.ACTION_SEND).setType(a.mime.ifBlank { "image/jpeg" })
                             .putExtra(Intent.EXTRA_STREAM, ChatFileCache.uri(ctx, f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         runCatching { ctx.startActivity(Intent.createChooser(send, "Share photo")) }
-                    }) { Icon(Icons.Rounded.Share, "Share", tint = Color.White) }
+                    }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
                 }
             }
         }
@@ -288,7 +288,7 @@ private fun VoicePlayer(familyId: String, chatId: String, a: Attachment, fg: Col
             modifier = Modifier.size(40.dp).clip(CircleShape).background(fg.copy(alpha = 0.15f))
         ) {
             if (file == null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = fg)
-            else Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play voice message", tint = fg)
+            else Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play voice message", tint = fg)
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
@@ -337,7 +337,7 @@ private fun FileCard(familyId: String, chatId: String, a: Attachment, fg: Color)
             .clickable { if (file?.isSuccess == true) open(ctx, file!!.getOrThrow(), a) else { opening = true; asked = true } }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(if (a.mime == "application/pdf") Icons.Rounded.PictureAsPdf else Icons.Rounded.Description, null, tint = fg, modifier = Modifier.size(30.dp))
+        Icon(if (a.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = fg, modifier = Modifier.size(30.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(a.name.ifBlank { "File" }, color = fg, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)

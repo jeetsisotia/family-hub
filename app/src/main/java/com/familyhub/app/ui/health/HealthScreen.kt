@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -222,7 +222,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.clip(CircleShape).clickable { editSteps = true }.padding(8.dp)
                                 ) {
-                                    Icon(Icons.Rounded.DirectionsWalk, contentDescription = null, tint = Color(0xFF34C759))
+                                    Icon(Icons.Outlined.DirectionsWalk, contentDescription = null, tint = Color(0xFF34C759))
                                     Text(fmt.format(steps), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                     Text("of ${fmt.format(goal)} ✎", style = MaterialTheme.typography.labelSmall)
                                 }
@@ -250,7 +250,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, tint = Color(0xFF34C759))
+                        Icon(Icons.Outlined.Sync, contentDescription = null, tint = Color(0xFF34C759))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Google Fit and watches", fontWeight = FontWeight.SemiBold)
@@ -371,7 +371,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("workouts") }) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = Color(0xFFFF9500))
+                        Icon(Icons.Outlined.FitnessCenter, contentDescription = null, tint = Color(0xFFFF9500))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("$activeMinutes active minutes • " + com.familyhub.app.ui.common.plural(workouts.size, "workout"), fontWeight = FontWeight.SemiBold)
@@ -395,7 +395,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.WaterDrop, contentDescription = null, tint = Color(0xFF0A84FF))
+                        Icon(Icons.Outlined.WaterDrop, contentDescription = null, tint = Color(0xFF0A84FF))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -412,13 +412,13 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             water = StepTracker.addWater(context, -1); saveWater(env, water)
                             com.familyhub.app.health.HealthNotification.refresh(context)
                         }) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "One glass less")
+                            Icon(Icons.Outlined.Remove, contentDescription = "One glass less")
                         }
                         FilledIconButton(onClick = {
                             water = StepTracker.addWater(context, 1); saveWater(env, water)
                             com.familyhub.app.health.HealthNotification.refresh(context)
                         }) {
-                            Icon(Icons.Rounded.Add, contentDescription = "One more glass")
+                            Icon(Icons.Outlined.Add, contentDescription = "One more glass")
                         }
                     }
                 }
@@ -495,7 +495,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             Box(
                                 modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFFF2D55).copy(alpha = 0.15f)),
                                 contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Rounded.WaterDrop, contentDescription = null, tint = Color(0xFFFF2D55)) }
+                            ) { Icon(Icons.Outlined.WaterDrop, contentDescription = null, tint = Color(0xFFFF2D55)) }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Period tracker", fontWeight = FontWeight.SemiBold)
@@ -513,7 +513,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null)
                         }
                     }
                 }
@@ -663,14 +663,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val links: List<Triple<String, String, ImageVector>> = listOf(
-                        Triple("medicines", "Medicines", Icons.Rounded.Medication),
-                        Triple("reminders", "Reminders", Icons.Rounded.Alarm),
-                        Triple("vitals", "Vitals", Icons.Rounded.MonitorHeart),
-                        Triple("workouts", "Workouts", Icons.Rounded.FitnessCenter),
-                        Triple("habits", "Habits", Icons.Rounded.SelfImprovement),
-                        Triple("periods", "Periods", Icons.Rounded.WaterDrop),
-                        Triple("health", "Records", Icons.Rounded.MedicalServices),
-                        Triple("emergency", "Emergency", Icons.Rounded.LocalHospital)
+                        Triple("medicines", "Medicines", Icons.Outlined.Medication),
+                        Triple("reminders", "Reminders", Icons.Outlined.Alarm),
+                        Triple("vitals", "Vitals", Icons.Outlined.MonitorHeart),
+                        Triple("workouts", "Workouts", Icons.Outlined.FitnessCenter),
+                        Triple("habits", "Habits", Icons.Outlined.SelfImprovement),
+                        Triple("periods", "Periods", Icons.Outlined.WaterDrop),
+                        Triple("health", "Records", Icons.Outlined.MedicalServices),
+                        Triple("emergency", "Emergency", Icons.Outlined.LocalHospital)
                     )
                     items(links) { (route, label, icon) ->
                         val i = links.indexOfFirst { it.first == route }

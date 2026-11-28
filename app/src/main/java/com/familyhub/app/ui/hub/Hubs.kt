@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,118 +51,118 @@ data class Hub(val route: String, val title: String, val subtitle: String, val i
 
 object Hubs {
     val health = Hub(
-        "health_hub", "Health & Fitness", "Steps, periods, medicines and more", Icons.Rounded.FavoriteBorder,
+        "health_hub", "Health & Fitness", "Steps, periods, medicines and more", Icons.Outlined.FavoriteBorder,
         listOf(
-            HubItem("periods", "Periods", Icons.Rounded.WaterDrop),
-            HubItem("medicines", "Medicines", Icons.Rounded.Medication),
-            HubItem("food", "Food diary", Icons.Rounded.Restaurant),
-            HubItem("vitals", "Vitals", Icons.Rounded.MonitorHeart),
-            HubItem("gym", "Gym & workout plans", Icons.Rounded.FitnessCenter),
-            HubItem("workouts", "Workouts", Icons.Rounded.DirectionsRun),
-            HubItem("habits", "Habits", Icons.Rounded.SelfImprovement),
-            HubItem("health", "Doctors & records", Icons.Rounded.MedicalServices),
-            HubItem("emergency", "Emergency info", Icons.Rounded.LocalHospital)
+            HubItem("periods", "Periods", Icons.Outlined.WaterDrop),
+            HubItem("medicines", "Medicines", Icons.Outlined.Medication),
+            HubItem("food", "Food diary", Icons.Outlined.Restaurant),
+            HubItem("vitals", "Vitals", Icons.Outlined.MonitorHeart),
+            HubItem("gym", "Gym & workout plans", Icons.Outlined.FitnessCenter),
+            HubItem("workouts", "Workouts", Icons.Outlined.DirectionsRun),
+            HubItem("habits", "Habits", Icons.Outlined.SelfImprovement),
+            HubItem("health", "Doctors & records", Icons.Outlined.MedicalServices),
+            HubItem("emergency", "Emergency info", Icons.Outlined.LocalHospital)
         )
     )
 
     /** Shown at the top of the Finance tab. */
     val money = Hub(
-        "finance", "Money", "Spending, cards, bills and savings", Icons.Rounded.AccountBalanceWallet,
+        "finance", "Money", "Spending, cards, bills and savings", Icons.Outlined.AccountBalanceWallet,
         listOf(
-            HubItem("accounts_home", "Accounts", Icons.Rounded.AccountBalance),
-            HubItem("cards", "Credit cards", Icons.Rounded.CreditCard),
-            HubItem("loans_home", "Loans & EMIs", Icons.Rounded.RequestQuote),
-            HubItem("due_calendar", "Due calendar", Icons.Rounded.EventNote),
-            HubItem("transfer", "Transfer", Icons.Rounded.SwapHoriz),
-            HubItem("import", "Import bank alerts", Icons.Rounded.MarkEmailRead),
-            HubItem("insights", "Insights", Icons.Rounded.PieChart),
-            HubItem("budget_planner", "Budget planner", Icons.Rounded.AccountBalanceWallet),
-            HubItem("money_intel", "Money insights", Icons.Rounded.Lightbulb),
-            HubItem("reports", "Reports (PDF, CSV)", Icons.Rounded.Description),
-            HubItem("subscriptions", "Subscriptions", Icons.Rounded.Subscriptions),
-            HubItem("recurring", "Recurring payments", Icons.Rounded.EventRepeat),
-            HubItem("categories", "Categories", Icons.Rounded.Category),
-            HubItem("duplicates", "Duplicates", Icons.Rounded.ContentCopy),
-            HubItem("goals", "Savings goals", Icons.Rounded.Savings),
-            HubItem("challenges", "Savings challenges", Icons.Rounded.EmojiEvents),
-            HubItem("settle", "Settle up", Icons.Rounded.Groups),
-            HubItem("policies", "Insurance", Icons.Rounded.Shield)
+            HubItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
+            HubItem("cards", "Credit cards", Icons.Outlined.CreditCard),
+            HubItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
+            HubItem("due_calendar", "Due calendar", Icons.Outlined.EventNote),
+            HubItem("transfer", "Transfer", Icons.Outlined.SwapHoriz),
+            HubItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
+            HubItem("insights", "Insights", Icons.Outlined.PieChart),
+            HubItem("budget_planner", "Budget planner", Icons.Outlined.AccountBalanceWallet),
+            HubItem("money_intel", "Money insights", Icons.Outlined.Lightbulb),
+            HubItem("reports", "Reports (PDF, CSV)", Icons.Outlined.Description),
+            HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
+            HubItem("recurring", "Recurring payments", Icons.Outlined.EventRepeat),
+            HubItem("categories", "Categories", Icons.Outlined.Category),
+            HubItem("duplicates", "Duplicates", Icons.Outlined.ContentCopy),
+            HubItem("goals", "Savings goals", Icons.Outlined.Savings),
+            HubItem("challenges", "Savings challenges", Icons.Outlined.EmojiEvents),
+            HubItem("settle", "Settle up", Icons.Outlined.Groups),
+            HubItem("policies", "Insurance", Icons.Outlined.Shield)
         )
     )
 
     val home = Hub(
-        "home_hub", "Home & Living", "Household, shopping, meals and upkeep", Icons.Rounded.HomeWork,
+        "home_hub", "Home & Living", "Household, shopping, meals and upkeep", Icons.Outlined.HomeWork,
         listOf(
-            HubItem("shopping", "Shopping", Icons.Rounded.ShoppingCart),
-            HubItem("household", "Household", Icons.Rounded.HomeWork),
-            HubItem("meals", "Meal planner", Icons.Rounded.Restaurant),
-            HubItem("chores", "Chores", Icons.Rounded.CleaningServices),
-            HubItem("maintenance", "Maintenance", Icons.Rounded.Build),
-            HubItem("staff", "Staff", Icons.Rounded.Badge),
-            HubItem("home_vault", "Home vault", Icons.Rounded.Inventory2),
-            HubItem("vehicles", "Vehicles", Icons.Rounded.DirectionsCar),
-            HubItem("property", "Property", Icons.Rounded.Apartment),
-            HubItem("pets", "Pets", Icons.Rounded.Pets)
+            HubItem("shopping", "Shopping", Icons.Outlined.ShoppingCart),
+            HubItem("household", "Household", Icons.Outlined.HomeWork),
+            HubItem("meals", "Meal planner", Icons.Outlined.Restaurant),
+            HubItem("chores", "Chores", Icons.Outlined.CleaningServices),
+            HubItem("maintenance", "Maintenance", Icons.Outlined.Build),
+            HubItem("staff", "Staff", Icons.Outlined.Badge),
+            HubItem("home_vault", "Home vault", Icons.Outlined.Inventory2),
+            HubItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar),
+            HubItem("property", "Property", Icons.Outlined.Apartment),
+            HubItem("pets", "Pets", Icons.Outlined.Pets)
         )
     )
 
     val life = Hub(
-        "life_hub", "Family Life", "Birthdays, school, trips and memories", Icons.Rounded.FamilyRestroom,
+        "life_hub", "Family Life", "Birthdays, school, trips and memories", Icons.Outlined.FamilyRestroom,
         listOf(
-            HubItem("birthdays", "Birthdays", Icons.Rounded.Cake),
-            HubItem("school", "School", Icons.Rounded.School),
-            HubItem("travel", "Travel", Icons.Rounded.FlightTakeoff),
-            HubItem("memories", "Memories", Icons.Rounded.PhotoLibrary),
-            HubItem("notices", "Notice board", Icons.Rounded.Campaign),
-            HubItem("notes", "Family notes", Icons.Rounded.StickyNote2),
-            HubItem("command_centre", "Command centre", Icons.Rounded.SpaceDashboard),
-            HubItem("family_inbox", "Family inbox", Icons.Rounded.Inbox),
-            HubItem("decisions", "Decision board", Icons.Rounded.HowToVote)
+            HubItem("birthdays", "Birthdays", Icons.Outlined.Cake),
+            HubItem("school", "School", Icons.Outlined.School),
+            HubItem("travel", "Travel", Icons.Outlined.FlightTakeoff),
+            HubItem("memories", "Memories", Icons.Outlined.PhotoLibrary),
+            HubItem("notices", "Notice board", Icons.Outlined.Campaign),
+            HubItem("notes", "Family notes", Icons.Outlined.StickyNote2),
+            HubItem("command_centre", "Command centre", Icons.Outlined.SpaceDashboard),
+            HubItem("family_inbox", "Family inbox", Icons.Outlined.Inbox),
+            HubItem("decisions", "Decision board", Icons.Outlined.HowToVote)
         )
     )
 
     /** The super-app side: browser, services, AI tasks, tools, planner and shopping. */
     val apps = Hub(
-        "apps_hub", "App Hub", "Connected apps, browser, services, AI tasks, gym, planner, utilities", Icons.Rounded.Apps,
+        "apps_hub", "App Hub", "Connected apps, browser, services, AI tasks, gym, planner, utilities", Icons.Outlined.Apps,
         listOf(
-            HubItem("connectors", "Connected apps", Icons.Rounded.Link),
-            HubItem("browser", "Browser", Icons.Rounded.Language),
-            HubItem("services", "Services", Icons.Rounded.GridView),
-            HubItem("agent", "AI tasks", Icons.Rounded.AutoAwesome),
-            HubItem("agent_cab", "Book a cab", Icons.Rounded.LocalTaxi),
-            HubItem("agent_jobs", "Job applications", Icons.Rounded.Work),
-            HubItem("planner", "Daily planner", Icons.Rounded.Today),
-            HubItem("meeting_notes", "Meeting notes", Icons.Rounded.Groups),
-            HubItem("tools", "Utilities", Icons.Rounded.Handyman),
-            HubItem("places", "Saved places", Icons.Rounded.Place),
-            HubItem("wishlist", "Saved products", Icons.Rounded.FavoriteBorder),
-            HubItem("orders", "Orders & returns", Icons.Rounded.LocalShipping),
-            HubItem("agent_trip", "Plan a trip", Icons.Rounded.FlightTakeoff),
-            HubItem("projects", "Projects", Icons.Rounded.AccountTree),
-            HubItem("knowledge", "Knowledge vault", Icons.Rounded.AutoStories),
-            HubItem("research", "Research studio", Icons.Rounded.TravelExplore),
-            HubItem("flashcards", "Flashcards", Icons.Rounded.Style),
-            HubItem("study", "Learning", Icons.Rounded.School),
-            HubItem("capture_inbox", "Captured", Icons.Rounded.Inbox),
-            HubItem("model_lab", "Model lab", Icons.Rounded.Science),
-            HubItem("plugins", "Plugins", Icons.Rounded.Extension)
+            HubItem("connectors", "Connected apps", Icons.Outlined.Link),
+            HubItem("browser", "Browser", Icons.Outlined.Language),
+            HubItem("services", "Services", Icons.Outlined.GridView),
+            HubItem("agent", "AI tasks", Icons.Outlined.AutoAwesome),
+            HubItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi),
+            HubItem("agent_jobs", "Job applications", Icons.Outlined.Work),
+            HubItem("planner", "Daily planner", Icons.Outlined.Today),
+            HubItem("meeting_notes", "Meeting notes", Icons.Outlined.Groups),
+            HubItem("tools", "Utilities", Icons.Outlined.Handyman),
+            HubItem("places", "Saved places", Icons.Outlined.Place),
+            HubItem("wishlist", "Saved products", Icons.Outlined.FavoriteBorder),
+            HubItem("orders", "Orders & returns", Icons.Outlined.LocalShipping),
+            HubItem("agent_trip", "Plan a trip", Icons.Outlined.FlightTakeoff),
+            HubItem("projects", "Projects", Icons.Outlined.AccountTree),
+            HubItem("knowledge", "Knowledge vault", Icons.Outlined.AutoStories),
+            HubItem("research", "Research studio", Icons.Outlined.TravelExplore),
+            HubItem("flashcards", "Flashcards", Icons.Outlined.Style),
+            HubItem("study", "Learning", Icons.Outlined.School),
+            HubItem("capture_inbox", "Captured", Icons.Outlined.Inbox),
+            HubItem("model_lab", "Model lab", Icons.Outlined.Science),
+            HubItem("plugins", "Plugins", Icons.Outlined.Extension)
         )
     )
 
     /** Everything with a date to remember: bills, renewals, services, documents and birthdays. */
     val reminders = Hub(
-        "reminders_hub", "Reminders", "Renewals, services, bills and dates", Icons.Rounded.Alarm,
+        "reminders_hub", "Reminders", "Renewals, services, bills and dates", Icons.Outlined.Alarm,
         listOf(
-            HubItem("import", "Find in SMS & Gmail", Icons.Rounded.MarkEmailRead),
-            HubItem("reminders", "My reminders", Icons.Rounded.Alarm),
-            HubItem("alerts", "Due soon", Icons.Rounded.NotificationsActive),
-            HubItem("vehicles", "Vehicle service", Icons.Rounded.DirectionsCar),
-            HubItem("maintenance", "Home service", Icons.Rounded.Build),
-            HubItem("documents", "Document renewals", Icons.Rounded.FolderShared),
-            HubItem("policies", "Insurance policies", Icons.Rounded.Shield),
-            HubItem("subscriptions", "Subscriptions", Icons.Rounded.Subscriptions),
-            HubItem("cards", "Card bills", Icons.Rounded.CreditCard),
-            HubItem("birthdays", "Birthdays", Icons.Rounded.Cake)
+            HubItem("import", "Find in SMS & Gmail", Icons.Outlined.MarkEmailRead),
+            HubItem("reminders", "My reminders", Icons.Outlined.Alarm),
+            HubItem("alerts", "Due soon", Icons.Outlined.NotificationsActive),
+            HubItem("vehicles", "Vehicle service", Icons.Outlined.DirectionsCar),
+            HubItem("maintenance", "Home service", Icons.Outlined.Build),
+            HubItem("documents", "Document renewals", Icons.Outlined.FolderShared),
+            HubItem("policies", "Insurance policies", Icons.Outlined.Shield),
+            HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
+            HubItem("cards", "Card bills", Icons.Outlined.CreditCard),
+            HubItem("birthdays", "Birthdays", Icons.Outlined.Cake)
         )
     )
 
@@ -215,31 +215,31 @@ private fun monthStart(): Long = java.util.Calendar.getInstance().apply {
 }.timeInMillis
 
 val HomeCategories: List<HomeCategory> = listOf(
-    HomeCategory("finance", "Finance", Icons.Rounded.AccountBalanceWallet, "this month") { d, f ->
+    HomeCategory("finance", "Finance", Icons.Outlined.AccountBalanceWallet, "this month") { d, f ->
         val m = monthStart()
         d["expenses"].orEmpty().count { f(it) && !it.bool("isDeleted") && (it.lng("dateMillis") ?: 0L) >= m }
     },
-    HomeCategory("health_hub", "Health", Icons.Rounded.FavoriteBorder, "entries") { d, f ->
+    HomeCategory("health_hub", "Health", Icons.Outlined.FavoriteBorder, "entries") { d, f ->
         d["items"].orEmpty().count { f(it) && it.str("type") in HEALTH_TYPES }
     },
-    HomeCategory("reminders_hub", "Reminders", Icons.Rounded.Alarm, "set") { d, f ->
+    HomeCategory("reminders_hub", "Reminders", Icons.Outlined.Alarm, "set") { d, f ->
         d["items"].orEmpty().count { f(it) && it.str("type") in REMINDER_TYPES }
     },
-    HomeCategory("calendar", "Calendar", Icons.Rounded.CalendarMonth, "upcoming") { d, f ->
+    HomeCategory("calendar", "Calendar", Icons.Outlined.CalendarMonth, "upcoming") { d, f ->
         val today = startOfDay(System.currentTimeMillis())
         d["events"].orEmpty().count { f(it) && !it.bool("isDeleted") && (it.lng("startTimeMillis") ?: 0L) >= today }
     },
-    HomeCategory("home_hub", "Home", Icons.Rounded.HomeWork, "to do") { d, f ->
+    HomeCategory("home_hub", "Home", Icons.Outlined.HomeWork, "to do") { d, f ->
         d["tasks"].orEmpty().count { f(it) && !it.bool("isCompleted") } +
             d["items"].orEmpty().count { f(it) && it.str("type") == "chore" && !it.bool("done") }
     },
-    HomeCategory("life_hub", "Family Life", Icons.Rounded.FamilyRestroom, "saved") { d, f ->
+    HomeCategory("life_hub", "Family Life", Icons.Outlined.FamilyRestroom, "saved") { d, f ->
         d["items"].orEmpty().count { f(it) && it.str("type") in LIFE_TYPES } + d["trips"].orEmpty().count { f(it) }
     },
-    HomeCategory("documents", "Documents", Icons.Rounded.FolderShared, "saved") { d, f ->
+    HomeCategory("documents", "Documents", Icons.Outlined.FolderShared, "saved") { d, f ->
         d["items"].orEmpty().count { f(it) && it.str("type") == "document" }
     },
-    HomeCategory("assistant", "Ask AI", Icons.Rounded.AutoAwesome, "") { _, _ -> 0 }
+    HomeCategory("assistant", "Ask AI", Icons.Outlined.AutoAwesome, "") { _, _ -> 0 }
 )
 
 /** Home categories in the person's order, without the hidden ones. */

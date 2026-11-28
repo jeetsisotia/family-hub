@@ -8,17 +8,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.familyhub.app.core.brand.Brand
 import com.familyhub.app.core.platform.EmergencyStop
 import com.familyhub.app.core.theme.BrandColors
@@ -31,57 +33,57 @@ data class LibCategory(val title: String, val color: Color, val items: List<LibI
 
 /** The app library: every area exactly once, grouped. Home shows only a summary; this is where things live. */
 val LIBRARY: List<LibCategory> = listOf(
-    LibCategory("Money", Color(0xFF30B0C7), listOf(
-        LibItem("finance", "Finance", Icons.Rounded.AccountBalanceWallet), LibItem("accounts_home", "Accounts", Icons.Rounded.AccountBalance),
-        LibItem("cards", "Cards", Icons.Rounded.CreditCard), LibItem("loans_home", "Loans & EMIs", Icons.Rounded.RequestQuote),
-        LibItem("due_calendar", "Bills due", Icons.Rounded.EventNote), LibItem("budget_planner", "Budgets", Icons.Rounded.PieChart),
-        LibItem("insights", "Insights", Icons.Rounded.Insights), LibItem("reports", "Reports", Icons.Rounded.Description),
-        LibItem("subscriptions", "Subscriptions", Icons.Rounded.Subscriptions), LibItem("goals", "Savings goals", Icons.Rounded.Savings),
-        LibItem("settle", "Settle up", Icons.Rounded.Handshake), LibItem("import", "Import bank SMS", Icons.Rounded.MarkEmailRead))),
-    LibCategory("Health", Color(0xFFFF375F), listOf(
-        LibItem("health_hub", "Health", Icons.Rounded.FavoriteBorder), LibItem("gym", "Gym", Icons.Rounded.FitnessCenter),
-        LibItem("medicines", "Medicines", Icons.Rounded.Medication), LibItem("periods", "Periods", Icons.Rounded.WaterDrop),
-        LibItem("food", "Food diary", Icons.Rounded.Restaurant), LibItem("vitals", "Vitals", Icons.Rounded.MonitorHeart))),
-    LibCategory("Plan", Color(0xFFFF9F0A), listOf(
-        LibItem("calendar", "Calendar", Icons.Rounded.CalendarMonth), LibItem("planner", "My day", Icons.Rounded.Today),
-        LibItem("reminders", "Reminders", Icons.Rounded.Alarm), LibItem("reminders_hub", "Renewals", Icons.Rounded.EventRepeat),
-        LibItem("projects", "Projects", Icons.Rounded.AccountTree), LibItem("meeting_notes", "Meetings", Icons.Rounded.Groups),
-        LibItem("habits", "Habits", Icons.Rounded.SelfImprovement))),
-    LibCategory("Home & life", Color(0xFF34C759), listOf(
-        LibItem("shopping", "Shopping list", Icons.Rounded.ShoppingCart), LibItem("household", "Household", Icons.Rounded.HomeWork),
-        LibItem("meals", "Meals", Icons.Rounded.RamenDining), LibItem("maintenance", "Maintenance", Icons.Rounded.Build),
-        LibItem("vehicles", "Vehicles", Icons.Rounded.DirectionsCar), LibItem("property", "Property", Icons.Rounded.Apartment),
-        LibItem("pets", "Pets", Icons.Rounded.Pets), LibItem("travel", "Travel", Icons.Rounded.FlightTakeoff),
-        LibItem("memories", "Memories", Icons.Rounded.PhotoLibrary), LibItem("orders", "Orders", Icons.Rounded.LocalShipping),
-        LibItem("wishlist", "Saved products", Icons.Rounded.BookmarkBorder), LibItem("places", "Places", Icons.Rounded.Place))),
-    LibCategory("Docs & knowledge", Color(0xFF5E5CE6), listOf(
-        LibItem("documents", "Documents", Icons.Rounded.FolderShared), LibItem("knowledge", "Knowledge", Icons.Rounded.AutoStories),
-        LibItem("notes", "Notes", Icons.Rounded.StickyNote2), LibItem("research", "Research", Icons.Rounded.TravelExplore),
-        LibItem("capture_inbox", "Captured", Icons.Rounded.Inbox), LibItem("flashcards", "Flashcards", Icons.Rounded.Style),
-        LibItem("study", "Learning", Icons.Rounded.School), LibItem("agent_jobs", "Career", Icons.Rounded.Work))),
-    LibCategory("Family", BrandColors.Family, listOf(
-        LibItem("family", "Members", Icons.Rounded.Groups), LibItem("command_centre", "Family centre", Icons.Rounded.SpaceDashboard),
-        LibItem("family_inbox", "Inbox", Icons.Rounded.MoveToInbox), LibItem("decisions", "Decisions", Icons.Rounded.HowToVote),
-        LibItem("safety", "Safety & SOS", Icons.Rounded.Shield), LibItem("birthdays", "Birthdays", Icons.Rounded.Cake),
-        LibItem("school", "School", Icons.Rounded.Backpack), LibItem("notices", "Notices", Icons.Rounded.Campaign),
-        LibItem("staff", "Staff", Icons.Rounded.Badge), LibItem("emergency", "Emergency info", Icons.Rounded.LocalHospital),
-        LibItem("shared_with_me", "Shared with you", Icons.Rounded.Share), LibItem("activity", "Activity", Icons.Rounded.History))),
-    LibCategory("AI & automation", BrandColors.Violet, listOf(
-        LibItem("agent_tasks", "Tasks for me", Icons.Rounded.SmartToy), LibItem("agent", "Agents", Icons.Rounded.Hub), LibItem("automations", "Automations", Icons.Rounded.Bolt),
-        LibItem("agent_trip", "Plan a trip", Icons.Rounded.Luggage), LibItem("agent_cab", "Book a cab", Icons.Rounded.LocalTaxi),
-        LibItem("ai_memory", "AI memory", Icons.Rounded.Psychology), LibItem("model_lab", "Model lab", Icons.Rounded.Science))),
-    LibCategory("Apps & tools", Color(0xFF8E8E93), listOf(
-        LibItem("connectors", "Connected apps", Icons.Rounded.Link), LibItem("services", "Services", Icons.Rounded.Apps),
-        LibItem("plugins", "Plugins", Icons.Rounded.Extension), LibItem("tools", "Utilities", Icons.Rounded.Handyman),
-        LibItem("more", "Everything A–Z", Icons.Rounded.GridView)))
+    LibCategory("Money", Color(0xFF1F7A5A), listOf(
+        LibItem("finance", "Finance", Icons.Outlined.AccountBalanceWallet), LibItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
+        LibItem("cards", "Cards", Icons.Outlined.CreditCard), LibItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
+        LibItem("due_calendar", "Bills due", Icons.Outlined.EventNote), LibItem("budget_planner", "Budgets", Icons.Outlined.PieChart),
+        LibItem("insights", "Insights", Icons.Outlined.Insights), LibItem("reports", "Reports", Icons.Outlined.Description),
+        LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions), LibItem("goals", "Savings goals", Icons.Outlined.Savings),
+        LibItem("settle", "Settle up", Icons.Outlined.Handshake), LibItem("import", "Import bank SMS", Icons.Outlined.MarkEmailRead))),
+    LibCategory("Health", Color(0xFFB23A4E), listOf(
+        LibItem("health_hub", "Health", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
+        LibItem("medicines", "Medicines", Icons.Outlined.Medication), LibItem("periods", "Periods", Icons.Outlined.WaterDrop),
+        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart))),
+    LibCategory("Plan", Color(0xFFB8893B), listOf(
+        LibItem("calendar", "Calendar", Icons.Outlined.CalendarMonth), LibItem("planner", "My day", Icons.Outlined.Today),
+        LibItem("reminders", "Reminders", Icons.Outlined.Alarm), LibItem("reminders_hub", "Renewals", Icons.Outlined.EventRepeat),
+        LibItem("projects", "Projects", Icons.Outlined.AccountTree), LibItem("meeting_notes", "Meetings", Icons.Outlined.Groups),
+        LibItem("habits", "Habits", Icons.Outlined.SelfImprovement))),
+    LibCategory("Home & life", Color(0xFF3E7D74), listOf(
+        LibItem("shopping", "Shopping list", Icons.Outlined.ShoppingCart), LibItem("household", "Household", Icons.Outlined.HomeWork),
+        LibItem("meals", "Meals", Icons.Outlined.RamenDining), LibItem("maintenance", "Maintenance", Icons.Outlined.Build),
+        LibItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar), LibItem("property", "Property", Icons.Outlined.Apartment),
+        LibItem("pets", "Pets", Icons.Outlined.Pets), LibItem("travel", "Travel", Icons.Outlined.FlightTakeoff),
+        LibItem("memories", "Memories", Icons.Outlined.PhotoLibrary), LibItem("orders", "Orders", Icons.Outlined.LocalShipping),
+        LibItem("wishlist", "Saved products", Icons.Outlined.BookmarkBorder), LibItem("places", "Places", Icons.Outlined.Place))),
+    LibCategory("Docs & knowledge", Color(0xFF34508C), listOf(
+        LibItem("documents", "Documents", Icons.Outlined.FolderShared), LibItem("knowledge", "Knowledge", Icons.Outlined.AutoStories),
+        LibItem("notes", "Notes", Icons.Outlined.StickyNote2), LibItem("research", "Research", Icons.Outlined.TravelExplore),
+        LibItem("capture_inbox", "Captured", Icons.Outlined.Inbox), LibItem("flashcards", "Flashcards", Icons.Outlined.Style),
+        LibItem("study", "Learning", Icons.Outlined.School), LibItem("agent_jobs", "Career", Icons.Outlined.Work))),
+    LibCategory("Family", Color(0xFFA4673F), listOf(
+        LibItem("family", "Members", Icons.Outlined.Groups), LibItem("command_centre", "Family centre", Icons.Outlined.SpaceDashboard),
+        LibItem("family_inbox", "Inbox", Icons.Outlined.MoveToInbox), LibItem("decisions", "Decisions", Icons.Outlined.HowToVote),
+        LibItem("safety", "Safety & SOS", Icons.Outlined.Shield), LibItem("birthdays", "Birthdays", Icons.Outlined.Cake),
+        LibItem("school", "School", Icons.Outlined.Backpack), LibItem("notices", "Notices", Icons.Outlined.Campaign),
+        LibItem("staff", "Staff", Icons.Outlined.Badge), LibItem("emergency", "Emergency info", Icons.Outlined.LocalHospital),
+        LibItem("shared_with_me", "Shared with you", Icons.Outlined.Share), LibItem("activity", "Activity", Icons.Outlined.History))),
+    LibCategory("AI & automation", Color(0xFF4B3A78), listOf(
+        LibItem("agent_tasks", "Tasks for me", Icons.Outlined.SmartToy), LibItem("agent", "Agents", Icons.Outlined.Hub), LibItem("automations", "Automations", Icons.Outlined.Bolt),
+        LibItem("agent_trip", "Plan a trip", Icons.Outlined.Luggage), LibItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi),
+        LibItem("ai_memory", "AI memory", Icons.Outlined.Psychology), LibItem("model_lab", "Model lab", Icons.Outlined.Science))),
+    LibCategory("Apps & tools", Color(0xFF5B5D66), listOf(
+        LibItem("connectors", "Connected apps", Icons.Outlined.Link), LibItem("services", "Services", Icons.Outlined.Apps),
+        LibItem("plugins", "Plugins", Icons.Outlined.Extension), LibItem("tools", "Utilities", Icons.Outlined.Handyman),
+        LibItem("more", "Everything A–Z", Icons.Outlined.GridView)))
 )
 
 private val ACCOUNT_ROWS = listOf(
-    Triple("profile", "Profile", Icons.Rounded.Person), Triple("families", "Families", Icons.Rounded.Groups),
-    Triple("approvals", "Approvals", Icons.Rounded.PanTool), Triple("space_sharing", "Personal sharing", Icons.Rounded.Share),
-    Triple("children", "Children & guardians", Icons.Rounded.ChildCare), Triple("privacy", "Privacy centre", Icons.Rounded.Security),
-    Triple("ai_settings", "AI (free Gemini key)", Icons.Rounded.AutoAwesome), Triple("ai_providers", "More AI providers (optional)", Icons.Rounded.Hub),
-    Triple("data_tools", "Data & backup", Icons.Rounded.Backup), Triple("settings", "Settings", Icons.Rounded.Settings)
+    Triple("profile", "Profile", Icons.Outlined.Person), Triple("families", "Families", Icons.Outlined.Groups),
+    Triple("approvals", "Approvals", Icons.Outlined.PanTool), Triple("space_sharing", "Personal sharing", Icons.Outlined.Share),
+    Triple("children", "Children & guardians", Icons.Outlined.ChildCare), Triple("privacy", "Privacy centre", Icons.Outlined.Security),
+    Triple("ai_settings", "AI (free Gemini key)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "More AI providers (optional)", Icons.Outlined.Hub),
+    Triple("data_tools", "Data & backup", Icons.Outlined.Backup), Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 
 @Composable
@@ -105,7 +107,7 @@ fun YouScreen(env: AppEnv) {
                         Text(env.profile.email, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(env.family.name + if (env.isAdmin) " · Admin" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
-                    Icon(Icons.Rounded.ChevronRight, null)
+                    Icon(Icons.Outlined.ChevronRight, null)
                 }
             }
         }
@@ -116,11 +118,12 @@ fun YouScreen(env: AppEnv) {
         }
         item {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find anything in ${Brand.NAME}") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(14.dp))
+                leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
         }
         items(cats, key = { it.title }) { c ->
             Column {
-                Text(c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
                 GlassCard {
                     Column(Modifier.padding(vertical = 8.dp)) {
                         c.items.chunked(4).forEach { row ->
@@ -128,8 +131,12 @@ fun YouScreen(env: AppEnv) {
                                 row.forEach { it2 ->
                                     Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(c.color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                                            Icon(it2.icon, null, tint = c.color)
+                                        // App-icon style: a jewel-tone squircle with a soft sheen and a white symbol.
+                                        Box(Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = c.color.copy(alpha = 0.35f), spotColor = c.color.copy(alpha = 0.45f))
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(c.color, Color.White, 0.22f), c.color))),
+                                            contentAlignment = Alignment.Center) {
+                                            Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
                                         }
                                         Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
                                     }
@@ -146,7 +153,7 @@ fun YouScreen(env: AppEnv) {
             GlassCard {
                 Column {
                     ACCOUNT_ROWS.forEachIndexed { i, (r, t, ic) ->
-                        ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+                        ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { env.navigate(r) })
                         if (i < ACCOUNT_ROWS.size - 1) HorizontalDivider(Modifier.padding(start = 56.dp))
                     }
@@ -154,7 +161,7 @@ fun YouScreen(env: AppEnv) {
                     val ctxL = androidx.compose.ui.platform.LocalContext.current
                     val hi by com.familyhub.app.core.theme.Lang.hindi
                     ListItem(headlineContent = { Text("Language · भाषा") }, supportingContent = { Text(if (hi) "हिन्दी" else "English") },
-                        leadingContent = { Icon(Icons.Rounded.Translate, null) },
+                        leadingContent = { Icon(Icons.Outlined.Translate, null) },
                         trailingContent = { Switch(hi, { com.familyhub.app.core.theme.Lang.set(ctxL, it) }) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent))
                 }

@@ -10,7 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -170,9 +170,9 @@ object AgentTaskStore {
 }
 
 private fun iconFor(k: String): ImageVector = when (k) {
-    "cab" -> Icons.Rounded.LocalTaxi; "bill" -> Icons.Rounded.ReceiptLong; "renew" -> Icons.Rounded.Autorenew
-    "gift" -> Icons.Rounded.CardGiftcard; "doc" -> Icons.Rounded.Badge; "trip" -> Icons.Rounded.FlightTakeoff; "repeat" -> Icons.Rounded.Repeat
-    else -> Icons.Rounded.AutoAwesome
+    "cab" -> Icons.Outlined.LocalTaxi; "bill" -> Icons.Outlined.ReceiptLong; "renew" -> Icons.Outlined.Autorenew
+    "gift" -> Icons.Outlined.CardGiftcard; "doc" -> Icons.Outlined.Badge; "trip" -> Icons.Outlined.FlightTakeoff; "repeat" -> Icons.Outlined.Repeat
+    else -> Icons.Outlined.AutoAwesome
 }
 
 /** "Suggested for you" on Home: tasks ALZÉRA can do before you ask. */
@@ -205,7 +205,7 @@ private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDism
             Text(s.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             Text(s.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Not now: ${s.title}", modifier = Modifier.size(16.dp)) }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, "Not now: ${s.title}", modifier = Modifier.size(16.dp)) }
         FilledTonalButton(onClick = onRun, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(com.familyhub.app.core.theme.Lang.t("Do it", "करो")) }
     }
 }
@@ -229,8 +229,8 @@ fun AgentTasksScreen(env: AppEnv) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 OutlinedTextField(ask, { ask = it }, Modifier.fillMaxWidth(), placeholder = { Text("Give me a task, for example \"book cab to office\"") },
-                    leadingIcon = { Icon(Icons.Rounded.SmartToy, null) }, singleLine = true,
-                    trailingIcon = { IconButton(onClick = { go(ask) }, enabled = ask.isNotBlank()) { Icon(Icons.Rounded.ArrowUpward, "Start task") } },
+                    leadingIcon = { Icon(Icons.Outlined.SmartToy, null) }, singleLine = true,
+                    trailingIcon = { IconButton(onClick = { go(ask) }, enabled = ask.isNotBlank()) { Icon(Icons.Outlined.ArrowUpward, "Start task") } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go(ask) }))
                 Text("The agent works on your phone, in ALZÉRA's browser, and you can watch it. It always stops before paying, booking, submitting or sending.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
@@ -261,7 +261,7 @@ private fun TaskRow(t: AgentTaskStore.Task, repeat: Int, onOpen: () -> Unit, onR
     var menu by remember { mutableStateOf(false) }
     GlassCard(onClick = onOpen) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(when (t.status) { "done" -> Icons.Rounded.CheckCircle; "needs_you" -> Icons.Rounded.PanTool; "stopped" -> Icons.Rounded.StopCircle; else -> Icons.Rounded.Autorenew },
+            Icon(when (t.status) { "done" -> Icons.Outlined.CheckCircle; "needs_you" -> Icons.Outlined.PanTool; "stopped" -> Icons.Outlined.StopCircle; else -> Icons.Outlined.Autorenew },
                 null, tint = when (t.status) { "done" -> Color(0xFF30D158); "needs_you" -> Color(0xFFFF9F0A); else -> MaterialTheme.colorScheme.primary })
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -269,7 +269,7 @@ private fun TaskRow(t: AgentTaskStore.Task, repeat: Int, onOpen: () -> Unit, onR
                 if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Repeat, if (repeat == 0) "Repeat this task" else "Repeats every ${if (repeat == 1) "day" else "week"}",
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.Repeat, if (repeat == 0) "Repeat this task" else "Repeats every ${if (repeat == 1) "day" else "week"}",
                     tint = if (repeat > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
                 DropdownMenu(menu, { menu = false }) {
                     listOf(0 to "Don't repeat", 1 to "Every day", 7 to "Every week").forEach { (d, l) ->
@@ -277,7 +277,7 @@ private fun TaskRow(t: AgentTaskStore.Task, repeat: Int, onOpen: () -> Unit, onR
                     }
                 }
             }
-            IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, "Remove task", modifier = Modifier.size(18.dp)) }
+            IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, "Remove task", modifier = Modifier.size(18.dp)) }
         }
     }
 }
@@ -300,14 +300,14 @@ fun OmniScreen(env: AppEnv) {
         ScreenTopBar(com.familyhub.app.core.theme.Lang.w("Search or ask"), env.onBack)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                placeholder = { Text("Ask, search or give me a task") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
+                placeholder = { Text("Ask, search or give me a task") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
                 trailingIcon = { IconButton(onClick = {
                     runCatching { voice.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                         .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                         .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
                         .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Ask or give a task")) }
                         .onFailure { android.widget.Toast.makeText(ctx, "Voice input is not available on this phone.", android.widget.Toast.LENGTH_SHORT).show() }
-                }) { Icon(Icons.Rounded.Mic, "Speak") } },
+                }) { Icon(Icons.Outlined.Mic, "Speak") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (q.isNotBlank()) { if (intent.kind != AgentIntents.Kind.NONE) doIt() else ask() } }))
             if (q.isBlank()) {
@@ -315,15 +315,15 @@ fun OmniScreen(env: AppEnv) {
                 listOf("book cab to office", "find the cheapest flight to Delhi on Friday", "plan a trip to Goa", "how much did I spend on food this month", "ask chatgpt to write a birthday wish")
                     .forEach { ex -> AssistChip(onClick = { q = ex }, label = { Text(ex) }) }
             } else {
-                if (intent.kind != AgentIntents.Kind.NONE) OmniRow(Icons.Rounded.SmartToy, "Do it for me", when (intent.kind) {
+                if (intent.kind != AgentIntents.Kind.NONE) OmniRow(Icons.Outlined.SmartToy, "Do it for me", when (intent.kind) {
                     AgentIntents.Kind.CAB -> "Cab agent" + if (intent.target.isNotBlank()) " to ${intent.target}" else ""
                     AgentIntents.Kind.TRIP -> "Trip planner"; AgentIntents.Kind.JOB -> "Jobs agent"
                     AgentIntents.Kind.AI_APP -> "Your own ${intent.service} account"; else -> "Web agent in the browser"
                 }, true) { doIt() }
-                OmniRow(Icons.Rounded.AutoAwesome, "Ask AI", "Answered with your data and the web", intent.kind == AgentIntents.Kind.NONE) { ask() }
-                if (intent.kind == AgentIntents.Kind.NONE) OmniRow(Icons.Rounded.SmartToy, "Do it for me", "The web agent tries it in the browser", false) { doIt() }
-                OmniRow(Icons.Rounded.Search, "Search Google", q, false) { env.navigate("browser:https://www.google.com/search?q=" + URLEncoder.encode(q, "UTF-8")) }
-                OmniRow(Icons.Rounded.Inventory2, "Find in ALZÉRA", "Your records, notes and documents", false) { env.navigate("search") }
+                OmniRow(Icons.Outlined.AutoAwesome, "Ask AI", "Answered with your data and the web", intent.kind == AgentIntents.Kind.NONE) { ask() }
+                if (intent.kind == AgentIntents.Kind.NONE) OmniRow(Icons.Outlined.SmartToy, "Do it for me", "The web agent tries it in the browser", false) { doIt() }
+                OmniRow(Icons.Outlined.Search, "Search Google", q, false) { env.navigate("browser:https://www.google.com/search?q=" + URLEncoder.encode(q, "UTF-8")) }
+                OmniRow(Icons.Outlined.Inventory2, "Find in ALZÉRA", "Your records, notes and documents", false) { env.navigate("search") }
                 Text("Your own AI accounts", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("chatgpt" to "ChatGPT", "claude" to "Claude", "gemini" to "Gemini").forEach { (k, n) ->
@@ -345,7 +345,7 @@ private fun OmniRow(icon: ImageVector, title: String, sub: String, primary: Bool
                 Text(title, fontWeight = FontWeight.SemiBold)
                 Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.Rounded.ChevronRight, null)
+            Icon(Icons.Outlined.ChevronRight, null)
         }
     }
 }

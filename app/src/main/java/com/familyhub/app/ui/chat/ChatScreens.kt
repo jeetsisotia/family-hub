@@ -24,7 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -195,8 +195,8 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Chats", onBack = null) {
-            IconButton(onClick = { env.navigate("calls") }) { Icon(Icons.Rounded.Call, contentDescription = "Calls (Beta)") }
-            IconButton(onClick = { newChat = true }) { Icon(Icons.Rounded.Edit, contentDescription = "New chat") }
+            IconButton(onClick = { env.navigate("calls") }) { Icon(Icons.Outlined.Call, contentDescription = "Calls (Beta)") }
+            IconButton(onClick = { newChat = true }) { Icon(Icons.Outlined.Edit, contentDescription = "New chat") }
         }
         com.familyhub.app.core.theme.GlassSearchField(
             value = query, onValueChange = { query = it }, placeholder = "Search chats",
@@ -213,7 +213,7 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                     if (active.isEmpty()) item {
                         if (query.isBlank()) {
                             com.familyhub.app.core.theme.EmptyState(
-                                icon = Icons.Rounded.ChatBubbleOutline,
+                                icon = Icons.Outlined.ChatBubbleOutline,
                                 title = "No chats yet",
                                 message = "Message the whole family, or tap the pencil to chat with one person.",
                                 actionLabel = "Open family chat",
@@ -221,7 +221,7 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                             )
                         } else {
                             com.familyhub.app.core.theme.EmptyState(
-                                icon = Icons.Rounded.Search,
+                                icon = Icons.Outlined.Search,
                                 title = "No results",
                                 message = "Search looks at chat names and each chat's latest message on this phone, not the whole history."
                             )
@@ -240,7 +240,7 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                     if (old.isNotEmpty()) {
                         item {
                             TextButton(onClick = { showArchived = !showArchived }) {
-                                Icon(Icons.Rounded.Archive, null); Spacer(Modifier.width(6.dp)); Text("Archived (${old.size})")
+                                Icon(Icons.Outlined.Archive, null); Spacer(Modifier.width(6.dp)); Text("Archived (${old.size})")
                             }
                         }
                         if (showArchived) items(old, key = { "a_" + it.id }) { c ->
@@ -349,7 +349,7 @@ private fun SwipeChat(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End
                 ) {
-                    Icon(if (toEnd) Icons.Rounded.PushPin else Icons.Rounded.Archive, contentDescription = null, tint = Color.White)
+                    Icon(if (toEnd) Icons.Outlined.PushPin else Icons.Outlined.Archive, contentDescription = null, tint = Color.White)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (toEnd) (if (pinned) "Unpin" else "Pin") else (if (archived) "Unarchive" else "Archive"),
@@ -372,7 +372,7 @@ private fun ChatRow(env: AppEnv, c: Chat, pinned: Boolean, muted: Boolean, onCli
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (c.id == ChatRepository.FAMILY_CHAT) {
                 Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Groups, null, tint = Color.White)
+                    Icon(Icons.Outlined.Groups, null, tint = Color.White)
                 }
             } else {
                 PersonAvatar(name = title, photoData = other?.photoData, photoUrl = other?.photoUrl, size = 44.dp)
@@ -381,8 +381,8 @@ private fun ChatRow(env: AppEnv, c: Chat, pinned: Boolean, muted: Boolean, onCli
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", modifier = Modifier.padding(start = 4.dp).size(14.dp))
-                    if (muted) Icon(Icons.Rounded.NotificationsOff, "Muted", modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                    if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                    if (muted) Icon(Icons.Outlined.NotificationsOff, "Muted", modifier = Modifier.padding(start = 4.dp).size(14.dp))
                 }
                 val prefix = if (c.lastSenderUid == env.uid) "You: " else ""
                 Text(
@@ -583,10 +583,10 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         ScreenTopBar(title = title, onBack = onBack, compact = true) {
             val peer = if (chatId.startsWith("dm_")) env.members.firstOrNull { chat != null && it.uid in chat.memberUids && it.uid != env.uid } else null
             if (peer != null) CallButtons(peer.uid, peer.name)
-            IconButton(onClick = { showGallery = true }) { Icon(Icons.Rounded.PhotoLibrary, "Photos, voice messages and files") }
-            IconButton(onClick = { searching = !searching; if (!searching) search = "" }) { Icon(Icons.Rounded.Search, "Search in this chat") }
+            IconButton(onClick = { showGallery = true }) { Icon(Icons.Outlined.PhotoLibrary, "Photos, voice messages and files") }
+            IconButton(onClick = { searching = !searching; if (!searching) search = "" }) { Icon(Icons.Outlined.Search, "Search in this chat") }
             IconButton(onClick = { timerSheet = true }) {
-                Icon(Icons.Rounded.Timer, if (timer > 0) "Disappearing messages: ${com.familyhub.app.core.chat.Disappearing.label(timer)}" else "Disappearing messages: off",
+                Icon(Icons.Outlined.Timer, if (timer > 0) "Disappearing messages: ${com.familyhub.app.core.chat.Disappearing.label(timer)}" else "Disappearing messages: off",
                     tint = if (timer > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current)
             }
         }
@@ -619,7 +619,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         if (pinnedMsg != null) {
             Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.PushPin, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Outlined.PushPin, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
                     Text(pinnedMsg.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = { scope.launch { try { ChatRepository.pin(env.familyId, chatId, null) } catch (e: Exception) { } } }) { Text("Unpin") }
                 }
@@ -665,7 +665,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                                     Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)) {
                                         Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.Timer, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
+                                            Icon(Icons.Outlined.Timer, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
                                             Text(if (lbl.equals("Off", true)) "$who turned off disappearing messages" else "$who turned on disappearing messages: $lbl",
                                                 style = MaterialTheme.typography.labelSmall)
                                         }
@@ -708,7 +708,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 }
                 androidx.compose.animation.AnimatedVisibility(visible = !atBottom, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
                     SmallFloatingActionButton(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, "Jump to latest")
+                        Icon(Icons.Outlined.KeyboardArrowDown, "Jump to latest")
                     }
                 }
             }
@@ -718,12 +718,12 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         if (strip != null) {
             Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (editing != null) Icons.Rounded.Edit else Icons.Rounded.Reply, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Icon(if (editing != null) Icons.Outlined.Edit else Icons.Outlined.Reply, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (editing != null) "Editing" else "Replying to ${strip.senderName}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         Text(strip.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
-                    IconButton(onClick = { if (editing != null) { editing = null; text = "" } else replyTo = null }) { Icon(Icons.Rounded.Close, "Cancel") }
+                    IconButton(onClick = { if (editing != null) { editing = null; text = "" } else replyTo = null }) { Icon(Icons.Outlined.Close, "Cancel") }
                 }
             }
         }
@@ -752,7 +752,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         } else if (recording) {
             // Recording a voice message: time, live loudness, cancel or send.
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { finishRecording(false) }) { Icon(Icons.Rounded.Delete, "Cancel recording", tint = MaterialTheme.colorScheme.error) }
+                IconButton(onClick = { finishRecording(false) }) { Icon(Icons.Outlined.Delete, "Cancel recording", tint = MaterialTheme.colorScheme.error) }
                 Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
                 Spacer(Modifier.width(8.dp))
                 Text(com.familyhub.app.data.remote.ChatMedia.durationText(recordMs), style = MaterialTheme.typography.titleSmall)
@@ -762,11 +762,11 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     live.forEach { v -> Box(Modifier.width(3.dp).fillMaxHeight(v / 100f).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) }
                 }
                 Spacer(Modifier.width(8.dp))
-                FilledIconButton(onClick = { finishRecording(true) }) { Icon(Icons.Rounded.Send, "Send voice message") }
+                FilledIconButton(onClick = { finishRecording(true) }) { Icon(Icons.Outlined.Send, "Send voice message") }
             }
         } else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = { showEmoji = !showEmoji }) { Icon(if (showEmoji) Icons.Rounded.Keyboard else Icons.Rounded.EmojiEmotions, "Emoji") }
-            if (text.isEmpty() && editing == null) IconButton(onClick = { showAttach = true }) { Icon(Icons.Rounded.AddCircleOutline, "Attach a photo, file or poll") }
+            IconButton(onClick = { showEmoji = !showEmoji }) { Icon(if (showEmoji) Icons.Outlined.Keyboard else Icons.Outlined.EmojiEmotions, "Emoji") }
+            if (text.isEmpty() && editing == null) IconButton(onClick = { showAttach = true }) { Icon(Icons.Outlined.AddCircleOutline, "Attach a photo, file or poll") }
             GlassInputField(
                 value = text, onValueChange = { if (it.length <= ChatRepository.MAX_TEXT) text = it },
                 placeholder = { Text("Message") }, maxLines = 5, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f)
@@ -776,9 +776,9 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 FilledTonalIconButton(onClick = {
                     if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startRecording()
                     else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                }) { Icon(Icons.Rounded.Mic, "Record a voice message") }
+                }) { Icon(Icons.Outlined.Mic, "Record a voice message") }
             } else {
-                FilledIconButton(onClick = { send() }, enabled = text.isNotBlank()) { Icon(if (editing != null) Icons.Rounded.Check else Icons.Rounded.Send, "Send") }
+                FilledIconButton(onClick = { send() }, enabled = text.isNotBlank()) { Icon(if (editing != null) Icons.Outlined.Check else Icons.Outlined.Send, "Send") }
             }
         }
     }
@@ -786,11 +786,11 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     if (showAttach) com.familyhub.app.core.theme.GlassActionSheet(
         title = "Send",
         actions = listOf(
-            com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Rounded.Image) {
+            com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Outlined.Image) {
                 photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
-            com.familyhub.app.core.theme.GlassAction("Document or file", icon = Icons.Rounded.AttachFile) { filePicker.launch(arrayOf("*/*")) },
-            com.familyhub.app.core.theme.GlassAction("Poll", icon = Icons.Rounded.Poll) { showPoll = true }
+            com.familyhub.app.core.theme.GlassAction("Document or file", icon = Icons.Outlined.AttachFile) { filePicker.launch(arrayOf("*/*")) },
+            com.familyhub.app.core.theme.GlassAction("Poll", icon = Icons.Outlined.Poll) { showPoll = true }
         ),
         onDismiss = { showAttach = false }
     )
@@ -833,24 +833,30 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, if (m.reactions[env.uid] == e) null else e) } catch (x: Exception) { } }
                         }.padding(6.dp))
                     }
-                    IconButton(onClick = { reactPickerFor = m; menuFor = null }) { Icon(Icons.Rounded.AddReaction, "More reactions") }
+                    IconButton(onClick = { reactPickerFor = m; menuFor = null }) { Icon(Icons.Outlined.AddReaction, "More reactions") }
                 }
                 val close: () -> Unit = { menuFor = null }
                 if (!m.deletedForAll) {
-                    SheetItem(close, Icons.Rounded.Reply, "Reply") { replyTo = m }
-                    SheetItem(close, Icons.Rounded.ContentCopy, "Copy") {
+                    SheetItem(close, Icons.Outlined.Reply, "Reply") { replyTo = m }
+                    SheetItem(close, Icons.Outlined.ContentCopy, "Copy") {
                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("message", m.text))
                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     }
-                    SheetItem(close, Icons.Rounded.Shortcut, "Forward") { forwardOf = m }
-                    SheetItem(close, if (m.id in starred) Icons.Rounded.StarOutline else Icons.Rounded.Star, if (m.id in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, m.id); tick++ }
-                    SheetItem(close, Icons.Rounded.PushPin, if (chat?.pinnedMessageId == m.id) "Unpin" else "Pin in this chat") {
+                    SheetItem(close, Icons.Outlined.Shortcut, "Forward") { forwardOf = m }
+                    // Only when you tap: this message goes to your AI (reply ideas, translate, turn it into a task or reminder).
+                    if (m.text.isNotBlank()) SheetItem(close, Icons.Outlined.AutoAwesome, "Ask AI about this") {
+                        com.familyhub.app.ui.platform.AgentRouting.handPrompt("Help me with this chat message from ${m.senderName.substringBefore(' ')}: \"${m.text.take(1500)}\". " +
+                            "Suggest a short reply, and if it asks for something, offer to add a task or reminder.")
+                        env.navigate("ai_tab")
+                    }
+                    SheetItem(close, if (m.id in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (m.id in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, m.id); tick++ }
+                    SheetItem(close, Icons.Outlined.PushPin, if (chat?.pinnedMessageId == m.id) "Unpin" else "Pin in this chat") {
                         scope.launch { try { ChatRepository.pin(env.familyId, chatId, if (chat?.pinnedMessageId == m.id) null else m.id) } catch (e: Exception) { } }
                     }
-                    if (mine && !m.pending && m.attachment == null) SheetItem(close, Icons.Rounded.Edit, "Edit") { editing = m; replyTo = null; text = m.text }
+                    if (mine && !m.pending && m.attachment == null) SheetItem(close, Icons.Outlined.Edit, "Edit") { editing = m; replyTo = null; text = m.text }
                 }
-                SheetItem(close, Icons.Rounded.VisibilityOff, "Delete for me") { ChatPrefs.hide(context, m.id); tick++ }
-                if (mine && !m.deletedForAll && !m.pending) SheetItem(close, Icons.Rounded.Delete, "Delete for everyone") {
+                SheetItem(close, Icons.Outlined.VisibilityOff, "Delete for me") { ChatPrefs.hide(context, m.id); tick++ }
+                if (mine && !m.deletedForAll && !m.pending) SheetItem(close, Icons.Outlined.Delete, "Delete for everyone") {
                     scope.launch { try { ChatRepository.deleteForEveryone(env.familyId, chatId, m.id, m.attachment) } catch (e: Exception) { Toast.makeText(context, "Could not delete: ${e.message}", Toast.LENGTH_LONG).show() } }
                 }
             }
@@ -970,10 +976,10 @@ private fun Bubble(
                     else -> Text(mentionText(m.text, handles), color = fg, style = MaterialTheme.typography.bodyLarge)
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                    if (starred) Icon(Icons.Rounded.Star, "Starred", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
+                    if (starred) Icon(Icons.Outlined.Star, "Starred", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
                     if (m.editedAt != null && !m.deletedForAll) Text("edited ", style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.7f))
                     Text(timeText(m.at), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.7f))
-                    if (mine && m.pending && !failed) Icon(Icons.Rounded.Schedule, "Sending", tint = fg.copy(alpha = 0.7f), modifier = Modifier.padding(start = 3.dp).size(12.dp))
+                    if (mine && m.pending && !failed) Icon(Icons.Outlined.Schedule, "Sending", tint = fg.copy(alpha = 0.7f), modifier = Modifier.padding(start = 3.dp).size(12.dp))
                 }
             }
         }
@@ -989,7 +995,7 @@ private fun Bubble(
                 }
             }
         }
-        if (failed) TextButton(onClick = onRetry) { Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(4.dp)); Text("Not sent. Retry", color = MaterialTheme.colorScheme.error) }
+        if (failed) TextButton(onClick = onRetry) { Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(4.dp)); Text("Not sent. Retry", color = MaterialTheme.colorScheme.error) }
         else if (seen.isNotBlank()) Text(seen, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.padding(end = 6.dp, top = 1.dp))
     }
 }
@@ -1034,7 +1040,7 @@ private fun PollBody(m: Message, fg: Color, myUid: String, onVote: (Int) -> Unit
     val mine = m.votes[myUid]
     Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Poll, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Poll, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(m.text, color = fg, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         }
@@ -1046,7 +1052,7 @@ private fun PollBody(m: Message, fg: Color, myUid: String, onVote: (Int) -> Unit
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (mine == i) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        if (mine == i) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                         contentDescription = if (mine == i) "Your vote" else null,
                         tint = fg, modifier = Modifier.size(18.dp)
                     )
@@ -1086,12 +1092,12 @@ private fun PollDialog(onDismiss: () -> Unit, onSend: (String, List<String>) -> 
                         value = o, onValueChange = { options[i] = it.take(ChatRepository.POLL_OPTION_MAX) },
                         label = { Text("Answer ${i + 1}") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         trailingIcon = if (options.size > 2) {
-                            { IconButton(onClick = { options.removeAt(i) }) { Icon(Icons.Rounded.Close, "Remove answer") } }
+                            { IconButton(onClick = { options.removeAt(i) }) { Icon(Icons.Outlined.Close, "Remove answer") } }
                         } else null
                     )
                 }
                 if (options.size < ChatRepository.POLL_MAX) TextButton(onClick = { options.add("") }) {
-                    Icon(Icons.Rounded.Add, null)
+                    Icon(Icons.Outlined.Add, null)
                     Spacer(Modifier.width(4.dp))
                     Text("Add answer")
                 }

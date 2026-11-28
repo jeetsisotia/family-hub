@@ -953,3 +953,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p110: हिन्दी option
 - You → Language · भाषा switches tabs, Home, Search or ask, Tasks and the You menu to Hindi (saved on the phone).
+
+## p111: luxury iPhone-style redesign
+- Black and gold by default (Light in Settings). Noir & Champagne palette (ivory or onyx, midnight ink, champagne gold), warm glass cards with a gold hairline, SF-style outlined icons, iPhone app-icon tiles with jewel tones in the You library, uppercase section headers, gold-on-midnight logo and widget. Ask AI about a chat message.

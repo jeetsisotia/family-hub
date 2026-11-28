@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -480,9 +480,9 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "AI", onBack = env.onBack, compact = true) {
-            IconButton(onClick = { showHistory = true }) { Icon(Icons.Rounded.History, contentDescription = "Conversations") }
-            IconButton(onClick = { current = null; input = ""; attachment = null }) { Icon(Icons.Rounded.AddComment, contentDescription = "New conversation") }
-            IconButton(onClick = { env.navigate("ai_settings") }) { Icon(Icons.Rounded.Settings, contentDescription = "AI settings") }
+            IconButton(onClick = { showHistory = true }) { Icon(Icons.Outlined.History, contentDescription = "Conversations") }
+            IconButton(onClick = { current = null; input = ""; attachment = null }) { Icon(Icons.Outlined.AddComment, contentDescription = "New conversation") }
+            IconButton(onClick = { env.navigate("ai_settings") }) { Icon(Icons.Outlined.Settings, contentDescription = "AI settings") }
         }
         // Provider and model, and the FamilyHub actions mode.
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -492,7 +492,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             AssistChip(onClick = { env.navigate("assistant_family") }, label = { Text("FamilyHub actions") },
-                leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(16.dp)) })
+                leadingIcon = { Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(16.dp)) })
         }
         Box(modifier = Modifier.weight(1f)) {
             if (!connected) {
@@ -543,7 +543,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                                         if (goal.isNotBlank()) FilledTonalButton(onClick = {
                                             val r = com.familyhub.app.ui.platform.AgentRouting.routeFor(env, goal, context)
                                             if (r != null) env.navigate(r.first) else { com.familyhub.app.ui.platform.AgentTaskStore.add(context, goal, "webagent:$goal"); env.navigate("webagent:$goal") }
-                                        }) { Icon(Icons.Rounded.SmartToy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Let the agent do it") }
+                                        }) { Icon(Icons.Outlined.SmartToy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Let the agent do it") }
                                     }
                                     if (m.actions.isNotEmpty()) key(cardsRefresh) {
                                         Column {
@@ -612,7 +612,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).imePadding()) {
                 attachment?.let { a ->
                     InputChip(selected = true, onClick = { attachment = null }, label = { Text("📎 " + a.first) },
-                        trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = "Remove attachment", modifier = Modifier.size(16.dp)) })
+                        trailingIcon = { Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", modifier = Modifier.size(16.dp)) })
                 }
                 // One line on every width and font size: the chips scroll sideways instead of squeezing and wrapping.
                 Row(
@@ -625,16 +625,16 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                             else Toast.makeText(context, "Web search is turned off in AI settings.", Toast.LENGTH_SHORT).show()
                         },
                         label = { Text("Web search", maxLines = 1, softWrap = false) },
-                        leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp)) })
+                        leadingIcon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) })
                     GlassFilterChip(selected = useFamily, onClick = { useFamily = !useFamily }, label = { Text("Family data", maxLines = 1, softWrap = false) })
                     AssistChip(onClick = { googleDialog = true },
                         label = { Text(googleBusy ?: "Google", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 180.dp)) },
-                        leadingIcon = { Icon(Icons.Rounded.Mail, contentDescription = null, modifier = Modifier.size(16.dp)) })
+                        leadingIcon = { Icon(Icons.Outlined.Mail, contentDescription = null, modifier = Modifier.size(16.dp)) })
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
                     IconButton(onClick = { pick.launch(arrayOf("image/*", "application/pdf", "text/plain")) }) {
-                        Icon(Icons.Rounded.AttachFile, contentDescription = "Attach image or document")
+                        Icon(Icons.Outlined.AttachFile, contentDescription = "Attach image or document")
                     }
                     GlassInputField(value = input, onValueChange = { input = it }, placeholder = { Text("Message") },
                         maxLines = 6, shape = RoundedCornerShape(20.dp), modifier = Modifier.weight(1f))
@@ -651,9 +651,9 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                             persist(c.copy(messages = c.messages +
                                 if (sofar.isNotBlank()) UMsg(false, sofar + "\n\n*(stopped)*") else UMsg(false, "Stopped.", error = true)))
                         }
-                    }) { Icon(Icons.Rounded.Stop, contentDescription = "Stop") }
+                    }) { Icon(Icons.Outlined.Stop, contentDescription = "Stop") }
                     else IconButton(onClick = { ask() }, enabled = input.isNotBlank() || attachment != null) {
-                        Icon(Icons.Rounded.Send, contentDescription = "Send")
+                        Icon(Icons.Outlined.Send, contentDescription = "Send")
                     }
                 }
             }
@@ -733,7 +733,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                             conversations = conversations.filter { it.id != c.id }
                             if (current?.id == c.id) current = null
                             ChatStore.save(context, env.uid, conversations)
-                        }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete conversation") }
+                        }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete conversation") }
                     }
                 }
                 if (conversations.isNotEmpty()) TextButton(onClick = {

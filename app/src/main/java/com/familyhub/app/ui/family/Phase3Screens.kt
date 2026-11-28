@@ -13,7 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -181,9 +181,9 @@ fun BudgetPlannerScreen(env: AppEnv) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { offset-- }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }
+                    IconButton(onClick = { offset-- }) { Icon(Icons.Outlined.ChevronLeft, "Previous month") }
                     Text(MONTH.format(Date(from)), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    IconButton(onClick = { if (offset < 0) offset++ }, enabled = offset < 0) { Icon(Icons.Rounded.ChevronRight, "Next month") }
+                    IconButton(onClick = { if (offset < 0) offset++ }, enabled = offset < 0) { Icon(Icons.Outlined.ChevronRight, "Next month") }
                 }
             }
             item {
@@ -241,7 +241,7 @@ fun BudgetPlannerScreen(env: AppEnv) {
             }
             item {
                 OutlinedButton(onClick = { shareText(ctx, "budget-${SimpleDateFormat("yyyy-MM", Locale.US).format(Date(from))}.csv", Reports.budgetCsv(lines)) },
-                    modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.IosShare, null); Spacer(Modifier.width(6.dp)); Text("Export budget report (CSV)") }
+                    modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.IosShare, null); Spacer(Modifier.width(6.dp)); Text("Export budget report (CSV)") }
             }
         }
     }
@@ -401,7 +401,7 @@ fun ReportsScreen(env: AppEnv) {
                 }
             }
             Button(onClick = { sharePdf(ctx, env, from, to, lines, goals, subs) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text("PDF summary for ${MONTH.format(Date(from))}")
+                Icon(Icons.Outlined.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text("PDF summary for ${MONTH.format(Date(from))}")
             }
         }
     }

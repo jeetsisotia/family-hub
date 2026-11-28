@@ -11,7 +11,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,7 +63,7 @@ private fun GroupRinging(ui: GroupUi, me: String) {
     ) {
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(96.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Groups, null, tint = Color.White, modifier = Modifier.size(52.dp))
+            Icon(Icons.Outlined.Groups, null, tint = Color.White, modifier = Modifier.size(52.dp))
         }
         Spacer(Modifier.height(18.dp))
         Text("${ui.hostName.ifBlank { "Family" }} started a group call", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
@@ -74,8 +74,8 @@ private fun GroupRinging(ui: GroupUi, me: String) {
         )
         Spacer(Modifier.weight(2f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundButton(Icons.Rounded.CallEnd, "Decline", Color(0xFFFF3B30)) { GroupCallManager.decline() }
-            RoundButton(if (ui.video) Icons.Rounded.Videocam else Icons.Rounded.Call, "Join", Color(0xFF34C759)) { start(ui.video, "", "") }
+            RoundButton(Icons.Outlined.CallEnd, "Decline", Color(0xFFFF3B30)) { GroupCallManager.decline() }
+            RoundButton(if (ui.video) Icons.Outlined.Videocam else Icons.Outlined.Call, "Join", Color(0xFF34C759)) { start(ui.video, "", "") }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -102,7 +102,7 @@ private fun GroupInCall(ui: GroupUi, me: String) {
             if (worst != null) {
                 val c = when (worst) { GroupCallMath.Quality.GOOD -> Color(0xFF34C759); GroupCallMath.Quality.FAIR -> Color(0xFFFFCC00); else -> Color(0xFFFF3B30) }
                 Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.1f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.SignalCellularAlt, null, tint = c, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.SignalCellularAlt, null, tint = c, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                     Text(worst.label, color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -132,13 +132,13 @@ private fun GroupInCall(ui: GroupUi, me: String) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            SmallRound(if (ui.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (ui.muted) "Unmute" else "Mute", ui.muted) { GroupCallManager.toggleMute() }
+            SmallRound(if (ui.muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (ui.muted) "Unmute" else "Mute", ui.muted) { GroupCallManager.toggleMute() }
             if (ui.video) {
-                SmallRound(if (ui.cameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, if (ui.cameraOn) "Camera off" else "Camera on", !ui.cameraOn) { GroupCallManager.toggleCamera() }
-                SmallRound(Icons.Rounded.Cameraswitch, "Switch camera", false) { GroupCallManager.switchCamera() }
+                SmallRound(if (ui.cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff, if (ui.cameraOn) "Camera off" else "Camera on", !ui.cameraOn) { GroupCallManager.toggleCamera() }
+                SmallRound(Icons.Outlined.Cameraswitch, "Switch camera", false) { GroupCallManager.switchCamera() }
             }
-            SmallRound(if (ui.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing, if (ui.speaker) "Speaker on" else "Speaker off", ui.speaker) { GroupCallManager.toggleSpeaker() }
-            RoundButton(Icons.Rounded.CallEnd, "Leave", Color(0xFFFF3B30), size = 60) { if (ui.hostUid == me && inCall.isNotEmpty()) confirmEnd = true else GroupCallManager.leave() }
+            SmallRound(if (ui.speaker) Icons.Outlined.VolumeUp else Icons.Outlined.Hearing, if (ui.speaker) "Speaker on" else "Speaker off", ui.speaker) { GroupCallManager.toggleSpeaker() }
+            RoundButton(Icons.Outlined.CallEnd, "Leave", Color(0xFFFF3B30), size = 60) { if (ui.hostUid == me && inCall.isNotEmpty()) confirmEnd = true else GroupCallManager.leave() }
         }
     }
     if (confirmEnd) GlassDialog(
@@ -182,7 +182,7 @@ private fun Tile(name: String, state: String, track: VideoTrack?, mirror: Boolea
             }
         }
         Row(Modifier.align(Alignment.BottomStart).padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (muted) { Icon(Icons.Rounded.MicOff, "Muted", tint = Color.White, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
+            if (muted) { Icon(Icons.Outlined.MicOff, "Muted", tint = Color.White, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
             Text(name, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             if (state.isNotBlank() && state != "You") { Spacer(Modifier.width(6.dp)); Text(state, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall) }
         }
@@ -243,8 +243,8 @@ fun GroupCallStartDialog(env: AppEnv, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Row {
-                TextButton(enabled = picked.isNotEmpty(), onClick = { start(false, "", "") }) { Icon(Icons.Rounded.Call, null); Spacer(Modifier.width(4.dp)); Text("Voice") }
-                TextButton(enabled = picked.isNotEmpty(), onClick = { start(true, "", "") }) { Icon(Icons.Rounded.Videocam, null); Spacer(Modifier.width(4.dp)); Text("Video") }
+                TextButton(enabled = picked.isNotEmpty(), onClick = { start(false, "", "") }) { Icon(Icons.Outlined.Call, null); Spacer(Modifier.width(4.dp)); Text("Voice") }
+                TextButton(enabled = picked.isNotEmpty(), onClick = { start(true, "", "") }) { Icon(Icons.Outlined.Videocam, null); Spacer(Modifier.width(4.dp)); Text("Video") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

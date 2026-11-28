@@ -15,7 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -90,20 +90,20 @@ fun SpacesScreen(env: AppEnv) {
         ScreenTopBar("Spaces", null)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!personal, { personal = false }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Rounded.Groups, null) })
-                FilterChip(personal, { personal = true }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
+                FilterChip(!personal, { personal = false }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Outlined.Groups, null) })
+                FilterChip(personal, { personal = true }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Outlined.Person, null) })
                 if (env.familyIds.size > 1) TextButton(onClick = { env.navigate("families") }) { Text("Switch family") }
             }
             if (!personal) {
                 Text(Brand.FAMILY, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 TileGrid(listOf(
-                    Tile("finance", "Finance", Icons.Rounded.AccountBalanceWallet), Tile("health_hub", "Health", Icons.Rounded.FavoriteBorder),
-                    Tile("chats", "Chats", Icons.Rounded.ChatBubbleOutline), Tile("family", "Members", Icons.Rounded.Groups),
-                    Tile("calendar", "Calendar", Icons.Rounded.CalendarMonth), Tile("reminders_hub", "Reminders", Icons.Rounded.Alarm),
-                    Tile("home_hub", "Home", Icons.Rounded.HomeWork), Tile("life_hub", "Family life", Icons.Rounded.FamilyRestroom),
-                    Tile("documents", "Documents", Icons.Rounded.FolderShared), Tile("safety", "Safety", Icons.Rounded.Shield),
-                    Tile("command_centre", "Command centre", Icons.Rounded.SpaceDashboard), Tile("family_inbox", "Inbox", Icons.Rounded.Inbox),
-                    Tile("decisions", "Decisions", Icons.Rounded.HowToVote), Tile("more", "All modules", Icons.Rounded.GridView)
+                    Tile("finance", "Finance", Icons.Outlined.AccountBalanceWallet), Tile("health_hub", "Health", Icons.Outlined.FavoriteBorder),
+                    Tile("chats", "Chats", Icons.Outlined.ChatBubbleOutline), Tile("family", "Members", Icons.Outlined.Groups),
+                    Tile("calendar", "Calendar", Icons.Outlined.CalendarMonth), Tile("reminders_hub", "Reminders", Icons.Outlined.Alarm),
+                    Tile("home_hub", "Home", Icons.Outlined.HomeWork), Tile("life_hub", "Family life", Icons.Outlined.FamilyRestroom),
+                    Tile("documents", "Documents", Icons.Outlined.FolderShared), Tile("safety", "Safety", Icons.Outlined.Shield),
+                    Tile("command_centre", "Command centre", Icons.Outlined.SpaceDashboard), Tile("family_inbox", "Inbox", Icons.Outlined.Inbox),
+                    Tile("decisions", "Decisions", Icons.Outlined.HowToVote), Tile("more", "All modules", Icons.Outlined.GridView)
                 ), env.navigate)
             } else {
                 GlassCard { Column(Modifier.padding(16.dp)) {
@@ -111,13 +111,13 @@ fun SpacesScreen(env: AppEnv) {
                     Text("Records marked \"Only me\" are yours alone: $mine on this account. They live under your own account, not the family's.", style = MaterialTheme.typography.bodySmall)
                 } }
                 TileGrid(listOf(
-                    Tile("planner", "My day", Icons.Rounded.Today), Tile("reminders", "My reminders", Icons.Rounded.Alarm),
-                    Tile("health_hub", "My health", Icons.Rounded.FavoriteBorder), Tile("gym", "Gym", Icons.Rounded.FitnessCenter),
-                    Tile("meeting_notes", "Meetings", Icons.Rounded.Groups), Tile("places", "Places", Icons.Rounded.Place),
-                    Tile("wishlist", "Products", Icons.Rounded.FavoriteBorder), Tile("orders", "Orders", Icons.Rounded.LocalShipping),
-                    Tile("agent_jobs", "Career", Icons.Rounded.Work), Tile("space_sharing", "Sharing", Icons.Rounded.Share),
-                    Tile("assistant", "My AI", Icons.Rounded.AutoAwesome), Tile("privacy", "Privacy", Icons.Rounded.Security),
-                    Tile("knowledge", "Knowledge", Icons.Rounded.AutoStories), Tile("projects", "Projects", Icons.Rounded.AccountTree), Tile("study", "Learning", Icons.Rounded.School)
+                    Tile("planner", "My day", Icons.Outlined.Today), Tile("reminders", "My reminders", Icons.Outlined.Alarm),
+                    Tile("health_hub", "My health", Icons.Outlined.FavoriteBorder), Tile("gym", "Gym", Icons.Outlined.FitnessCenter),
+                    Tile("meeting_notes", "Meetings", Icons.Outlined.Groups), Tile("places", "Places", Icons.Outlined.Place),
+                    Tile("wishlist", "Products", Icons.Outlined.FavoriteBorder), Tile("orders", "Orders", Icons.Outlined.LocalShipping),
+                    Tile("agent_jobs", "Career", Icons.Outlined.Work), Tile("space_sharing", "Sharing", Icons.Outlined.Share),
+                    Tile("assistant", "My AI", Icons.Outlined.AutoAwesome), Tile("privacy", "Privacy", Icons.Outlined.Security),
+                    Tile("knowledge", "Knowledge", Icons.Outlined.AutoStories), Tile("projects", "Projects", Icons.Outlined.AccountTree), Tile("study", "Learning", Icons.Outlined.School)
                 ), env.navigate)
             }
         }
@@ -137,7 +137,7 @@ fun ProfileHubScreen(env: AppEnv) {
             item {
                 GlassCard(onClick = { env.navigate("profile") }) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AccountCircle, null, Modifier.size(44.dp))
+                        Icon(Icons.Outlined.AccountCircle, null, Modifier.size(44.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(env.profile.name.ifBlank { "You" }, fontWeight = FontWeight.Bold)
@@ -153,16 +153,16 @@ fun ProfileHubScreen(env: AppEnv) {
                 }
             }
             val rows = listOf(
-                Triple("families", "Families", Icons.Rounded.Groups), Triple("approvals", "Approvals", Icons.Rounded.PanTool),
-                Triple("ai_settings", "AI settings (Gemini)", Icons.Rounded.AutoAwesome), Triple("ai_providers", "AI providers (OpenAI, Claude)", Icons.Rounded.Hub),
-                Triple("ai_memory", "AI memory", Icons.Rounded.Psychology), Triple("model_lab", "Model lab", Icons.Rounded.Science), Triple("plugins", "Plugins", Icons.Rounded.Extension),
-                Triple("connectors", "Connected apps", Icons.Rounded.Link), Triple("privacy", "Privacy centre", Icons.Rounded.Security),
-                Triple("space_sharing", "Personal sharing", Icons.Rounded.Share), Triple("children", "Children & guardians", Icons.Rounded.ChildCare), Triple("data_tools", "Data & backup", Icons.Rounded.Backup),
-                Triple("arrange_home", "Arrange Home", Icons.Rounded.Dashboard), Triple("activity", "Family activity", Icons.Rounded.History),
-                Triple("settings", "Settings", Icons.Rounded.Settings)
+                Triple("families", "Families", Icons.Outlined.Groups), Triple("approvals", "Approvals", Icons.Outlined.PanTool),
+                Triple("ai_settings", "AI settings (Gemini)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "AI providers (OpenAI, Claude)", Icons.Outlined.Hub),
+                Triple("ai_memory", "AI memory", Icons.Outlined.Psychology), Triple("model_lab", "Model lab", Icons.Outlined.Science), Triple("plugins", "Plugins", Icons.Outlined.Extension),
+                Triple("connectors", "Connected apps", Icons.Outlined.Link), Triple("privacy", "Privacy centre", Icons.Outlined.Security),
+                Triple("space_sharing", "Personal sharing", Icons.Outlined.Share), Triple("children", "Children & guardians", Icons.Outlined.ChildCare), Triple("data_tools", "Data & backup", Icons.Outlined.Backup),
+                Triple("arrange_home", "Arrange Home", Icons.Outlined.Dashboard), Triple("activity", "Family activity", Icons.Outlined.History),
+                Triple("settings", "Settings", Icons.Outlined.Settings)
             )
             items(rows, key = { it.first }) { (r, t, i) ->
-                ListItem(headlineContent = { Text(t) }, leadingContent = { Icon(i, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+                ListItem(headlineContent = { Text(t) }, leadingContent = { Icon(i, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
                     modifier = Modifier.clickable { env.navigate(r) })
             }
             item {

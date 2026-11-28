@@ -1,12 +1,12 @@
 package com.familyhub.app.ui.modules
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 
 /** Records added with the super-app phase. All start as "Only me"; you can share any of them with the family. */
 
 val MeetingNotesModule = ModuleDef(
-    route = "meeting_notes", title = "Meeting Notes", icon = Icons.Rounded.Groups,
+    route = "meeting_notes", title = "Meeting Notes", icon = Icons.Outlined.Groups,
     collection = "items", typeValue = "meeting_note",
     subtitleKeys = listOf("attendees", "actions"),
     fields = listOf(
@@ -24,7 +24,7 @@ val MeetingNotesModule = ModuleDef(
 )
 
 val PlacesModule = ModuleDef(
-    route = "places", title = "Saved Places", icon = Icons.Rounded.Place,
+    route = "places", title = "Saved Places", icon = Icons.Outlined.Place,
     collection = "items", typeValue = "place",
     subtitleKeys = listOf("category", "address"),
     fields = listOf(
@@ -39,7 +39,7 @@ val PlacesModule = ModuleDef(
 )
 
 val WishlistModule = ModuleDef(
-    route = "wishlist", title = "Saved Products", icon = Icons.Rounded.FavoriteBorder,
+    route = "wishlist", title = "Saved Products", icon = Icons.Outlined.FavoriteBorder,
     collection = "items", typeValue = "product",
     subtitleKeys = listOf("store", "priceText"),
     fields = listOf(
@@ -60,7 +60,7 @@ val WishlistModule = ModuleDef(
 )
 
 val OrdersModule = ModuleDef(
-    route = "orders", title = "Orders & Returns", icon = Icons.Rounded.LocalShipping,
+    route = "orders", title = "Orders & Returns", icon = Icons.Outlined.LocalShipping,
     collection = "items", typeValue = "order",
     subtitleKeys = listOf("store", "status"),
     amountKey = "amount",
@@ -81,7 +81,7 @@ val OrdersModule = ModuleDef(
 )
 
 val ProjectsModule = ModuleDef(
-    route = "projects", title = "Projects", icon = Icons.Rounded.AccountTree,
+    route = "projects", title = "Projects", icon = Icons.Outlined.AccountTree,
     collection = "items", typeValue = "project",
     subtitleKeys = listOf("status", "owner"),
     fields = listOf(
@@ -99,7 +99,7 @@ val ProjectsModule = ModuleDef(
 )
 
 val FlashcardsModule = ModuleDef(
-    route = "flashcards", title = "Flashcards", icon = Icons.Rounded.Style,
+    route = "flashcards", title = "Flashcards", icon = Icons.Outlined.Style,
     collection = "items", typeValue = "flashcard",
     titleKey = "front", subtitleKeys = listOf("deck", "back"),
     fields = listOf(
@@ -113,7 +113,7 @@ val FlashcardsModule = ModuleDef(
 )
 
 val KnowledgeModule = ModuleDef(
-    route = "knowledge", title = "Knowledge Vault", icon = Icons.Rounded.AutoStories,
+    route = "knowledge", title = "Knowledge Vault", icon = Icons.Outlined.AutoStories,
     collection = "items", typeValue = "knowledge",
     subtitleKeys = listOf("kind", "tags"),
     fields = listOf(

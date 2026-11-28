@@ -23,7 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -124,7 +124,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         if (!fullScreen) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = env.onBack) { Icon(Icons.Rounded.Close, "Close browser") }
+                IconButton(onClick = env.onBack) { Icon(Icons.Outlined.Close, "Close browser") }
                 OutlinedTextField(
                     value = if (editing) address else displayUrl(tab.url),
                     onValueChange = { address = it },
@@ -133,7 +133,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                     placeholder = { Text("Search or type a web address") },
                     leadingIcon = {
                         Icon(
-                            when { tab.private -> Icons.Rounded.VisibilityOff; tab.secure -> Icons.Rounded.Lock; tab.url.isBlank() -> Icons.Rounded.Search; else -> Icons.Rounded.Language },
+                            when { tab.private -> Icons.Outlined.VisibilityOff; tab.secure -> Icons.Outlined.Lock; tab.url.isBlank() -> Icons.Outlined.Search; else -> Icons.Outlined.Language },
                             if (tab.private) "Private tab" else if (tab.secure) "Secure connection" else "Web address"
                         )
                     },
@@ -143,55 +143,55 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                 )
                 TextButton(onClick = { sheet = "tabs" }) { Text("${tabs.size}", fontWeight = FontWeight.Bold) }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Browser menu") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Browser menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("New tab") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; newTab(false) })
-                        DropdownMenuItem(text = { Text("New private tab") }, leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) }, onClick = { menu = false; newTab(true) })
+                        DropdownMenuItem(text = { Text("New tab") }, leadingIcon = { Icon(Icons.Outlined.Add, null) }, onClick = { menu = false; newTab(false) })
+                        DropdownMenuItem(text = { Text("New private tab") }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) }, onClick = { menu = false; newTab(true) })
                         DropdownMenuItem(text = { Text(if (bookmarked) "Remove bookmark" else "Bookmark this page") },
-                            leadingIcon = { Icon(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null) },
+                            leadingIcon = { Icon(if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, null) },
                             enabled = tab.url.startsWith("http"),
                             onClick = { menu = false; bookmarked = BrowserStore.toggleBookmark(ctx, tab.url, tab.title.ifBlank { tab.url }) })
-                        DropdownMenuItem(text = { Text("Bookmarks") }, leadingIcon = { Icon(Icons.Rounded.Bookmarks, null) }, onClick = { menu = false; sheet = "bookmarks" })
-                        DropdownMenuItem(text = { Text("History") }, leadingIcon = { Icon(Icons.Rounded.History, null) }, onClick = { menu = false; sheet = "history" })
-                        DropdownMenuItem(text = { Text("Downloads") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; sheet = "downloads" })
-                        DropdownMenuItem(text = { Text("Find on page") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = { menu = false; finding = true })
+                        DropdownMenuItem(text = { Text("Bookmarks") }, leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) }, onClick = { menu = false; sheet = "bookmarks" })
+                        DropdownMenuItem(text = { Text("History") }, leadingIcon = { Icon(Icons.Outlined.History, null) }, onClick = { menu = false; sheet = "history" })
+                        DropdownMenuItem(text = { Text("Downloads") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = { menu = false; sheet = "downloads" })
+                        DropdownMenuItem(text = { Text("Find on page") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { menu = false; finding = true })
                         DropdownMenuItem(text = { Text(if (tab.desktop) "Mobile site" else "Desktop site") },
-                            leadingIcon = { Icon(if (tab.desktop) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopWindows, null) },
+                            leadingIcon = { Icon(if (tab.desktop) Icons.Outlined.PhoneAndroid else Icons.Outlined.DesktopWindows, null) },
                             onClick = {
                                 menu = false; tab.desktop = !tab.desktop
                                 tab.view?.let { applyDesktop(it, tab.desktop); it.reload() }
                             })
-                        DropdownMenuItem(text = { Text("Full screen") }, leadingIcon = { Icon(Icons.Rounded.Fullscreen, null) }, onClick = { menu = false; fullScreen = true })
+                        DropdownMenuItem(text = { Text("Full screen") }, leadingIcon = { Icon(Icons.Outlined.Fullscreen, null) }, onClick = { menu = false; fullScreen = true })
                         // Google blocks signing in with a Google account inside apps; Chrome keeps that sign-in.
-                        DropdownMenuItem(text = { Text("Open in Chrome") }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
+                        DropdownMenuItem(text = { Text("Open in Chrome") }, leadingIcon = { Icon(Icons.Outlined.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
                             onClick = { menu = false; runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
-                        DropdownMenuItem(text = { Text("AI agent: do a task here") }, leadingIcon = { Icon(Icons.Rounded.SmartToy, null) },
+                        DropdownMenuItem(text = { Text("AI agent: do a task here") }, leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
                             enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
                                 !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; askGoal = true })
-                        DropdownMenuItem(text = { Text("Assistant on this page") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
+                        DropdownMenuItem(text = { Text("Assistant on this page") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
                             enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
                                 !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; sheet = "agent" })
-                        DropdownMenuItem(text = { Text("Share link") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, enabled = tab.url.startsWith("http"), onClick = {
+                        DropdownMenuItem(text = { Text("Share link") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, enabled = tab.url.startsWith("http"), onClick = {
                             menu = false
                             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), "Share link"))
                         })
-                        DropdownMenuItem(text = { Text("Open in another app") }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
+                        DropdownMenuItem(text = { Text("Open in another app") }, leadingIcon = { Icon(Icons.Outlined.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
                             onClick = { menu = false; external = Uri.parse(tab.url) })
-                        DropdownMenuItem(text = { Text("Site permissions") }, leadingIcon = { Icon(Icons.Rounded.Security, null) }, onClick = { menu = false; sheet = "perms" })
-                        DropdownMenuItem(text = { Text("Clear browsing data") }, leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) }, onClick = { menu = false; sheet = "clear" })
+                        DropdownMenuItem(text = { Text("Site permissions") }, leadingIcon = { Icon(Icons.Outlined.Security, null) }, onClick = { menu = false; sheet = "perms" })
+                        DropdownMenuItem(text = { Text("Clear browsing data") }, leadingIcon = { Icon(Icons.Outlined.DeleteSweep, null) }, onClick = { menu = false; sheet = "clear" })
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { tab.view?.goBack() }, enabled = tab.canBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
-                IconButton(onClick = { tab.view?.goForward() }, enabled = tab.canForward) { Icon(Icons.Rounded.ArrowForward, "Forward") }
+                IconButton(onClick = { tab.view?.goBack() }, enabled = tab.canBack) { Icon(Icons.Outlined.ArrowBack, "Back") }
+                IconButton(onClick = { tab.view?.goForward() }, enabled = tab.canForward) { Icon(Icons.Outlined.ArrowForward, "Forward") }
                 IconButton(onClick = { if (tab.progress in 1..99) tab.view?.stopLoading() else tab.view?.reload() }) {
-                    Icon(if (tab.progress in 1..99) Icons.Rounded.Close else Icons.Rounded.Refresh, if (tab.progress in 1..99) "Stop" else "Reload")
+                    Icon(if (tab.progress in 1..99) Icons.Outlined.Close else Icons.Outlined.Refresh, if (tab.progress in 1..99) "Stop" else "Reload")
                 }
-                IconButton(onClick = { load(tab, GOOGLE) }) { Icon(Icons.Rounded.Home, "Google") }
-                IconButton(onClick = { sheet = "start" }) { Icon(Icons.Rounded.Apps, "Shortcuts and services") }
+                IconButton(onClick = { load(tab, GOOGLE) }) { Icon(Icons.Outlined.Home, "Google") }
+                IconButton(onClick = { sheet = "start" }) { Icon(Icons.Outlined.Apps, "Shortcuts and services") }
                 Spacer(Modifier.weight(1f))
-                if (tab.private) AssistChip(onClick = {}, label = { Text("Private") }, leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) })
+                if (tab.private) AssistChip(onClick = {}, label = { Text("Private") }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) })
                 if (tab.desktop) AssistChip(onClick = {}, label = { Text("Desktop") })
             }
             if (tab.progress in 1..99) LinearProgressIndicator(progress = { tab.progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -200,9 +200,9 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
             Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(findText, { findText = it; tab.view?.findAllAsync(it) }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text("Find on page") }, trailingIcon = { Text(findCount) })
-                IconButton(onClick = { tab.view?.findNext(false) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous match") }
-                IconButton(onClick = { tab.view?.findNext(true) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Next match") }
-                IconButton(onClick = { finding = false; findText = ""; tab.view?.clearMatches() }) { Icon(Icons.Rounded.Close, "Close find") }
+                IconButton(onClick = { tab.view?.findNext(false) }) { Icon(Icons.Outlined.KeyboardArrowUp, "Previous match") }
+                IconButton(onClick = { tab.view?.findNext(true) }) { Icon(Icons.Outlined.KeyboardArrowDown, "Next match") }
+                IconButton(onClick = { finding = false; findText = ""; tab.view?.clearMatches() }) { Icon(Icons.Outlined.Close, "Close find") }
             }
         }
 
@@ -231,7 +231,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                 Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g) { agentGoal = null } } }
             }
             if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                Icon(Icons.Rounded.FullscreenExit, "Exit full screen")
+                Icon(Icons.Outlined.FullscreenExit, "Exit full screen")
             }
         }
     }
@@ -471,10 +471,10 @@ private fun StartPage(onOpen: (String) -> Unit, onServices: () -> Unit) {
         if (marks.isNotEmpty()) {
             Text("Bookmarks", style = MaterialTheme.typography.titleMedium)
             marks.forEach { b -> ListItem(headlineContent = { Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = { Text(displayUrl(b.url), maxLines = 1) }, leadingContent = { Icon(Icons.Rounded.Bookmark, null) },
+                supportingContent = { Text(displayUrl(b.url), maxLines = 1) }, leadingContent = { Icon(Icons.Outlined.Bookmark, null) },
                 modifier = Modifier.clickable { onOpen(b.url) }) }
         }
-        FilledTonalButton(onClick = onServices, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Apps, null); Spacer(Modifier.width(8.dp)); Text("All services (cabs, shopping, bills, travel…)") }
+        FilledTonalButton(onClick = onServices, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Apps, null); Spacer(Modifier.width(8.dp)); Text("All services (cabs, shopping, bills, travel…)") }
     }
 }
 
@@ -493,8 +493,8 @@ private fun TabsSheet(tabs: List<BrowserTab>, active: Long, onPick: (BrowserTab)
                 headlineContent = { Text(t.title.ifBlank { if (t.url.isBlank()) "Start" else displayUrl(t.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (t.id == active) FontWeight.Bold else FontWeight.Normal) },
                 supportingContent = { Text((if (t.private) "Private · " else "") + displayUrl(t.url), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingContent = { Icon(if (t.private) Icons.Rounded.VisibilityOff else Icons.Rounded.Tab, null) },
-                trailingContent = { IconButton(onClick = { onClose(t) }) { Icon(Icons.Rounded.Close, "Close tab") } },
+                leadingContent = { Icon(if (t.private) Icons.Outlined.VisibilityOff else Icons.Outlined.Tab, null) },
+                trailingContent = { IconButton(onClick = { onClose(t) }) { Icon(Icons.Outlined.Close, "Close tab") } },
                 modifier = Modifier.clickable { onPick(t) }
             )
         }
@@ -517,7 +517,7 @@ private fun EntrySheet(title: String, entries0: List<BrowserStore.Entry>, empty:
             ListItem(
                 headlineContent = { Text(e.title.ifBlank { e.url }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { Text(displayUrl(e.url), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingContent = if (onRemove != null) ({ IconButton(onClick = { onRemove(e.url); entries = entries.filterNot { it.url == e.url } }) { Icon(Icons.Rounded.Delete, "Remove") } }) else null,
+                trailingContent = if (onRemove != null) ({ IconButton(onClick = { onRemove(e.url); entries = entries.filterNot { it.url == e.url } }) { Icon(Icons.Outlined.Delete, "Remove") } }) else null,
                 modifier = Modifier.clickable { onOpen(e.url) }
             )
         }
@@ -539,7 +539,7 @@ private fun DownloadsSheet(ctx: Context) {
             ListItem(
                 headlineContent = { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { Text(status + " · " + BrowserStore.origin(d.url).removePrefix("https://")) },
-                leadingContent = { Icon(Icons.Rounded.InsertDriveFile, null) },
+                leadingContent = { Icon(Icons.Outlined.InsertDriveFile, null) },
                 modifier = Modifier.clickable {
                     val uri = runCatching { dm.getUriForDownloadedFile(d.id) }.getOrNull()
                     if (uri == null) Toast.makeText(ctx, "Not downloaded yet", Toast.LENGTH_SHORT).show()

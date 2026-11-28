@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,44 +27,44 @@ data class Service(val name: String, val url: String, val pkg: String? = null)
 data class ServiceGroup(val title: String, val icon: ImageVector, val items: List<Service>)
 
 val SERVICE_GROUPS: List<ServiceGroup> = listOf(
-    ServiceGroup("AI assistants (sign in with your account)", Icons.Rounded.AutoAwesome, listOf(
+    ServiceGroup("AI assistants (sign in with your account)", Icons.Outlined.AutoAwesome, listOf(
         Service("ChatGPT", "https://chatgpt.com", "com.openai.chatgpt"), Service("Claude", "https://claude.ai", "com.anthropic.claude"),
         Service("Gemini", "https://gemini.google.com", "com.google.android.apps.bard"), Service("Perplexity", "https://www.perplexity.ai", "ai.perplexity.app.android"),
         Service("Copilot", "https://copilot.microsoft.com", "com.microsoft.copilot"))),
-    ServiceGroup("Rides", Icons.Rounded.LocalTaxi, listOf(
+    ServiceGroup("Rides", Icons.Outlined.LocalTaxi, listOf(
         Service("Uber", "https://m.uber.com", "com.ubercab"), Service("Ola", "https://book.olacabs.com", "com.olacabs.customer"),
         Service("Rapido", "https://www.rapido.bike", "com.rapido.passenger"), Service("Google Maps", "https://maps.google.com", "com.google.android.apps.maps"))),
-    ServiceGroup("Social and messages", Icons.Rounded.Forum, listOf(
+    ServiceGroup("Social and messages", Icons.Outlined.Forum, listOf(
         Service("WhatsApp", "https://web.whatsapp.com", "com.whatsapp"), Service("WhatsApp Business", "https://web.whatsapp.com", "com.whatsapp.w4b"),
         Service("Instagram", "https://www.instagram.com", "com.instagram.android"), Service("Facebook", "https://m.facebook.com", "com.facebook.katana"),
         Service("Telegram", "https://web.telegram.org", "org.telegram.messenger"), Service("X", "https://x.com", "com.twitter.android"),
         Service("Snapchat", "https://www.snapchat.com", "com.snapchat.android"), Service("LinkedIn", "https://www.linkedin.com", "com.linkedin.android"))),
-    ServiceGroup("Google", Icons.Rounded.Language, listOf(
+    ServiceGroup("Google", Icons.Outlined.Language, listOf(
         Service("Gmail", "https://mail.google.com", "com.google.android.gm"), Service("YouTube", "https://m.youtube.com", "com.google.android.youtube"),
         Service("Drive", "https://drive.google.com"), Service("Calendar", "https://calendar.google.com"), Service("Translate", "https://translate.google.com", "com.google.android.apps.translate"))),
-    ServiceGroup("Shopping", Icons.Rounded.ShoppingBag, listOf(
+    ServiceGroup("Shopping", Icons.Outlined.ShoppingBag, listOf(
         Service("Amazon.in", "https://www.amazon.in", "in.amazon.mShop.android.shopping"), Service("Flipkart", "https://www.flipkart.com", "com.flipkart.android"),
         Service("Myntra", "https://www.myntra.com", "com.myntra.android"), Service("Ajio", "https://www.ajio.com", "com.ril.ajio"),
         Service("Blinkit", "https://blinkit.com", "com.grofers.customerapp"), Service("Zepto", "https://www.zeptonow.com", "com.zeptoconsumerapp"),
         Service("BigBasket", "https://www.bigbasket.com", "com.bigbasket.mobileapp"))),
-    ServiceGroup("Food", Icons.Rounded.Restaurant, listOf(
+    ServiceGroup("Food", Icons.Outlined.Restaurant, listOf(
         Service("Swiggy", "https://www.swiggy.com", "in.swiggy.android"), Service("Zomato", "https://www.zomato.com", "com.application.zomato"))),
-    ServiceGroup("Travel", Icons.Rounded.FlightTakeoff, listOf(
+    ServiceGroup("Travel", Icons.Outlined.FlightTakeoff, listOf(
         Service("IRCTC trains", "https://www.irctc.co.in", "cris.org.in.prs.ima"), Service("MakeMyTrip", "https://www.makemytrip.com", "com.makemytrip"),
         Service("Google Flights", "https://www.google.com/travel/flights"), Service("Google Hotels", "https://www.google.com/travel/hotels"),
         Service("redBus", "https://www.redbus.in"))),
-    ServiceGroup("Bills and payments", Icons.Rounded.ReceiptLong, listOf(
+    ServiceGroup("Bills and payments", Icons.Outlined.ReceiptLong, listOf(
         Service("Paytm", "https://paytm.com", "net.one97.paytm"), Service("PhonePe", "https://www.phonepe.com", "com.phonepe.app"),
         Service("Google Pay", "https://pay.google.com", "com.google.android.apps.nbu.paisa.user"), Service("Bharat BillPay", "https://www.bharat-connect.com"))),
-    ServiceGroup("Government", Icons.Rounded.AccountBalance, listOf(
+    ServiceGroup("Government", Icons.Outlined.AccountBalance, listOf(
         Service("DigiLocker", "https://www.digilocker.gov.in", "com.digilocker.android"), Service("UMANG", "https://web.umang.gov.in", "in.gov.umang.negd.g2c"),
         Service("Income Tax e-filing", "https://www.incometax.gov.in"), Service("Passport Seva", "https://www.passportindia.gov.in"),
         Service("Parivahan (vehicle, licence)", "https://parivahan.gov.in"), Service("EPFO", "https://www.epfindia.gov.in"),
         Service("mAadhaar / UIDAI", "https://uidai.gov.in"))),
-    ServiceGroup("Banking and insurance", Icons.Rounded.Savings, listOf(
+    ServiceGroup("Banking and insurance", Icons.Outlined.Savings, listOf(
         Service("SBI", "https://www.onlinesbi.sbi"), Service("HDFC Bank", "https://www.hdfcbank.com"), Service("ICICI Bank", "https://www.icicibank.com"),
         Service("Axis Bank", "https://www.axisbank.com"), Service("LIC", "https://licindia.in"), Service("Policybazaar", "https://www.policybazaar.com"))),
-    ServiceGroup("Jobs", Icons.Rounded.Work, listOf(
+    ServiceGroup("Jobs", Icons.Outlined.Work, listOf(
         Service("LinkedIn Jobs", "https://www.linkedin.com/jobs", "com.linkedin.android"), Service("Naukri", "https://www.naukri.com"),
         Service("Indeed", "https://in.indeed.com")))
 )
@@ -88,7 +88,7 @@ fun ServicesScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Services", env.onBack)
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
-            placeholder = { Text("Find a service or type a website") }, leadingIcon = { Icon(Icons.Rounded.Search, null) })
+            placeholder = { Text("Find a service or type a website") }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (q.contains('.') && !q.contains(' ')) item {
                 GlassCard(onClick = { env.navigate("browser:" + BrowserStore.toUrl(q)) }) {

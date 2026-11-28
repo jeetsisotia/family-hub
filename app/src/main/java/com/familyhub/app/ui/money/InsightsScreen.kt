@@ -12,7 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -157,10 +157,10 @@ fun InsightsScreen(env: AppEnv) {
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Money Insights", onBack = env.onBack, compact = true) {
             IconButton(onClick = { showSettings = true }) {
-                Icon(Icons.Rounded.Tune, contentDescription = "Month start and budgets")
+                Icon(Icons.Outlined.Tune, contentDescription = "Month start and budgets")
             }
             IconButton(onClick = { exportCsv(context, periodSpends + periodIncome + periodRefunds, periodLabel) }) {
-                Icon(Icons.Rounded.Share, contentDescription = "Export as CSV")
+                Icon(Icons.Outlined.Share, contentDescription = "Export as CSV")
             }
         }
         LazyColumn(
@@ -174,11 +174,11 @@ fun InsightsScreen(env: AppEnv) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(6.dp)) {
-                            IconButton(onClick = { monthOffset -= 1 }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }
+                            IconButton(onClick = { monthOffset -= 1 }) { Icon(Icons.Outlined.ChevronLeft, "Previous month") }
                             Text(periodLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             IconButton(onClick = { if (monthOffset < 0) monthOffset += 1 }, enabled = monthOffset < 0) {
-                                Icon(Icons.Rounded.ChevronRight, "Next month")
+                                Icon(Icons.Outlined.ChevronRight, "Next month")
                             }
                         }
                     }

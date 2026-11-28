@@ -39,13 +39,14 @@ import kotlinx.coroutines.launch
 
 /** ALZÉRA brand colours (the icon's gradient). */
 object BrandColors {
-    val Indigo = Color(0xFF2B2D8F)
-    val Violet = Color(0xFF6E3AF5)
-    val Coral = Color(0xFFFF7A6B)
+    // Midnight → aubergine → champagne gold.
+    val Indigo = Color(0xFF141B33)
+    val Violet = Color(0xFF3B2A5C)
+    val Coral = Color(0xFFC9A35B)
     val gradient get() = Brush.linearGradient(listOf(Indigo, Violet, Coral))
     /** Accent per space: Personal is violet-blue, Family is warm coral. */
-    val Personal = Color(0xFF5B5BF0)
-    val Family = Color(0xFFFF7A5C)
+    val Personal = Color(0xFF2E3D66)
+    val Family = Color(0xFFA4673F)
 }
 
 /**
@@ -58,20 +59,20 @@ fun AlzeraMark(size: Dp, tile: Float = 1f, draw: Float = 1f, orbit: Float = 1f, 
         val u = this.size.width / 108f
         // The icon's visible area: a rounded square (like a launcher mask).
         scale(0.72f + 0.28f * tile) {
-            drawRoundRect(BrandColors.gradient, topLeft = Offset(4 * u, 4 * u), size = Size(100 * u, 100 * u), cornerRadius = CornerRadius(30 * u),
+            drawRoundRect(Brush.linearGradient(listOf(Color(0xFF0E1426), Color(0xFF1F1B35), Color(0xFF35283A))), topLeft = Offset(4 * u, 4 * u), size = Size(100 * u, 100 * u), cornerRadius = CornerRadius(30 * u),
                 alpha = tile.coerceIn(0f, 1f))
         }
         if (tile < 0.2f) return@Canvas
         val a = Path().apply { moveTo(37 * u, 75 * u); lineTo(54 * u, 36 * u); lineTo(71 * u, 75 * u) }
-        drawTrimmed(a, draw, Color.White, 7 * u)
+        drawTrimmed(a, draw, Color(0xFFE3C27D), 7 * u)
         val ring = Path().apply { addOval(androidx.compose.ui.geometry.Rect(30 * u, 52.5f * u, 78 * u, 69.5f * u)) }
-        rotate(-16f, pivot = Offset(54 * u, 61 * u)) { drawTrimmed(ring, orbit, Color.White.copy(alpha = 0.85f), 3.6f * u) }
+        rotate(-16f, pivot = Offset(54 * u, 61 * u)) { drawTrimmed(ring, orbit, Color(0xFFE3C27D).copy(alpha = 0.8f), 3.6f * u) }
         if (star > 0f) {
             val s = Path().apply {
                 moveTo(54f, 22.5f); relativeLineTo(1.9f, 3.9f); relativeLineTo(4.2f, 0.6f); relativeLineTo(-3.05f, 3f); relativeLineTo(0.72f, 4.2f)
                 relativeLineTo(-3.77f, -2f); relativeLineTo(-3.77f, 2f); relativeLineTo(0.72f, -4.2f); relativeLineTo(-3.05f, -3f); relativeLineTo(4.2f, -0.6f); close()
             }
-            withScaled(u, star) { drawPath(s, Color.White) }
+            withScaled(u, star) { drawPath(s, Color(0xFFF4DFA8)) }
         }
     }
 }

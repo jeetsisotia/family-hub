@@ -19,7 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,21 +58,21 @@ import java.util.Locale
 data class QuickAction(val id: String, val label: String, val icon: ImageVector, val route: String, val familyOnly: Boolean = false)
 
 val QUICK_ACTIONS: List<QuickAction> = listOf(
-    QuickAction("expense", "Add expense", Icons.Rounded.Add, "transactions"),
-    QuickAction("ask", "Ask AI", Icons.Rounded.AutoAwesome, "ai_tab"),
-    QuickAction("search", "Google", Icons.Rounded.Search, "browse_tab"),
-    QuickAction("reminder", "Reminder", Icons.Rounded.Alarm, "reminders"),
-    QuickAction("scan", "Scan", Icons.Rounded.DocumentScanner, "tool:scanner"),
-    QuickAction("cab", "Cab", Icons.Rounded.LocalTaxi, "agent_cab"),
-    QuickAction("tasks", "Do it for me", Icons.Rounded.SmartToy, "agent_tasks"),
-    QuickAction("pay", "Due bills", Icons.Rounded.ReceiptLong, "due_calendar"),
-    QuickAction("health", "Health", Icons.Rounded.FavoriteBorder, "health_hub"),
-    QuickAction("planner", "My day", Icons.Rounded.Today, "planner"),
-    QuickAction("trip", "Trip", Icons.Rounded.FlightTakeoff, "agent_trip"),
-    QuickAction("sos", "SOS", Icons.Rounded.Warning, "sos", familyOnly = true),
-    QuickAction("shopping", "Shopping", Icons.Rounded.ShoppingCart, "shopping", familyOnly = true),
-    QuickAction("calc", "Calculator", Icons.Rounded.Calculate, "tool:calculator"),
-    QuickAction("qr", "QR", Icons.Rounded.QrCodeScanner, "tool:qr")
+    QuickAction("expense", "Add expense", Icons.Outlined.Add, "transactions"),
+    QuickAction("ask", "Ask AI", Icons.Outlined.AutoAwesome, "ai_tab"),
+    QuickAction("search", "Google", Icons.Outlined.Search, "browse_tab"),
+    QuickAction("reminder", "Reminder", Icons.Outlined.Alarm, "reminders"),
+    QuickAction("scan", "Scan", Icons.Outlined.DocumentScanner, "tool:scanner"),
+    QuickAction("cab", "Cab", Icons.Outlined.LocalTaxi, "agent_cab"),
+    QuickAction("tasks", "Do it for me", Icons.Outlined.SmartToy, "agent_tasks"),
+    QuickAction("pay", "Due bills", Icons.Outlined.ReceiptLong, "due_calendar"),
+    QuickAction("health", "Health", Icons.Outlined.FavoriteBorder, "health_hub"),
+    QuickAction("planner", "My day", Icons.Outlined.Today, "planner"),
+    QuickAction("trip", "Trip", Icons.Outlined.FlightTakeoff, "agent_trip"),
+    QuickAction("sos", "SOS", Icons.Outlined.Warning, "sos", familyOnly = true),
+    QuickAction("shopping", "Shopping", Icons.Outlined.ShoppingCart, "shopping", familyOnly = true),
+    QuickAction("calc", "Calculator", Icons.Outlined.Calculate, "tool:calculator"),
+    QuickAction("qr", "QR", Icons.Outlined.QrCodeScanner, "tool:qr")
 )
 
 private val DEFAULT_PERSONAL = listOf("expense", "ask", "tasks", "cab", "search", "reminder", "scan")
@@ -115,11 +115,15 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(hello, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
-                Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                // Luxury touch: a champagne-gold eyebrow line over a large name.
+                Text(hello.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(1.6f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    color = if (com.familyhub.app.core.theme.LocalGlassDark.current) Color(0xFFE3C27D) else Color(0xFFA9802F))
+                Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Box(Modifier.padding(top = 6.dp).width(28.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
+                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFE3C27D), Color(0x00E3C27D)))))
             }
             IconButton(onClick = { env.navigate("notifications") }) {
-                BadgedBox(badge = { if (alertCount > 0) Badge { Text("$alertCount") } }) { Icon(Icons.Rounded.NotificationsNone, "Notifications") }
+                BadgedBox(badge = { if (alertCount > 0) Badge { Text("$alertCount") } }) { Icon(Icons.Outlined.NotificationsNone, "Notifications") }
             }
             Spacer(Modifier.width(4.dp))
             Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.18f)).clickable { env.navigate("you") }
@@ -131,10 +135,10 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
         // One search and command bar for the whole app.
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f))
             .clickable { env.navigate("omni") }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
+            Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
             Spacer(Modifier.width(8.dp))
             Text(com.familyhub.app.core.theme.Lang.t("Search or ask…", "खोजें, पूछें या काम दें…"), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.weight(1f))
-            Icon(Icons.Rounded.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clickable { env.navigate("ai_tab") })
+            Icon(Icons.Outlined.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clickable { env.navigate("ai_tab") })
         }
         Spacer(Modifier.height(12.dp))
         SpaceSwitch(family, accent, env.family.name.ifBlank { "Family" }, onSwitch)
@@ -155,7 +159,7 @@ private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSw
                 Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(19.dp)).clickable { onSwitch(fam) }
                     .semantics { contentDescription = "$label space" + if (on) ", selected" else "" },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (fam) Icons.Rounded.Groups else Icons.Rounded.Person, null, Modifier.size(18.dp),
+                    Icon(if (fam) Icons.Outlined.Groups else Icons.Outlined.Person, null, Modifier.size(18.dp),
                         tint = if (on) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
                     Spacer(Modifier.width(6.dp))
                     Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -186,18 +190,18 @@ private fun TodayBlock(env: AppEnv, family: Boolean, mine: (Rec) -> Boolean, ale
         val out = ArrayList<Moment>()
         env.data["events"].orEmpty().filter { mine(it) && !it.bool("isDeleted") }.forEach { e ->
             val s = e.lng("startTimeMillis") ?: return@forEach
-            if (s in today until today + 2 * DAY_MS) out.add(Moment(s, e.str("title"), (if (s >= today + DAY_MS) "Tomorrow " else "") + tf.format(Date(s)), Icons.Rounded.Event, "calendar"))
+            if (s in today until today + 2 * DAY_MS) out.add(Moment(s, e.str("title"), (if (s >= today + DAY_MS) "Tomorrow " else "") + tf.format(Date(s)), Icons.Outlined.Event, "calendar"))
         }
         env.data["items"].orEmpty().filter { mine(it) && it.str("type") == "reminder" && !it.bool("isDeleted") }.forEach { r ->
             val d = r.lng("dateMillis") ?: return@forEach
-            if (d in today - DAY_MS until today + 2 * DAY_MS) out.add(Moment(d, r.str("title"), (if (d >= today + DAY_MS) "Tomorrow " else if (d < today) "Overdue " else "") + r.str("time"), Icons.Rounded.Alarm, "reminders", d < today))
+            if (d in today - DAY_MS until today + 2 * DAY_MS) out.add(Moment(d, r.str("title"), (if (d >= today + DAY_MS) "Tomorrow " else if (d < today) "Overdue " else "") + r.str("time"), Icons.Outlined.Alarm, "reminders", d < today))
         }
         env.data["tasks"].orEmpty().filter { mine(it) && it.str("type") == "TASK" && !it.bool("isCompleted") && !it.bool("isDeleted") }.forEach { t ->
             val d = t.lng("dueDateMillis") ?: return@forEach
-            if (d < today + DAY_MS) out.add(Moment(d, t.str("title"), if (d < today) "Overdue task" else "Task today", Icons.Rounded.CheckCircleOutline, "planner", d < today))
+            if (d < today + DAY_MS) out.add(Moment(d, t.str("title"), if (d < today) "Overdue task" else "Task today", Icons.Outlined.CheckCircleOutline, "planner", d < today))
         }
         if (family) alerts.filter { it.dateMillis < today + 3 * DAY_MS }.forEach { a ->
-            out.add(Moment(a.dateMillis, a.title, a.label, Icons.Rounded.ReceiptLong, a.route, a.overdue))
+            out.add(Moment(a.dateMillis, a.title, a.label, Icons.Outlined.ReceiptLong, a.route, a.overdue))
         }
         out.sortedWith(compareBy<Moment>({ !it.urgent }, { it.at })).take(6)
     }
@@ -231,8 +235,8 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             list.forEach { a ->
                 Column(Modifier.width(64.dp).clickable { env.navigate(a.route) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                        Icon(a.icon, null, tint = accent)
+                    Box(Modifier.size(56.dp).glass(CircleShape, strong = true), contentAlignment = Alignment.Center) {
+                        Icon(a.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                     }
                     Text(com.familyhub.app.core.theme.Lang.w(a.label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                 }
@@ -271,7 +275,7 @@ private fun AiBlock(env: AppEnv) {
     if (com.familyhub.app.core.ai.AiRouter.anyConnected(LocalContext.current)) return
     GlassCard(onClick = { env.navigate("ai_providers") }) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(BrandColors.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White) }
+            Box(Modifier.size(40.dp).clip(CircleShape).background(BrandColors.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Turn on your free AI", fontWeight = FontWeight.SemiBold)
@@ -338,8 +342,8 @@ private fun FamilyBlock(env: AppEnv, chatBadge: Int) {
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { env.navigate("chats") }, label = { Text(if (chatBadge > 0) "$chatBadge unread" else "Chats") }, leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) })
-                AssistChip(onClick = { env.navigate("safety") }, label = { Text("Safety") }, leadingIcon = { Icon(Icons.Rounded.Shield, null) })
+                AssistChip(onClick = { env.navigate("chats") }, label = { Text(if (chatBadge > 0) "$chatBadge unread" else "Chats") }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
+                AssistChip(onClick = { env.navigate("safety") }, label = { Text("Safety") }, leadingIcon = { Icon(Icons.Outlined.Shield, null) })
                 if (waiting > 0) AssistChip(onClick = { env.navigate("family") }, label = { Text("$waiting to approve") })
             }
         }

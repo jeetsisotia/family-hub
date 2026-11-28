@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -162,7 +162,7 @@ fun CategoryPickerDialog(env: AppEnv, kind: FinanceMonth.Kind, title: String, on
                 }
                 item {
                     Row(Modifier.fillMaxWidth().clickable { adding = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(10.dp)); Text("New category", fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(10.dp)); Text("New category", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -223,7 +223,7 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
             Spacer(Modifier.height(8.dp))
             GlassInputField(
                 value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search name, shop, amount") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
+                leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
             )
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("All time", "Last 3 months", "This month").forEach { p ->

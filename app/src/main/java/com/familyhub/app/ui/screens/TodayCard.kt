@@ -9,7 +9,7 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -102,7 +102,7 @@ fun TodayCard(env: AppEnv) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.EditCalendar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.EditCalendar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Today", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { env.navigate("reminders") }) { Text("Reminders") }
@@ -127,7 +127,7 @@ fun TodayCard(env: AppEnv) {
                     modifier = Modifier.fillMaxWidth().clickable { env.navigate("calls") }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Call, contentDescription = null, tint = Color(0xFFFF453A))
+                    Icon(Icons.Outlined.Call, contentDescription = null, tint = Color(0xFFFF453A))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("$missed missed call" + (if (missed == 1) "" else "s") + " today", color = Color(0xFFFF453A))
                 }
@@ -135,7 +135,7 @@ fun TodayCard(env: AppEnv) {
 
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Shield, contentDescription = null)
+                Icon(Icons.Outlined.Shield, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f).clickable { env.navigate("safety") }) {
                     val parts = listOfNotNull(

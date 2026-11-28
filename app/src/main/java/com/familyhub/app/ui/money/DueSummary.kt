@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,7 +108,7 @@ fun DueSummary(env: AppEnv, alerts: List<AlertItem>, listState: LazyListState?, 
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    if (overdue.isNotEmpty()) Icons.Rounded.WarningAmber else Icons.Rounded.EventNote, contentDescription = null,
+                    if (overdue.isNotEmpty()) Icons.Outlined.WarningAmber else Icons.Outlined.EventNote, contentDescription = null,
                     tint = if (overdue.isNotEmpty()) Color(0xFFFF3B30) else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -127,7 +127,7 @@ fun DueSummary(env: AppEnv, alerts: List<AlertItem>, listState: LazyListState?, 
                     )
                     Spacer(Modifier.width(6.dp))
                 }
-                Icon(Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.rotate(turn))
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.rotate(turn))
             }
             // Folded: overdue items stay visible (at most two), so nothing urgent is hidden.
             AnimatedVisibility(visible = !open && overdue.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {

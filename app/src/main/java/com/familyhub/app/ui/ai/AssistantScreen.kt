@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,15 +49,15 @@ object AssistantMemory {
 }
 
 private val SUGGESTIONS = listOf(
-    Icons.Rounded.CurrencyRupee to "Add ₹40 travel expense today via UPI from HDFC to Rajesh",
-    Icons.Rounded.LocalTaxi to "Book an Uber to the airport",
-    Icons.Rounded.Work to "Find Java developer jobs in Gurugram on LinkedIn",
-    Icons.Rounded.WaterDrop to "Period started today, heavy flow",
-    Icons.Rounded.MonitorHeart to "Weight 63.5 kg, BP 120/80",
-    Icons.Rounded.ShoppingCart to "Add milk, eggs and bread to shopping",
-    Icons.Rounded.Alarm to "Remind me to pay rent on the 1st at 9 am every month",
-    Icons.Rounded.Event to "What's due this week?",
-    Icons.Rounded.PieChart to "How much did we spend this month?"
+    Icons.Outlined.CurrencyRupee to "Add ₹40 travel expense today via UPI from HDFC to Rajesh",
+    Icons.Outlined.LocalTaxi to "Book an Uber to the airport",
+    Icons.Outlined.Work to "Find Java developer jobs in Gurugram on LinkedIn",
+    Icons.Outlined.WaterDrop to "Period started today, heavy flow",
+    Icons.Outlined.MonitorHeart to "Weight 63.5 kg, BP 120/80",
+    Icons.Outlined.ShoppingCart to "Add milk, eggs and bread to shopping",
+    Icons.Outlined.Alarm to "Remind me to pay rent on the 1st at 9 am every month",
+    Icons.Outlined.Event to "What's due this week?",
+    Icons.Outlined.PieChart to "How much did we spend this month?"
 )
 
 /** History for the AI: only what it may see, starting with the user and alternating roles. */
@@ -302,7 +302,7 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(title = "AI Assistant", onBack = env.onBack) {
             if (messages.isNotEmpty()) {
-                IconButton(onClick = { messages.clear() }) { Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear chat") }
+                IconButton(onClick = { messages.clear() }) { Icon(Icons.Outlined.DeleteSweep, contentDescription = "Clear chat") }
             }
         }
         LazyColumn(
@@ -344,7 +344,7 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
                     ) {
                         // On a page, its own suggestions first and only a few general ones; general ones alone otherwise.
                         val forPage = remember(page, env.data) { AppCommands.suggestionsFor(page, env) }
-                        forPage.forEach { s -> AiSuggestion(Icons.Rounded.AutoAwesome, s) { send(s) } }
+                        forPage.forEach { s -> AiSuggestion(Icons.Outlined.AutoAwesome, s) { send(s) } }
                         SUGGESTIONS.filter { (_, s) -> forPage.none { it.startsWith(s.take(20)) } }
                             .take(if (forPage.isEmpty()) SUGGESTIONS.size else 3)
                             .forEach { (icon, s) -> AiSuggestion(icon, s) { send(s) } }
@@ -377,7 +377,7 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(12.dp),
+                        Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -431,7 +431,7 @@ private fun MessageBubble(
         if (pending >= 2) {
             val allAdds = m.actions.none { it.kind in TIDY_KINDS }
             Box(modifier = Modifier.padding(top = 8.dp, start = cardStart)) {
-                AiPillButton((if (allAdds) "Add all " else "Do all ") + pending, Icons.Rounded.DoneAll, onClick = onAddAll)
+                AiPillButton((if (allAdds) "Add all " else "Do all ") + pending, Icons.Outlined.DoneAll, onClick = onAddAll)
             }
         }
     }
@@ -491,7 +491,7 @@ fun AiBriefCard(env: AppEnv, modifier: Modifier = Modifier) {
                 )
                 if (!loading && hasData) {
                     IconButton(onClick = { brief = null; load() }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh brief", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh brief", modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -511,7 +511,7 @@ fun AiBriefCard(env: AppEnv, modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
-                AiPillButton("Speak", Icons.Rounded.Mic) { env.navigate("assistant_voice") }
+                AiPillButton("Speak", Icons.Outlined.Mic) { env.navigate("assistant_voice") }
             }
         }
     }

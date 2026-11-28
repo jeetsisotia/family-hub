@@ -51,7 +51,7 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
     val dark = LocalGlassDark.current
     // Reduce transparency: a plain system colour, nothing moving behind the screens.
     if (LocalSolidGlass.current) {
-        Box(modifier = modifier.fillMaxSize().background(if (dark) Color.Black else IosGrayBg))
+        Box(modifier = modifier.fillMaxSize().background(if (dark) Color(0xFF0C0B09) else IosGrayBg))
         return
     }
     // Animations turned off on the phone: the glows stay still.
@@ -67,11 +67,12 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Reverse),
         label = "aurora2"
     )
-    val base = if (dark) listOf(Color(0xFF141418), Color(0xFF0B0B0D)) else listOf(Color(0xFFF6F6F9), Color(0xFFE8E8EE))
+    // Onyx with a soft gold and aubergine glow at night; warm ivory with champagne and blush by day.
+    val base = if (dark) listOf(Color(0xFF0E0D0B), Color(0xFF040404)) else listOf(Color(0xFFFBF8F2), Color(0xFFEFE8DB))
     val glows = if (dark) {
-        listOf(Color(0x661A3A8A), Color(0x523A1E6B), Color(0x45104A48))
+        listOf(Color(0x4DB08A3E), Color(0x2E6B5226), Color(0x26D9B871))
     } else {
-        listOf(Color(0x70A8C8FF), Color(0x5CD2C6FF), Color(0x52B5EADF))
+        listOf(Color(0x66EAD3A2), Color(0x4DF2D5C6), Color(0x38CFDCCD))
     }
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(Brush.verticalGradient(base))
@@ -98,8 +99,8 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
     val dark = LocalGlassDark.current
     if (LocalSolidGlass.current) {
         // Reduce transparency: solid cards with a hairline edge, like iPhone grouped lists.
-        val solid = if (dark) (if (strong) Color(0xFF2C2C2E) else Color(0xFF1C1C1E)) else Color.White
-        val line = if (dark) Color(0x29FFFFFF) else Color(0x1F3C3C43)
+        val solid = if (dark) (if (strong) Color(0xFF221F19) else Color(0xFF171511)) else Color(0xFFFFFDF8)
+        val line = if (dark) Color(0x33D9B871) else Color(0x29A9802F)
         return@composed this
             .clip(shape)
             .background(solid)
@@ -107,17 +108,17 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
     }
     val fill = if (dark) {
         Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = if (strong) 0.17f else 0.11f), Color.White.copy(alpha = if (strong) 0.10f else 0.05f))
+            listOf(Color(0xFFFFF6E0).copy(alpha = if (strong) 0.15f else 0.09f), Color(0xFFFFF6E0).copy(alpha = if (strong) 0.08f else 0.04f))
         )
     } else {
         Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = if (strong) 0.88f else 0.74f), Color.White.copy(alpha = if (strong) 0.70f else 0.50f))
+            listOf(Color(0xFFFFFDF8).copy(alpha = if (strong) 0.92f else 0.80f), Color(0xFFFFFBF2).copy(alpha = if (strong) 0.76f else 0.58f))
         )
     }
     val edge = if (dark) {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f)))
+        Brush.linearGradient(listOf(Color(0xFFE6C987).copy(alpha = 0.38f), Color(0xFFE6C987).copy(alpha = 0.05f)))
     } else {
-        Brush.linearGradient(listOf(Color.White, Color.White.copy(alpha = 0.30f)))
+        Brush.linearGradient(listOf(Color.White, Color(0xFFC9A35B).copy(alpha = 0.30f)))
     }
     this
         .shadow(
@@ -199,9 +200,9 @@ fun AccentCard(
     val interaction = remember { MutableInteractionSource() }
     val scale = pressScale(interaction)
     val fill = if (dark) {
-        Brush.linearGradient(listOf(Color(0xFF1E7BEF), Color(0xFF0849A8)))
+        Brush.linearGradient(listOf(Color(0xFF2B2418), Color(0xFF0B0A08)))
     } else {
-        Brush.linearGradient(listOf(Color(0xFF3B9CFF), Color(0xFF0062E0)))
+        Brush.linearGradient(listOf(Color(0xFF26355C), Color(0xFF121A30)))
     }
     val scheme = MaterialTheme.colorScheme.copy(onPrimary = Color.White)
     MaterialTheme(colorScheme = scheme) {
@@ -211,10 +212,10 @@ fun AccentCard(
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(12.dp, shape, ambientColor = Color(0x33004AAD), spotColor = Color(0x55004AAD))
+                .shadow(14.dp, shape, ambientColor = Color(0x33A9802F), spotColor = Color(0x55121A30))
                 .clip(shape)
                 .background(fill)
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.05f))), shape)
+                .border(1.dp, Brush.linearGradient(listOf(Color(0xFFE6C987).copy(alpha = 0.7f), Color(0xFFE6C987).copy(alpha = 0.08f))), shape)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)

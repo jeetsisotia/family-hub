@@ -13,7 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,9 +73,9 @@ fun AgentCentreScreen(env: AppEnv) {
             item {
                 Text("Start a task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    FilledTonalButton(onClick = { env.navigate("agent_cab") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.LocalTaxi, null); Spacer(Modifier.width(6.dp)); Text("Cab") }
-                    FilledTonalButton(onClick = { env.navigate("agent_jobs") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Work, null); Spacer(Modifier.width(6.dp)); Text("Jobs") }
-                    FilledTonalButton(onClick = { env.navigate("agent_trip") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.FlightTakeoff, null); Spacer(Modifier.width(6.dp)); Text("Trip") }
+                    FilledTonalButton(onClick = { env.navigate("agent_cab") }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.LocalTaxi, null); Spacer(Modifier.width(6.dp)); Text("Cab") }
+                    FilledTonalButton(onClick = { env.navigate("agent_jobs") }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.Work, null); Spacer(Modifier.width(6.dp)); Text("Jobs") }
+                    FilledTonalButton(onClick = { env.navigate("agent_trip") }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.FlightTakeoff, null); Spacer(Modifier.width(6.dp)); Text("Trip") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     OutlinedButton(onClick = { env.navigate("assistant") }, modifier = Modifier.weight(1f)) { Text("Ask the assistant") }
@@ -116,7 +116,7 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
     GlassCard {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(when (t.workflow) { "trip" -> Icons.Rounded.FlightTakeoff; "cab" -> Icons.Rounded.LocalTaxi; "job" -> Icons.Rounded.Work; "browser" -> Icons.Rounded.Language; else -> Icons.Rounded.AutoAwesome }, null)
+                Icon(when (t.workflow) { "trip" -> Icons.Outlined.FlightTakeoff; "cab" -> Icons.Outlined.LocalTaxi; "job" -> Icons.Outlined.Work; "browser" -> Icons.Outlined.Language; else -> Icons.Outlined.AutoAwesome }, null)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontWeight = FontWeight.Bold)
@@ -127,9 +127,9 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
             t.steps.forEachIndexed { i, s ->
                 Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 2.dp)) {
                     Icon(when (s.state) {
-                        StepState.DONE -> Icons.Rounded.CheckCircle; StepState.FAILED -> Icons.Rounded.Error
-                        StepState.NEEDS_APPROVAL -> Icons.Rounded.PanTool; StepState.RUNNING -> Icons.Rounded.Autorenew
-                        StepState.SKIPPED -> Icons.Rounded.RemoveCircleOutline; else -> Icons.Rounded.RadioButtonUnchecked
+                        StepState.DONE -> Icons.Outlined.CheckCircle; StepState.FAILED -> Icons.Outlined.Error
+                        StepState.NEEDS_APPROVAL -> Icons.Outlined.PanTool; StepState.RUNNING -> Icons.Outlined.Autorenew
+                        StepState.SKIPPED -> Icons.Outlined.RemoveCircleOutline; else -> Icons.Outlined.RadioButtonUnchecked
                     }, s.state.name.lowercase(), Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
@@ -386,7 +386,7 @@ fun JobsAgentScreen(env: AppEnv) {
                     val k = profile["roles"].orEmpty().ifBlank { profile["headline"].orEmpty() }
                     val l = profile["locations"].orEmpty().ifBlank { profile["location"].orEmpty() }
                     env.navigate("browser:https://www.linkedin.com/jobs/search/?keywords=" + enc(k) + (if (l.isNotBlank()) "&location=" + enc(l) else ""))
-                }) { Icon(Icons.Rounded.Search, null); Spacer(Modifier.width(6.dp)); Text("Search jobs on LinkedIn") }
+                }) { Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(6.dp)); Text("Search jobs on LinkedIn") }
                 Text("Sign in to LinkedIn yourself in the browser. Family Hub does not get around LinkedIn's limits, CAPTCHAs or codes, and never applies by itself.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }

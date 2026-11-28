@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -41,13 +41,13 @@ fun NotificationCentreScreen(env: AppEnv) {
     val notes = remember(env.data, pending, tasks, audit, approvals) {
         val out = ArrayList<Note>()
         approvals.filter { it.str("status") == "pending" && it.str("requesterUid") != env.uid }
-            .forEach { out.add(Note("Needs you", it.str("title"), "Request from " + it.str("requesterName"), (it["createdAt"] as? Number)?.toLong() ?: now, Icons.Rounded.PanTool, "approvals")) }
+            .forEach { out.add(Note("Needs you", it.str("title"), "Request from " + it.str("requesterName"), (it["createdAt"] as? Number)?.toLong() ?: now, Icons.Outlined.PanTool, "approvals")) }
         tasks.filter { it.state == AgentLogic.TaskState.NEEDS_YOU }
-            .forEach { out.add(Note("Needs you", it.title, it.currentStep?.title.orEmpty(), it.updatedAt, Icons.Rounded.SmartToy, "agent")) }
-        pending.forEach { out.add(Note("Needs you", it.title, it.ruleName, it.at, Icons.Rounded.Bolt, "automations")) }
+            .forEach { out.add(Note("Needs you", it.title, it.currentStep?.title.orEmpty(), it.updatedAt, Icons.Outlined.SmartToy, "agent")) }
+        pending.forEach { out.add(Note("Needs you", it.title, it.ruleName, it.at, Icons.Outlined.Bolt, "automations")) }
         runCatching { allAlerts(env.data) }.getOrDefault(emptyList()).filter { it.dateMillis <= now + 7 * 86_400_000L }
-            .forEach { out.add(Note(if (it.overdue) "Overdue" else "Due this week", it.title, it.label, it.dateMillis, if (it.overdue) Icons.Rounded.ErrorOutline else Icons.Rounded.Event, it.route)) }
-        audit.take(15).forEach { out.add(Note("AI and automations", it.what, it.actor + " · " + it.result, it.at, Icons.Rounded.AutoAwesome, "privacy")) }
+            .forEach { out.add(Note(if (it.overdue) "Overdue" else "Due this week", it.title, it.label, it.dateMillis, if (it.overdue) Icons.Outlined.ErrorOutline else Icons.Outlined.Event, it.route)) }
+        audit.take(15).forEach { out.add(Note("AI and automations", it.what, it.actor + " · " + it.result, it.at, Icons.Outlined.AutoAwesome, "privacy")) }
         out
     }
     val order = listOf("Needs you", "Overdue", "Due this week", "AI and automations")

@@ -2,7 +2,7 @@ package com.familyhub.app.ui.ai
 
 import android.content.Context
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
@@ -259,25 +259,25 @@ fun actionLabel(a: AiAction): String {
 }
 
 fun actionIcon(kind: String): ImageVector = when (kind) {
-    "shopping" -> Icons.Rounded.ShoppingCart
-    "task" -> Icons.Rounded.TaskAlt
-    "event" -> Icons.Rounded.CalendarMonth
-    "reminder" -> Icons.Rounded.Alarm
-    "expense", "bill" -> Icons.Rounded.CurrencyRupee
-    "income" -> Icons.Rounded.Savings
-    "period", "period_end", "period_log" -> Icons.Rounded.WaterDrop
-    "vital" -> Icons.Rounded.MonitorHeart
-    "water" -> Icons.Rounded.LocalDrink
-    "workout" -> Icons.Rounded.FitnessCenter
-    "medicine_taken" -> Icons.Rounded.Medication
-    "open" -> Icons.Rounded.OpenInNew
-    "delete_dups" -> Icons.Rounded.ContentCopy
-    "merge_refund" -> Icons.Rounded.CallMerge
-    "not_expense" -> Icons.Rounded.RemoveCircleOutline
-    "task_done" -> Icons.Rounded.TaskAlt
-    "emergency" -> Icons.Rounded.Phone
-    FinanceActions.KIND -> Icons.Rounded.Category
-    else -> Icons.Rounded.StickyNote2
+    "shopping" -> Icons.Outlined.ShoppingCart
+    "task" -> Icons.Outlined.TaskAlt
+    "event" -> Icons.Outlined.CalendarMonth
+    "reminder" -> Icons.Outlined.Alarm
+    "expense", "bill" -> Icons.Outlined.CurrencyRupee
+    "income" -> Icons.Outlined.Savings
+    "period", "period_end", "period_log" -> Icons.Outlined.WaterDrop
+    "vital" -> Icons.Outlined.MonitorHeart
+    "water" -> Icons.Outlined.LocalDrink
+    "workout" -> Icons.Outlined.FitnessCenter
+    "medicine_taken" -> Icons.Outlined.Medication
+    "open" -> Icons.Outlined.OpenInNew
+    "delete_dups" -> Icons.Outlined.ContentCopy
+    "merge_refund" -> Icons.Outlined.CallMerge
+    "not_expense" -> Icons.Outlined.RemoveCircleOutline
+    "task_done" -> Icons.Outlined.TaskAlt
+    "emergency" -> Icons.Outlined.Phone
+    FinanceActions.KIND -> Icons.Outlined.Category
+    else -> Icons.Outlined.StickyNote2
 }
 
 /** Actions that change records already saved, made on the phone. */
