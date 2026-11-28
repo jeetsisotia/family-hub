@@ -83,7 +83,7 @@ private val ACCOUNT_ROWS = listOf(
     Triple("approvals", "Approvals", Icons.Outlined.PanTool), Triple("space_sharing", "Personal sharing", Icons.Outlined.Share),
     Triple("children", "Children & guardians", Icons.Outlined.ChildCare), Triple("privacy", "Privacy centre", Icons.Outlined.Security),
     Triple("ai_settings", "AI (free Gemini key)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "More AI providers (optional)", Icons.Outlined.Hub),
-    Triple("data_tools", "Data & backup", Icons.Outlined.Backup), Triple("settings", "Settings", Icons.Outlined.Settings)
+    Triple("themes", "Themes", Icons.Outlined.Palette), Triple("data_tools", "Data & backup", Icons.Outlined.Backup), Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 
 @Composable

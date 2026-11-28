@@ -61,7 +61,7 @@ val ExtraRouteIds: Set<String> = setOf(
     "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
     "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
-    "you", "notifications", "omni", "agent_tasks", "command_centre", "family_inbox", "decisions", "study", "research", "capture_inbox", "plugins", "ai_memory", "model_lab", "agent_trip"
+    "you", "notifications", "omni", "agent_tasks", "themes", "command_centre", "family_inbox", "decisions", "study", "research", "capture_inbox", "plugins", "ai_memory", "model_lab", "agent_trip"
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
@@ -188,6 +188,7 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "notifications" -> com.familyhub.app.ui.home.NotificationCentreScreen(env)
         "omni" -> com.familyhub.app.ui.platform.OmniScreen(env)
         "agent_tasks" -> com.familyhub.app.ui.platform.AgentTasksScreen(env)
+        "themes" -> com.familyhub.app.ui.home.ThemesScreen(env)
         "command_centre" -> com.familyhub.app.ui.platform.CommandCentreScreen(env)
         "family_inbox" -> com.familyhub.app.ui.platform.FamilyInboxScreen(env)
         "decisions" -> com.familyhub.app.ui.platform.DecisionsScreen(env)

@@ -491,6 +491,11 @@ fun SettingsScreen(
                         )
                     }
                     HorizontalDivider(modifier = Modifier.padding(start = 14.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth().clickable { onOpen?.invoke("themes") }.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text("Colour theme", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(com.familyhub.app.core.theme.Palettes.current.value.name + "  ›", color = MaterialTheme.colorScheme.primary)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(start = 14.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Reduce transparency",
                         checked = com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value,

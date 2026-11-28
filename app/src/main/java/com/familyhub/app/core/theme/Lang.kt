@@ -23,7 +23,7 @@ object Lang {
         "Money" to "पैसा", "Family" to "परिवार", "Tasks" to "काम", "Search or ask" to "खोजें या पूछें",
         "Profile" to "प्रोफ़ाइल", "Families" to "परिवार", "Approvals" to "मंज़ूरियाँ", "Personal sharing" to "निजी शेयरिंग",
         "Children & guardians" to "बच्चे और अभिभावक", "Privacy centre" to "प्राइवेसी सेंटर", "AI (free Gemini key)" to "AI (मुफ़्त Gemini key)",
-        "More AI providers (optional)" to "और AI (वैकल्पिक, मुफ़्त भी)", "Data & backup" to "डेटा और बैकअप", "Settings" to "सेटिंग्स"
+        "More AI providers (optional)" to "और AI (वैकल्पिक, मुफ़्त भी)", "Data & backup" to "डेटा और बैकअप", "Settings" to "सेटिंग्स", "Themes" to "थीम"
     )
     /** A known label in the chosen language (unknown text stays as it is). */
     fun w(en: String): String = if (hindi.value) WORDS[en] ?: en else en

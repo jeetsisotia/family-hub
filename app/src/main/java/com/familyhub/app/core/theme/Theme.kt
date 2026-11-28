@@ -162,14 +162,17 @@ private val DarkSolidColors = DarkColors.copy(
 @Composable
 fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -> Unit) {
     val solid = solidGlassChosen()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { Palettes.load(ctx) }
+    val pal = Palettes.current.value
     CompositionLocalProvider(LocalGlassDark provides darkTheme, LocalSolidGlass provides solid) {
         MaterialTheme(
-            colorScheme = when {
+            colorScheme = Palettes.apply(when {
                 darkTheme && solid -> DarkSolidColors
                 darkTheme -> DarkColors
                 solid -> LightSolidColors
                 else -> LightColors
-            },
+            }, pal, darkTheme),
             typography = GlassTypography,
             shapes = GlassShapes
         ) {

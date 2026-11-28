@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.ai.GeminiClient
 import com.familyhub.app.core.theme.BrandColors
 import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.core.theme.glass
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth

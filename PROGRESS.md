@@ -956,3 +956,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p111: luxury iPhone-style redesign
 - Dark mode is black and champagne gold; light mode is iPhone titanium style (system gray, white glass, graphite ink, gold details; no blue); follows the phone. Glass cards with a gold hairline in dark, SF-style outlined icons, iPhone app-icon tiles with jewel tones in the You library, uppercase section headers, gold-on-midnight logo and widget. Ask AI about a chat message.
+
+## p114: ten themes
+- You → Themes (or Settings → Appearance → Colour theme): Titanium (default), Noir Gold, iPhone Classic, Rose Gold, Emerald, Sapphire, Platinum, Royal Amethyst, Desert Sand, Ocean Pearl, each with a light and dark look and a live preview.
