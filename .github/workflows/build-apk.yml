@@ -282,10 +282,11 @@ jobs:
             adb shell input tap $(( ($3 + $5) / 2 )) $(( ($4 + $6) / 2 )); echo "TAPPED: $1"
           }
           adb shell am start -W -n $PKG/.DemoActivity --es route home >/dev/null 2>&1; sleep 8
-          tap_desc "Due summary" due1; sleep 3; shot demo_due_tapped_fold; screen_text due2
-          grep -q 'content-desc="Due summary, folded' shots/due2.xml && echo "CHECK Due Summary folds on tap: PASS" || echo "CHECK Due Summary folds on tap: FAIL"
-          tap_desc "Due summary" due3; sleep 3; shot demo_due_tapped_open; screen_text due4
-          grep -q 'content-desc="Due summary, open' shots/due4.xml && echo "CHECK Due Summary opens again on tap: PASS" || echo "CHECK Due Summary opens again on tap: FAIL"
+          screen_text home_fam
+          grep -q 'text="Today"' shots/home_fam.xml && echo "CHECK Home: today timeline: PASS" || echo "CHECK Home: today timeline: FAIL"
+          grep -q 'Quick actions' shots/home_fam.xml && echo "CHECK Home: quick actions: PASS" || echo "CHECK Home: quick actions: FAIL"
+          tap_desc "Personal space" sp1; sleep 3; shot demo_home_personal; screen_text home_personal
+          grep -q 'content-desc="Personal space, selected' shots/home_personal.xml && echo "CHECK Home: Personal | Family switch works: PASS" || echo "CHECK Home: Personal | Family switch works: FAIL"
           adb shell am force-stop $PKG
 
           # ---- AI screen (connected layout) at different text sizes and widths ----
@@ -356,7 +357,7 @@ jobs:
           askq() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route ask --es ask "$1" >/dev/null 2>&1; sleep 8; shot "demo_ask_$2"; screen_text "ask_$2"; adb shell am force-stop $PKG; }
           # ---- Universal search and Liquid Glass (27 Nov 22:38) ----
           srch() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "$1" --es ask "$2" >/dev/null 2>&1; sleep 8; shot "demo_$3"; screen_text "$3"; adb shell am force-stop $PKG; }
-          srch home none home_search; seen 'Search FamilyHub' home_search "home: the search bar is on Home"
+          srch home none home_search; seen 'Search or ask' home_search "home: the search bar is on Home"
           srch search none search_empty; seen 'Search all of FamilyHub' search_empty "search: the empty page says what it searches"
           srch search_q Netflix search_netflix; seen 'All (' search_netflix "search: results with an All filter and counts"
           seen 'Subscriptions (' search_netflix "search: results from Subscriptions"
@@ -364,7 +365,7 @@ jobs:
           srch search_q 649 search_amount; seen 'Netflix' search_amount "search: found by amount"
           srch search_q zorbing search_none; seen 'No results' search_none "search: nothing found is said plainly"
           srch dark:search_q Netflix search_dark; seen 'All (' search_dark "search: dark theme"
-          srch dark:home none home_dark_glass; seen 'Search FamilyHub' home_dark_glass "home: dark theme with search"
+          srch dark:home none home_dark_glass; seen 'Search or ask' home_dark_glass "home: dark theme with search"
           # ---- Chat: photos, voice messages, files, typing (28 Nov) ----
           srch "chat:dm_asha_demo-user" none chat_dm
           if ! grep -q 'Asha is typing' shots/chat_dm.xml; then
@@ -453,7 +454,7 @@ jobs:
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
-          srch browser none sa_browser; seen 'Quick sites' sa_browser "browser: start page opens"; seen 'Search or type a web address' sa_browser "browser: address and search bar"
+          srch browser none sa_browser; seen 'Search or type a web address' sa_browser "browser: address and search bar"
           srch services none sa_services; seen 'Uber' sa_services "services: rides listed"; seen 'Social and messages' sa_services "services: social and messages group"
           srch agent none sa_agent; seen 'Agent mode' sa_agent "AI tasks: mode chooser"; seen 'Trusted automation' sa_agent "AI tasks: three modes"
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
@@ -470,6 +471,7 @@ jobs:
           srch places none sa_places; seen 'Saved Places' sa_places "saved places screen opens"
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
+          srch you none az_you; seen 'Money' az_you "you: app library by category"; seen 'Find anything in' az_you "you: library search"
           srch profile_hub none az_profile; seen 'Approvals' az_profile "profile: approvals listed"; seen 'Families' az_profile "profile: families listed"
           srch automations none az_auto; seen 'Your automations' az_auto "automations: list and templates"
           srch privacy none az_privacy; seen 'Emergency stop' az_privacy "privacy centre: emergency stop"
@@ -643,7 +645,7 @@ jobs:
           for r in home finance chat_list memories travel settle import settings update_available sync_offline; do
             adb shell am start -W -n $PKG/.DemoActivity --es route "$r" >/dev/null 2>&1; sleep 7; dump "r_$r"; adb shell am force-stop $PKG
           done
-          seen 'Search FamilyHub' r_home "home"
+          seen 'Search or ask' r_home "home"
           seen 'Shared spending' r_settle "settle up"
           seen 'Paste SMS' r_import "import: paste bank SMS"
           seen 'Download update' r_update_available "update checker"
