@@ -103,10 +103,15 @@ object AgentRouting {
         return out
     }
 
-    fun suggestions(ctx: Context, env: AppEnv, max: Int = 6) =
-        TaskSuggester.suggest(signals(env), System.currentTimeMillis(), AgentTaskStore.dismissed(ctx), max)
+    fun suggestions(ctx: Context, env: AppEnv, max: Int = 6): List<TaskSuggester.Suggestion> {
+        val due = AgentTaskStore.dueRepeats(ctx).map { r ->
+            TaskSuggester.Suggestion("rep:${r.goal}:${r.lastAt}", r.goal, if (r.everyDays == 1) "Your daily task" else "Your weekly task", r.route, "repeat")
+        }
+        return (due + TaskSuggester.suggest(signals(env), System.currentTimeMillis(), AgentTaskStore.dismissed(ctx), max)).take(max)
+    }
 
     fun run(ctx: Context, env: AppEnv, s: TaskSuggester.Suggestion) {
+        if (s.id.startsWith("rep:")) AgentTaskStore.ranRepeat(ctx, s.title)
         AgentTaskStore.add(ctx, s.title, s.route)
         AgentTaskStore.dismiss(ctx, s.id)
         env.navigate(s.route)
@@ -144,13 +149,29 @@ object AgentTaskStore {
     }
 
     fun remove(c: Context, id: Long) = save(c, all(c).filter { it.id != id })
+
+    /** Repeating tasks ("every day", "every week"). They are offered when due; the agent runs with you there. */
+    data class Repeat(val goal: String, val route: String, val everyDays: Int, val lastAt: Long)
+    fun repeats(c: Context): List<Repeat> = runCatching {
+        val a = JSONArray(prefs(c).getString("rep", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Repeat(it.getString("g"), it.getString("r"), it.getInt("d"), it.optLong("l")) }
+    }.getOrDefault(emptyList())
+    private fun saveRepeats(c: Context, l: List<Repeat>) {
+        val a = JSONArray(); l.take(30).forEach { a.put(JSONObject().put("g", it.goal).put("r", it.route).put("d", it.everyDays).put("l", it.lastAt)) }
+        prefs(c).edit().putString("rep", a.toString()).apply(); version.value++
+    }
+    fun setRepeat(c: Context, goal: String, route: String, everyDays: Int) =
+        saveRepeats(c, repeats(c).filter { it.goal != goal } + if (everyDays > 0) listOf(Repeat(goal, route, everyDays, System.currentTimeMillis())) else emptyList())
+    fun repeatOf(c: Context, goal: String): Int = repeats(c).firstOrNull { it.goal == goal }?.everyDays ?: 0
+    fun ranRepeat(c: Context, goal: String) = saveRepeats(c, repeats(c).map { if (it.goal == goal) it.copy(lastAt = System.currentTimeMillis()) else it })
+    fun dueRepeats(c: Context, now: Long = System.currentTimeMillis()): List<Repeat> = repeats(c).filter { now - it.lastAt >= it.everyDays * 86_400_000L - 3_600_000L }
     fun dismissed(c: Context): Set<String> = prefs(c).getStringSet("dis", emptySet()).orEmpty()
     fun dismiss(c: Context, id: String) { prefs(c).edit().putStringSet("dis", (dismissed(c) + id).toList().takeLast(200).toSet()).apply(); version.value++ }
 }
 
 private fun iconFor(k: String): ImageVector = when (k) {
     "cab" -> Icons.Rounded.LocalTaxi; "bill" -> Icons.Rounded.ReceiptLong; "renew" -> Icons.Rounded.Autorenew
-    "gift" -> Icons.Rounded.CardGiftcard; "doc" -> Icons.Rounded.Badge; "trip" -> Icons.Rounded.FlightTakeoff
+    "gift" -> Icons.Rounded.CardGiftcard; "doc" -> Icons.Rounded.Badge; "trip" -> Icons.Rounded.FlightTakeoff; "repeat" -> Icons.Rounded.Repeat
     else -> Icons.Rounded.AutoAwesome
 }
 
@@ -223,7 +244,8 @@ fun AgentTasksScreen(env: AppEnv) {
                 val g = tasks.filter { it.status == st }
                 if (g.isEmpty()) continue
                 item { Section(label) }
-                items(g, key = { it.id }) { t -> TaskRow(t, onOpen = { env.navigate(t.route.ifBlank { "webagent:${t.goal}" }) }, onRemove = { AgentTaskStore.remove(ctx, t.id) }) }
+                items(g, key = { it.id }) { t -> TaskRow(t, AgentTaskStore.repeatOf(ctx, t.goal), onOpen = { env.navigate(t.route.ifBlank { "webagent:${t.goal}" }) },
+                    onRemove = { AgentTaskStore.remove(ctx, t.id) }, onRepeat = { d -> AgentTaskStore.setRepeat(ctx, t.goal, t.route.ifBlank { "webagent:${t.goal}" }, d) }) }
             }
             if (tasks.isEmpty() && sugg.isEmpty()) item {
                 Text("No tasks yet. Type one above, or say it in Search or ask on Home.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -235,7 +257,8 @@ fun AgentTasksScreen(env: AppEnv) {
 @Composable private fun Section(t: String) = Text(t, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
 
 @Composable
-private fun TaskRow(t: AgentTaskStore.Task, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun TaskRow(t: AgentTaskStore.Task, repeat: Int, onOpen: () -> Unit, onRemove: () -> Unit, onRepeat: (Int) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     GlassCard(onClick = onOpen) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(when (t.status) { "done" -> Icons.Rounded.CheckCircle; "needs_you" -> Icons.Rounded.PanTool; "stopped" -> Icons.Rounded.StopCircle; else -> Icons.Rounded.Autorenew },
@@ -244,6 +267,15 @@ private fun TaskRow(t: AgentTaskStore.Task, onOpen: () -> Unit, onRemove: () -> 
             Column(Modifier.weight(1f)) {
                 Text(t.goal, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Repeat, if (repeat == 0) "Repeat this task" else "Repeats every ${if (repeat == 1) "day" else "week"}",
+                    tint = if (repeat > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
+                DropdownMenu(menu, { menu = false }) {
+                    listOf(0 to "Don't repeat", 1 to "Every day", 7 to "Every week").forEach { (d, l) ->
+                        DropdownMenuItem(text = { Text(l + if (d == repeat) " ✓" else "") }, onClick = { menu = false; onRepeat(d) })
+                    }
+                }
             }
             IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, "Remove task", modifier = Modifier.size(18.dp)) }
         }

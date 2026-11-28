@@ -12,13 +12,13 @@ Claude owns the build. Ask the owner only about data, sign-in or identity, publi
 |---|---|---|
 | 1 | Audit and design | Done (decisions in roadmap and brand docs) |
 | 2–3 | Logo, opening animation, 5 tabs, Home, You library, Google default | Bundle p101 |
-| 4 | Finance polish | |
-| 5 | Chats and calls: voice notes, disappearing messages | |
-| 6 | Browser polish | |
-| 7 | AI streaming for Claude and OpenAI, projects | |
-| 8 | Connectors gallery and tool layer | |
-| 9 | Browser agent (plan, act, observe) | |
-| 10 | Universal search, notification centre, widgets, Hindi | |
+| 4 | Finance polish | Already built to spec (dashboard, transactions, categories, cards); ledger tests pass. Visual pass pending screenshots |
+| 5 | Chats and calls: voice notes, disappearing messages | Voice notes existed; disappearing messages in p103 (no rules change) |
+| 6 | Browser polish | Google default (p101); Open in Chrome; AI assistants in Services (p102) |
+| 7 | AI streaming for Claude and OpenAI, projects | Streaming for all three in p102; projects existed |
+| 8 | Connectors gallery and tool layer | Free GitHub, Todoist, Trello token connectors in p103 |
+| 9 | Browser agent (plan, act, observe) | p102: web agent, agent intents in chat ("book cab to office"), Hark-style proactive Tasks |
+| 10 | Universal search, notification centre, widgets, Hindi | p102 notification centre + Search or ask; p103 search across apps, Search-or-ask widget, Hinglish cab requests (AI already answers in Hindi) |
 | 11 | Top 10 improvements and regression | |
 
 ## Previous brief (Brief 7, 28 Nov 2026 23:15): "ALZÉRA — Ultimate master product development prompt"
