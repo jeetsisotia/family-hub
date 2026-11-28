@@ -950,3 +950,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p109: SOS and low battery on WhatsApp
 - SOS opens WhatsApp with the message and location for your first SOS contact (one tap on Send), plus a button for each contact. Low-battery alert notification has "Send on WhatsApp". SMS stays automatic. WhatsApp has no free way to send by itself.
+
+## p110: हिन्दी option
+- You → Language · भाषा switches tabs, Home, Search or ask, Tasks and the You menu to Hindi (saved on the phone).

@@ -184,7 +184,7 @@ fun SuggestedTasksCard(env: AppEnv) {
     GlassCard {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("I can do these for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(com.familyhub.app.core.theme.Lang.t("I can do these for you", "ये काम मैं कर सकता हूँ"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { env.navigate("agent_tasks") }) { Text("Tasks") }
             }
             if (list.isEmpty()) Text("Nothing needs doing right now. Ask me anything with Search or ask, for example \"book cab to office\".",
@@ -206,7 +206,7 @@ private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDism
             Text(s.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Not now: ${s.title}", modifier = Modifier.size(16.dp)) }
-        FilledTonalButton(onClick = onRun, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Do it") }
+        FilledTonalButton(onClick = onRun, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(com.familyhub.app.core.theme.Lang.t("Do it", "करो")) }
     }
 }
 
@@ -225,7 +225,7 @@ fun AgentTasksScreen(env: AppEnv) {
         ask = ""
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Tasks", env.onBack)
+        ScreenTopBar(com.familyhub.app.core.theme.Lang.w("Tasks"), env.onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 OutlinedTextField(ask, { ask = it }, Modifier.fillMaxWidth(), placeholder = { Text("Give me a task, for example \"book cab to office\"") },
@@ -297,7 +297,7 @@ fun OmniScreen(env: AppEnv) {
     }
     fun doIt() { val r = AgentRouting.routeFor(env, q, ctx); if (r != null) env.navigate(r.first) else { AgentTaskStore.add(ctx, q, "webagent:$q"); env.navigate("webagent:$q") } }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Search or ask", env.onBack)
+        ScreenTopBar(com.familyhub.app.core.theme.Lang.w("Search or ask"), env.onBack)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
                 placeholder = { Text("Ask, search or give me a task") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },

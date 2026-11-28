@@ -111,7 +111,7 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
 @Composable
 private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int, onSwitch: (Boolean) -> Unit) {
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Hello" }
+    val hello = when (hour) { in 5..11 -> com.familyhub.app.core.theme.Lang.t("Good morning", "सुप्रभात"); in 12..16 -> com.familyhub.app.core.theme.Lang.t("Good afternoon", "नमस्ते"); in 17..21 -> com.familyhub.app.core.theme.Lang.t("Good evening", "शुभ संध्या"); else -> com.familyhub.app.core.theme.Lang.t("Hello", "नमस्ते") }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -133,7 +133,7 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
             .clickable { env.navigate("omni") }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
             Spacer(Modifier.width(8.dp))
-            Text("Search or ask…", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.weight(1f))
+            Text(com.familyhub.app.core.theme.Lang.t("Search or ask…", "खोजें, पूछें या काम दें…"), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.weight(1f))
             Icon(Icons.Rounded.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clickable { env.navigate("ai_tab") })
         }
         Spacer(Modifier.height(12.dp))
@@ -169,8 +169,8 @@ private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSw
 @Composable
 private fun BlockTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        if (action != null) Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onAction))
+        Text(com.familyhub.app.core.theme.Lang.w(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (action != null) Text(com.familyhub.app.core.theme.Lang.w(action), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onAction))
     }
 }
 
@@ -234,7 +234,7 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
                     Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                         Icon(a.icon, null, tint = accent)
                     }
-                    Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    Text(com.familyhub.app.core.theme.Lang.w(a.label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                 }
             }
         }

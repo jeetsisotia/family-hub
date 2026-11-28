@@ -136,6 +136,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.familyhub.app.core.theme.Lang.init(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             intent?.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
@@ -469,7 +470,7 @@ class MainActivity : FragmentActivity() {
                         bottomBar = {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
-                                tabs = PrimaryTab.BAR.map { GlassTab(it.label, it.icon, if (it == PrimaryTab.CHATS) chatBadge else 0) },
+                                tabs = PrimaryTab.BAR.map { GlassTab(com.familyhub.app.core.theme.Lang.w(it.label), it.icon, if (it == PrimaryTab.CHATS) chatBadge else 0) },
                                 selectedIndex = PrimaryTab.BAR.indexOf(selectedTab.barTab),
                                 onSelect = { i ->
                                     selectedTab = PrimaryTab.BAR[i]

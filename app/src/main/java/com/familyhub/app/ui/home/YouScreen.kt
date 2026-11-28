@@ -146,10 +146,17 @@ fun YouScreen(env: AppEnv) {
             GlassCard {
                 Column {
                     ACCOUNT_ROWS.forEachIndexed { i, (r, t, ic) ->
-                        ListItem(headlineContent = { Text(t) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+                        ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { env.navigate(r) })
                         if (i < ACCOUNT_ROWS.size - 1) HorizontalDivider(Modifier.padding(start = 56.dp))
                     }
+                    HorizontalDivider(Modifier.padding(start = 56.dp))
+                    val ctxL = androidx.compose.ui.platform.LocalContext.current
+                    val hi by com.familyhub.app.core.theme.Lang.hindi
+                    ListItem(headlineContent = { Text("Language · भाषा") }, supportingContent = { Text(if (hi) "हिन्दी" else "English") },
+                        leadingContent = { Icon(Icons.Rounded.Translate, null) },
+                        trailingContent = { Switch(hi, { com.familyhub.app.core.theme.Lang.set(ctxL, it) }) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent))
                 }
             }
         }
