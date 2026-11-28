@@ -268,13 +268,14 @@ private fun EditQuick(family: Boolean, onDone: () -> Unit) {
 @Composable
 private fun AiBlock(env: AppEnv) {
     if (GeminiClient.isConfigured()) { com.familyhub.app.ui.ai.AiBriefCard(env); return }
-    GlassCard(onClick = { env.navigate("ai_settings") }) {
+    if (com.familyhub.app.core.ai.AiRouter.anyConnected(LocalContext.current)) return
+    GlassCard(onClick = { env.navigate("ai_providers") }) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(BrandColors.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Turn on your free AI", fontWeight = FontWeight.SemiBold)
-                Text("Add a free Gemini key once to get a daily brief and an assistant that works across the app.", style = MaterialTheme.typography.bodySmall)
+                Text("Add a free key once (Gemini, OpenRouter or Groq, no card) to get a daily brief and agents that work across the app.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
