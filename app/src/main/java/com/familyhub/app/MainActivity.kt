@@ -373,6 +373,17 @@ class MainActivity : FragmentActivity() {
                                 subRoute = null
                                 backStack.clear()
                             }
+                            "more" -> {
+                                selectedTab = PrimaryTab.MORE
+                                subRoute = null
+                                backStack.clear()
+                            }
+                            "spaces", "ai_tab", "apps_tab", "automations_tab", "profile_tab", "home" -> {
+                                selectedTab = when (r) { "spaces" -> PrimaryTab.SPACES; "ai_tab" -> PrimaryTab.AI; "apps_tab" -> PrimaryTab.APPS
+                                    "automations_tab" -> PrimaryTab.AUTOMATIONS; "profile_tab" -> PrimaryTab.PROFILE; else -> PrimaryTab.HOME }
+                                subRoute = null
+                                backStack.clear()
+                            }
                             else -> {
                                 val from = subRoute
                                 if (from != null && from != r) {
@@ -412,6 +423,8 @@ class MainActivity : FragmentActivity() {
                     }
 
                     BackHandler(enabled = subRoute != null) { goBack() }
+                    // Finance, Health, Chats, Family and All modules open from Spaces: Back returns there.
+                    BackHandler(enabled = subRoute == null && !selectedTab.inBar) { selectedTab = PrimaryTab.SPACES }
 
                     // Open the screen a notification asked for.
                     val pending by pendingRoute
@@ -456,10 +469,10 @@ class MainActivity : FragmentActivity() {
                         bottomBar = {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
-                                tabs = PrimaryTab.entries.map { GlassTab(it.label, it.icon, if (it == PrimaryTab.CHATS) chatBadge else 0) },
-                                selectedIndex = selectedTab.ordinal,
+                                tabs = PrimaryTab.BAR.map { GlassTab(it.label, it.icon, if (it == PrimaryTab.SPACES) chatBadge else 0) },
+                                selectedIndex = PrimaryTab.BAR.indexOf(selectedTab.barTab),
                                 onSelect = { i ->
-                                    selectedTab = PrimaryTab.entries[i]
+                                    selectedTab = PrimaryTab.BAR[i]
                                     subRoute = null
                                     backStack.clear()
                                 }
@@ -651,6 +664,11 @@ class MainActivity : FragmentActivity() {
                                         }
                                     )
                                     PrimaryTab.FINANCE -> com.familyhub.app.ui.money.FinanceDashboard(envFor(currentFamily))
+                                    PrimaryTab.SPACES -> ExtraRoute(route = "spaces", env = envFor(currentFamily))
+                                    PrimaryTab.AI -> ExtraRoute(route = "assistant", env = envFor(currentFamily))
+                                    PrimaryTab.APPS -> ExtraRoute(route = "apps_hub", env = envFor(currentFamily))
+                                    PrimaryTab.AUTOMATIONS -> ExtraRoute(route = "automations", env = envFor(currentFamily))
+                                    PrimaryTab.PROFILE -> ExtraRoute(route = "profile_hub", env = envFor(currentFamily))
                                     PrimaryTab.MORE -> MoreHubGrid(
                                         onNavigate = navigate,
                                         order = userDoc.stringList("moduleOrder"),
@@ -674,6 +692,8 @@ class MainActivity : FragmentActivity() {
                     }
                     DisposableEffect(uid) { onDispose { com.familyhub.app.calling.CallManager.detach() } }
                     com.familyhub.app.ui.calls.CallOverlay(family?.let { envFor(it) })
+                    // ALZÉRA: keeps Personal sharing and automations up to date while the app is open.
+                    if (myStatus == "ACTIVE") family?.let { com.familyhub.app.ui.platform.PlatformBackground(envFor(it)) }
                     com.familyhub.app.ui.calls.GroupCallOverlay(family?.let { envFor(it) })
                 }
 
@@ -681,7 +701,7 @@ class MainActivity : FragmentActivity() {
                 if (firebaseUser != null && !unlocked) {
                     LockScreen(onUnlock = {
                         AppLock.authenticate(
-                            context, "Unlock Family Hub", "Confirm it's you",
+                            context, "Unlock " + com.familyhub.app.core.brand.Brand.NAME, "Confirm it's you",
                             onSuccess = { unlocked = true },
                             onFail = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                         )

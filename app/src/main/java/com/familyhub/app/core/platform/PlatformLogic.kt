@@ -1,0 +1,193 @@
+package com.familyhub.app.core.platform
+
+/**
+ * ALZÉRA platform rules with no Android code (tools/platform-test checks them):
+ * - [PermissionEngine]: one decision for the UI, the AI, agents, automations and plugins. It mirrors the
+ *   Firestore rules (which stay the real boundary) and adds approvals, children and the emergency stop.
+ * - [Gateway]: approvals tied to the exact action, so a changed action needs a new approval.
+ * - [Automations]: trigger matching, duplicate prevention, rate limits and loop prevention.
+ * - [AiRouting]: which AI provider answers, never switching silently to one the person did not allow.
+ */
+object PermissionEngine {
+
+    enum class SpaceKind { PERSONAL, FAMILY }
+    data class Space(val kind: SpaceKind, val id: String, val name: String = "")
+
+    /** Who asks: the person, or something acting for them. */
+    enum class ActorKind { USER, AI, AGENT, AUTOMATION, PLUGIN }
+
+    data class Actor(
+        val uid: String,
+        val kind: ActorKind = ActorKind.USER,
+        val isAdmin: Boolean = false,
+        val isChild: Boolean = false,
+        /** Section access set by admins: none, view or edit (unset means edit), as in Permissions.kt. */
+        val perms: Map<String, String> = emptyMap(),
+        /** Sections a plugin declared it may use; null for non-plugins. */
+        val pluginScopes: Set<String>? = null
+    )
+
+    enum class Op(val sensitive: Boolean) {
+        READ(false), WRITE(false), DELETE(false),
+        /** Opening another app or site with prepared details. */
+        OPEN_EXTERNAL(false),
+        SEND(true), SHARE(true), PAY(true), BOOK(true), SUBMIT(true), PURCHASE(true),
+        /** Family settings, roles, access. */
+        ADMIN(true)
+    }
+
+    enum class Approver { NONE, SELF, GUARDIAN }
+
+    data class Decision(val allowed: Boolean, val approver: Approver, val reason: String) {
+        val needsApproval get() = allowed && approver != Approver.NONE
+    }
+
+    private fun level(perms: Map<String, String>, section: String?, admin: Boolean): String =
+        if (admin || section == null) "edit" else perms[section]?.takeIf { it in setOf("none", "view", "edit") } ?: "edit"
+
+    /** Sections children may change without a guardian (everything else waits for one). */
+    val CHILD_FREE_SECTIONS = setOf("tasks", "chat", "health")
+
+    fun decide(actor: Actor, space: Space, section: String?, op: Op, emergencyStop: Boolean = false, ownerUid: String? = null): Decision {
+        if (actor.uid.isBlank()) return Decision(false, Approver.NONE, "Not signed in")
+        // Emergency stop pauses everything that acts for the person, and every outside action.
+        if (emergencyStop && (actor.kind != ActorKind.USER && op != Op.READ || op.sensitive || op == Op.OPEN_EXTERNAL))
+            return Decision(false, Approver.NONE, "Paused by the emergency stop")
+        if (actor.kind == ActorKind.PLUGIN && section != null && actor.pluginScopes?.contains(section) != true)
+            return Decision(false, Approver.NONE, "The plugin did not ask for $section")
+
+        if (space.kind == SpaceKind.PERSONAL) {
+            if (ownerUid != null && ownerUid != actor.uid) return Decision(false, Approver.NONE, "Personal records belong to their owner")
+        } else {
+            if (op == Op.ADMIN && !actor.isAdmin) return Decision(false, Approver.NONE, "Only family admins can do this")
+            val lvl = level(actor.perms, section, actor.isAdmin)
+            if (lvl == "none") return Decision(false, Approver.NONE, "No access to this section")
+            if (op != Op.READ && op != Op.OPEN_EXTERNAL && lvl != "edit") return Decision(false, Approver.NONE, "View only")
+        }
+        val approver = when {
+            actor.isChild && op != Op.READ && (op.sensitive || op == Op.DELETE || (op == Op.WRITE && section !in CHILD_FREE_SECTIONS) || op == Op.OPEN_EXTERNAL) -> Approver.GUARDIAN
+            op.sensitive -> Approver.SELF
+            actor.kind != ActorKind.USER && op != Op.READ -> Approver.SELF
+            else -> Approver.NONE
+        }
+        return Decision(true, approver, when (approver) { Approver.GUARDIAN -> "A parent or guardian approves this"; Approver.SELF -> "You approve this first"; else -> "Allowed" })
+    }
+
+    /** Nobody approves their own restricted request; a guardian must be someone else who is an adult admin or a named guardian. */
+    fun canApprove(approverUid: String, requesterUid: String, approverIsAdmin: Boolean, guardians: Set<String>, approverIsChild: Boolean): Boolean =
+        approverUid.isNotBlank() && approverUid != requesterUid && !approverIsChild && (approverIsAdmin || approverUid in guardians)
+}
+
+object Gateway {
+    /** What exactly will happen. An approval is for this fingerprint only. */
+    data class Action(val op: PermissionEngine.Op, val section: String?, val target: String, val detail: String, val amountPaise: Long? = null)
+
+    fun fingerprint(a: Action): String {
+        val raw = listOf(a.op.name, a.section.orEmpty(), a.target.trim().lowercase(), a.detail.trim(), a.amountPaise?.toString().orEmpty()).joinToString("|")
+        var h = 1125899906842597L
+        raw.forEach { h = 31 * h + it.code }
+        return java.lang.Long.toHexString(h)
+    }
+
+    data class Approval(val fingerprint: String, val at: Long)
+
+    /** An approval counts only for the same action, and only for 10 minutes. */
+    fun approvalValid(ap: Approval?, a: Action, now: Long, ttlMs: Long = 10 * 60_000L): Boolean =
+        ap != null && ap.fingerprint == fingerprint(a) && now - ap.at in 0..ttlMs
+}
+
+object Automations {
+    enum class Trigger(val label: String) {
+        RECORD_SAVED("When a record is added"),
+        DUE_SOON("When something is due soon"),
+        OVERDUE("When a task is overdue"),
+        DAILY("Every day at a time")
+    }
+
+    enum class Act(val label: String, val sensitive: Boolean) {
+        NOTIFY("Notify me", false),
+        CREATE_REMINDER("Create a reminder", false),
+        CREATE_TASK("Create a task", false),
+        ADD_TO_PLANNER("Add to my day focus", false)
+    }
+
+    data class Rule(
+        val id: String,
+        val name: String,
+        val trigger: Trigger,
+        /** Record types to watch (empty = any), for example document, subscription, policy. */
+        val types: Set<String> = emptySet(),
+        val withinDays: Int = 7,
+        val minAmount: Double? = null,
+        val keyword: String = "",
+        val hour: Int = 8,
+        val act: Act,
+        val askFirst: Boolean = true,
+        val enabled: Boolean = true
+    )
+
+    /** A record or event the engine looks at. [source] "automation" marks things automations made (never re-trigger). */
+    data class Item(val id: String, val type: String, val title: String, val dueMillis: Long?, val amount: Double?, val done: Boolean, val createdAt: Long, val source: String = "")
+
+    /** The key that makes a run happen once: per rule, item and (for dates) the due day. */
+    fun runKey(r: Rule, i: Item): String = r.id + "|" + i.id + "|" + (i.dueMillis?.div(86_400_000L) ?: 0L)
+
+    fun matches(r: Rule, i: Item, now: Long): Boolean {
+        if (!r.enabled || i.source == "automation") return false
+        if (r.types.isNotEmpty() && i.type !in r.types) return false
+        if (r.keyword.isNotBlank() && !i.title.contains(r.keyword, ignoreCase = true)) return false
+        if (r.minAmount != null && (i.amount ?: 0.0) < r.minAmount) return false
+        return when (r.trigger) {
+            Trigger.RECORD_SAVED -> now - i.createdAt in 0..(2 * 86_400_000L)
+            Trigger.DUE_SOON -> i.dueMillis != null && !i.done && i.dueMillis >= now - 86_400_000L && i.dueMillis <= now + r.withinDays * 86_400_000L
+            Trigger.OVERDUE -> i.dueMillis != null && !i.done && i.dueMillis < now - 86_400_000L / 2
+            Trigger.DAILY -> false
+        }
+    }
+
+    /** Runs to make now: new matches only, at most [maxPerHour] in the last hour across all rules. */
+    fun plan(rules: List<Rule>, items: List<Item>, done: Set<String>, recentRuns: List<Long>, now: Long, maxPerHour: Int = 20): List<Pair<Rule, Item>> {
+        val budget = (maxPerHour - recentRuns.count { now - it < 3_600_000L }).coerceAtLeast(0)
+        val out = ArrayList<Pair<Rule, Item>>()
+        for (r in rules) for (i in items) {
+            if (out.size >= budget) return out
+            if (matches(r, i, now) && runKey(r, i) !in done) out.add(r to i)
+        }
+        return out
+    }
+
+    /** Daily rules fire once a day after their hour. */
+    fun dailyDue(r: Rule, lastRunDay: Long?, now: Long, hourNow: Int): Boolean =
+        r.enabled && r.trigger == Trigger.DAILY && hourNow >= r.hour && lastRunDay != now / 86_400_000L
+
+    val TEMPLATES: List<Rule> = listOf(
+        Rule("tpl_docs", "Document expiring → reminder", Trigger.DUE_SOON, setOf("document"), 30, act = Act.CREATE_REMINDER),
+        Rule("tpl_subs", "Subscription renewing → notify me", Trigger.DUE_SOON, setOf("subscription"), 3, act = Act.NOTIFY, askFirst = false),
+        Rule("tpl_policy", "Insurance renewal → reminder", Trigger.DUE_SOON, setOf("policy"), 30, act = Act.CREATE_REMINDER),
+        Rule("tpl_overdue", "Overdue task → nudge me", Trigger.OVERDUE, setOf("TASK"), act = Act.NOTIFY, askFirst = false),
+        Rule("tpl_big", "Big expense (₹10,000+) → notify me", Trigger.RECORD_SAVED, setOf("EXPENSE"), minAmount = 10_000.0, act = Act.NOTIFY, askFirst = false),
+        Rule("tpl_return", "Return window closing → task", Trigger.DUE_SOON, setOf("order"), 2, act = Act.CREATE_TASK),
+        Rule("tpl_morning", "Every morning → day focus from due items", Trigger.DAILY, hour = 7, act = Act.ADD_TO_PLANNER)
+    )
+}
+
+object AiRouting {
+    enum class Mode { AUTO, PREFERRED, MANUAL }
+
+    /**
+     * Providers to try, in order. Manual: only the chosen one. Preferred: the chosen one, then the others the person
+     * allowed for fallback. Auto: allowed providers by lowest price. Only connected providers are ever used.
+     */
+    fun order(mode: Mode, chosen: String, connected: Set<String>, fallbackAllowed: Set<String>, price: Map<String, Double>): List<String> = when (mode) {
+        Mode.MANUAL -> listOf(chosen).filter { it in connected }
+        Mode.PREFERRED -> (listOf(chosen) + fallbackAllowed.sortedBy { price[it] ?: Double.MAX_VALUE }).distinct().filter { it in connected }
+        Mode.AUTO -> (fallbackAllowed + chosen).distinct().filter { it in connected }.sortedBy { price[it] ?: Double.MAX_VALUE }
+    }
+
+    /** Estimated cost in US dollars from per-million-token prices the person can edit (prices change). */
+    fun cost(inputTokens: Long, outputTokens: Long, inPerM: Double, outPerM: Double): Double = inputTokens / 1e6 * inPerM + outputTokens / 1e6 * outPerM
+
+    /** Health and money details go to an AI only with the person's consent for that provider. */
+    fun mayShare(section: String, consented: Set<String>, provider: String): Boolean =
+        section !in setOf("health", "finance") || "$provider:$section" in consented
+}

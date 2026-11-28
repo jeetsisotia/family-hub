@@ -191,6 +191,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         } else {
             ref.set(clean(data), SetOptions.merge()).await()
         }
+        // Automations and the activity list hear about every successful save.
+        com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(
+            if (existing == null) "created" else "changed", collection, data["type"]?.toString().orEmpty(), ref.id,
+            data["title"]?.toString().orEmpty(), data["source"]?.toString().orEmpty()))
     }
 
     suspend fun setFieldScoped(familyId: String, uid: String, collection: String, rec: Rec, key: String, value: Any?) {
@@ -283,6 +287,29 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** Saves a member's section access (only Family Admins may; the rules check it). */
     suspend fun setMemberAccess(familyId: String, memberUid: String, perms: Map<String, String>) {
         familyRef(familyId).collection("members").document(memberUid).update(Permissions.memberFields(perms)).await()
+    }
+
+    /** Changes fields on a member card (child flag, guardians); the rules decide who may. */
+    suspend fun setMemberFields(familyId: String, memberUid: String, fields: Map<String, Any?>) {
+        familyRef(familyId).collection("members").document(memberUid).update(fields).await()
+    }
+
+    /** ALZÉRA sharing: a copy of one of my personal records in a family ("<uid>_<recordId>"). */
+    suspend fun putShared(familyId: String, sid: String, data: Map<String, Any?>) {
+        col(familyId, "shared").document(sid).set(clean(data)).await()
+    }
+
+    suspend fun deleteShared(familyId: String, sid: String) {
+        col(familyId, "shared").document(sid).delete().await()
+    }
+
+    /** A request that waits for a guardian or admin. */
+    suspend fun addApproval(familyId: String, data: Map<String, Any?>) {
+        col(familyId, "approvals").document().set(data).await()
+    }
+
+    suspend fun updateApproval(familyId: String, id: String, fields: Map<String, Any?>) {
+        col(familyId, "approvals").document(id).update(fields).await()
     }
 
     /** Writes a private record with a fixed id (for example one step-count record per day). */

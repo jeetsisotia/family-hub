@@ -330,7 +330,7 @@ fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) {
         )
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = "Family Hub",
+            contentDescription = com.familyhub.app.core.brand.Brand.NAME,
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
@@ -371,14 +371,14 @@ fun EntryIntro(onFinished: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(22.dp))
             Text(
-                text = "Family Hub",
+                text = com.familyhub.app.core.brand.Brand.NAME,
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.graphicsLayer { this.alpha = textAlpha.value }
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Your family, connected",
+                text = com.familyhub.app.core.brand.Brand.TAGLINE,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                 modifier = Modifier.graphicsLayer { this.alpha = textAlpha.value }

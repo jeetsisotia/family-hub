@@ -24,13 +24,30 @@ import com.familyhub.app.ui.modules.AllModules
 import com.familyhub.app.ui.modules.HiddenFromMore
 import com.familyhub.app.ui.hub.Hubs
 
-enum class PrimaryTab(val label: String, val icon: ImageVector) {
+/**
+ * ALZÉRA navigation (28 Nov 2026): Home · Spaces · AI · App Hub · Automations · Profile on the bar.
+ * Finance, Health, Chats, Family and the full module grid open from Spaces and keep their own pages
+ * (they are not on the bar; while one is open the bar highlights Spaces).
+ */
+enum class PrimaryTab(val label: String, val icon: ImageVector, val inBar: Boolean = true) {
     HOME("Home", Icons.Rounded.Home),
-    FINANCE("Finance", Icons.Rounded.AccountBalanceWallet),
-    HEALTH("Health", Icons.Rounded.FavoriteBorder),
-    CHATS("Chats", Icons.Rounded.ChatBubbleOutline),
-    FAMILY("Family", Icons.Rounded.Groups),
-    MORE("More", Icons.Rounded.GridView)
+    SPACES("Spaces", Icons.Rounded.Dashboard),
+    AI("AI", Icons.Rounded.AutoAwesome),
+    APPS("App Hub", Icons.Rounded.Apps),
+    AUTOMATIONS("Automations", Icons.Rounded.Bolt),
+    PROFILE("Profile", Icons.Rounded.AccountCircle),
+    FINANCE("Finance", Icons.Rounded.AccountBalanceWallet, inBar = false),
+    HEALTH("Health", Icons.Rounded.FavoriteBorder, inBar = false),
+    CHATS("Chats", Icons.Rounded.ChatBubbleOutline, inBar = false),
+    FAMILY("Family", Icons.Rounded.Groups, inBar = false),
+    MORE("All modules", Icons.Rounded.GridView, inBar = false);
+
+    /** The bar item to highlight for this page. */
+    val barTab: PrimaryTab get() = if (inBar) this else SPACES
+
+    companion object {
+        val BAR: List<PrimaryTab> = entries.filter { it.inBar }
+    }
 }
 
 data class SecondaryDestination(val route: String, val title: String, val icon: ImageVector, val note: String = "")

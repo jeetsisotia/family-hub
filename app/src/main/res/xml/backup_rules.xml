@@ -4,4 +4,8 @@
     <exclude domain="sharedpref" path="ai_key_vault.xml" />
     <exclude domain="sharedpref" path="google_links.xml" />
     <exclude domain="file" path="ai_chats" />
+    <exclude domain="sharedpref" path="fh_browser.xml" />
+    <exclude domain="sharedpref" path="fh_agent.xml" />
+    <exclude domain="sharedpref" path="fh_audit.xml" />
+    <exclude domain="file" path="tools" />
 </full-backup-content>

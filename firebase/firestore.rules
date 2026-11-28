@@ -41,10 +41,10 @@ service cloud.firestore {
     function canEdit(familyId, section) { return isFamilyAdmin(familyId) || myPerms(familyId).get(section, 'edit') == 'edit'; }
     function finTypes() { return ['subscription', 'loan', 'account', 'card', 'debit_card', 'policy', 'goal', 'challenge', 'category', 'settle', 'budget_limit', 'merchant_rule']; }
     function calTypes() { return ['birthday']; }
-    function taskTypes() { return ['reminder', 'chore', 'note', 'habit', 'meal']; }
+    function taskTypes() { return ['reminder', 'chore', 'note', 'habit', 'meal', 'meeting_note']; }
     function docTypes() { return ['document']; }
     function healthTypes() { return ['health', 'medicine', 'vital', 'food', 'workout', 'period']; }
-    function homeTypes() { return ['vault', 'maintenance', 'vehicle', 'property']; }
+    function homeTypes() { return ['vault', 'maintenance', 'vehicle', 'property', 'place', 'product', 'order']; }
     function famTypes() { return ['staff', 'emergency', 'notice', 'pet', 'school']; }
     function memTypes() { return ['memory']; }
     function knownItem(t) {
@@ -124,6 +124,9 @@ service cloud.firestore {
           (isFamilyAdmin(familyId) && memberUid != familyOwnerUid(familyId) && keepsRole()) ||
           (signedIn() && request.auth.uid == memberUid && keepsRole() &&
             request.resource.data.status == resource.data.status &&
+            // A child cannot remove their own child flag or change who their guardians are.
+            request.resource.data.get('child', false) == resource.data.get('child', false) &&
+            request.resource.data.get('guardians', []) == resource.data.get('guardians', []) &&
             // Nobody changes their own access.
             request.resource.data.get('perms', {}) == resource.data.get('perms', {}) &&
             request.resource.data.get('canEditFinance', true) == resource.data.get('canEditFinance', true));
@@ -184,6 +187,42 @@ service cloud.firestore {
           (request.resource.data.kind == 'comment' || noteId == request.resource.data.memoryId + '_' + request.auth.uid + '_r') &&
           (resource == null || resource.data.uid == request.auth.uid);
         allow delete: if isFamilyMember(familyId) && (resource.data.uid == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // ---------- Personal-to-Family sharing (ALZÉRA, prepared 28 Nov 2026; publish only with the owner's approval) ----------
+      // A copy of a personal record its owner chose to share with this family. Id: "<ownerUid>_<recordId>".
+      // Members read it within their own section access; only the owner writes or removes their copies (admins may
+      // also remove). The original stays in users/{ownerUid}; records marked Only me are never copied.
+      match /shared/{sid} {
+        allow read: if isFamilyMember(familyId) && (isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
+        allow create: if isFamilyMember(familyId) && request.resource.data.ownerUid == request.auth.uid &&
+          sid.matches(request.auth.uid + '_.+');
+        allow update: if isFamilyMember(familyId) && resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.ownerUid == request.auth.uid;
+        allow delete: if (isFamilyMember(familyId) && resource.data.ownerUid == request.auth.uid) || isFamilyAdmin(familyId);
+      }
+
+      // Requests that wait for a parent, guardian or admin (children's purchases, documents, agent and automation steps).
+      // Nobody approves their own request, and a child never approves.
+      match /approvals/{reqId} {
+        allow read: if isFamilyMember(familyId);
+        allow create: if isFamilyMember(familyId) && request.resource.data.requesterUid == request.auth.uid &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.keys().hasOnly(['requesterUid', 'requesterName', 'title', 'detail', 'kind', 'payload', 'status', 'createdAt', 'guardians']) &&
+          // Guardians come from the requester's own member card (set by admins), never from the request.
+          request.resource.data.get('guardians', []) == myMemberDoc(familyId).data.get('guardians', []);
+        allow update: if isFamilyMember(familyId) && (
+          (request.auth.uid != resource.data.requesterUid &&
+            myMemberDoc(familyId).data.get('child', false) != true &&
+            (isFamilyAdmin(familyId) || request.auth.uid in resource.data.get('guardians', [])) &&
+            resource.data.status == 'pending' &&
+            request.resource.data.status in ['approved', 'declined'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedByUid', 'decidedByName', 'decidedAt']) &&
+            request.resource.data.decidedByUid == request.auth.uid) ||
+          (request.auth.uid == resource.data.requesterUid &&
+            request.resource.data.status in ['cancelled', 'done'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])));
+        allow delete: if isFamilyAdmin(familyId) || (isFamilyMember(familyId) && request.auth.uid == resource.data.requesterUid);
       }
 
       match /items/{docId} {

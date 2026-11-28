@@ -44,6 +44,10 @@ data class FamilyMember(
     val status: String = "ACTIVE",
     /** A Family Admin, chosen by the family's creator (the Super Admin). */
     @get:PropertyName("isAdmin") val isAdmin: Boolean = false,
+    /** ALZÉRA: a child's requests (purchases, outside actions…) wait for a guardian or admin. Set by admins only. */
+    val child: Boolean = false,
+    /** Members who may approve this child's requests (admins always may). */
+    val guardians: List<String> = emptyList(),
     val allowedModules: List<String> = AppModuleType.entries.map { it.name },
     val canEditFinance: Boolean = true,
     val canViewPrivateDocs: Boolean = false,

@@ -692,3 +692,89 @@ test('safety settings: private to their owner, admins included', async () => {
   await assertFails(getDoc(doc(as('owner'), 'users/member/safety/settings')));
   await assertFails(getDoc(doc(as('admin'), 'users/member/safety/settings')));
 });
+
+// ---------- ALZÉRA: Personal-to-Family sharing (family copies) ----------
+const sharedPath = (sid) => `families/${F}/shared/${sid}`;
+const shareCopy = (owner, extra = {}) => ({ ownerUid: owner, ownerName: owner, srcCollection: 'items', srcId: 'r1', type: 'note', title: 'Shared note', ...extra });
+test('sharing: a member shares a copy of their own record with the family', async () => {
+  await assertSucceeds(setDoc(doc(as('member'), sharedPath('member_r1')), shareCopy('member')));
+  await assertSucceeds(getDoc(doc(as('admin'), sharedPath('member_r1'))));
+  await assertSucceeds(getDocs(collection(as('owner'), `families/${F}/shared`)));
+});
+test('sharing: nobody shares in someone else\'s name', async () => {
+  await assertFails(setDoc(doc(as('member'), sharedPath('admin_r1')), shareCopy('member')));
+  await assertFails(setDoc(doc(as('member'), sharedPath('member_r2')), shareCopy('admin')));
+});
+test('sharing: strangers and people waiting to join cannot read or share', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), sharedPath('member_r1')), shareCopy('member')); });
+  await assertFails(getDoc(doc(as('stranger'), sharedPath('member_r1'))));
+  await assertFails(getDoc(doc(as('pending'), sharedPath('member_r1'))));
+  await assertFails(setDoc(doc(as('stranger'), sharedPath('stranger_r1')), shareCopy('stranger')));
+});
+test('sharing: only the owner changes a copy; the owner or an admin removes it', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), sharedPath('member_r1')), shareCopy('member')); });
+  await assertFails(updateDoc(doc(as('admin'), sharedPath('member_r1')), { title: 'Changed' }));
+  await assertFails(updateDoc(doc(as('member'), sharedPath('member_r1')), { ownerUid: 'admin' }));
+  await assertSucceeds(updateDoc(doc(as('member'), sharedPath('member_r1')), { title: 'Edited by owner' }));
+  await assertSucceeds(deleteDoc(doc(as('member'), sharedPath('member_r1'))));
+});
+test('sharing: an admin may remove a shared copy', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), sharedPath('member_r1')), shareCopy('member')); });
+  await assertSucceeds(deleteDoc(doc(as('admin'), sharedPath('member_r1'))));
+});
+test('sharing: section access still applies to shared copies', async () => {
+  await restrict('limited', { finance: 'none' });
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), sharedPath('member_r9')), shareCopy('member', { type: 'subscription' })); });
+  await assertFails(getDoc(doc(as('limited'), sharedPath('member_r9'))));
+});
+
+// ---------- ALZÉRA: children and approvals ----------
+async function seedKid() {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, `families/${F}/members/kid`), { uid: 'kid', status: 'ACTIVE', child: true, guardians: ['member'] });
+    await setDoc(doc(db, `families/${F}/members/kid2`), { uid: 'kid2', status: 'ACTIVE', child: true, isAdmin: false });
+    await setDoc(doc(db, `families/${F}/members/aunt`), { uid: 'aunt', status: 'ACTIVE' });
+  });
+}
+const req = (extra = {}) => ({ requesterUid: 'kid', requesterName: 'Kid', title: 'Buy a game', detail: '₹499', kind: 'purchase', payload: {}, status: 'pending', createdAt: 1, guardians: ['member'], ...extra });
+test('child: cannot remove their own child flag or change guardians', async () => {
+  await seedKid();
+  await assertFails(updateDoc(doc(as('kid'), `families/${F}/members/kid`), { child: false }));
+  await assertFails(updateDoc(doc(as('kid'), `families/${F}/members/kid`), { guardians: ['kid'] }));
+  await assertSucceeds(updateDoc(doc(as('kid'), `families/${F}/members/kid`), { name: 'Kiddo' }));
+});
+test('child: an admin can mark a member as a child and set guardians', async () => {
+  await assertSucceeds(updateDoc(doc(as('admin'), `families/${F}/members/member`), { child: true, guardians: ['owner'] }));
+});
+test('approvals: a child asks; guardians come only from their member card', async () => {
+  await seedKid();
+  await assertSucceeds(setDoc(doc(as('kid'), `families/${F}/approvals/a1`), req()));
+  await assertFails(setDoc(doc(as('kid'), `families/${F}/approvals/a2`), req({ guardians: ['aunt'] })));
+  await assertFails(setDoc(doc(as('kid'), `families/${F}/approvals/a3`), req({ requesterUid: 'member' })));
+  await assertFails(setDoc(doc(as('kid'), `families/${F}/approvals/a4`), req({ status: 'approved' })));
+});
+test('approvals: nobody approves their own request, and a child never approves', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `families/${F}/approvals/a1`), req()); });
+  const decide = (uid) => ({ status: 'approved', decidedByUid: uid, decidedByName: uid, decidedAt: 2 });
+  await assertFails(updateDoc(doc(as('kid'), `families/${F}/approvals/a1`), decide('kid')));
+  await assertFails(updateDoc(doc(as('kid2'), `families/${F}/approvals/a1`), decide('kid2')));
+  await assertFails(updateDoc(doc(as('aunt'), `families/${F}/approvals/a1`), decide('aunt')));
+  await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/a1`), decide('admin')));
+  await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/a1`), { ...decide('member'), title: 'Buy two games' }));
+  await assertSucceeds(updateDoc(doc(as('member'), `families/${F}/approvals/a1`), decide('member')));
+});
+test('approvals: an admin may decide; the requester may only cancel', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `families/${F}/approvals/a1`), req()); await setDoc(doc(ctx.firestore(), `families/${F}/approvals/a2`), req()); });
+  await assertSucceeds(updateDoc(doc(as('admin'), `families/${F}/approvals/a1`), { status: 'declined', decidedByUid: 'admin', decidedByName: 'A', decidedAt: 2 }));
+  await assertFails(updateDoc(doc(as('kid'), `families/${F}/approvals/a2`), { status: 'approved' }));
+  await assertSucceeds(updateDoc(doc(as('kid'), `families/${F}/approvals/a2`), { status: 'cancelled' }));
+});
+test('approvals: strangers cannot see family requests', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `families/${F}/approvals/a1`), req()); });
+  await assertFails(getDoc(doc(as('stranger'), `families/${F}/approvals/a1`)));
+  await assertSucceeds(getDoc(doc(as('aunt'), `families/${F}/approvals/a1`)));
+});

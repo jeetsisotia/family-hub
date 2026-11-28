@@ -1,0 +1,499 @@
+package com.familyhub.app.ui.platform
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.ai.AnthropicClient
+import com.familyhub.app.core.ai.OpenAiClient
+import com.familyhub.app.core.ai.ProviderKeys
+import com.familyhub.app.core.ai.ProviderSettings
+import com.familyhub.app.core.ai.AiRouter
+import com.familyhub.app.core.ai.KeyVault
+import com.familyhub.app.core.brand.Brand
+import com.familyhub.app.core.platform.AiRouting
+import com.familyhub.app.core.platform.AuditLog
+import com.familyhub.app.core.platform.AutomationEngine
+import com.familyhub.app.core.platform.AutomationStore
+import com.familyhub.app.core.platform.Automations
+import com.familyhub.app.core.platform.EmergencyStop
+import com.familyhub.app.core.platform.PermissionEngine
+import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.data.model.FamilyRole
+import com.familyhub.app.data.remote.PRIVATE_FLAG
+import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.common.ScreenTopBar
+import com.familyhub.app.ui.modules.noonToday
+import com.familyhub.app.ui.modules.startOfDay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** The person as the permission engine sees them in the current family. */
+fun actorFor(env: AppEnv) = PermissionEngine.Actor(
+    uid = env.uid,
+    isAdmin = env.isAdmin,
+    isChild = env.members.firstOrNull { it.uid == env.uid }?.let { it.child || it.role == FamilyRole.CHILD } == true,
+    perms = com.familyhub.app.family.AccessState.now.perms
+)
+
+fun familySpace(env: AppEnv) = PermissionEngine.Space(PermissionEngine.SpaceKind.FAMILY, env.familyId, env.family.name)
+
+private data class Tile(val route: String, val title: String, val icon: ImageVector)
+
+@Composable
+private fun TileGrid(tiles: List<Tile>, onOpen: (String) -> Unit) {
+    tiles.chunked(3).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 5.dp)) {
+            row.forEach { t ->
+                GlassCard(modifier = Modifier.weight(1f), onClick = { onOpen(t.route) }) {
+                    Column(Modifier.padding(12.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(t.icon, null)
+                        Text(t.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+// ---------- Spaces ----------
+
+@Composable
+fun SpacesScreen(env: AppEnv) {
+    var personal by remember { mutableStateOf(false) }
+    val mine = remember(env.data) { env.data.values.sumOf { l -> l.count { it[PRIVATE_FLAG] == true } } }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Spaces", null)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!personal, { personal = false }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Rounded.Groups, null) })
+                FilterChip(personal, { personal = true }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
+                if (env.familyIds.size > 1) TextButton(onClick = { env.navigate("families") }) { Text("Switch family") }
+            }
+            if (!personal) {
+                Text(Brand.FAMILY, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                TileGrid(listOf(
+                    Tile("finance", "Finance", Icons.Rounded.AccountBalanceWallet), Tile("health_hub", "Health", Icons.Rounded.FavoriteBorder),
+                    Tile("chats", "Chats", Icons.Rounded.ChatBubbleOutline), Tile("family", "Members", Icons.Rounded.Groups),
+                    Tile("calendar", "Calendar", Icons.Rounded.CalendarMonth), Tile("reminders_hub", "Reminders", Icons.Rounded.Alarm),
+                    Tile("home_hub", "Home", Icons.Rounded.HomeWork), Tile("life_hub", "Family life", Icons.Rounded.FamilyRestroom),
+                    Tile("documents", "Documents", Icons.Rounded.FolderShared), Tile("safety", "Safety", Icons.Rounded.Shield),
+                    Tile("activity", "Activity", Icons.Rounded.History), Tile("more", "All modules", Icons.Rounded.GridView)
+                ), env.navigate)
+            } else {
+                GlassCard { Column(Modifier.padding(16.dp)) {
+                    Text("Your Personal Space", fontWeight = FontWeight.Bold)
+                    Text("Records marked \"Only me\" are yours alone: $mine on this account. They live under your own account, not the family's.", style = MaterialTheme.typography.bodySmall)
+                } }
+                TileGrid(listOf(
+                    Tile("planner", "My day", Icons.Rounded.Today), Tile("reminders", "My reminders", Icons.Rounded.Alarm),
+                    Tile("health_hub", "My health", Icons.Rounded.FavoriteBorder), Tile("gym", "Gym", Icons.Rounded.FitnessCenter),
+                    Tile("meeting_notes", "Meetings", Icons.Rounded.Groups), Tile("places", "Places", Icons.Rounded.Place),
+                    Tile("wishlist", "Products", Icons.Rounded.FavoriteBorder), Tile("orders", "Orders", Icons.Rounded.LocalShipping),
+                    Tile("agent_jobs", "Career", Icons.Rounded.Work), Tile("space_sharing", "Sharing", Icons.Rounded.Share),
+                    Tile("assistant", "My AI", Icons.Rounded.AutoAwesome), Tile("privacy", "Privacy", Icons.Rounded.Security)
+                ), env.navigate)
+            }
+        }
+    }
+}
+
+// ---------- Profile ----------
+
+@Composable
+fun ProfileHubScreen(env: AppEnv) {
+    val ctx = LocalContext.current
+    val stop by EmergencyStop.on.collectAsState()
+    LaunchedEffect(Unit) { EmergencyStop.load(ctx) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Profile", null)
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                GlassCard(onClick = { env.navigate("profile") }) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AccountCircle, null, Modifier.size(44.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(env.profile.name.ifBlank { "You" }, fontWeight = FontWeight.Bold)
+                            Text(env.profile.email, style = MaterialTheme.typography.bodySmall)
+                            Text(env.family.name + if (env.isAdmin) " · Admin" else "", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+            if (stop) item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), onClick = { env.navigate("privacy") }) {
+                    Text("Emergency stop is on: agents, automations and outside actions are paused.", Modifier.padding(14.dp))
+                }
+            }
+            val rows = listOf(
+                Triple("families", "Families", Icons.Rounded.Groups), Triple("approvals", "Approvals", Icons.Rounded.PanTool),
+                Triple("ai_settings", "AI settings (Gemini)", Icons.Rounded.AutoAwesome), Triple("ai_providers", "AI providers (OpenAI, Claude)", Icons.Rounded.Hub),
+                Triple("connectors", "Connected apps", Icons.Rounded.Link), Triple("privacy", "Privacy centre", Icons.Rounded.Security),
+                Triple("space_sharing", "Personal sharing", Icons.Rounded.Share), Triple("children", "Children & guardians", Icons.Rounded.ChildCare), Triple("data_tools", "Data & backup", Icons.Rounded.Backup),
+                Triple("arrange_home", "Arrange Home", Icons.Rounded.Dashboard), Triple("activity", "Family activity", Icons.Rounded.History),
+                Triple("settings", "Settings", Icons.Rounded.Settings)
+            )
+            items(rows, key = { it.first }) { (r, t, i) ->
+                ListItem(headlineContent = { Text(t) }, leadingContent = { Icon(i, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+                    modifier = Modifier.clickable { env.navigate(r) })
+            }
+            item {
+                Text("${Brand.NAME} · ${Brand.TAGLINE}\n${Brand.FAMILY}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+// ---------- Privacy centre ----------
+
+private val DF = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
+
+@Composable
+fun PrivacyCentreScreen(env: AppEnv) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { EmergencyStop.load(ctx); AuditLog.load(ctx) }
+    val stop by EmergencyStop.on.collectAsState()
+    val log by AuditLog.entries.collectAsState()
+    val connected = remember { ProviderKeys.connected(ctx) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Privacy centre", env.onBack)
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                GlassCard { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Emergency stop", fontWeight = FontWeight.Bold)
+                        Text("Pauses AI agents, automations and every outside action (opening services, sending, sharing). Your own edits and sign-in keep working.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(stop, { EmergencyStop.set(ctx, it) })
+                } }
+            }
+            item {
+                GlassCard { Column(Modifier.padding(16.dp)) {
+                    Text("What is connected", fontWeight = FontWeight.Bold)
+                    Text("AI providers: " + if (connected.isEmpty()) "none" else connected.joinToString { ProviderKeys.label(it) }, style = MaterialTheme.typography.bodyMedium)
+                    Text("Keys are encrypted with this phone's keystore and never uploaded, backed up or logged.", style = MaterialTheme.typography.bodySmall)
+                    Row { TextButton(onClick = { env.navigate("ai_providers") }) { Text("AI providers") }; TextButton(onClick = { env.navigate("connectors") }) { Text("Connected apps") } }
+                } }
+            }
+            item {
+                GlassCard { Column(Modifier.padding(16.dp)) {
+                    Text("Where your data lives", fontWeight = FontWeight.Bold)
+                    Text("• Family records: your family's space in Firebase, visible to members by their access.\n" +
+                        "• \"Only me\" records: your own account, nobody else.\n" +
+                        "• On this phone only: AI keys, AI chats, career profile, browser history and bookmarks, agent tasks, automations, voice notes and scans.\n" +
+                        "• AI: only what you send in a chat, and family data only when you turn on FamilyHub data (OpenAI and Claude also need your consent).",
+                        style = MaterialTheme.typography.bodySmall)
+                } }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Activity by AI, agents and automations", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (log.isNotEmpty()) TextButton(onClick = { AuditLog.clear(ctx) }) { Text("Clear") }
+                }
+            }
+            if (log.isEmpty()) item { Text("Nothing yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(log.take(100)) { e ->
+                ListItem(headlineContent = { Text(e.what) }, supportingContent = { Text(e.actor + " · " + e.result + " · " + DF.format(Date(e.at))) })
+            }
+        }
+    }
+}
+
+// ---------- Automations ----------
+
+private val TYPE_CHOICES = listOf("document" to "Documents", "subscription" to "Subscriptions", "policy" to "Insurance", "bill" to "Bills", "order" to "Orders",
+    "TASK" to "Tasks", "EXPENSE" to "Expenses", "vehicle" to "Vehicles", "maintenance" to "Home service", "birthday" to "Birthdays")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AutomationsScreen(env: AppEnv) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { AutomationStore.load(ctx); EmergencyStop.load(ctx) }
+    val rules by AutomationStore.rules.collectAsState()
+    val pending by AutomationStore.pending.collectAsState()
+    val stop by EmergencyStop.on.collectAsState()
+    var editing by remember { mutableStateOf<Automations.Rule?>(null) }
+    LaunchedEffect(env.data, rules) { AutomationEngine.run(ctx, env.data, actorFor(env), familySpace(env)) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Automations", null)
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (stop) item { Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Text("Paused by the emergency stop (Profile → Privacy centre).", Modifier.padding(14.dp)) } }
+            item {
+                Text("Automations run while ${Brand.NAME} is open and when your data changes. Android doesn't allow exact background timing, so nothing here promises it. Anything that creates a record asks you first unless you choose otherwise.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (pending.isNotEmpty()) {
+                item { Text("Waiting for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                items(pending, key = { it.key }) { p -> PendingCard(env, p) }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your automations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { editing = Automations.Rule("r" + System.currentTimeMillis(), "", Automations.Trigger.DUE_SOON, act = Automations.Act.NOTIFY) }) { Text("New") }
+                }
+            }
+            if (rules.isEmpty()) item { Text("None yet. Start from a template below.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(rules, key = { it.id }) { r ->
+                GlassCard(onClick = { editing = r }) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, fontWeight = FontWeight.SemiBold)
+                            Text(describe(r), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(r.enabled, { AutomationStore.upsert(ctx, r.copy(enabled = it)) })
+                    }
+                }
+            }
+            item { Text("Templates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            items(Automations.TEMPLATES.filter { t -> rules.none { it.id == t.id } }, key = { "t" + it.id }) { t ->
+                GlassCard {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text(t.name, fontWeight = FontWeight.SemiBold); Text(describe(t), style = MaterialTheme.typography.bodySmall) }
+                        FilledTonalButton(onClick = { AutomationStore.upsert(ctx, t) }) { Text("Turn on") }
+                    }
+                }
+            }
+        }
+    }
+    editing?.let { r -> RuleEditor(r, onDone = { editing = null }) }
+}
+
+private fun describe(r: Automations.Rule): String = buildString {
+    append(r.trigger.label)
+    if (r.types.isNotEmpty()) append(" (" + r.types.joinToString { t -> TYPE_CHOICES.firstOrNull { it.first == t }?.second ?: t } + ")")
+    if (r.trigger == Automations.Trigger.DUE_SOON) append(", within ${r.withinDays} days")
+    if (r.trigger == Automations.Trigger.DAILY) append(" at ${r.hour}:00")
+    r.minAmount?.let { append(", ₹" + "%,.0f".format(it) + " or more") }
+    if (r.keyword.isNotBlank()) append(", title has \"${r.keyword}\"")
+    append(" → " + r.act.label.lowercase())
+    if (r.askFirst) append(", asks first")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RuleEditor(r0: Automations.Rule, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var r by remember { mutableStateOf(r0) }
+    var min by remember { mutableStateOf(r0.minAmount?.let { "%.0f".format(it) } ?: "") }
+    ModalBottomSheet(onDismissRequest = onDone) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Automation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedTextField(r.name, { r = r.copy(name = it) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            Text("When", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Automations.Trigger.values().forEach { t -> FilterChip(r.trigger == t, { r = r.copy(trigger = t) }, label = { Text(t.label) }) }
+            }
+            if (r.trigger != Automations.Trigger.DAILY) {
+                Text("For", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TYPE_CHOICES.forEach { (k, n) -> FilterChip(k in r.types, { r = r.copy(types = if (k in r.types) r.types - k else r.types + k) }, label = { Text(n) }) }
+                }
+            }
+            if (r.trigger == Automations.Trigger.DUE_SOON) OutlinedTextField(r.withinDays.toString(), { v -> r = r.copy(withinDays = v.toIntOrNull()?.coerceIn(0, 365) ?: r.withinDays) },
+                Modifier.fillMaxWidth(), label = { Text("Days before") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            if (r.trigger == Automations.Trigger.DAILY) OutlinedTextField(r.hour.toString(), { v -> r = r.copy(hour = v.toIntOrNull()?.coerceIn(0, 23) ?: r.hour) },
+                Modifier.fillMaxWidth(), label = { Text("Hour (0–23)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            if (r.trigger == Automations.Trigger.RECORD_SAVED) OutlinedTextField(min, { min = it }, Modifier.fillMaxWidth(), label = { Text("Only if amount is at least (₹, optional)") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            OutlinedTextField(r.keyword, { r = r.copy(keyword = it) }, Modifier.fillMaxWidth(), label = { Text("Only if the title contains (optional)") }, singleLine = true)
+            Text("Then", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Automations.Act.values().forEach { a -> FilterChip(r.act == a, { r = r.copy(act = a) }, label = { Text(a.label) }) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(r.askFirst, { r = r.copy(askFirst = it) }); Text("Ask me before each run")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = r.name.isNotBlank(), onClick = { AutomationStore.upsert(ctx, r.copy(minAmount = min.toDoubleOrNull())); onDone() }) { Text("Save") }
+                if (AutomationStore.rules.value.any { it.id == r.id }) OutlinedButton(onClick = { AutomationStore.remove(ctx, r.id); onDone() }) { Text("Delete") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingCard(env: AppEnv, p: AutomationStore.Pending) {
+    val ctx = LocalContext.current
+    val df = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
+    GlassCard {
+        Column(Modifier.padding(14.dp)) {
+            Text(p.ruleName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(p.act.label + ": " + p.title + (p.dueMillis?.let { " (" + df.format(Date(it)) + ")" } ?: ""), fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Button(onClick = { approvePending(ctx, env, p) }) { Text("Approve") }
+                OutlinedButton(onClick = { AutomationStore.resolve(ctx, p.key); AuditLog.add(ctx, "Automation: ${p.ruleName}", p.title, "Dismissed by you") }) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
+fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardianApproved: Boolean = false) {
+    val d = PermissionEngine.decide(actorFor(env), familySpace(env), if (p.act == Automations.Act.NOTIFY || p.act == Automations.Act.ADD_TO_PLANNER) null else "tasks",
+        PermissionEngine.Op.WRITE, EmergencyStop.on.value)
+    if (!d.allowed) { Toast.makeText(ctx, d.reason, Toast.LENGTH_LONG).show(); return }
+    if (d.approver == PermissionEngine.Approver.GUARDIAN && !guardianApproved) {
+        askGuardian(ctx, env, p.act.label + ": " + p.title, p.ruleName, "automation",
+            mapOf("act" to p.act.name, "title" to p.title, "dueMillis" to p.dueMillis, "key" to p.key, "ruleId" to p.ruleId, "ruleName" to p.ruleName))
+        AutomationStore.resolve(ctx, p.key)
+        return
+    }
+    val now = System.currentTimeMillis()
+    val day = p.dueMillis?.let { startOfDay(it) + 12 * 3_600_000L - 86_400_000L }?.coerceAtLeast(noonToday()) ?: noonToday()
+    env.scope.launch {
+        try {
+            when (p.act) {
+                Automations.Act.CREATE_REMINDER -> env.repo.saveScoped(env.familyId, env.uid, "items", null,
+                    mapOf("type" to "reminder", "title" to p.title, "dateMillis" to day, "time" to "09:00", "repeat" to "Once", "createdAt" to now, "createdByUid" to env.uid, "source" to "automation"), true)
+                Automations.Act.CREATE_TASK -> env.repo.saveScoped(env.familyId, env.uid, "tasks", null,
+                    mapOf("type" to "TASK", "title" to p.title, "isCompleted" to false, "status" to "Pending", "dueDateMillis" to (p.dueMillis ?: day), "createdAt" to now, "source" to "automation"), true)
+                Automations.Act.NOTIFY -> AutomationEngine.notify(ctx, p.ruleName, p.title)
+                Automations.Act.ADD_TO_PLANNER -> {
+                    val pr = ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE); val k = "focus_" + startOfDay(now)
+                    pr.edit().putString(k, (pr.getString(k, "").orEmpty() + "\n• " + p.title).trim()).apply()
+                }
+            }
+            AutomationStore.resolve(ctx, p.key)
+            AuditLog.add(ctx, "Automation: ${p.ruleName}", p.act.label + ": " + p.title, "Approved and done")
+            Toast.makeText(ctx, "Done", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            AuditLog.add(ctx, "Automation: ${p.ruleName}", p.title, "Failed: ${e.message?.take(80)}")
+            Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+// ---------- Approvals ----------
+
+@Composable
+fun ApprovalsScreen(env: AppEnv) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { AutomationStore.load(ctx); com.familyhub.app.core.agent.AgentStore.load(ctx) }
+    val pending by AutomationStore.pending.collectAsState()
+    val tasks by com.familyhub.app.core.agent.AgentStore.tasks.collectAsState()
+    val agentWaiting = tasks.filter { it.state == com.familyhub.app.core.agent.AgentLogic.TaskState.NEEDS_YOU }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Approvals", env.onBack)
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Text("Everything waiting for your yes: AI agent steps, automation runs and family requests.", style = MaterialTheme.typography.bodySmall) }
+            item { FamilyApprovals(env) }
+            if (agentWaiting.isNotEmpty()) item { Text("AI tasks", fontWeight = FontWeight.Bold) }
+            items(agentWaiting, key = { it.id }) { t ->
+                GlassCard(onClick = { env.navigate("agent") }) {
+                    Column(Modifier.padding(14.dp)) { Text(t.title, fontWeight = FontWeight.SemiBold); Text(t.currentStep?.title.orEmpty(), style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            if (pending.isNotEmpty()) item { Text("Automations", fontWeight = FontWeight.Bold) }
+            items(pending, key = { it.key }) { p -> PendingCard(env, p) }
+            if (pending.isEmpty() && agentWaiting.isEmpty()) item { Text("Nothing from AI or automations is waiting.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+// ---------- AI providers ----------
+
+@Composable
+fun AiProvidersScreen(env: AppEnv) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    val connected = remember(tick) { ProviderKeys.connected(ctx) }
+    var mode by remember { mutableStateOf(ProviderSettings.mode(ctx)) }
+    var chosen by remember { mutableStateOf(ProviderSettings.chosen(ctx)) }
+    var fallback by remember { mutableStateOf(ProviderSettings.fallback(ctx)) }
+    var consent by remember { mutableStateOf(ProviderSettings.consent(ctx)) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("AI providers", env.onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Use your own keys from Google, OpenAI or Anthropic. A ChatGPT or Claude app subscription does not include API credit; API use is billed by the provider to you. Keys stay encrypted on this phone.",
+                style = MaterialTheme.typography.bodySmall)
+            GlassCard { Column(Modifier.padding(16.dp)) {
+                Text("Who answers", fontWeight = FontWeight.Bold)
+                listOf(AiRouting.Mode.MANUAL to "Manual: only the provider you pick", AiRouting.Mode.PREFERRED to "Preferred: your pick, then the fallbacks you tick",
+                    AiRouting.Mode.AUTO to "Auto: the cheapest of the providers you tick").forEach { (m, t) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == m, { mode = m; ProviderSettings.setMode(ctx, m) }); Text(t) }
+                }
+                Text("Your pick", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProviderKeys.ALL.forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
+                        label = { Text(ProviderKeys.label(id).substringAfterLast(' ') + if (id in connected) "" else " (no key)") }) }
+                }
+                if (mode != AiRouting.Mode.MANUAL) {
+                    Text("Allowed as fallback", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    ProviderKeys.ALL.filter { it != chosen }.forEach { id ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(id in fallback, { v -> fallback = if (v) fallback + id else fallback - id; ProviderSettings.setFallback(ctx, fallback) })
+                            Text(ProviderKeys.label(id) + if (id in connected) "" else " (no key)")
+                        }
+                    }
+                    Text("A fallback answer is labelled with its provider, and noted in the Privacy centre.", style = MaterialTheme.typography.bodySmall)
+                }
+            } }
+            listOf("openai" to OpenAiClient, "anthropic" to AnthropicClient).forEach { (id, client) ->
+                var key by remember { mutableStateOf("") }
+                var status by remember { mutableStateOf("") }
+                var model by remember { mutableStateOf(ProviderSettings.model(ctx, id)) }
+                val has = id in connected
+                GlassCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(ProviderKeys.label(id), fontWeight = FontWeight.Bold)
+                    Text(if (has) "Connected (" + KeyVault.masked(ProviderKeys.key(ctx, id)) + ")" else "Not connected", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to update)" else "Paste your ${if (id == "openai") "OpenAI" else "Anthropic"} API key") }, singleLine = true)
+                    OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model (blank = ${if (id == "openai") OpenAiClient.DEFAULT_MODEL else AnthropicClient.DEFAULT_MODEL})") }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = key.isNotBlank(), onClick = {
+                            status = "Checking…"
+                            scope.launch {
+                                status = try { client.test(key.trim()); ProviderKeys.setKey(ctx, id, key.trim()); key = ""; tick++; "Connected ✓" } catch (e: Exception) { e.message ?: "That key didn't work." }
+                            }
+                        }) { Text("Test and connect") }
+                        OutlinedButton(onClick = { ProviderSettings.setModel(ctx, id, model); status = "Model saved" }) { Text("Save model") }
+                        if (has) TextButton(onClick = { ProviderKeys.setKey(ctx, id, null); tick++; status = "Key removed" }) { Text("Remove") }
+                    }
+                    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox("$id:family" in consent, { v -> consent = if (v) consent + "$id:family" else consent - "$id:family"; ProviderSettings.setConsent(ctx, consent) })
+                        Text("Allow FamilyHub data (money, health and more) to be sent to ${ProviderKeys.label(id)} when I turn it on in a chat", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val (pi, po) = ProviderSettings.price(ctx, id)
+                    Text("Estimated this month: US$" + "%.4f".format(ProviderSettings.monthCost(ctx, id)) + " at US$$pi in / US$$po out per million tokens (edit prices to match your plan)",
+                        style = MaterialTheme.typography.bodySmall)
+                    var pin by remember { mutableStateOf(pi.toString()) }; var pout by remember { mutableStateOf(po.toString()) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(pin, { pin = it }, Modifier.weight(1f), label = { Text("$ in /M") }, singleLine = true)
+                        OutlinedTextField(pout, { pout = it }, Modifier.weight(1f), label = { Text("$ out /M") }, singleLine = true)
+                        TextButton(onClick = { ProviderSettings.setPrice(ctx, id, pin.toDoubleOrNull() ?: pi, pout.toDoubleOrNull() ?: po); status = "Prices saved" }) { Text("Save") }
+                    }
+                } }
+            }
+            OutlinedButton(onClick = { env.navigate("ai_settings") }, modifier = Modifier.fillMaxWidth()) { Text("Gemini key, model and limits") }
+            Text("Order now: " + AiRouter.order(ctx).joinToString(" → ") { ProviderKeys.label(it) }.ifBlank { "no connected provider" }, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

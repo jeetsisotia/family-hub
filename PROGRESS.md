@@ -2,6 +2,10 @@
 
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
+## 29 Nov 2026: ALZÉRA phases B–G (bundle p98)
+
+The owner approved the roadmap and chose: rename, new tabs, rules prepared and owner-published, Google, Microsoft and all eligible connectors. Built: brand, navigation, Spaces, Profile, permission engine, gateway, event bus, audit log, emergency stop, Privacy and Approvals centres, automations, OpenAI and Anthropic with the router, connectors (Google write, Microsoft 365), Personal sharing, children and approvals. platform-test 56/56 PASS locally. Rules tests added (CI).
+
 ## 28 Nov 2026 23:15: ALZÉRA master prompt, Phase A audit (bundle p97)
 
 Audit and architecture documents are written (`docs/ALZERA_*.md`). No code changes. Waiting for the owner to approve the roadmap and decide on brand, navigation, rules and OAuth before Phase B.

@@ -100,13 +100,18 @@ fun LoginScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "Family Hub",
+                        text = com.familyhub.app.core.brand.Brand.NAME,
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
+                    Text(
+                        text = com.familyhub.app.core.brand.Brand.FAMILY,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Your family, connected.\nPlans, money, documents and reminders in one place.",
+                        text = com.familyhub.app.core.brand.Brand.TAGLINE + "\nFamily, money, health, documents, AI and your apps together.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                         textAlign = TextAlign.Center

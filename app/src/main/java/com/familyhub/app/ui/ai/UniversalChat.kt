@@ -321,7 +321,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         }
     }
     // previewConnected: the emulator test only (no key there), to photograph the connected layout.
-    val connected = previewConnected || GeminiClient.isConfigured()
+    val connected = previewConnected || GeminiClient.isConfigured() || com.familyhub.app.core.ai.AiRouter.anyConnected(context)
     val messages = current?.messages.orEmpty()
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -411,9 +411,12 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                     parts.add(GeminiClient.Part(text = m.text))
                     GeminiClient.Msg(m.fromUser, parts)
                 }
-                val family = if (useFamily) AiContext.build(env) else null
+                // Family data (money, health and more) goes to OpenAI or Claude only if you allowed that provider.
+                val firstProvider = com.familyhub.app.core.ai.AiRouter.order(context).firstOrNull() ?: "gemini"
+                val familyAllowed = firstProvider == "gemini" || "$firstProvider:family" in com.familyhub.app.core.ai.ProviderSettings.consent(context)
+                val family = if (useFamily && familyAllowed) AiContext.build(env) else null
                 partial = ""
-                val r = GeminiClient.chatStream(GeminiClient.ChatRequest(universalSystem(family), req, AiSession.model, searchNow)) { t ->
+                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family), req, AiSession.model, searchNow)) { t ->
                     if (activeRequest == requestId) partial = t
                 }
                 // A reply that arrives after Stop is ignored.
@@ -471,7 +474,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         // Provider and model, and the FamilyHub actions mode.
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (connected) "Gemini · " + AiSession.model.ifBlank { "automatic (free)" } else "Not connected",
+                if (connected) routerLabel(context) else "Not connected",
                 style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f) else Color(0xFFFF453A),
                 modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
@@ -894,4 +897,15 @@ fun AiSettingsScreen(env: AppEnv) {
             }
         }
     }
+}
+
+
+/** "Gemini · automatic (free)", or the provider and model the router will use first. */
+private fun routerLabel(ctx: android.content.Context): String {
+    val first = com.familyhub.app.core.ai.AiRouter.order(ctx).firstOrNull() ?: "gemini"
+    val mode = com.familyhub.app.core.ai.ProviderSettings.mode(ctx)
+    val model = if (first == "gemini") AiSession.model.ifBlank { "automatic (free)" }
+        else com.familyhub.app.core.ai.ProviderSettings.model(ctx, first).ifBlank { if (first == "openai") com.familyhub.app.core.ai.OpenAiClient.DEFAULT_MODEL else com.familyhub.app.core.ai.AnthropicClient.DEFAULT_MODEL }
+    val name = when (first) { "openai" -> "OpenAI"; "anthropic" -> "Claude"; else -> "Gemini" }
+    return "$name · $model" + if (mode != com.familyhub.app.core.platform.AiRouting.Mode.MANUAL) " · " + mode.name.lowercase() else ""
 }

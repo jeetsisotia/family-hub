@@ -108,7 +108,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Family Hub"
+        android:label="ALZÉRA"
         android:supportsRtl="true"
         android:theme="@style/Theme.FamilyHub">
 
@@ -173,6 +173,20 @@
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.FamilyHub" />
+
+        <!-- Microsoft 365 sign-in answer (OAuth with PKCE); the browser opens this after you sign in. -->
+        <activity
+            android:name=".OAuthRedirectActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.familyhub.app" android:host="oauth" android:pathPrefix="/microsoft" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"

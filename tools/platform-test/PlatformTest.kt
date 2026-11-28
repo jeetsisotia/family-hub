@@ -1,0 +1,105 @@
+import com.familyhub.app.core.platform.PermissionEngine
+import com.familyhub.app.core.platform.PermissionEngine.Actor
+import com.familyhub.app.core.platform.PermissionEngine.ActorKind
+import com.familyhub.app.core.platform.PermissionEngine.Op
+import com.familyhub.app.core.platform.PermissionEngine.Space
+import com.familyhub.app.core.platform.PermissionEngine.SpaceKind
+import com.familyhub.app.core.platform.PermissionEngine.Approver
+import com.familyhub.app.core.platform.Gateway
+import com.familyhub.app.core.platform.Automations
+import com.familyhub.app.core.platform.AiRouting
+
+var fails = 0
+fun check(name: String, ok: Boolean) { println("CHECK $name: " + if (ok) "PASS" else "FAIL"); if (!ok) fails++ }
+
+fun main() {
+    val fam = Space(SpaceKind.FAMILY, "f1")
+    val me = Space(SpaceKind.PERSONAL, "u1")
+    val adult = Actor("u1")
+    val viewer = Actor("u2", perms = mapOf("finance" to "view", "documents" to "none"))
+    val child = Actor("c1", isChild = true)
+    val admin = Actor("a1", isAdmin = true, perms = mapOf("finance" to "none"))
+
+    // Mirrors Permissions.kt and the rules
+    check("adult writes finance", PermissionEngine.decide(adult, fam, "finance", Op.WRITE).let { it.allowed && !it.needsApproval })
+    check("view-only cannot write", !PermissionEngine.decide(viewer, fam, "finance", Op.WRITE).allowed)
+    check("view-only can read", PermissionEngine.decide(viewer, fam, "finance", Op.READ).allowed)
+    check("none cannot read", !PermissionEngine.decide(viewer, fam, "documents", Op.READ).allowed)
+    check("admin ignores section limits", PermissionEngine.decide(admin, fam, "finance", Op.WRITE).allowed)
+    check("only admins do admin things", !PermissionEngine.decide(adult, fam, null, Op.ADMIN).allowed && PermissionEngine.decide(admin, fam, null, Op.ADMIN).allowed)
+    check("personal records only for the owner", !PermissionEngine.decide(viewer, me, "finance", Op.READ, ownerUid = "u1").allowed)
+    check("owner reads own personal records", PermissionEngine.decide(adult, me, "finance", Op.READ, ownerUid = "u1").allowed)
+    // Approvals
+    check("paying always needs approval", PermissionEngine.decide(adult, fam, "finance", Op.PAY).approver == Approver.SELF)
+    check("sending needs approval", PermissionEngine.decide(adult, me, null, Op.SEND).needsApproval)
+    check("AI writes need approval", PermissionEngine.decide(adult.copy(kind = ActorKind.AI), fam, "tasks", Op.WRITE).approver == Approver.SELF)
+    check("AI reads need no approval", !PermissionEngine.decide(adult.copy(kind = ActorKind.AI), fam, "tasks", Op.READ).needsApproval)
+    // Children
+    check("child adds a task freely", !PermissionEngine.decide(child, fam, "tasks", Op.WRITE).needsApproval)
+    check("child finance write waits for a guardian", PermissionEngine.decide(child, fam, "finance", Op.WRITE).approver == Approver.GUARDIAN)
+    check("child purchase waits for a guardian", PermissionEngine.decide(child, fam, "finance", Op.PURCHASE).approver == Approver.GUARDIAN)
+    check("child opening an outside site waits for a guardian", PermissionEngine.decide(child, me, null, Op.OPEN_EXTERNAL).approver == Approver.GUARDIAN)
+    check("child via AI still waits for a guardian", PermissionEngine.decide(child.copy(kind = ActorKind.AI), fam, "documents", Op.WRITE).approver == Approver.GUARDIAN)
+    check("child cannot approve own request", !PermissionEngine.canApprove("c1", "c1", false, setOf("c1"), true))
+    check("another child cannot approve", !PermissionEngine.canApprove("c2", "c1", true, emptySet(), true))
+    check("admin parent can approve", PermissionEngine.canApprove("a1", "c1", true, emptySet(), false))
+    check("named guardian can approve", PermissionEngine.canApprove("g1", "c1", false, setOf("g1"), false))
+    check("adult who is not a guardian cannot approve", !PermissionEngine.canApprove("u9", "c1", false, setOf("g1"), false))
+    // Plugins
+    check("plugin limited to declared sections", !PermissionEngine.decide(adult.copy(kind = ActorKind.PLUGIN, pluginScopes = setOf("tasks")), fam, "finance", Op.READ).allowed)
+    check("plugin uses a declared section", PermissionEngine.decide(adult.copy(kind = ActorKind.PLUGIN, pluginScopes = setOf("tasks")), fam, "tasks", Op.READ).allowed)
+    // Emergency stop
+    check("emergency stop blocks agents", !PermissionEngine.decide(adult.copy(kind = ActorKind.AGENT), fam, "tasks", Op.WRITE, emergencyStop = true).allowed)
+    check("emergency stop blocks outside actions", !PermissionEngine.decide(adult, me, null, Op.OPEN_EXTERNAL, emergencyStop = true).allowed)
+    check("emergency stop keeps the person's own edits", PermissionEngine.decide(adult, fam, "tasks", Op.WRITE, emergencyStop = true).allowed)
+    check("emergency stop keeps reading", PermissionEngine.decide(adult.copy(kind = ActorKind.AI), fam, "tasks", Op.READ, emergencyStop = true).allowed)
+
+    // Gateway
+    val a = Gateway.Action(Op.PAY, "finance", "Ravi", "Rent", 1_500_000)
+    val ap = Gateway.Approval(Gateway.fingerprint(a), 1000)
+    check("approval valid for the same action", Gateway.approvalValid(ap, a, 2000))
+    check("changed amount needs a new approval", !Gateway.approvalValid(ap, a.copy(amountPaise = 1_600_000), 2000))
+    check("changed recipient needs a new approval", !Gateway.approvalValid(ap, a.copy(target = "Asha"), 2000))
+    check("old approval expires", !Gateway.approvalValid(ap, a, 1000 + 11 * 60_000L))
+    check("no approval is not valid", !Gateway.approvalValid(null, a, 2000))
+
+    // Automations
+    val day = 86_400_000L; val now = 100 * day
+    val docRule = Automations.TEMPLATES.first { it.id == "tpl_docs" }
+    val doc = Automations.Item("d1", "document", "Passport", now + 20 * day, null, false, now - 50 * day)
+    val far = doc.copy(id = "d2", dueMillis = now + 60 * day)
+    check("due-soon matches within 30 days", Automations.matches(docRule, doc, now))
+    check("due-soon ignores far dates", !Automations.matches(docRule, far, now))
+    check("other types ignored", !Automations.matches(docRule, doc.copy(type = "note"), now))
+    check("automation-made records never re-trigger", !Automations.matches(docRule, doc.copy(source = "automation"), now))
+    check("done items ignored", !Automations.matches(docRule, doc.copy(done = true), now))
+    val big = Automations.TEMPLATES.first { it.id == "tpl_big" }
+    check("big expense over limit", Automations.matches(big, Automations.Item("e1", "EXPENSE", "TV", null, 25_000.0, false, now - 1000), now))
+    check("small expense ignored", !Automations.matches(big, Automations.Item("e2", "EXPENSE", "Tea", null, 20.0, false, now - 1000), now))
+    val overdue = Automations.TEMPLATES.first { it.id == "tpl_overdue" }
+    check("overdue task matches", Automations.matches(overdue, Automations.Item("t1", "TASK", "Pay fee", now - 3 * day, null, false, now - 9 * day), now))
+    val p1 = Automations.plan(listOf(docRule), listOf(doc, far), emptySet(), emptyList(), now)
+    check("plan picks new matches", p1.size == 1)
+    check("plan never repeats a run", Automations.plan(listOf(docRule), listOf(doc), setOf(Automations.runKey(docRule, doc)), emptyList(), now).isEmpty())
+    val many = (1..50).map { doc.copy(id = "x$it") }
+    check("rate limit caps runs per hour", Automations.plan(listOf(docRule), many, emptySet(), List(15) { now - 1000 }, now).size == 5)
+    val morning = Automations.TEMPLATES.first { it.id == "tpl_morning" }
+    check("daily rule after its hour", Automations.dailyDue(morning, null, now, 8))
+    check("daily rule not before its hour", !Automations.dailyDue(morning, null, now, 6))
+    check("daily rule once a day", !Automations.dailyDue(morning, now / day, now, 9))
+
+    // AI routing
+    val connected = setOf("gemini", "openai")
+    val price = mapOf("gemini" to 0.1, "openai" to 0.6, "anthropic" to 1.0)
+    check("manual uses only the chosen provider", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price) == listOf("openai"))
+    check("manual with an unconnected choice uses nothing", AiRouting.order(AiRouting.Mode.MANUAL, "anthropic", connected, emptySet(), price).isEmpty())
+    check("preferred falls back only to allowed", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, emptySet(), price) == listOf("openai"))
+    check("preferred then allowed fallback", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, setOf("gemini"), price) == listOf("openai", "gemini"))
+    check("auto cheapest first, connected only", AiRouting.order(AiRouting.Mode.AUTO, "openai", connected, setOf("gemini", "anthropic"), price) == listOf("gemini", "openai"))
+    check("cost estimate", kotlin.math.abs(AiRouting.cost(1_000_000, 500_000, 0.15, 0.6) - 0.45) < 1e-9)
+    check("health needs consent", !AiRouting.mayShare("health", emptySet(), "openai") && AiRouting.mayShare("health", setOf("openai:health"), "openai"))
+    check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
+
+    println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
+    if (fails > 0) kotlin.system.exitProcess(1)
+}

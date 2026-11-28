@@ -120,8 +120,9 @@ object Hubs {
 
     /** The super-app side: browser, services, AI tasks, tools, planner and shopping. */
     val apps = Hub(
-        "apps_hub", "Apps & Tools", "Browser, services, AI tasks, gym, planner, utilities", Icons.Rounded.Apps,
+        "apps_hub", "App Hub", "Connected apps, browser, services, AI tasks, gym, planner, utilities", Icons.Rounded.Apps,
         listOf(
+            HubItem("connectors", "Connected apps", Icons.Rounded.Link),
             HubItem("browser", "Browser", Icons.Rounded.Language),
             HubItem("services", "Services", Icons.Rounded.GridView),
             HubItem("agent", "AI tasks", Icons.Rounded.AutoAwesome),

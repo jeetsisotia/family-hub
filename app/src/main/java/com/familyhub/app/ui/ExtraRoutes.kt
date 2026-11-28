@@ -59,7 +59,8 @@ val ExtraRouteIds: Set<String> = setOf(
     "home_hub", "life_hub", "reminders_hub", "arrange_home",
     "accounts_home", "loans_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
     "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
-    "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub"
+    "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
+    "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children"
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
@@ -168,6 +169,16 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "gym" -> com.familyhub.app.ui.fitness.GymScreen(env)
         "tools" -> com.familyhub.app.ui.tools.ToolsHubScreen(env)
         "planner" -> com.familyhub.app.ui.tools.PlannerScreen(env)
+        "spaces" -> com.familyhub.app.ui.platform.SpacesScreen(env)
+        "profile_hub" -> com.familyhub.app.ui.platform.ProfileHubScreen(env)
+        "automations" -> com.familyhub.app.ui.platform.AutomationsScreen(env)
+        "privacy" -> com.familyhub.app.ui.platform.PrivacyCentreScreen(env)
+        "approvals" -> com.familyhub.app.ui.platform.ApprovalsScreen(env)
+        "ai_providers" -> com.familyhub.app.ui.platform.AiProvidersScreen(env)
+        "connectors" -> com.familyhub.app.ui.platform.ConnectorsScreen(env)
+        "space_sharing" -> com.familyhub.app.ui.platform.SharingScreen(env)
+        "shared_with_me" -> com.familyhub.app.ui.platform.SharedWithFamilyScreen(env)
+        "children" -> com.familyhub.app.ui.platform.ChildrenScreen(env)
         else -> Hubs.screens[route]?.let { HubScreen(it, env) }
     }
 }

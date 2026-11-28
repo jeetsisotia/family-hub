@@ -17,10 +17,10 @@ object Permissions {
     val SECTIONS = listOf(
         Section("finance", "Finance", listOf("subscription", "loan", "account", "card", "debit_card", "policy", "goal", "challenge", "category", "settle", "budget_limit", "merchant_rule"), listOf("expenses")),
         Section("calendar", "Calendar", listOf("birthday"), listOf("events")),
-        Section("tasks", "Tasks and shopping", listOf("reminder", "chore", "note", "habit", "meal"), listOf("tasks")),
+        Section("tasks", "Tasks and shopping", listOf("reminder", "chore", "note", "habit", "meal", "meeting_note"), listOf("tasks")),
         Section("documents", "Documents", listOf("document")),
         Section("health", "Health", listOf("health", "medicine", "vital", "food", "workout", "period")),
-        Section("home", "Home and vehicles", listOf("vault", "maintenance", "vehicle", "property")),
+        Section("home", "Home and vehicles", listOf("vault", "maintenance", "vehicle", "property", "place", "product", "order")),
         Section("family", "Family information", listOf("staff", "emergency", "notice", "pet", "school")),
         Section("memories", "Memories", listOf("memory")),
         Section("travel", "Travel", emptyList(), listOf("trips")),

@@ -122,3 +122,26 @@ Audited 28 Nov 2026 at commit `68eba7d` (release build-126). The code is 158 Kot
 | Android 9 | WORKING | CI android9-check |
 | Hindi UI | MISSING | Only the AI understands Hinglish |
 | Multi-device and web | DEFERRED | |
+
+
+## Update after bundle p98 (ALZÉRA phases B–G, 28–29 Nov 2026)
+
+| Capability | Now | Where |
+|---|---|---|
+| Brand | **Done (code):** launcher name ALZÉRA; "FamilyHub by ALZÉRA" on Login and in Spaces; tagline. Application id, signing key and Firebase project unchanged | `core/brand/Brand.kt`, manifest, Login, intro |
+| Navigation | **Done (code):** Home · Spaces · AI · App Hub · Automations · Profile. Finance, Health, Chats, Family and All modules open from Spaces (Back returns to Spaces) | `MainNavHost.kt` (PrimaryTab), `MainActivity.kt` |
+| Personal and Family Spaces | **PARTIAL:** Spaces screen with both spaces; "Choose your family" still uses the Families screen | `ui/platform/PlatformScreens.kt` |
+| Personal-to-Family sharing | **Built, BLOCKED on publishing the rules:** sections switched on per family, copies in `families/{f}/shared`, "Keep only me" per record, copies removed when sharing is turned off | `ui/platform/SpaceScreens.kt` (ShareSync), rules |
+| Children and guardians | **Built, BLOCKED on publishing the rules:** child flag and guardians set by admins; children's purchases, payments, outside actions and changes outside Tasks, Chat and Health go to `families/{f}/approvals`; nobody approves their own request; a child never approves | `ChildrenScreen`, `FamilyApprovals`, rules |
+| Permission engine | **Done, tested (platform-test):** one decision for UI, AI, agents, automations and plugins; mirrors `Permissions.kt` and the rules | `core/platform/PlatformLogic.kt` |
+| Action gateway | **Done, tested:** an approval is tied to the exact action and expires after 10 minutes | `Gateway` |
+| Event bus and audit log | **Done:** every successful save is published; the audit log of AI, agents, automations and connectors is shown in the Privacy centre | `core/platform/Platform.kt` |
+| Emergency stop | **Done, tested:** pauses agents, automations and outside actions | Privacy centre |
+| Privacy centre | **Done:** connections, where data lives, activity | `PrivacyCentreScreen` |
+| Approvals centre | **Done:** agent steps, automation runs and family requests | `ApprovalsScreen` |
+| Automations | **Done, tested:** builder (triggers due soon, overdue, record saved, daily; actions notify, reminder, task, day focus), 7 templates, ask-first, duplicate prevention, 20 runs an hour, no loops. Runs while the app is open | `AutomationsScreen`, `AutomationEngine` |
+| OpenAI and Anthropic, bring your own key | **Done (code), needs your keys:** Keystore slots per provider; router Manual, Preferred with fallback, Auto by price; reply labelled with provider and model; editable prices and monthly estimate; consent before family data goes to OpenAI or Claude | `core/ai/Providers.kt`, `AiProvidersScreen` |
+| Google write | **Done (code):** add an event to Google Calendar (`calendar.events`) and save a Family Hub file to Drive (`drive.file`), each confirmed. Needs the scopes added to your Google Cloud consent screen | `core/connectors/Connectors.kt`, `ConnectorsScreen` |
+| Microsoft 365 | **Done (code), needs your Azure client id:** OAuth with PKCE, no secret; read Outlook mail, the calendar for the next 7 days and recent OneDrive files | `MicrosoftLink`, `OAuthRedirectActivity` |
+| Notion, Slack | **BLOCKED:** their sign-in needs a client secret on a server (paid backend) | — |
+| Backup privacy | **Fixed:** browser history, agent tasks, audit log and Family Hub files are kept out of Android cloud backup | `backup_rules.xml`, `data_extraction_rules.xml` |
