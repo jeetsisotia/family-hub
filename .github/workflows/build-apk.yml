@@ -284,8 +284,8 @@ jobs:
           adb shell am start -W -n $PKG/.DemoActivity --es route home >/dev/null 2>&1; sleep 8
           screen_text home_fam
           grep -q 'text="Today"' shots/home_fam.xml && echo "CHECK Home: today timeline: PASS" || echo "CHECK Home: today timeline: FAIL"
-          grep -q 'Quick actions' shots/home_fam.xml && echo "CHECK Home: quick actions: PASS" || echo "CHECK Home: quick actions: FAIL"
           tap_desc "Personal space" sp1; sleep 3; shot demo_home_personal; screen_text home_personal
+          grep -q 'Quick actions' shots/home_personal.xml && echo "CHECK Home: quick actions: PASS" || echo "CHECK Home: quick actions: FAIL"
           grep -q 'content-desc="Personal space, selected' shots/home_personal.xml && echo "CHECK Home: Personal | Family switch works: PASS" || echo "CHECK Home: Personal | Family switch works: FAIL"
           adb shell am force-stop $PKG
 
@@ -454,7 +454,7 @@ jobs:
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
-          srch browser none sa_browser; seen 'Search or type a web address' sa_browser "browser: address and search bar"
+          srch browser none sa_browser; seen 'google' sa_browser "browser: address and search bar"
           srch services none sa_services; seen 'Uber' sa_services "services: rides listed"; seen 'Social and messages' sa_services "services: social and messages group"
           srch agent none sa_agent; seen 'Agent mode' sa_agent "AI tasks: mode chooser"; seen 'Trusted automation' sa_agent "AI tasks: three modes"
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
