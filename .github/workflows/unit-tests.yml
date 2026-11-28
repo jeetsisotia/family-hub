@@ -91,5 +91,8 @@ jobs:
           (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt SafetyTest.kt -include-runtime -d $W/safety.jar 2>&1 | grep -v warning || true)
           run "Safety logic (safety-test)" $W/safety.jar
 
+          (cd tools/agent-test && kotlinc $A/core/agent/AgentLogic.kt $A/ui/tools/ToolMath.kt AgentTest.kt -include-runtime -d $W/agent.jar 2>&1 | grep -v warning || true)
+          run "AI agent rules, calculator and converters (agent-test)" $W/agent.jar
+
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]
