@@ -114,6 +114,11 @@ fun SosScreen(env: AppEnv) {
         } else {
             lines += "No emergency contacts chosen for SOS, so no SMS was sent."
         }
+        // WhatsApp too: the chat opens with the SOS and location written; one tap on Send.
+        sosContacts.firstOrNull()?.let { c ->
+            lines += if (com.familyhub.app.safety.SafetyWhatsApp.open(context, c.phone, text)) "WhatsApp is open with your SOS and location for ${c.name}: tap Send."
+                else "WhatsApp could not open for ${c.name} (no WhatsApp, or the number is not valid)."
+        }
         val share = locationOn && LocationShareService.hasPermission(context)
         val others = env.members.filter { it.uid != env.uid && it.status == "ACTIVE" }
         env.scope.launch {
@@ -217,6 +222,10 @@ fun SosScreen(env: AppEnv) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Alert sent", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                             lines.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                            sentText.takeIf { it.isNotBlank() }?.let { t -> sosContacts.forEach { c ->
+                                OutlinedButton(onClick = { if (!com.familyhub.app.safety.SafetyWhatsApp.open(context, c.phone, t))
+                                    Toast.makeText(context, "WhatsApp could not open for ${c.name}.", Toast.LENGTH_SHORT).show() }) { Text("Send on WhatsApp to ${c.name}") }
+                            } }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { env.navigate("safety") }) { Text("Alert log") }
                                 OutlinedButton(onClick = {

@@ -72,8 +72,11 @@ class LowBatteryWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
                             SafetyStore.myName(ctx), level, now, SafetySms.bestLocation(ctx), ZoneId.systemDefault()
                         )
                         SafetySms.send(ctx, "low_battery", to, text, automatic = true)
+                        // WhatsApp can't be sent in the background for free: the notification offers it with one tap.
+                        val wa = to.firstOrNull()?.let { c -> SafetyWhatsApp.pending(ctx, 4403, c.phone, text)?.let { pi ->
+                            NotificationCompat.Action(0, "Send on WhatsApp to ${c.name}", pi) } }
                         SafetyNotify.show(ctx, 4402, "Low battery alert sent",
-                            "Battery at $level%. Your emergency contacts were sent an SMS. See Family safety for the result.", "safety")
+                            "Battery at $level%. Your emergency contacts were sent an SMS. Tap below to send it on WhatsApp too.", "safety", listOfNotNull(wa))
                     }
                 }
                 BatteryDecision.RESET -> SafetyStore.setBatteryAlerted(ctx, false)

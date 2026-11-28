@@ -202,10 +202,10 @@ private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDism
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             Text(s.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Not now: ${s.title}", modifier = Modifier.size(18.dp)) }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Not now: ${s.title}", modifier = Modifier.size(16.dp)) }
         FilledTonalButton(onClick = onRun, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Do it") }
     }
 }

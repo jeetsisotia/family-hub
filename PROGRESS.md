@@ -947,3 +947,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - OpenRouter (free key, model openrouter/free) and Groq (free tier) added beside Gemini; OpenAI and Claude stay optional (paid per use). Auto mode prefers the free ones.
 
 - CI: Home and browser checks updated for the new design.
+
+## p109: SOS and low battery on WhatsApp
+- SOS opens WhatsApp with the message and location for your first SOS contact (one tap on Send), plus a button for each contact. Low-battery alert notification has "Send on WhatsApp". SMS stays automatic. WhatsApp has no free way to send by itself.

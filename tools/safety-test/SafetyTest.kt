@@ -19,6 +19,11 @@ fun main() {
     val zone = ZoneId.of("Asia/Kolkata")
     val now = 1_795_700_000_000L // 26 Nov 2026, 7:03 PM IST
     val h = 60 * 60_000L
+    check("whatsapp: 10-digit Indian number gets 91", SafetyLogic.waNumber("98765 43210") == "919876543210")
+    check("whatsapp: +country code kept", SafetyLogic.waNumber("+1 (415) 555-0100") == "14155550100")
+    check("whatsapp: leading 0 replaced", SafetyLogic.waNumber("09876543210") == "919876543210")
+    check("whatsapp: bad number refused", SafetyLogic.waNumber("call me") == null)
+    check("whatsapp: link carries the text", SafetyLogic.waLink("9876543210", "SOS at maps")!!.startsWith("https://wa.me/919876543210?text=SOS%20at%20maps"))
 
     // ---- phone numbers ----
     check("phone: spaces and dashes removed", SafetyLogic.cleanPhone(" 98765-43210 ") == "9876543210")

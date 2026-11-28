@@ -102,6 +102,20 @@ object SafetyLogic {
      * A phone number usable for SMS: digits with an optional leading +, 6 to 15 digits. Spaces, dashes and
      * brackets are dropped. Returns null when it cannot be a phone number.
      */
+    /** The number for a WhatsApp link (wa.me): digits with the country code; a 10-digit Indian number gets 91. */
+    fun waNumber(raw: String): String? {
+        val c = cleanPhone(raw) ?: return null
+        val d = c.filter { it.isDigit() }
+        return when {
+            c.startsWith("+") -> d
+            d.length == 11 && d.startsWith("0") -> "91" + d.drop(1)
+            d.length == 10 -> "91$d"
+            else -> d
+        }
+    }
+
+    fun waLink(raw: String, text: String): String? = waNumber(raw)?.let { "https://wa.me/$it?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20") }
+
     fun cleanPhone(raw: String): String? {
         val t = raw.trim()
         val plus = t.startsWith("+")
