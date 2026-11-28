@@ -719,9 +719,7 @@ jobs:
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "build-$N" "$GITHUB_SHA"
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/build-$N"
-          gh release create "build-$N" "FamilyHub-2.1.$N.apk" --repo "$GITHUB_REPOSITORY" \
-            --title "FamilyHub 2.1.$N" --notes-file notes.txt --verify-tag --latest
+          # The tag is made by GitHub with the release (a git push of a tag is refused after workflow changes).
+          gh release create "build-$N" "FamilyHub-2.1.$N.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "FamilyHub 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"
