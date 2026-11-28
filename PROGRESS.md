@@ -945,3 +945,5 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p106: free AI providers
 - OpenRouter (free key, model openrouter/free) and Groq (free tier) added beside Gemini; OpenAI and Claude stay optional (paid per use). Auto mode prefers the free ones.
+
+- CI: Home and browser checks updated for the new design.
