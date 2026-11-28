@@ -10,7 +10,7 @@ For picking up the work after a usage limit or a new session. Read this file and
 
 | Phase / module | What was built | Status |
 |---|---|---|
-| Built-in browser | `ui/browser/BrowserScreen.kt`: tabs, private tabs, address and search bar (Google, DuckDuckGo, Bing), back, forward, reload or stop, start page, bookmarks, history (300), downloads (DownloadManager, asks first), find on page, desktop or mobile site, full screen, per-site camera, microphone and location (Allow once, Always, Block), clear data, share, open in another app (tel:, upi:, intent: links always ask). No JS bridge, no file access, mixed content blocked, certificate errors never bypassed | BUILT, CI pending |
+| Built-in browser | `ui/browser/BrowserScreen.kt`: tabs, private tabs, address and search bar (Google, DuckDuckGo, Bing), back, forward, reload or stop, start page, bookmarks, history (300), downloads (DownloadManager, asks first), find on page, desktop or mobile site, full screen, per-site camera, microphone and location (Allow once, Always, Block), clear data, share, open in another app (tel:, upi:, intent: links always ask). No JS bridge, no file access, mixed content blocked, certificate errors never bypassed | PASS (emulator #125: start page, address bar) |
 | Service launcher | `ServicesScreen.kt`: rides, social, Google, shopping, food, travel, bills, government, banking and insurance, jobs; opens the app when installed, else the site in the browser | BUILT |
 | AI agent framework | `core/agent/AgentLogic.kt` (pure, tested) and `AgentStore.kt`; Assist, Approval (default) and Trusted modes; book, buy, pay, apply, send and share always wait for you in every mode; a task is only done when you report what the service showed; task centre with approval cards, pause, resume, stop, retry and history | BUILT, unit tests PASS (agent-test, 53 checks) |
 | Cab agent | Uber deep link with the drop filled in (app or web), Ola and Rapido opened with the drop copied; you compare and tap Book | BUILT |
@@ -22,6 +22,8 @@ For picking up the work after a usage limit or a new session. Read this file and
 | Maps, travel, shopping | Saved places (used by the cab agent), saved products, orders and returns with return-by reminders | BUILT |
 | Smart home and IR | Honest status: IR blaster detected or not, no hub connected, opens Google Home, Alexa, SmartThings, Mi Home or Smart Life | BUILT (framework only) |
 | Home customisation | Already present (Arrange Home, `arrange_home`); new "Apps & Tools" hub on More | PASS (existing) |
+
+**Evidence:** Build APK 46158671808 (p95): build, Android 9 and emulator checks pass (148 PASS; 4 off-screen text checks fixed afterwards), no crash, release build-125. Every BUILT row compiled and opened on the emulator; actions inside external apps need your phone (see FINAL-REPORT-4 §9).
 
 **Not possible or not done (honest):** no automatic tapping of Book, Pay, Apply or Send (by design); no LinkedIn Easy Apply automation; no live exchange rates, weather API or price tracking (no paid feeds, Spark plan); IR remote codes not included; private tabs share cookies with normal tabs (Android WebView has one cookie store) but keep no history, cache or form data; the browser's downloads go to Family Hub's own folder.
 

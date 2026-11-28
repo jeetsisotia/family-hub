@@ -238,3 +238,14 @@ See `CONTINUATION-REPORT.md` → State for the final commit, build number and ar
 | Shared bank SMS → transactions | Unit tests run 46131189787 (import-test, 6 new checks) and emulator check PASS in run 46138688916 |
 | Latest APK | build-120, SHA-256 b165df7adc9668e1d5d47c9206bd37b3910084189552c00180bea5ffeb5347ff |
 | Not verified | Install on the real Note 8 with Play Protect on; Firestore rules not published |
+
+
+## Super-app layer (p94 and p95, 28 Nov 2026)
+
+- **Build APK 46158671808:**
+  - build PASS
+  - Android 9 PASS
+  - emulator: 148 PASS, 4 FAIL, no crash. The 4 failures were text below the fold of the 320×640 screen; the dumps show those screens correct, and the checks were moved to visible text.
+  - release build-125 published
+- **agent-test:** 53/53 PASS in CI (run 46157042635).
+- **Needs your phone:** booking in Uber, Ola or Rapido, applying on LinkedIn, real downloads, site permissions, camera (QR and scanner), microphone (voice notes), torch, compass. See FINAL-REPORT-4 §9.

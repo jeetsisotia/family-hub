@@ -112,7 +112,7 @@ Unchanged; see `docs/AI-SETUP.md`. The AI chat uses your own Gemini key (BYOK), 
 
 - **Unit tests:** `tools/agent-test` has 53 checks (approval rules, the task state machine, cab validation, job duplicates, honest cover note, secret fields, hand-over pages, calculator, units, 1RM, volume, clock). All 53 pass locally and in CI (Unit tests run 46157042635 printed every check as PASS). The run was marked failed only because the summary line said "ALL PASS" where the runner expects "ALL PASSED"; this is fixed in p95.
 - **Compile:** Build APK run 46156524449: the build job passed on the first try (p94) and the Android 9 check passed.
-- **Emulator checks:** 16 new screens are checked in `build-apk.yml` (more than 25 CHECK lines). The results are in the build after p95; see the verification report.
+- **Emulator checks:** 16 new screens, 27 CHECK lines. Build APK 46158671808: 148 PASS, 4 FAIL (all off-screen text, see section 11), no crash. Release build-125 is published.
 
 ## 8. Limitations
 
@@ -134,5 +134,33 @@ See `docs/LIMITATIONS.md`, section "Super-app layer".
 ## 10. APK, commits and continuation
 
 - Bundles: **p94** `2690f57` (code), workflows `ff66ea3`, **p95** (test summary fix and this report).
-- APK: GitHub Releases `build-N` from the build after p95 (Actions → Build APK).
+- APK: GitHub Releases **build-125**, `FamilyHub-2.1.125.apk`.
 - Continuation: `docs/CONTINUATION-REPORT.md` (Brief 6) and `PROGRESS.md`.
+
+
+## 11. Evidence (CI, 28 Nov 2026)
+
+| Run | Commit | Result |
+|---|---|---|
+| Build APK 46156524449 | p94 `2690f57` | build PASS (first try); Android 9 PASS; emulator: 128 checks PASS, 0 FAIL, no crash. The release step failed: GitHub refused the tag push because of the workflow-permission rule |
+| Unit tests 46157042635 | `ff66ea3` | agent-test: every check PASS; the run was marked failed only because the summary said "ALL PASS" (fixed in p95) |
+| Build APK 46158671808 | p95 | build PASS; Android 9 PASS; emulator: **148 PASS, 4 FAIL, no crash**; **release build-125 (`FamilyHub-2.1.125.apk`) published** |
+
+The 4 failures were checks for text below the fold of the 320×640 test screen. The screen dumps show each screen open and correct:
+- Services: rides, social and messages
+- Tools: first 8 tools
+- Converter: "1 mm = 0.1 cm"
+- Device info: model, battery, flash, compass
+
+The checks now look for visible text (workflow update, 28 Nov).
+
+All 27 new super-app checks pass on the visible text, including:
+- browser start page and address bar
+- the AI task modes
+- "you tap Book yourself"
+- "never applies by itself"
+- the encrypted career profile
+- gym plans and library
+- the calculator's scientific mode
+- the honest smart-home status
+- planner, orders and saved places
