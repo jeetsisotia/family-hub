@@ -55,6 +55,8 @@ class BrowserTab(val id: Long, val private: Boolean, startUrl: String) {
 }
 
 private const val MOBILE_UA_MARK = "FamilyHub"
+/** Default home page and search engine. */
+const val GOOGLE = "https://www.google.com"
 private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 /**
@@ -71,8 +73,8 @@ private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.
 @Composable
 fun BrowserScreen(env: AppEnv, startUrl: String = "") {
     val ctx = LocalContext.current
-    val engine = remember { with(BrowserStore) { ctx.searchEngine } }
-    val tabs = remember { mutableStateListOf(BrowserTab(1L, false, startUrl.ifBlank { "" })) }
+    val engine = remember { with(BrowserStore) { ctx.searchEngine } }  // Google unless changed
+    val tabs = remember { mutableStateListOf(BrowserTab(1L, false, startUrl.ifBlank { GOOGLE })) }
     var active by remember { mutableLongStateOf(1L) }
     val tab = tabs.firstOrNull { it.id == active } ?: tabs.first()
     var address by remember(tab.id) { mutableStateOf(tab.url) }
@@ -94,7 +96,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
         t.view?.loadUrl(u)
     }
 
-    fun newTab(private: Boolean, url: String = "") {
+    fun newTab(private: Boolean, url: String = GOOGLE) {
         val t = BrowserTab(System.currentTimeMillis(), private, url)
         tabs.add(t); active = t.id; address = url
     }
@@ -102,7 +104,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
     fun closeTab(t: BrowserTab) {
         t.view?.apply { stopLoading(); if (t.private) { clearHistory(); clearCache(true); clearFormData() }; destroy() }
         tabs.remove(t)
-        if (tabs.isEmpty()) tabs.add(BrowserTab(System.currentTimeMillis(), false, ""))
+        if (tabs.isEmpty()) tabs.add(BrowserTab(System.currentTimeMillis(), false, GOOGLE))
         if (tabs.none { it.id == active }) active = tabs.last().id
     }
 
@@ -178,7 +180,8 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
                 IconButton(onClick = { if (tab.progress in 1..99) tab.view?.stopLoading() else tab.view?.reload() }) {
                     Icon(if (tab.progress in 1..99) Icons.Rounded.Close else Icons.Rounded.Refresh, if (tab.progress in 1..99) "Stop" else "Reload")
                 }
-                IconButton(onClick = { load(tab, "") ; tab.url = "" }) { Icon(Icons.Rounded.Home, "Start page") }
+                IconButton(onClick = { load(tab, GOOGLE) }) { Icon(Icons.Rounded.Home, "Google") }
+                IconButton(onClick = { sheet = "start" }) { Icon(Icons.Rounded.Apps, "Shortcuts and services") }
                 Spacer(Modifier.weight(1f))
                 if (tab.private) AssistChip(onClick = {}, label = { Text("Private") }, leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) })
                 if (tab.desktop) AssistChip(onClick = {}, label = { Text("Desktop") })
@@ -196,12 +199,12 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab.url.isBlank()) {
+            if (tab.url.isBlank() || tab.url == "about:blank") {
                 StartPage(onOpen = { load(tab, it) }, onServices = { env.navigate("services") })
             }
             key(tab.id) {
                 AndroidView(
-                    modifier = if (tab.url.isBlank()) Modifier.size(0.dp) else Modifier.fillMaxSize(),
+                    modifier = if (tab.url.isBlank() || tab.url == "about:blank") Modifier.size(0.dp) else Modifier.fillMaxSize(),
                     factory = { c ->
                         (tab.view ?: WebView(c).also { wv ->
                             tab.view = wv
@@ -278,6 +281,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
                     "perms" -> PermsSheet(ctx)
                     "clear" -> ClearSheet(ctx, tabs) { sheet = null }
                     "agent" -> PageAgentSheet(env, tab) { sheet = null }
+                    "start" -> StartPage(onOpen = { load(tab, it); sheet = null }, onServices = { sheet = null; env.navigate("services") })
                 }
             }
         }
@@ -427,8 +431,8 @@ private fun StartPage(onOpen: (String) -> Unit, onServices: () -> Unit) {
     val ctx = LocalContext.current
     val marks = remember { BrowserStore.bookmarks(ctx).take(8) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Start", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Type a web address or anything to search above.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Shortcuts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Google is your home page. Search or type a web address above.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Quick sites", style = MaterialTheme.typography.titleMedium)
         QUICK.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

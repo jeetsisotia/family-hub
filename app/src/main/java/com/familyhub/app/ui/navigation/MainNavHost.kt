@@ -25,25 +25,22 @@ import com.familyhub.app.ui.modules.HiddenFromMore
 import com.familyhub.app.ui.hub.Hubs
 
 /**
- * ALZÉRA navigation (28 Nov 2026): Home · Spaces · AI · App Hub · Automations · Profile on the bar.
- * Finance, Health, Chats, Family and the full module grid open from Spaces and keep their own pages
- * (they are not on the bar; while one is open the bar highlights Spaces).
+ * ALZÉRA navigation (29 Nov 2026): Home · Chats · AI · Browse · You. Every other area has one home in the You
+ * library (Finance, Health, Family and All modules keep their own pages; while one is open the bar highlights You).
  */
 enum class PrimaryTab(val label: String, val icon: ImageVector, val inBar: Boolean = true) {
     HOME("Home", Icons.Rounded.Home),
-    SPACES("Spaces", Icons.Rounded.Dashboard),
+    CHATS("Chats", Icons.Rounded.ChatBubbleOutline),
     AI("AI", Icons.Rounded.AutoAwesome),
-    APPS("App Hub", Icons.Rounded.Apps),
-    AUTOMATIONS("Automations", Icons.Rounded.Bolt),
-    PROFILE("Profile", Icons.Rounded.AccountCircle),
+    BROWSE("Browse", Icons.Rounded.Language),
+    YOU("You", Icons.Rounded.AccountCircle),
     FINANCE("Finance", Icons.Rounded.AccountBalanceWallet, inBar = false),
     HEALTH("Health", Icons.Rounded.FavoriteBorder, inBar = false),
-    CHATS("Chats", Icons.Rounded.ChatBubbleOutline, inBar = false),
     FAMILY("Family", Icons.Rounded.Groups, inBar = false),
     MORE("All modules", Icons.Rounded.GridView, inBar = false);
 
-    /** The bar item to highlight for this page. */
-    val barTab: PrimaryTab get() = if (inBar) this else SPACES
+    /** The bar item to highlight for this page (Finance, Health, Family and All modules open from You). */
+    val barTab: PrimaryTab get() = if (inBar) this else YOU
 
     companion object {
         val BAR: List<PrimaryTab> = entries.filter { it.inBar }

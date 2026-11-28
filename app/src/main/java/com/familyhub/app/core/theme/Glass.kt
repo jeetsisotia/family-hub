@@ -312,80 +312,13 @@ fun GlassTabBar(
     }
 }
 
-/** The app icon (glass house with the family) as a rounded tile. */
+/** The ALZÉRA mark as a rounded tile (same drawing as the launcher icon). */
 @Composable
-fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) {
-    val shape = RoundedCornerShape(size * 0.28f)
-    Box(
-        modifier = modifier
-            .size(size)
-            .shadow(18.dp, shape, ambientColor = Color(0x40004AAD), spotColor = Color(0x66004AAD))
-            .clip(shape)
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_background),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = com.familyhub.app.core.brand.Brand.NAME,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.35f
-                    scaleY = 1.35f
-                }
-        )
-    }
-}
+fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) = AlzeraMark(size, modifier = modifier)
 
-/** Opening animation: the logo springs in over the glass background, then the app fades in. */
+/** Opening animation: the ALZÉRA mark draws itself in (see BrandMotion.kt). */
 @Composable
-fun EntryIntro(onFinished: () -> Unit) {
-    val logoScale = remember { Animatable(0.55f) }
-    val alpha = remember { Animatable(0f) }
-    val textAlpha = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        launch { alpha.animateTo(1f, tween(300)) }
-        launch {
-            delay(250)
-            textAlpha.animateTo(1f, tween(450))
-        }
-        logoScale.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = 260f))
-        delay(450)
-        onFinished()
-    }
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AuroraBackground()
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            AppLogo(
-                size = 116.dp,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = logoScale.value
-                    scaleY = logoScale.value
-                    this.alpha = alpha.value
-                }
-            )
-            Spacer(modifier = Modifier.height(22.dp))
-            Text(
-                text = com.familyhub.app.core.brand.Brand.NAME,
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.graphicsLayer { this.alpha = textAlpha.value }
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = com.familyhub.app.core.brand.Brand.TAGLINE,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                modifier = Modifier.graphicsLayer { this.alpha = textAlpha.value }
-            )
-        }
-    }
-}
+fun EntryIntro(onFinished: () -> Unit) = AlzeraIntro(onFinished)
 
 /** Fades and lifts an element into place the first time it appears; later items wait a little longer. */
 fun Modifier.riseIn(index: Int = 0): Modifier = composed {

@@ -2,7 +2,26 @@
 
 For picking up the work after a usage limit or a new session. Read this file and `PROGRESS.md`, fetch `main`, and continue from the first unfinished task. Do not repeat finished work.
 
-## Current brief (Brief 7, 28 Nov 2026 23:15): "ALZÉRA — Ultimate master product development prompt"
+## Current brief (Brief 8, 29 Nov 2026 01:46): `ALZERA-FINAL-PROMPT.md` (autonomous mode, 100% free)
+
+Claude owns the build. Ask the owner only about data, sign-in or identity, publishing rules, private accounts, privacy or legal risk, and irreversible outside actions. **Everything must be free:** Gemini free tier is the default AI; no paid TURN, Functions or Storage. Notion and Slack are not possible for free.
+
+**Phases:**
+
+| # | Phase | Status |
+|---|---|---|
+| 1 | Audit and design | Done (decisions in roadmap and brand docs) |
+| 2–3 | Logo, opening animation, 5 tabs, Home, You library, Google default | Bundle p101 |
+| 4 | Finance polish | |
+| 5 | Chats and calls: voice notes, disappearing messages | |
+| 6 | Browser polish | |
+| 7 | AI streaming for Claude and OpenAI, projects | |
+| 8 | Connectors gallery and tool layer | |
+| 9 | Browser agent (plan, act, observe) | |
+| 10 | Universal search, notification centre, widgets, Hindi | |
+| 11 | Top 10 improvements and regression | |
+
+## Previous brief (Brief 7, 28 Nov 2026 23:15): "ALZÉRA — Ultimate master product development prompt"
 
 Source: the ChatGPT share link from 28 Nov 23:15 ("Write Claude App Prompt"). It is a long-term specification in 33 parts. Its own directive: **audit first, produce the plan, wait for approval, then build in dependency-based phases (A–L).**
 

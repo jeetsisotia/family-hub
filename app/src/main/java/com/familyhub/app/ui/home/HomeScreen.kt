@@ -1,0 +1,340 @@
+package com.familyhub.app.ui.home
+
+import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.ai.GeminiClient
+import com.familyhub.app.core.theme.BrandColors
+import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.data.remote.PRIVATE_FLAG
+import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.modules.AlertItem
+import com.familyhub.app.ui.modules.DAY_MS
+import com.familyhub.app.ui.modules.bool
+import com.familyhub.app.ui.modules.lng
+import com.familyhub.app.ui.modules.startOfDay
+import com.familyhub.app.ui.modules.str
+import com.familyhub.app.ui.money.inr
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/** A shortcut the person can put on Home. */
+data class QuickAction(val id: String, val label: String, val icon: ImageVector, val route: String, val familyOnly: Boolean = false)
+
+val QUICK_ACTIONS: List<QuickAction> = listOf(
+    QuickAction("expense", "Add expense", Icons.Rounded.Add, "transactions"),
+    QuickAction("ask", "Ask AI", Icons.Rounded.AutoAwesome, "ai_tab"),
+    QuickAction("search", "Google", Icons.Rounded.Search, "browse_tab"),
+    QuickAction("reminder", "Reminder", Icons.Rounded.Alarm, "reminders"),
+    QuickAction("scan", "Scan", Icons.Rounded.DocumentScanner, "tool:scanner"),
+    QuickAction("cab", "Cab", Icons.Rounded.LocalTaxi, "agent_cab"),
+    QuickAction("pay", "Due bills", Icons.Rounded.ReceiptLong, "due_calendar"),
+    QuickAction("health", "Health", Icons.Rounded.FavoriteBorder, "health_hub"),
+    QuickAction("planner", "My day", Icons.Rounded.Today, "planner"),
+    QuickAction("trip", "Trip", Icons.Rounded.FlightTakeoff, "agent_trip"),
+    QuickAction("sos", "SOS", Icons.Rounded.Warning, "sos", familyOnly = true),
+    QuickAction("shopping", "Shopping", Icons.Rounded.ShoppingCart, "shopping", familyOnly = true),
+    QuickAction("calc", "Calculator", Icons.Rounded.Calculate, "tool:calculator"),
+    QuickAction("qr", "QR", Icons.Rounded.QrCodeScanner, "tool:qr")
+)
+
+private val DEFAULT_PERSONAL = listOf("expense", "ask", "search", "reminder", "scan", "planner")
+private val DEFAULT_FAMILY = listOf("expense", "ask", "shopping", "pay", "sos", "trip")
+
+private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("fh_home", Context.MODE_PRIVATE)
+
+/**
+ * ALZÉRA Home: one calm page. A Personal | Family switch at the top (like Uber's profile switch) changes everything
+ * below: what is shown, the accent colour and the AI's context. At most five blocks, each feature appears once:
+ * Today, Quick actions, AI, Money and (in Family) the family glance. Everything else lives in the You library.
+ */
+@Composable
+fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyList()) {
+    val ctx = LocalContext.current
+    var family by remember { mutableStateOf(prefs(ctx).getBoolean("family", true)) }
+    var editing by remember { mutableStateOf(false) }
+    val accent by animateColorAsState(if (family) BrandColors.Family else BrandColors.Personal, tween(400), label = "accent")
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Header(env, family, accent) { v -> family = v; prefs(ctx).edit().putBoolean("family", v).apply() }
+        AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
+            val mine: (Rec) -> Boolean = { r -> if (fam) r[PRIVATE_FLAG] != true else r[PRIVATE_FLAG] == true }
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                item { TodayBlock(env, fam, mine, alerts, accent) }
+                item { QuickBlock(env, fam, accent) { editing = true } }
+                item { AiBlock(env) }
+                item { MoneyBlock(env, mine, fam, alerts) }
+                if (fam) item { FamilyBlock(env, chatBadge) }
+            }
+        }
+    }
+    if (editing) EditQuick(family, onDone = { editing = false })
+}
+
+@Composable
+private fun Header(env: AppEnv, family: Boolean, accent: Color, onSwitch: (Boolean) -> Unit) {
+    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Hello" }
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(hello, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            }
+            Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.18f)).clickable { env.navigate("you") }
+                .semantics { contentDescription = "You" }, contentAlignment = Alignment.Center) {
+                Text(env.profile.name.take(1).uppercase().ifBlank { "A" }, fontWeight = FontWeight.Bold, color = accent)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // One search and command bar for the whole app.
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f))
+            .clickable { env.navigate("search") }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
+            Spacer(Modifier.width(8.dp))
+            Text("Search or ask…", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clickable { env.navigate("ai_tab") })
+        }
+        Spacer(Modifier.height(12.dp))
+        SpaceSwitch(family, accent, env.family.name.ifBlank { "Family" }, onSwitch)
+    }
+}
+
+/** The big Personal | Family pill. The highlight slides with a spring. */
+@Composable
+private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSwitch: (Boolean) -> Unit) {
+    val pos by animateFloatAsState(if (family) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "pill")
+    BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f)).padding(4.dp)) {
+        val half = maxWidth / 2
+        Box(Modifier.offset(x = half * pos).width(half).fillMaxHeight().clip(RoundedCornerShape(19.dp)).background(accent))
+        Row(Modifier.fillMaxSize()) {
+            listOf(false to "Personal", true to familyName).forEach { (fam, label) ->
+                val on = fam == family
+                Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(19.dp)).clickable { onSwitch(fam) }
+                    .semantics { contentDescription = "$label space" + if (on) ", selected" else "" },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (fam) Icons.Rounded.Groups else Icons.Rounded.Person, null, Modifier.size(18.dp),
+                        tint = if (on) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+                    Spacer(Modifier.width(6.dp))
+                    Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (on) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (action != null) Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onAction))
+    }
+}
+
+private data class Moment(val at: Long, val title: String, val sub: String, val icon: ImageVector, val route: String, val urgent: Boolean = false)
+
+/** Today and tomorrow in one timeline: events, reminders and (in Family) bills and renewals due. */
+@Composable
+private fun TodayBlock(env: AppEnv, family: Boolean, mine: (Rec) -> Boolean, alerts: List<AlertItem>, accent: Color) {
+    val now = System.currentTimeMillis()
+    val today = startOfDay(now)
+    val tf = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val moments = remember(env.data, family, alerts) {
+        val out = ArrayList<Moment>()
+        env.data["events"].orEmpty().filter { mine(it) && !it.bool("isDeleted") }.forEach { e ->
+            val s = e.lng("startTimeMillis") ?: return@forEach
+            if (s in today until today + 2 * DAY_MS) out.add(Moment(s, e.str("title"), (if (s >= today + DAY_MS) "Tomorrow " else "") + tf.format(Date(s)), Icons.Rounded.Event, "calendar"))
+        }
+        env.data["items"].orEmpty().filter { mine(it) && it.str("type") == "reminder" && !it.bool("isDeleted") }.forEach { r ->
+            val d = r.lng("dateMillis") ?: return@forEach
+            if (d in today - DAY_MS until today + 2 * DAY_MS) out.add(Moment(d, r.str("title"), (if (d >= today + DAY_MS) "Tomorrow " else if (d < today) "Overdue " else "") + r.str("time"), Icons.Rounded.Alarm, "reminders", d < today))
+        }
+        env.data["tasks"].orEmpty().filter { mine(it) && it.str("type") == "TASK" && !it.bool("isCompleted") && !it.bool("isDeleted") }.forEach { t ->
+            val d = t.lng("dueDateMillis") ?: return@forEach
+            if (d < today + DAY_MS) out.add(Moment(d, t.str("title"), if (d < today) "Overdue task" else "Task today", Icons.Rounded.CheckCircleOutline, "planner", d < today))
+        }
+        if (family) alerts.filter { it.dateMillis < today + 3 * DAY_MS }.forEach { a ->
+            out.add(Moment(a.dateMillis, a.title, a.label, Icons.Rounded.ReceiptLong, a.route, a.overdue))
+        }
+        out.sortedWith(compareBy<Moment>({ !it.urgent }, { it.at })).take(6)
+    }
+    GlassCard {
+        Column(Modifier.padding(16.dp)) {
+            BlockTitle("Today", "Calendar") { env.navigate("calendar") }
+            if (moments.isEmpty()) Text("Nothing planned. Enjoy your day.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            moments.forEach { m ->
+                Row(Modifier.fillMaxWidth().clickable { env.navigate(m.route) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(32.dp).clip(CircleShape).background((if (m.urgent) Color(0xFFFF453A) else accent).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                        Icon(m.icon, null, Modifier.size(18.dp), tint = if (m.urgent) Color(0xFFFF453A) else accent)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        Text(m.sub, style = MaterialTheme.typography.bodySmall, color = if (m.urgent) Color(0xFFFF453A) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -> Unit) {
+    val ctx = LocalContext.current
+    val ids = quickIds(ctx, family)
+    val list = ids.mapNotNull { id -> QUICK_ACTIONS.firstOrNull { it.id == id } }
+    Column {
+        BlockTitle("Quick actions", "Edit", onEdit)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            list.forEach { a ->
+                Column(Modifier.width(64.dp).clickable { env.navigate(a.route) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                        Icon(a.icon, null, tint = accent)
+                    }
+                    Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun quickIds(ctx: Context, family: Boolean): List<String> =
+    prefs(ctx).getString(if (family) "quick_f" else "quick_p", null)?.split(',')?.filter { it.isNotBlank() } ?: if (family) DEFAULT_FAMILY else DEFAULT_PERSONAL
+
+@Composable
+private fun EditQuick(family: Boolean, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val chosen = remember { mutableStateListOf<String>().also { it.addAll(quickIds(ctx, family)) } }
+    AlertDialog(onDismissRequest = onDone, title = { Text("Quick actions") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                QUICK_ACTIONS.filter { family || !it.familyOnly }.forEach { a ->
+                    item(key = a.id) {
+                        Row(Modifier.fillMaxWidth().clickable { if (a.id in chosen) chosen.remove(a.id) else if (chosen.size < 8) chosen.add(a.id) }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(a.id in chosen, null); Icon(a.icon, null); Spacer(Modifier.width(8.dp)); Text(a.label)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { prefs(ctx).edit().putString(if (family) "quick_f" else "quick_p", chosen.joinToString(",")).apply(); onDone() }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } })
+}
+
+@Composable
+private fun AiBlock(env: AppEnv) {
+    if (GeminiClient.isConfigured()) { com.familyhub.app.ui.ai.AiBriefCard(env); return }
+    GlassCard(onClick = { env.navigate("ai_settings") }) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(BrandColors.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Turn on your free AI", fontWeight = FontWeight.SemiBold)
+                Text("Add a free Gemini key once to get a daily brief and an assistant that works across the app.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoneyBlock(env: AppEnv, mine: (Rec) -> Boolean, family: Boolean, alerts: List<AlertItem>) {
+    val expenses = env.data["expenses"].orEmpty()
+    val now = System.currentTimeMillis()
+    val view = remember(expenses, family) { FinanceMonth.view(expenses, now, mine) }
+    val months = remember(expenses, family) { (5 downTo 0).map { k -> FinanceMonth.view(expenses, FinanceMonth.month(now, -k).from, mine).spent } }
+    val next = if (family) alerts.firstOrNull { !it.overdue } else null
+    GlassCard(onClick = { env.navigate("finance") }) {
+        Column(Modifier.padding(16.dp)) {
+            BlockTitle("Money", "Finance") { env.navigate("finance") }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text("Spent this month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(inr(view.spent / 100.0), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    view.spentChangePct?.let { p -> Text((if (p > 0) "▲ $p%" else "▼ ${-p}%") + " vs last month", style = MaterialTheme.typography.bodySmall,
+                        color = if (p > 0) Color(0xFFFF453A) else Color(0xFF30D158)) }
+                }
+                Sparkline(months, Modifier.width(110.dp).height(40.dp))
+            }
+            if (next != null) {
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                Text("Next due: " + next.title + " · " + next.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Sparkline(values: List<Long>, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme.primary
+    Canvas(modifier) {
+        if (values.size < 2) return@Canvas
+        val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L).toFloat()
+        val step = size.width / (values.size - 1)
+        for (i in 0 until values.size - 1) {
+            drawLine(c, Offset(i * step, size.height * (1 - values[i] / max)), Offset((i + 1) * step, size.height * (1 - values[i + 1] / max)),
+                strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun FamilyBlock(env: AppEnv, chatBadge: Int) {
+    val active = env.members.filter { it.status == "ACTIVE" }
+    val waiting = env.members.count { it.status == "PENDING_APPROVAL" }
+    GlassCard(onClick = { env.navigate("command_centre") }) {
+        Column(Modifier.padding(16.dp)) {
+            BlockTitle(env.family.name.ifBlank { "Family" }, "Open") { env.navigate("command_centre") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                active.take(6).forEach { m ->
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(BrandColors.Family.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                        Text(m.name.take(1).uppercase(), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(onClick = { env.navigate("chats") }, label = { Text(if (chatBadge > 0) "$chatBadge unread" else "Chats") }, leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) })
+                AssistChip(onClick = { env.navigate("safety") }, label = { Text("Safety") }, leadingIcon = { Icon(Icons.Rounded.Shield, null) })
+                if (waiting > 0) AssistChip(onClick = { env.navigate("family") }, label = { Text("$waiting to approve") })
+            }
+        }
+    }
+}

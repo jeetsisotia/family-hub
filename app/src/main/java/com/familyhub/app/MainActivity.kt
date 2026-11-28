@@ -378,9 +378,9 @@ class MainActivity : FragmentActivity() {
                                 subRoute = null
                                 backStack.clear()
                             }
-                            "spaces", "ai_tab", "apps_tab", "automations_tab", "profile_tab", "home" -> {
-                                selectedTab = when (r) { "spaces" -> PrimaryTab.SPACES; "ai_tab" -> PrimaryTab.AI; "apps_tab" -> PrimaryTab.APPS
-                                    "automations_tab" -> PrimaryTab.AUTOMATIONS; "profile_tab" -> PrimaryTab.PROFILE; else -> PrimaryTab.HOME }
+                            "spaces", "ai_tab", "apps_tab", "browse_tab", "profile_tab", "you", "home" -> {
+                                selectedTab = when (r) { "ai_tab" -> PrimaryTab.AI; "apps_tab", "browse_tab" -> PrimaryTab.BROWSE
+                                    "spaces", "profile_tab", "you" -> PrimaryTab.YOU; else -> PrimaryTab.HOME }
                                 subRoute = null
                                 backStack.clear()
                             }
@@ -423,8 +423,8 @@ class MainActivity : FragmentActivity() {
                     }
 
                     BackHandler(enabled = subRoute != null) { goBack() }
-                    // Finance, Health, Chats, Family and All modules open from Spaces: Back returns there.
-                    BackHandler(enabled = subRoute == null && !selectedTab.inBar) { selectedTab = PrimaryTab.SPACES }
+                    // Finance, Health, Family and All modules open from You: Back returns there.
+                    BackHandler(enabled = subRoute == null && !selectedTab.inBar) { selectedTab = PrimaryTab.YOU }
 
                     // Open the screen a notification asked for.
                     val pending by pendingRoute
@@ -469,7 +469,7 @@ class MainActivity : FragmentActivity() {
                         bottomBar = {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
-                                tabs = PrimaryTab.BAR.map { GlassTab(it.label, it.icon, if (it == PrimaryTab.SPACES) chatBadge else 0) },
+                                tabs = PrimaryTab.BAR.map { GlassTab(it.label, it.icon, if (it == PrimaryTab.CHATS) chatBadge else 0) },
                                 selectedIndex = PrimaryTab.BAR.indexOf(selectedTab.barTab),
                                 onSelect = { i ->
                                     selectedTab = PrimaryTab.BAR[i]
@@ -559,64 +559,7 @@ class MainActivity : FragmentActivity() {
                                 }
                             } else {
                                 when (shownTab) {
-                                    PrimaryTab.HOME -> Column(modifier = Modifier.fillMaxSize()) {
-                                        // One compact Due Summary (bills and alerts, no repeats) that folds as Home scrolls.
-                                        val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
-                                        com.familyhub.app.ui.money.DueSummary(
-                                            env = envFor(currentFamily),
-                                            alerts = alerts,
-                                            listState = homeList,
-                                            onSeeAll = { subRoute = "alerts" }
-                                        )
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            HomeDashboardScreen(
-                                                listState = homeList,
-                                                family = currentFamily,
-                                                currentUser = profile,
-                                                currentMember = currentMember,
-                                                members = members,
-                                                events = events,
-                                                transactions = dashboardTransactions,
-                                                documents = lockerDocs,
-                                                tasks = tasks,
-                                                trips = trips,
-                                                onQuickNavigate = navigate,
-                                                aiCard = if (GeminiClient.isConfigured()) {
-                                                    { AiBriefCard(envFor(currentFamily)) }
-                                                } else {
-                                                    null
-                                                },
-                                                records = recordData,
-                                                homeOrder = userDoc.stringList("homeOrder"),
-                                                homeHidden = userDoc.stringList("homeHidden").toSet(),
-                                                // Dues now live in the Due Summary above, so they are not listed twice.
-                                                duesCard = null,
-                                                todayCard = { com.familyhub.app.ui.screens.TodayCard(envFor(currentFamily)) },
-                                                glanceCard = { fv ->
-                                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        // New chat messages, from the same count as the Chats tab (no extra reads).
-                                                        if (chatBadge > 0) com.familyhub.app.core.theme.GlassCard(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                                                            onClick = { navigate("chats") }
-                                                        ) {
-                                                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                                Spacer(Modifier.width(10.dp))
-                                                                Text(
-                                                                    if (chatBadge == 1) "1 chat has new messages" else "$chatBadge chats have new messages",
-                                                                    style = MaterialTheme.typography.titleSmall,
-                                                                    modifier = Modifier.weight(1f)
-                                                                )
-                                                                com.familyhub.app.core.theme.CountBadge(chatBadge)
-                                                            }
-                                                        }
-                                                        com.familyhub.app.ui.money.HomeGlance(envFor(currentFamily), fv)
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
+                                    PrimaryTab.HOME -> com.familyhub.app.ui.home.HomeScreen(envFor(currentFamily), chatBadge = chatBadge, alerts = alerts)
                                     PrimaryTab.HEALTH -> com.familyhub.app.ui.health.HealthScreen(envFor(currentFamily), showBack = false)
                                     PrimaryTab.CHATS -> com.familyhub.app.ui.chat.ChatListScreen(envFor(currentFamily)) { id -> navigate("chat:$id") }
                                     PrimaryTab.FAMILY -> FamilyScreen(
@@ -664,11 +607,9 @@ class MainActivity : FragmentActivity() {
                                         }
                                     )
                                     PrimaryTab.FINANCE -> com.familyhub.app.ui.money.FinanceDashboard(envFor(currentFamily))
-                                    PrimaryTab.SPACES -> ExtraRoute(route = "spaces", env = envFor(currentFamily))
                                     PrimaryTab.AI -> ExtraRoute(route = "assistant", env = envFor(currentFamily))
-                                    PrimaryTab.APPS -> ExtraRoute(route = "apps_hub", env = envFor(currentFamily))
-                                    PrimaryTab.AUTOMATIONS -> ExtraRoute(route = "automations", env = envFor(currentFamily))
-                                    PrimaryTab.PROFILE -> ExtraRoute(route = "profile_hub", env = envFor(currentFamily))
+                                    PrimaryTab.BROWSE -> ExtraRoute(route = "browser", env = envFor(currentFamily))
+                                    PrimaryTab.YOU -> ExtraRoute(route = "you", env = envFor(currentFamily))
                                     PrimaryTab.MORE -> MoreHubGrid(
                                         onNavigate = navigate,
                                         order = userDoc.stringList("moduleOrder"),
