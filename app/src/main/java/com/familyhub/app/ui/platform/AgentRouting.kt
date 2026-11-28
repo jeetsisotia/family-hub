@@ -291,12 +291,23 @@ fun OmniScreen(env: AppEnv) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val intent = remember(q) { AgentIntents.classify(q) }
     fun ask() { AgentRouting.handPrompt(q); env.navigate("ai_tab") }
+    // Speak instead of typing (Android's own speech recogniser; English, Hindi and Hinglish).
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { q = it }
+    }
     fun doIt() { val r = AgentRouting.routeFor(env, q, ctx); if (r != null) env.navigate(r.first) else { AgentTaskStore.add(ctx, q, "webagent:$q"); env.navigate("webagent:$q") } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Search or ask", env.onBack)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
                 placeholder = { Text("Ask, search or give me a task") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
+                trailingIcon = { IconButton(onClick = {
+                    runCatching { voice.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Ask or give a task")) }
+                        .onFailure { android.widget.Toast.makeText(ctx, "Voice input is not available on this phone.", android.widget.Toast.LENGTH_SHORT).show() }
+                }) { Icon(Icons.Rounded.Mic, "Speak") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (q.isNotBlank()) { if (intent.kind != AgentIntents.Kind.NONE) doIt() else ask() } }))
             if (q.isBlank()) {

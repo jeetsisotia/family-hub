@@ -64,6 +64,7 @@ val QUICK_ACTIONS: List<QuickAction> = listOf(
     QuickAction("reminder", "Reminder", Icons.Rounded.Alarm, "reminders"),
     QuickAction("scan", "Scan", Icons.Rounded.DocumentScanner, "tool:scanner"),
     QuickAction("cab", "Cab", Icons.Rounded.LocalTaxi, "agent_cab"),
+    QuickAction("tasks", "Do it for me", Icons.Rounded.SmartToy, "agent_tasks"),
     QuickAction("pay", "Due bills", Icons.Rounded.ReceiptLong, "due_calendar"),
     QuickAction("health", "Health", Icons.Rounded.FavoriteBorder, "health_hub"),
     QuickAction("planner", "My day", Icons.Rounded.Today, "planner"),
@@ -74,7 +75,7 @@ val QUICK_ACTIONS: List<QuickAction> = listOf(
     QuickAction("qr", "QR", Icons.Rounded.QrCodeScanner, "tool:qr")
 )
 
-private val DEFAULT_PERSONAL = listOf("expense", "ask", "search", "reminder", "scan", "planner")
+private val DEFAULT_PERSONAL = listOf("expense", "ask", "tasks", "cab", "search", "reminder", "scan")
 private val DEFAULT_FAMILY = listOf("expense", "ask", "shopping", "pay", "sos", "trip")
 
 private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("fh_home", Context.MODE_PRIVATE)
