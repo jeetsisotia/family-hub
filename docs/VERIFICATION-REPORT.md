@@ -227,3 +227,14 @@ See `CONTINUATION-REPORT.md` → State for the final commit, build number and ar
 | Emulator, final | Build APK run 46124368436 (7dd7d53) — no crash, 122 PASS, 3 known check-only FAIL |
 | Release | build-116 published by CI (FamilyHub-2.1.116.apk); first release build-114 |
 | Not yet verified on the real database | Rules not published to Firebase (needs owner sign-in) |
+
+## 28 Nov — Play Protect / SMS permission (p88–p90), evidence
+
+| Area | Evidence |
+|---|---|
+| No SMS-reading, notification-listener or accessibility permission in the final APK | Build APK runs 46130855769, 46134918781, 46138688916 — "Permission and signature audit" PASS |
+| Same signing certificate as 2.1.116 (updates without uninstalling) | Same runs — certificate SHA-256 cb209779…576a, PASS |
+| Android 9 (Note 8's last Android) | `android9-check` job — 7/7 PASS, no crash (emulator, not the real phone) |
+| Shared bank SMS → transactions | Unit tests run 46131189787 (import-test, 6 new checks) and emulator check PASS in run 46138688916 |
+| Latest APK | build-120, SHA-256 b165df7adc9668e1d5d47c9206bd37b3910084189552c00180bea5ffeb5347ff |
+| Not verified | Install on the real Note 8 with Play Protect on; Firestore rules not published |

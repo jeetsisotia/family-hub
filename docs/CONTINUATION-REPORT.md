@@ -323,3 +323,11 @@ Reported: Samsung Galaxy Note 8, Play Protect "App blocked to protect your devic
     "Asha is typing…", but two screen reads (8 s and 5 s after opening) did not include that line, so this is **not
     resolved**; it stays on the phone checklist (open a chat while the other person types).
   - Unit tests run 46131189787 (b495f56): Success, all suites incl. the new shared-SMS checks.
+- Verified final (p90): Build APK run 46138688916 (commit 17b6c9e, **2.1.120**, release `build-120`):
+  - Permission audit PASS; same signing certificate as 2.1.116 PASS; APK SHA-256
+    `b165df7adc9668e1d5d47c9206bd37b3910084189552c00180bea5ffeb5347ff`.
+  - Android 9 emulator 7/7 PASS (including "Paste SMS" on the import screen), no crash.
+  - Main emulator 126 PASS, 2 FAIL, no crash. "Shared SMS text finds transactions" now PASS.
+    Remaining: (1) "paste bank SMS button" on the sample import screen — the result text now at the top pushes the
+    button below the visible part of that test screen (the Android 9 run of the same build sees the button);
+    (2) typing indicator — unresolved, see above; on the phone checklist.
