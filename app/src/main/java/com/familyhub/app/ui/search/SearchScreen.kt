@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.People
@@ -157,7 +159,33 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                 items(secs) { (name, n) -> GlassFilterChip(section == name, { section = if (section == name) null else name }, { Text("$name ($n)") }) }
             }
         }
+        // Also searched: your connected apps (GitHub, Todoist, Trello), after a short pause in typing.
+        var remote by remember { mutableStateOf<List<Pair<String, com.familyhub.app.core.connectors.TokenConnectors.Item>>>(emptyList()) }
+        LaunchedEffect(query) {
+            remote = emptyList()
+            if (query.trim().length >= 3 && com.familyhub.app.core.connectors.TokenConnectors.ALL.any { com.familyhub.app.core.connectors.TokenConnectors.connected(ctx, it.id) }) {
+                kotlinx.coroutines.delay(600)
+                remote = com.familyhub.app.core.connectors.TokenConnectors.searchAll(ctx, query)
+            }
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            if (query.isNotBlank()) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { com.familyhub.app.ui.platform.AgentRouting.handPrompt(query); env.navigate("ai_tab") }, label = { Text("Ask AI") },
+                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp)) })
+                    AssistChip(onClick = { env.navigate("browser:https://www.google.com/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")) }, label = { Text("Search Google") },
+                        leadingIcon = { Icon(Icons.Rounded.Language, null, Modifier.size(16.dp)) })
+                }
+            }
+            if (remote.isNotEmpty()) {
+                item { Text("In your connected apps", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
+                items(remote, key = { "x:" + it.first + it.second.url + it.second.title }) { (app, i) ->
+                    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).clickable { if (i.url.startsWith("https://")) env.navigate("browser:" + i.url) }.padding(14.dp)) {
+                        Text(i.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("$app · ${i.detail}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             when {
                 query.isBlank() -> {
                     if (recent.isEmpty()) {

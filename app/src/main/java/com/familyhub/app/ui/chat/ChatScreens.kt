@@ -60,6 +60,9 @@ import kotlin.math.roundToInt
 object ChatPrefs {
     private const val P = "family_hub_chat"
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(P, Context.MODE_PRIVATE)
+    /** The disappearing timer last seen in each chat, so the chat list hides previews of vanished messages. */
+    fun timer(ctx: Context, chatId: String): Long = prefs(ctx).getLong("dt_$chatId", 0L)
+    fun setTimer(ctx: Context, chatId: String, ms: Long) = prefs(ctx).edit().putLong("dt_$chatId", ms).apply()
     private fun set(ctx: Context, key: String): Set<String> = prefs(ctx).getStringSet(key, emptySet()).orEmpty()
     private fun toggle(ctx: Context, key: String, value: String) {
         val s = set(ctx, key).toMutableSet()
@@ -383,7 +386,10 @@ private fun ChatRow(env: AppEnv, c: Chat, pinned: Boolean, muted: Boolean, onCli
                 }
                 val prefix = if (c.lastSenderUid == env.uid) "You: " else ""
                 Text(
-                    (prefix + c.lastText).ifBlank { "No messages yet" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    (if (ChatPrefs.timer(LocalContext.current, c.id).let { t -> t > 0 && System.currentTimeMillis() - c.lastAt >= t } &&
+                        !com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Message disappeared"
+                    else if (com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Disappearing messages: " + c.lastText.removePrefix(com.familyhub.app.core.chat.Disappearing.PREFIX)
+                    else (prefix + c.lastText).ifBlank { "No messages yet" }), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (unread > 0) 0.9f else 0.65f)
@@ -471,8 +477,22 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     // Keep the draft when leaving.
     DisposableEffect(chatId) { onDispose { ChatPrefs.saveDraft(context, chatId, text) } }
 
+    // Disappearing messages: hidden on every phone once their time passes; my phone erases my own from the server.
+    var dClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(chatId) { while (true) { kotlinx.coroutines.delay(60_000); dClock = System.currentTimeMillis() } }
+    val dMsgs = remember(messages) { messages.orEmpty().map { com.familyhub.app.core.chat.Disappearing.Msg(it.id, it.senderUid, it.text, it.at, it.deletedForAll) } }
+    val timer = remember(dMsgs) { com.familyhub.app.core.chat.Disappearing.current(dMsgs) }
+    val vanished = remember(dMsgs, dClock) { com.familyhub.app.core.chat.Disappearing.expired(dMsgs, dClock) }
+    LaunchedEffect(vanished) {
+        for (id in com.familyhub.app.core.chat.Disappearing.toErase(dMsgs, env.uid, dClock)) {
+            val m = messages.orEmpty().firstOrNull { it.id == id } ?: continue
+            runCatching { ChatRepository.deleteForEveryone(env.familyId, chatId, id, m.attachment) }
+        }
+    }
+    var timerSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(timer, messages != null) { if (messages != null) ChatPrefs.setTimer(context, chatId, timer) }
     val shown = (messages.orEmpty() + failed.values).distinctBy { it.id }.sortedBy { it.at }
-        .filter { it.id !in hidden && (search.isBlank() || it.text.contains(search, true)) }
+        .filter { it.id !in hidden && it.id !in vanished && (search.isBlank() || it.text.contains(search, true)) }
     // Newest at the bottom: the list is reversed so it opens at the latest message.
     val reversed = shown.asReversed()
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
@@ -565,7 +585,27 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             if (peer != null) CallButtons(peer.uid, peer.name)
             IconButton(onClick = { showGallery = true }) { Icon(Icons.Rounded.PhotoLibrary, "Photos, voice messages and files") }
             IconButton(onClick = { searching = !searching; if (!searching) search = "" }) { Icon(Icons.Rounded.Search, "Search in this chat") }
+            IconButton(onClick = { timerSheet = true }) {
+                Icon(Icons.Rounded.Timer, if (timer > 0) "Disappearing messages: ${com.familyhub.app.core.chat.Disappearing.label(timer)}" else "Disappearing messages: off",
+                    tint = if (timer > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+            }
         }
+        if (timerSheet) AlertDialog(onDismissRequest = { timerSheet = false }, title = { Text("Disappearing messages") },
+            text = {
+                Column {
+                    Text("New messages vanish from this chat for everyone after the time you pick. Everyone sees that you changed it. " +
+                        "Someone can still screenshot or forward a message before it goes.", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    com.familyhub.app.core.chat.Disappearing.OPTIONS.forEach { (label, ms) ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            timerSheet = false
+                            if (ms != timer) runCatching { ChatRepository.send(env.familyId, chatId, env.uid, myName, com.familyhub.app.core.chat.Disappearing.notice(label)) }
+                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = ms == timer, onClick = null); Spacer(Modifier.width(8.dp)); Text(label)
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { timerSheet = false }) { Text("Close") } })
         if (searching) {
             GlassInputField(
                 value = search, onValueChange = { search = it }, singleLine = true, placeholder = { Text("Search loaded messages") },
@@ -618,6 +658,20 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                                         Text(dayText(m.at), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
                                     }
                                 }
+                            }
+                            if (com.familyhub.app.core.chat.Disappearing.isNotice(m.text) && !m.deletedForAll) {
+                                val who = if (m.senderUid == env.uid) "You" else m.senderName.substringBefore(' ')
+                                val lbl = m.text.removePrefix(com.familyhub.app.core.chat.Disappearing.PREFIX)
+                                Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)) {
+                                        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.Timer, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
+                                            Text(if (lbl.equals("Off", true)) "$who turned off disappearing messages" else "$who turned on disappearing messages: $lbl",
+                                                style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                return@Column
                             }
                             Bubble(
                                 m = m, mine = m.senderUid == env.uid, showName = firstOfGroup && chatId == ChatRepository.FAMILY_CHAT && m.senderUid != env.uid,

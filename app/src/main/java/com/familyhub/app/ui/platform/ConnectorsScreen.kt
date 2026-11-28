@@ -126,6 +126,8 @@ fun ConnectorsScreen(env: AppEnv) {
                     Text("Permission: " + c.scope + " · " + c.status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } }
             }
+            item { Text("Free apps you connect with a token", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            items(com.familyhub.app.core.connectors.TokenConnectors.ALL, key = { "tok_" + it.id }) { d -> TokenConnectorCard(d) }
             item { Text("Add to Google Calendar", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             if (events.isEmpty()) item { Text("No upcoming FamilyHub events.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(events, key = { "e" + it.str("id") }) { e ->

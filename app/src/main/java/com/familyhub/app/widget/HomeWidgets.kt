@@ -98,3 +98,20 @@ class FamilyOverviewWidget : AppWidgetProvider() {
 class ShoppingWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, m: AppWidgetManager, ids: IntArray) { ids.forEach { HomeWidgets.render(ctx, m, it, shopping = true) } }
 }
+
+/** "Search or ask" on the home screen: one tap to the box, a cab, your tasks or the AI. Shows no personal data. */
+class AskWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        fun open(route: String, code: Int): PendingIntent = PendingIntent.getActivity(context, 7300 + code,
+            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        for (id in ids) {
+            val v = RemoteViews(context.packageName, R.layout.widget_ask)
+            v.setOnClickPendingIntent(R.id.ask_bar, open("omni", 0))
+            v.setOnClickPendingIntent(R.id.ask_cab, open("agent_cab", 1))
+            v.setOnClickPendingIntent(R.id.ask_tasks, open("agent_tasks", 2))
+            v.setOnClickPendingIntent(R.id.ask_ai, open("ai_tab", 3))
+            manager.updateAppWidget(id, v)
+        }
+    }
+}

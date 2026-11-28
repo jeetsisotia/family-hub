@@ -201,6 +201,8 @@ object ConnectorRegistry {
             if (MicrosoftLink.clientId(ctx).isBlank()) "Needs your Azure app's client ID" else "Ready to connect"),
         Connector("notion", "Notion", "—", "—", "Not possible yet: Notion's sign-in needs a secret server (paid backend)"),
         Connector("slack", "Slack", "—", "—", "Not possible yet: Slack's sign-in needs a secret server (paid backend)"),
-        Connector("trello", "Trello", "—", "—", "Planned")
+        Connector("github", "GitHub", "Issues and pull requests", "your personal token", if (TokenConnectors.connected(ctx, "github")) "Connected" else "Free · paste a token below"),
+        Connector("todoist", "Todoist", "Tasks; add tasks you confirm", "your API token", if (TokenConnectors.connected(ctx, "todoist")) "Connected" else "Free · paste a token below"),
+        Connector("trello", "Trello", "Cards across your boards", "your key and token", if (TokenConnectors.connected(ctx, "trello")) "Connected" else "Free · paste a token below")
     )
 }

@@ -1,3 +1,4 @@
+import com.familyhub.app.core.chat.Disappearing.Msg as DMsg
 import com.familyhub.app.core.agent.TaskSuggester.Signal as TSig
 import com.familyhub.app.core.agent.BrowserAgentLogic.Kind as K
 import com.familyhub.app.core.agent.BrowserAgentLogic.Verdict as V
@@ -96,6 +97,8 @@ fun main() {
     browserAgentChecks()
     intentChecks()
     suggesterChecks()
+    disappearingChecks()
+    hinglishChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }
@@ -177,4 +180,32 @@ fun suggesterChecks() {
     val first = s.first { it.title.contains("Electricity") }
     check("suggest: dismissed stays hidden", T.suggest(sig, now, setOf(first.id)).none { it.id == first.id })
     check("suggest: capped", T.suggest(sig, now, max = 2).size == 2)
+}
+
+fun disappearingChecks() {
+    val D = com.familyhub.app.core.chat.Disappearing
+    val h = 3_600_000L; val t0 = 1_800_000_000_000L
+    val msgs = listOf(
+        DMsg("a", "me", "before it was on", t0),
+        DMsg("n1", "asha", D.notice("24 hours"), t0 + h),
+        DMsg("b", "me", "mine after", t0 + 2 * h),
+        DMsg("c", "asha", "hers after", t0 + 3 * h),
+        DMsg("n2", "me", D.notice("Off"), t0 + 4 * h),
+        DMsg("d", "me", "after off", t0 + 5 * h))
+    val now = t0 + 30 * h
+    val gone = D.expired(msgs, now)
+    check("disappearing: messages after the notice expire", gone == setOf("b", "c"))
+    check("disappearing: older messages stay", "a" !in gone && "d" !in gone)
+    check("disappearing: notices stay visible", "n1" !in gone && "n2" !in gone)
+    check("disappearing: my phone erases only mine", D.toErase(msgs, "me", now) == listOf("b"))
+    check("disappearing: not expired before the time", D.expired(msgs, t0 + 10 * h).isEmpty())
+    check("disappearing: current timer from newest notice", D.current(msgs) == 0L && D.current(msgs.take(4)) == 24 * h)
+    check("disappearing: unknown notice text ignored", D.durationOf(D.PREFIX + "3 minutes") == null)
+}
+
+fun hinglishChecks() {
+    val I = com.familyhub.app.core.agent.AgentIntents
+    check("hinglish: office ke liye cab book karo", I.classify("office ke liye cab book karo").let { it.kind.name == "CAB" && it.target == "office" })
+    check("hinglish: airport tak ola bulao", I.classify("airport tak ola bulao").let { it.kind.name == "CAB" && it.service == "ola" && it.target == "airport" })
+    check("hinglish: kitna kharcha hua is not a task", I.classify("food pe kitna kharcha hua").kind.name == "NONE")
 }

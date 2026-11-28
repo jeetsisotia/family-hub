@@ -9,8 +9,8 @@ object AgentIntents {
     enum class Kind { CAB, TRIP, JOB, WEB, AI_APP, NONE }
     data class Intent(val kind: Kind, val service: String = "", val target: String = "", val goal: String = "")
 
-    private val CAB = Regex("(?i)\\b(cab|taxi|uber|ola|rapido|auto ?rickshaw|bike taxi|ride)\\b")
-    private val CAB_VERB = Regex("(?i)\\b(book|get|call|need|order|take|find)\\b|\\bto\\b")
+    private val CAB = Regex("(?i)\\b(cab|taxi|uber|ola|rapido|auto ?rickshaw|bike taxi|ride|gaadi|गाड़ी|कैब|टैक्सी)")
+    private val CAB_VERB = Regex("(?i)\\b(book|get|call|need|order|take|find|karo|kar do|bulao|chahiye|mangao)\\b|\\bto\\b|\\b(ke liye|tak)\\b|बुक|बुलाओ|चाहिए")
     private val TRIP = Regex("(?i)\\b(plan|organi[sz]e)\\b.*\\b(trip|holiday|vacation|tour)\\b|\\b(trip|holiday|vacation)\\b.*\\b(to|in)\\b")
     private val JOB = Regex("(?i)\\b(apply|applying|application|find|search|look(ing)? for)\\b.*\\bjobs?\\b|\\bjobs?\\b.*\\b(linkedin|naukri|indeed)\\b")
     private val WEB_VERB = Regex("(?i)^\\s*(please\\s+)?(find|search( for)?|look up|compare|check (the )?price|order|buy|book|reserve|fill|apply|track|recharge|pay (my )?(bill|electricity)|download|get me|show me the cheapest|cheapest)\\b")
@@ -33,6 +33,11 @@ object AgentIntents {
 
     /** "book cab to office from home" → "office". "uber to the airport" → "airport". */
     fun dropOf(t: String): String {
+        // Hinglish: "office ke liye cab book karo", "airport tak taxi bulao".
+        Regex("(?i)\\b([a-z][a-z ]{1,30}?)\\s+(?:ke liye|tak|jana hai|jaana hai)\\b").find(t)?.let { h ->
+            val w = h.groupValues[1].trim().split(' ').last { it.isNotBlank() }
+            if (w.lowercase() !in setOf("cab", "taxi", "uber", "ola", "rapido", "auto")) return w
+        }
         val m = Regex("(?i)\\bto\\s+(?:the\\s+|my\\s+)?(.+?)(?:\\s+from\\b.*|\\s+at\\s+\\d.*|\\s+(?:now|today|tomorrow|tonight)\\b.*|[.!?]*$)").find(t)
         return m?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?').orEmpty()
     }

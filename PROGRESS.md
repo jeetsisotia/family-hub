@@ -935,3 +935,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Web agent (plan → act → observe) inside the browser, visible on the page, with Pause/Stop/Take over; it always stops before paying, booking, submitting or sending. Streaming for Gemini, OpenAI and Claude. Notification centre.
 - Browser: Open in Chrome (for Google sign-in); AI assistants group in Services.
 - Tests: agent-test adds intent, place-matching and suggestion checks.
+
+## p103 — chats, connectors, search, widget
+- Disappearing messages (Off, 24 hours, 7 days, 90 days) per chat, shown as a notice everyone sees. Expired messages are hidden on every phone and erased from the server by the sender's phone (no rules change).
+- Free token connectors: GitHub, Todoist (add tasks you confirm) and Trello. Tokens are encrypted on the phone and never sent to the AI.
+- Universal search also searches connected apps and offers Ask AI and Search Google.
+- New "Search or ask" home-screen widget (Search, Cab, Tasks, AI). Hinglish cab requests ("office ke liye cab book karo").
+
