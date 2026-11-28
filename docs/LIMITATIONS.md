@@ -58,3 +58,17 @@
 - **Gmail, Drive and Calendar** need a one-time Google Cloud setup (APIs, scopes, test users) before they work. They are read-only. Consent is asked again about every 7 days while the app is in Testing.
 - **Web search** may be refused on free keys for Gemini 3 models (Google's rule). This was confirmed live on 27 Nov 2026: the test key's free models refused the search tool with "quota exceeded" while normal answers worked. On paid keys it can cost money after Google's monthly free allowance.
 - **Free-tier prompts** may be used by Google to improve its products.
+
+
+## Super-app layer (28 Nov 2026, bundle p94)
+
+- **The AI agent never completes bookings, purchases, payments, job applications, messages or shares by itself.** It prepares, opens and fills; you tap the final button in the service. Nothing is reported as booked or applied until you say what the service showed.
+- **No CAPTCHA, OTP, sign-in or anti-bot bypass.** The browser agent stops on those pages. Password, OTP, card, PIN, Aadhaar, PAN and bank fields are never read or filled.
+- **LinkedIn:** search and the job page open in the browser; Easy Apply is not automated.
+- **Ola and Rapido** have no public deep link for a destination: the app opens and the drop address is copied for you to paste. Uber's universal link fills pickup and drop.
+- **Private tabs** keep no history, cache or form data, but Android WebView has one cookie store, so sign-ins are shared with normal tabs. Use Clear browsing data → Cookies to sign out everywhere.
+- **Currency converter** uses a rate you type (no live rates feed on the Spark plan). **Weather** and **Translator** open Google on the web.
+- **Timer** rings only while its screen is open; use "Set in clock app" for a locked-phone timer. Alarms are set in the phone's clock app.
+- **IR remote** detects an infrared blaster but has no TV or AC codes yet. **Smart home** has no hub integration; it opens the vendor apps.
+- **File manager** lists only Family Hub's own files (recordings, scans, downloads); it has no permission to browse all storage, by design.
+- **Career profile** is encrypted on this phone and is not backed up to the cloud: reinstalling the app clears it.

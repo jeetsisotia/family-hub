@@ -57,7 +57,8 @@ object Hubs {
             HubItem("medicines", "Medicines", Icons.Rounded.Medication),
             HubItem("food", "Food diary", Icons.Rounded.Restaurant),
             HubItem("vitals", "Vitals", Icons.Rounded.MonitorHeart),
-            HubItem("workouts", "Workouts", Icons.Rounded.FitnessCenter),
+            HubItem("gym", "Gym & workout plans", Icons.Rounded.FitnessCenter),
+            HubItem("workouts", "Workouts", Icons.Rounded.DirectionsRun),
             HubItem("habits", "Habits", Icons.Rounded.SelfImprovement),
             HubItem("health", "Doctors & records", Icons.Rounded.MedicalServices),
             HubItem("emergency", "Emergency info", Icons.Rounded.LocalHospital)
@@ -117,6 +118,24 @@ object Hubs {
         )
     )
 
+    /** The super-app side: browser, services, AI tasks, tools, planner and shopping. */
+    val apps = Hub(
+        "apps_hub", "Apps & Tools", "Browser, services, AI tasks, gym, planner, utilities", Icons.Rounded.Apps,
+        listOf(
+            HubItem("browser", "Browser", Icons.Rounded.Language),
+            HubItem("services", "Services", Icons.Rounded.GridView),
+            HubItem("agent", "AI tasks", Icons.Rounded.AutoAwesome),
+            HubItem("agent_cab", "Book a cab", Icons.Rounded.LocalTaxi),
+            HubItem("agent_jobs", "Job applications", Icons.Rounded.Work),
+            HubItem("planner", "Daily planner", Icons.Rounded.Today),
+            HubItem("meeting_notes", "Meeting notes", Icons.Rounded.Groups),
+            HubItem("tools", "Utilities", Icons.Rounded.Handyman),
+            HubItem("places", "Saved places", Icons.Rounded.Place),
+            HubItem("wishlist", "Saved products", Icons.Rounded.FavoriteBorder),
+            HubItem("orders", "Orders & returns", Icons.Rounded.LocalShipping)
+        )
+    )
+
     /** Everything with a date to remember: bills, renewals, services, documents and birthdays. */
     val reminders = Hub(
         "reminders_hub", "Reminders", "Renewals, services, bills and dates", Icons.Rounded.Alarm,
@@ -135,10 +154,10 @@ object Hubs {
     )
 
     /** Hubs that open their own screen (Health has its own dashboard, Money is the Finance tab). */
-    val screens: Map<String, Hub> = listOf(home, life, reminders).associateBy { it.route }
+    val screens: Map<String, Hub> = listOf(home, life, reminders, apps).associateBy { it.route }
 
     /** Every route that lives inside a hub, so it is left off the More grid. */
-    val grouped: Set<String> = listOf(health, money, home, life, reminders).flatMap { h -> h.items.map { it.route } }.toSet()
+    val grouped: Set<String> = listOf(health, money, home, life, reminders, apps).flatMap { h -> h.items.map { it.route } }.toSet()
 }
 
 /** The access section a screen belongs to, so a section set to None disappears from menus. */
@@ -156,7 +175,7 @@ fun routeSection(route: String): String? = ModuleByRoute[route]?.let { com.famil
 /** Whether a screen (or a hub with at least one visible screen) is shown to this person. */
 fun routeVisible(route: String, a: com.familyhub.app.family.AccessState.Access = com.familyhub.app.family.AccessState.now): Boolean {
     if (!a.restricted) return true
-    val hub = listOf(Hubs.health, Hubs.money, Hubs.home, Hubs.life, Hubs.reminders).firstOrNull { it.route == route }
+    val hub = listOf(Hubs.health, Hubs.money, Hubs.home, Hubs.life, Hubs.reminders, Hubs.apps).firstOrNull { it.route == route }
     if (hub != null) return hub.items.any { routeVisible(it.route, a) }
     return a.canSee(routeSection(route))
 }

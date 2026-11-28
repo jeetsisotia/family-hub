@@ -42,6 +42,7 @@ data class SecondaryDestination(val route: String, val title: String, val icon: 
 val MoreDestinations: List<SecondaryDestination> =
     listOf(
         SecondaryDestination("assistant", "AI Assistant", Icons.Rounded.AutoAwesome, "Ask anything, or act on family records"),
+        SecondaryDestination(Hubs.apps.route, Hubs.apps.title, Hubs.apps.icon, Hubs.apps.subtitle),
         SecondaryDestination("safety", "Family safety", Icons.Rounded.Shield, "SOS, live location, check-ins, emergency card"),
         SecondaryDestination("calendar", "Calendar", Icons.Rounded.CalendarMonth, "Events and birthdays"),
         SecondaryDestination("activity", "Family activity", Icons.Rounded.History, "Who added, changed or finished what"),

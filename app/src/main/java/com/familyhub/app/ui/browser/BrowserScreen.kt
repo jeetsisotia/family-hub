@@ -1,0 +1,679 @@
+package com.familyhub.app.ui.browser
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Environment
+import android.webkit.*
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.familyhub.app.core.agent.AgentLogic
+import com.familyhub.app.core.agent.AgentStore
+import com.familyhub.app.ui.AppEnv
+import org.json.JSONArray
+
+/** One open tab. Private tabs keep no history, cache or form data. */
+class BrowserTab(val id: Long, val private: Boolean, startUrl: String) {
+    var url by mutableStateOf(startUrl)
+    var title by mutableStateOf("")
+    var progress by mutableIntStateOf(0)
+    var canBack by mutableStateOf(false)
+    var canForward by mutableStateOf(false)
+    var desktop by mutableStateOf(false)
+    var secure by mutableStateOf(startUrl.startsWith("https"))
+    var view: WebView? = null
+}
+
+private const val MOBILE_UA_MARK = "FamilyHub"
+private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+/**
+ * Family Hub's own web browser: tabs, address and search bar, back and forward, reload, bookmarks, history,
+ * downloads, find on page, desktop or mobile sites, full screen, private tabs, per-site camera, microphone and
+ * location permissions, clearing data, and opening a page in another app.
+ *
+ * Safety: no JavaScript bridge is added to pages, file access is off, mixed content is blocked and Safe Browsing
+ * stays on. Page text is only read when you tap "Read this page", and password, OTP, card and ID fields are never
+ * read or filled.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowserScreen(env: AppEnv, startUrl: String = "") {
+    val ctx = LocalContext.current
+    val engine = remember { with(BrowserStore) { ctx.searchEngine } }
+    val tabs = remember { mutableStateListOf(BrowserTab(1L, false, startUrl.ifBlank { "" })) }
+    var active by remember { mutableLongStateOf(1L) }
+    val tab = tabs.firstOrNull { it.id == active } ?: tabs.first()
+    var address by remember(tab.id) { mutableStateOf(tab.url) }
+    var editing by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var fullScreen by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
+    var findText by remember { mutableStateOf("") }
+    var findCount by remember { mutableStateOf("") }
+    var pendingDownload by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var pendingPermission by remember { mutableStateOf<Pair<String, (Boolean, Boolean) -> Unit>?>(null) }
+    var external by remember { mutableStateOf<Uri?>(null) }
+    var bookmarked by remember(tab.url) { mutableStateOf(BrowserStore.isBookmarked(ctx, tab.url)) }
+
+    fun load(t: BrowserTab, typed: String) {
+        val u = BrowserStore.toUrl(typed, engine)
+        t.url = u
+        t.view?.loadUrl(u)
+    }
+
+    fun newTab(private: Boolean, url: String = "") {
+        val t = BrowserTab(System.currentTimeMillis(), private, url)
+        tabs.add(t); active = t.id; address = url
+    }
+
+    fun closeTab(t: BrowserTab) {
+        t.view?.apply { stopLoading(); if (t.private) { clearHistory(); clearCache(true); clearFormData() }; destroy() }
+        tabs.remove(t)
+        if (tabs.isEmpty()) tabs.add(BrowserTab(System.currentTimeMillis(), false, ""))
+        if (tabs.none { it.id == active }) active = tabs.last().id
+    }
+
+    DisposableEffect(Unit) { onDispose { tabs.forEach { t -> t.view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.destroy() }; t.view = null } } }
+
+    BackHandler {
+        when {
+            fullScreen -> fullScreen = false
+            finding -> { finding = false; tab.view?.clearMatches() }
+            tab.canBack -> tab.view?.goBack()
+            else -> env.onBack()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        if (!fullScreen) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = env.onBack) { Icon(Icons.Rounded.Close, "Close browser") }
+                OutlinedTextField(
+                    value = if (editing) address else displayUrl(tab.url),
+                    onValueChange = { address = it },
+                    modifier = Modifier.weight(1f).onFocusChanged { editing = it.isFocused; if (it.isFocused) address = tab.url },
+                    singleLine = true,
+                    placeholder = { Text("Search or type a web address") },
+                    leadingIcon = {
+                        Icon(
+                            when { tab.private -> Icons.Rounded.VisibilityOff; tab.secure -> Icons.Rounded.Lock; tab.url.isBlank() -> Icons.Rounded.Search; else -> Icons.Rounded.Language },
+                            if (tab.private) "Private tab" else if (tab.secure) "Secure connection" else "Web address"
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { load(tab, address); editing = false }),
+                    shape = RoundedCornerShape(24.dp)
+                )
+                TextButton(onClick = { sheet = "tabs" }) { Text("${tabs.size}", fontWeight = FontWeight.Bold) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Browser menu") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("New tab") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; newTab(false) })
+                        DropdownMenuItem(text = { Text("New private tab") }, leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) }, onClick = { menu = false; newTab(true) })
+                        DropdownMenuItem(text = { Text(if (bookmarked) "Remove bookmark" else "Bookmark this page") },
+                            leadingIcon = { Icon(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null) },
+                            enabled = tab.url.startsWith("http"),
+                            onClick = { menu = false; bookmarked = BrowserStore.toggleBookmark(ctx, tab.url, tab.title.ifBlank { tab.url }) })
+                        DropdownMenuItem(text = { Text("Bookmarks") }, leadingIcon = { Icon(Icons.Rounded.Bookmarks, null) }, onClick = { menu = false; sheet = "bookmarks" })
+                        DropdownMenuItem(text = { Text("History") }, leadingIcon = { Icon(Icons.Rounded.History, null) }, onClick = { menu = false; sheet = "history" })
+                        DropdownMenuItem(text = { Text("Downloads") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; sheet = "downloads" })
+                        DropdownMenuItem(text = { Text("Find on page") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = { menu = false; finding = true })
+                        DropdownMenuItem(text = { Text(if (tab.desktop) "Mobile site" else "Desktop site") },
+                            leadingIcon = { Icon(if (tab.desktop) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopWindows, null) },
+                            onClick = {
+                                menu = false; tab.desktop = !tab.desktop
+                                tab.view?.let { applyDesktop(it, tab.desktop); it.reload() }
+                            })
+                        DropdownMenuItem(text = { Text("Full screen") }, leadingIcon = { Icon(Icons.Rounded.Fullscreen, null) }, onClick = { menu = false; fullScreen = true })
+                        DropdownMenuItem(text = { Text("Assistant on this page") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
+                            enabled = tab.url.startsWith("http"), onClick = { menu = false; sheet = "agent" })
+                        DropdownMenuItem(text = { Text("Share link") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, enabled = tab.url.startsWith("http"), onClick = {
+                            menu = false
+                            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), "Share link"))
+                        })
+                        DropdownMenuItem(text = { Text("Open in another app") }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
+                            onClick = { menu = false; external = Uri.parse(tab.url) })
+                        DropdownMenuItem(text = { Text("Site permissions") }, leadingIcon = { Icon(Icons.Rounded.Security, null) }, onClick = { menu = false; sheet = "perms" })
+                        DropdownMenuItem(text = { Text("Clear browsing data") }, leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) }, onClick = { menu = false; sheet = "clear" })
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { tab.view?.goBack() }, enabled = tab.canBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+                IconButton(onClick = { tab.view?.goForward() }, enabled = tab.canForward) { Icon(Icons.Rounded.ArrowForward, "Forward") }
+                IconButton(onClick = { if (tab.progress in 1..99) tab.view?.stopLoading() else tab.view?.reload() }) {
+                    Icon(if (tab.progress in 1..99) Icons.Rounded.Close else Icons.Rounded.Refresh, if (tab.progress in 1..99) "Stop" else "Reload")
+                }
+                IconButton(onClick = { load(tab, "") ; tab.url = "" }) { Icon(Icons.Rounded.Home, "Start page") }
+                Spacer(Modifier.weight(1f))
+                if (tab.private) AssistChip(onClick = {}, label = { Text("Private") }, leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) })
+                if (tab.desktop) AssistChip(onClick = {}, label = { Text("Desktop") })
+            }
+            if (tab.progress in 1..99) LinearProgressIndicator(progress = { tab.progress / 100f }, modifier = Modifier.fillMaxWidth())
+        }
+        if (finding) {
+            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(findText, { findText = it; tab.view?.findAllAsync(it) }, Modifier.weight(1f), singleLine = true,
+                    placeholder = { Text("Find on page") }, trailingIcon = { Text(findCount) })
+                IconButton(onClick = { tab.view?.findNext(false) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous match") }
+                IconButton(onClick = { tab.view?.findNext(true) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Next match") }
+                IconButton(onClick = { finding = false; findText = ""; tab.view?.clearMatches() }) { Icon(Icons.Rounded.Close, "Close find") }
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (tab.url.isBlank()) {
+                StartPage(onOpen = { load(tab, it) }, onServices = { env.navigate("services") })
+            }
+            key(tab.id) {
+                AndroidView(
+                    modifier = if (tab.url.isBlank()) Modifier.size(0.dp) else Modifier.fillMaxSize(),
+                    factory = { c ->
+                        (tab.view ?: WebView(c).also { wv ->
+                            tab.view = wv
+                            setup(wv, tab,
+                                onPage = { t, u -> if (!tab.private) BrowserStore.addHistory(c, u, t) },
+                                onDownload = { url, name, mime -> pendingDownload = Triple(url, name, mime) },
+                                onPermission = { what, cb -> pendingPermission = what to cb },
+                                onExternal = { external = it },
+                                onFind = { n, cur -> findCount = if (n == 0) "0" else "${cur + 1}/$n" })
+                            if (tab.url.isNotBlank()) wv.loadUrl(tab.url)
+                        }).also { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+                    }
+                )
+            }
+            if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                Icon(Icons.Rounded.FullscreenExit, "Exit full screen")
+            }
+        }
+    }
+
+    // ---------- Dialogs and sheets ----------
+
+    pendingDownload?.let { (url, name, mime) ->
+        AlertDialog(
+            onDismissRequest = { pendingDownload = null },
+            title = { Text("Download this file?") },
+            text = { Text("$name\nfrom ${BrowserStore.origin(url)}\n\nIt is saved in Family Hub's downloads folder. Only open files from sites you trust.") },
+            confirmButton = { TextButton(onClick = { pendingDownload = null; startDownload(ctx, url, name, mime, tab.private) }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancel") } }
+        )
+    }
+    pendingPermission?.let { (what, cb) ->
+        AlertDialog(
+            onDismissRequest = { pendingPermission = null; cb(false, false) },
+            title = { Text("Allow ${BrowserStore.origin(tab.url).removePrefix("https://")}?") },
+            text = { Text("This site wants to use your $what.") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { pendingPermission = null; cb(true, false) }) { Text("Allow once") }
+                    TextButton(onClick = { pendingPermission = null; cb(true, true) }) { Text("Always") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingPermission = null; cb(false, true) }) { Text("Block") } }
+        )
+    }
+    external?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { external = null },
+            title = { Text("Open outside Family Hub?") },
+            text = { Text(externalLabel(uri)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    external = null
+                    val i = if (uri.scheme == "intent") runCatching { Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) }.getOrNull() else Intent(Intent.ACTION_VIEW, uri)
+                    try { i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { ctx.startActivity(it) } }
+                    catch (e: ActivityNotFoundException) { Toast.makeText(ctx, "No app can open this", Toast.LENGTH_SHORT).show() }
+                }) { Text("Open") }
+            },
+            dismissButton = { TextButton(onClick = { external = null }) { Text("Stay here") } }
+        )
+    }
+
+    if (sheet != null) {
+        ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                when (sheet) {
+                    "tabs" -> TabsSheet(tabs, active, onPick = { active = it.id; sheet = null }, onClose = { closeTab(it) },
+                        onNew = { newTab(it); sheet = null })
+                    "bookmarks" -> EntrySheet("Bookmarks", BrowserStore.bookmarks(ctx), "No bookmarks yet. Use the menu on any page.",
+                        onOpen = { load(tab, it); sheet = null }, onRemove = { BrowserStore.removeBookmark(ctx, it) })
+                    "history" -> EntrySheet("History", BrowserStore.history(ctx), "Nothing yet. Private tabs are never saved here.",
+                        onOpen = { load(tab, it); sheet = null }, onRemove = null, onClearAll = { BrowserStore.clearHistory(ctx) })
+                    "downloads" -> DownloadsSheet(ctx)
+                    "perms" -> PermsSheet(ctx)
+                    "clear" -> ClearSheet(ctx, tabs) { sheet = null }
+                    "agent" -> PageAgentSheet(env, tab) { sheet = null }
+                }
+            }
+        }
+    }
+}
+
+private fun displayUrl(u: String) = u.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
+
+private fun externalLabel(uri: Uri): String = when (uri.scheme) {
+    "tel" -> "Call ${uri.schemeSpecificPart} with your phone app."
+    "mailto" -> "Write an email to ${uri.schemeSpecificPart}."
+    "upi" -> "Open your UPI app. You check the amount and enter your PIN there; Family Hub never pays."
+    "intent" -> "Open the app this page links to."
+    "whatsapp" -> "Open WhatsApp."
+    else -> "Open ${uri.host ?: uri} in another app or browser."
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun setup(
+    wv: WebView,
+    tab: BrowserTab,
+    onPage: (String, String) -> Unit,
+    onDownload: (String, String, String) -> Unit,
+    onPermission: (String, (Boolean, Boolean) -> Unit) -> Unit,
+    onExternal: (Uri) -> Unit,
+    onFind: (Int, Int) -> Unit
+) {
+    val ctx = wv.context
+    wv.settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = !tab.private
+        databaseEnabled = !tab.private
+        allowFileAccess = false
+        allowContentAccess = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        setSupportZoom(true); builtInZoomControls = true; displayZoomControls = false
+        loadWithOverviewMode = true; useWideViewPort = true
+        setGeolocationEnabled(true)
+        if (tab.private) cacheMode = WebSettings.LOAD_NO_CACHE
+        userAgentString = userAgentString + " " + MOBILE_UA_MARK
+    }
+    if (tab.private) noFormData(wv.settings)
+    CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
+    wv.webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+            val u = req.url
+            return when (u.scheme?.lowercase()) {
+                "http", "https", "about", "data", "blob" -> false
+                else -> { onExternal(u); true }
+            }
+        }
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            tab.url = url; tab.secure = url.startsWith("https"); tab.progress = 5
+        }
+        override fun onPageFinished(view: WebView, url: String) {
+            tab.url = url; tab.title = view.title.orEmpty(); tab.canBack = view.canGoBack(); tab.canForward = view.canGoForward()
+            tab.progress = 100
+            onPage(tab.title, url)
+        }
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) {
+            handler.cancel() // never proceed past a certificate error
+            Toast.makeText(ctx, "This site's security certificate is not valid, so it was not opened.", Toast.LENGTH_LONG).show()
+        }
+    }
+    wv.webChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, p: Int) { tab.progress = p; tab.canBack = view.canGoBack(); tab.canForward = view.canGoForward() }
+        override fun onReceivedTitle(view: WebView, title: String?) { tab.title = title.orEmpty() }
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val origin = request.origin.toString().trimEnd('/')
+            val wanted = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+            if (wanted.isEmpty()) { request.deny(); return }
+            val kinds = wanted.map { if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "camera" else "microphone" }
+            val appHas = wanted.all {
+                val perm = if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
+                ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
+            }
+            if (!appHas) { request.deny(); Toast.makeText(ctx, "Allow Family Hub to use the ${kinds.joinToString(" and ")} in Android settings first.", Toast.LENGTH_LONG).show(); return }
+            val saved = kinds.map { BrowserStore.sitePermission(ctx, origin, it) }
+            when {
+                saved.all { it == "allow" } -> request.grant(wanted.toTypedArray())
+                saved.any { it == "block" } -> request.deny()
+                else -> onPermission(kinds.joinToString(" and ")) { ok, remember ->
+                    if (remember) kinds.forEach { BrowserStore.setSitePermission(ctx, origin, it, if (ok) "allow" else "block") }
+                    if (ok) request.grant(wanted.toTypedArray()) else request.deny()
+                }
+            }
+        }
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            val o = origin.trimEnd('/')
+            val appHas = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!appHas) { callback.invoke(origin, false, false); return }
+            when (BrowserStore.sitePermission(ctx, o, "location")) {
+                "allow" -> callback.invoke(origin, true, false)
+                "block" -> callback.invoke(origin, false, false)
+                else -> onPermission("location") { ok, remember ->
+                    if (remember) BrowserStore.setSitePermission(ctx, o, "location", if (ok) "allow" else "block")
+                    callback.invoke(origin, ok, false)
+                }
+            }
+        }
+    }
+    wv.setDownloadListener { url, _, disposition, mime, _ ->
+        onDownload(url, URLUtil.guessFileName(url, disposition, mime), mime ?: "application/octet-stream")
+    }
+    wv.setFindListener { cur, n, _ -> onFind(n, cur) }
+    applyDesktop(wv, tab.desktop)
+}
+
+@Suppress("DEPRECATION")
+private fun noFormData(s: WebSettings) { s.saveFormData = false }
+
+private fun applyDesktop(wv: WebView, desktop: Boolean) {
+    val base = WebSettings.getDefaultUserAgent(wv.context) + " " + MOBILE_UA_MARK
+    wv.settings.userAgentString = if (desktop) DESKTOP_UA else base
+    wv.settings.useWideViewPort = true
+    wv.settings.loadWithOverviewMode = true
+}
+
+private fun startDownload(ctx: Context, url: String, name: String, mime: String, private: Boolean) {
+    if (!url.startsWith("http")) { Toast.makeText(ctx, "This file can't be downloaded from here", Toast.LENGTH_SHORT).show(); return }
+    try {
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val req = DownloadManager.Request(Uri.parse(url))
+            .setMimeType(mime)
+            .setTitle(name)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, name)
+        if (!private) CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+        val id = dm.enqueue(req)
+        if (!private) BrowserStore.addDownload(ctx, BrowserStore.Download(id, name, url, System.currentTimeMillis()))
+        Toast.makeText(ctx, "Downloading $name", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+        Toast.makeText(ctx, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+    }
+}
+
+// ---------- Start page ----------
+
+private val QUICK = listOf(
+    "Google" to "google.com", "YouTube" to "m.youtube.com", "Gmail" to "mail.google.com", "Maps" to "maps.google.com",
+    "WhatsApp Web" to "web.whatsapp.com", "Amazon" to "amazon.in", "Flipkart" to "flipkart.com", "Wikipedia" to "wikipedia.org"
+)
+
+@Composable
+private fun StartPage(onOpen: (String) -> Unit, onServices: () -> Unit) {
+    val ctx = LocalContext.current
+    val marks = remember { BrowserStore.bookmarks(ctx).take(8) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Start", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Type a web address or anything to search above.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Quick sites", style = MaterialTheme.typography.titleMedium)
+        QUICK.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (n, u) -> OutlinedButton(onClick = { onOpen(u) }, modifier = Modifier.weight(1f)) { Text(n, maxLines = 1) } }
+            }
+        }
+        if (marks.isNotEmpty()) {
+            Text("Bookmarks", style = MaterialTheme.typography.titleMedium)
+            marks.forEach { b -> ListItem(headlineContent = { Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(displayUrl(b.url), maxLines = 1) }, leadingContent = { Icon(Icons.Rounded.Bookmark, null) },
+                modifier = Modifier.clickable { onOpen(b.url) }) }
+        }
+        FilledTonalButton(onClick = onServices, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Apps, null); Spacer(Modifier.width(8.dp)); Text("All services (cabs, shopping, bills, travel…)") }
+    }
+}
+
+// ---------- Sheets ----------
+
+@Composable
+private fun TabsSheet(tabs: List<BrowserTab>, active: Long, onPick: (BrowserTab) -> Unit, onClose: (BrowserTab) -> Unit, onNew: (Boolean) -> Unit) {
+    Text("Tabs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+        FilledTonalButton(onClick = { onNew(false) }) { Text("New tab") }
+        OutlinedButton(onClick = { onNew(true) }) { Text("New private tab") }
+    }
+    LazyColumn {
+        items(tabs.toList(), key = { it.id }) { t ->
+            ListItem(
+                headlineContent = { Text(t.title.ifBlank { if (t.url.isBlank()) "Start" else displayUrl(t.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (t.id == active) FontWeight.Bold else FontWeight.Normal) },
+                supportingContent = { Text((if (t.private) "Private · " else "") + displayUrl(t.url), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingContent = { Icon(if (t.private) Icons.Rounded.VisibilityOff else Icons.Rounded.Tab, null) },
+                trailingContent = { IconButton(onClick = { onClose(t) }) { Icon(Icons.Rounded.Close, "Close tab") } },
+                modifier = Modifier.clickable { onPick(t) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntrySheet(title: String, entries0: List<BrowserStore.Entry>, empty: String, onOpen: (String) -> Unit, onRemove: ((String) -> Unit)?, onClearAll: (() -> Unit)? = null) {
+    var entries by remember { mutableStateOf(entries0) }
+    var q by remember { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (onClearAll != null && entries.isNotEmpty()) TextButton(onClick = { onClearAll(); entries = emptyList() }) { Text("Clear all") }
+    }
+    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search $title".lowercase().replaceFirstChar { it.uppercase() }) })
+    val shown = entries.filter { q.isBlank() || it.title.contains(q, true) || it.url.contains(q, true) }
+    if (shown.isEmpty()) Text(empty, modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyColumn {
+        items(shown, key = { it.url + it.at }) { e ->
+            ListItem(
+                headlineContent = { Text(e.title.ifBlank { e.url }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(displayUrl(e.url), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingContent = if (onRemove != null) ({ IconButton(onClick = { onRemove(e.url); entries = entries.filterNot { it.url == e.url } }) { Icon(Icons.Rounded.Delete, "Remove") } }) else null,
+                modifier = Modifier.clickable { onOpen(e.url) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadsSheet(ctx: Context) {
+    var list by remember { mutableStateOf(BrowserStore.downloads(ctx)) }
+    val dm = remember { ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Downloads", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (list.isNotEmpty()) TextButton(onClick = { BrowserStore.clearDownloads(ctx); list = emptyList() }) { Text("Clear list") }
+    }
+    if (list.isEmpty()) Text("Files you download appear here.", modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyColumn {
+        items(list, key = { it.id }) { d ->
+            val status = remember(d.id) { downloadStatus(dm, d.id) }
+            ListItem(
+                headlineContent = { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(status + " · " + BrowserStore.origin(d.url).removePrefix("https://")) },
+                leadingContent = { Icon(Icons.Rounded.InsertDriveFile, null) },
+                modifier = Modifier.clickable {
+                    val uri = runCatching { dm.getUriForDownloadedFile(d.id) }.getOrNull()
+                    if (uri == null) Toast.makeText(ctx, "Not downloaded yet", Toast.LENGTH_SHORT).show()
+                    else try {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, dm.getMimeTypeForDownloadedFile(d.id)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: ActivityNotFoundException) { Toast.makeText(ctx, "No app can open this file", Toast.LENGTH_SHORT).show() }
+                }
+            )
+        }
+    }
+}
+
+private fun downloadStatus(dm: DownloadManager, id: Long): String = runCatching {
+    dm.query(DownloadManager.Query().setFilterById(id)).use { c ->
+        if (!c.moveToFirst()) "Removed" else when (c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+            DownloadManager.STATUS_SUCCESSFUL -> "Done"; DownloadManager.STATUS_FAILED -> "Failed"
+            DownloadManager.STATUS_PAUSED -> "Paused"; DownloadManager.STATUS_PENDING -> "Waiting"; else -> "Downloading"
+        }
+    }
+}.getOrDefault("Unknown")
+
+@Composable
+private fun PermsSheet(ctx: Context) {
+    var list by remember { mutableStateOf(BrowserStore.sitePermissions(ctx)) }
+    Text("Site permissions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text("Sites ask before using your camera, microphone or location. Choices you saved are listed here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (list.isEmpty()) Text("No saved choices.", modifier = Modifier.padding(vertical = 16.dp))
+    LazyColumn {
+        items(list, key = { it.first + it.second }) { (o, k, v) ->
+            ListItem(headlineContent = { Text(o.removePrefix("https://")) }, supportingContent = { Text("$k: ${if (v == "allow") "Allowed" else "Blocked"}") },
+                trailingContent = { TextButton(onClick = { BrowserStore.setSitePermission(ctx, o, k, null); list = BrowserStore.sitePermissions(ctx) }) { Text("Reset") } })
+        }
+    }
+}
+
+@Composable
+private fun ClearSheet(ctx: Context, tabs: List<BrowserTab>, done: () -> Unit) {
+    var history by remember { mutableStateOf(true) }
+    var cookies by remember { mutableStateOf(false) }
+    var cache by remember { mutableStateOf(true) }
+    var perms by remember { mutableStateOf(false) }
+    Text("Clear browsing data", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    @Composable fun row(label: String, sub: String, v: Boolean, set: (Boolean) -> Unit) =
+        ListItem(headlineContent = { Text(label) }, supportingContent = { Text(sub) }, trailingContent = { Checkbox(v, set) }, modifier = Modifier.clickable { set(!v) })
+    row("History", "Pages you visited", history) { history = it }
+    row("Cache", "Saved copies of pages and images", cache) { cache = it }
+    row("Cookies and site data", "Signs you out of sites in this browser", cookies) { cookies = it }
+    row("Site permissions", "Camera, microphone and location choices", perms) { perms = it }
+    Button(onClick = {
+        if (history) { BrowserStore.clearHistory(ctx); tabs.forEach { it.view?.clearHistory() } }
+        if (cache) tabs.firstOrNull { it.view != null }?.view?.clearCache(true)
+        if (cookies) { CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData() }
+        if (perms) { BrowserStore.clearSitePermissions(ctx); GeolocationPermissions.getInstance().clearAll() }
+        Toast.makeText(ctx, "Cleared", Toast.LENGTH_SHORT).show()
+        done()
+    }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Clear") }
+}
+
+// ---------- Assistant on the page (browser agent) ----------
+
+private data class PageField(val ref: String, val label: String, val type: String, val value: String)
+
+private const val READ_JS = "(function(){var t=(document.body&&document.body.innerText)||'';return JSON.stringify({u:location.href,t:t.slice(0,6000)});})()"
+
+/** Lists fillable fields, skipping hidden, password and payment fields. Gives each one a data-fh ref. */
+private const val FIELDS_JS = """(function(){var out=[];var els=document.querySelectorAll('input,textarea,select');var n=0;
+for(var i=0;i<els.length&&out.length<40;i++){var e=els[i];var ty=(e.type||e.tagName).toLowerCase();
+if(['hidden','password','submit','button','file','image','reset','checkbox','radio'].indexOf(ty)>=0)continue;
+if(e.offsetParent===null)continue;var lab='';if(e.id){var l=document.querySelector('label[for="'+e.id+'"]');if(l)lab=l.innerText;}
+if(!lab)lab=e.getAttribute('aria-label')||e.placeholder||e.name||e.id||ty;var r='f'+(n++);e.setAttribute('data-fh',r);
+out.push({r:r,l:lab.trim().slice(0,60),t:ty,a:(e.autocomplete||'')});}return JSON.stringify(out);})()"""
+
+@Composable
+private fun PageAgentSheet(env: AppEnv, tab: BrowserTab, close: () -> Unit) {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf<String?>(null) }
+    var fields by remember { mutableStateOf<List<PageField>?>(null) }
+    var stop by remember { mutableStateOf<String?>(null) }
+    val mode = remember { AgentStore.mode(ctx) }
+    Text("Assistant on this page", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text("Mode: ${mode.label}. The assistant reads this page only when you tap Read, never reads or fills passwords, codes or card details, and never taps Submit, Pay, Book or Send.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+        FilledTonalButton(onClick = {
+            tab.view?.evaluateJavascript(READ_JS) { raw ->
+                val s = runCatching { org.json.JSONObject(org.json.JSONTokener(raw).nextValue() as String) }.getOrNull()
+                val body = s?.optString("t").orEmpty()
+                text = body
+                stop = AgentLogic.handOver(s?.optString("u").orEmpty(), body)
+            }
+        }) { Text("Read this page") }
+        OutlinedButton(onClick = {
+            tab.view?.evaluateJavascript(FIELDS_JS) { raw ->
+                val arr = runCatching { JSONArray(org.json.JSONTokener(raw).nextValue() as String) }.getOrNull()
+                fields = arr?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }
+                    .filterNot { AgentLogic.isSecretField(it.optString("l") + " " + it.optString("a"), it.optString("t")) }
+                    .map { PageField(it.optString("r"), it.optString("l"), it.optString("t"), "") } } ?: emptyList()
+            }
+        }) { Text("Fill a form") }
+    }
+    stop?.let { Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Text(it, Modifier.padding(12.dp)) } }
+    val body = text
+    if (body != null) {
+        Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+            Text(if (body.isBlank()) "This page has no readable text." else summarise(body), style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Page", body.take(4000)))
+                Toast.makeText(ctx, "Copied. Paste it into the AI chat to ask about it.", Toast.LENGTH_LONG).show()
+            }) { Text("Copy for AI chat") }
+            TextButton(onClick = { close(); env.navigate("assistant") }) { Text("Open AI chat") }
+        }
+    }
+    val fs = fields
+    if (fs != null) {
+        if (fs.isEmpty()) Text("No fields here that the assistant may fill.", modifier = Modifier.padding(vertical = 8.dp))
+        else {
+            val values = remember(fs) { mutableStateMapOf<String, String>() }
+            val profile = remember { AgentStore.profile(ctx, env.uid) }
+            Text("Type or pick values. Nothing is filled until you tap Approve and fill.", style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                items(fs, key = { it.ref }) { f ->
+                    val guess = guessFromProfile(f.label, profile)
+                    OutlinedTextField(values[f.ref] ?: "", { values[f.ref] = it }, Modifier.fillMaxWidth().padding(vertical = 2.dp), label = { Text(f.label) }, singleLine = f.type != "textarea",
+                        trailingIcon = if (guess != null && values[f.ref].isNullOrBlank()) ({ TextButton(onClick = { values[f.ref] = guess }) { Text("Use profile") } }) else null)
+                }
+            }
+            Button(onClick = {
+                val chosen = values.filterValues { it.isNotBlank() }
+                if (chosen.isEmpty()) return@Button
+                val js = buildString {
+                    append("(function(){var n=0;")
+                    chosen.forEach { (r, v) ->
+                        append("var e=document.querySelector('[data-fh=\"$r\"]');if(e&&e.type!=='password'){var p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');if(p&&p.set)p.set.call(e,${org.json.JSONObject.quote(v)});else e.value=${org.json.JSONObject.quote(v)};")
+                        append("e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));n++;}")
+                    }
+                    append("return n;})()")
+                }
+                tab.view?.evaluateJavascript(js) { n ->
+                    AgentStore.upsert(ctx, AgentLogic.Task("t" + System.currentTimeMillis(), "Filled a form on ${BrowserStore.origin(tab.url).removePrefix("https://")}", "browser",
+                        listOf(AgentLogic.Step(AgentLogic.StepKind.FILL_FORM, "Filled $n field(s) you approved", state = AgentLogic.StepState.DONE),
+                            AgentLogic.Step(AgentLogic.StepKind.CONFIRM_RESULT, "You check the page and submit it yourself", state = AgentLogic.StepState.DONE)),
+                        AgentLogic.TaskState.DONE, System.currentTimeMillis(), System.currentTimeMillis(), "Filled $n field(s). Not submitted."))
+                    Toast.makeText(ctx, "Filled $n field(s). Check them and submit on the page yourself.", Toast.LENGTH_LONG).show()
+                    close()
+                }
+            }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Approve and fill") }
+        }
+    }
+}
+
+private fun guessFromProfile(label: String, p: Map<String, String>): String? {
+    val l = label.lowercase()
+    val key = when {
+        "email" in l -> "email"; "phone" in l || "mobile" in l -> "phone"
+        "first name" in l -> null; "name" in l -> "name"; "city" in l || "location" in l -> "location"
+        "headline" in l || "title" in l -> "headline"; "skill" in l -> "skills"; "linkedin" in l || "website" in l || "portfolio" in l -> "links"
+        "notice" in l -> "notice"; else -> null
+    } ?: return if ("first name" in l) p["name"]?.substringBefore(' ') else null
+    return p[key]?.takeIf { it.isNotBlank() }
+}
+
+/** A short, honest digest without AI: the first lines and the page's length. The AI chat can go deeper. */
+private fun summarise(t: String): String {
+    val lines = t.lines().map { it.trim() }.filter { it.length > 2 }
+    val words = t.split(Regex("\\s+")).size
+    return "About $words words.\n\n" + lines.take(25).joinToString("\n")
+}
+

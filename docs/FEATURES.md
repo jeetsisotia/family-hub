@@ -147,3 +147,14 @@ Details: `PROGRESS.md`, `docs/AI-SETUP.md`, `docs/VERIFICATION-REPORT-2.md`.
 | AI action cards after restart | Done | Done actions keep Undo; unanswered offers come back as "Not done, ask again" |
 | Bank SMS | Changed | Share → Family Hub or Paste SMS (no inbox reading, so Play Protect does not block the app) |
 | Android 9 (Galaxy Note 8) | Done | Installs and runs; checked on an Android 9 emulator in every build and installed on the real Note 8 |
+
+
+## Apps & Tools (super-app layer, 28 Nov 2026)
+
+More → **Apps & Tools**:
+- **Browser**: tabs and private tabs, search, bookmarks, history, downloads, find on page, desktop site, full screen, site permissions, clear data, open in another app, and "Assistant on this page" (read the page, fill a form after you approve).
+- **Services**: Uber, Ola, Rapido, Maps, WhatsApp, Instagram, Facebook, Telegram, X, LinkedIn, Gmail, YouTube, Drive, Amazon.in, Flipkart, Myntra, Ajio, Blinkit, Zepto, BigBasket, Swiggy, Zomato, IRCTC, MakeMyTrip, Google Flights and Hotels, redBus, Paytm, PhonePe, Google Pay, DigiLocker, UMANG, Income Tax, Passport Seva, Parivahan, EPFO, UIDAI, main banks, LIC, Policybazaar, Naukri, Indeed.
+- **AI tasks**: Assist, Approval and Trusted modes; cab booking (Uber, Ola, Rapido); job applications with an encrypted career profile and tracker; task centre with approvals, pause, resume, stop, retry and history.
+- **Daily planner**, **Meeting notes**, **Saved places**, **Saved products**, **Orders & returns**.
+- **Utilities**: calculator (scientific), converter, stopwatch, timer, alarm, world clock, compass, torch, QR scan and make, document scanner (PDF), voice notes, translator, weather, device info, network info, Family Hub files, smart home and IR status.
+- **Health & Fitness → Gym & workout plans**: exercise library, plans, set logger with rest timer, personal bests and history.

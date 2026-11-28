@@ -880,7 +880,7 @@ val AllModules: List<ModuleDef> = listOf(
     PetsModule, SchoolModule, GoalsModule, ChallengesModule,
     MedicinesModule, RemindersModule, VitalsModule, HabitsModule, CardsModule, WorkoutsModule, FoodModule,
     PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule
-)
+) + SuperModules
 
 /** Modules reached from inside other screens rather than from the More grid. */
 val HiddenFromMore: Set<String> = setOf("card_list", "habits", "workouts", "debit_cards", "categories", "food")

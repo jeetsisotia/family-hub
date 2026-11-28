@@ -58,11 +58,12 @@ val ExtraRouteIds: Set<String> = setOf(
     "profile", "families", "arrange", "assistant", "assistant_voice", "health_hub", "periods", "insights", "cards", "import", "sos",
     "home_hub", "life_hub", "reminders_hub", "arrange_home",
     "accounts_home", "loans_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
-    "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search"
+    "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
+    "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub"
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
-private val DetailPrefixes = listOf("acct:", "ccard:", "loan:", "chat:", "memory:")
+private val DetailPrefixes = listOf("acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:")
 
 fun isExtraRoute(route: String?): Boolean =
     route != null && (route in ExtraRouteIds || DetailPrefixes.any { route.startsWith(it) })
@@ -75,6 +76,8 @@ fun ExtraRoute(route: String, env: AppEnv) {
         route.startsWith("loan:") -> { LoanDetailScreen(env, route.removePrefix("loan:")); return }
         route.startsWith("chat:") -> { com.familyhub.app.ui.chat.ChatScreen(env, route.removePrefix("chat:"), env.onBack); return }
         route.startsWith("memory:") -> { com.familyhub.app.ui.modules.MemoryDetailScreen(env, route.removePrefix("memory:")); return }
+        route.startsWith("browser:") -> { androidx.compose.runtime.key(route) { com.familyhub.app.ui.browser.BrowserScreen(env, route.removePrefix("browser:")) }; return }
+        route.startsWith("tool:") -> { com.familyhub.app.ui.tools.ToolScreen(env, route.removePrefix("tool:")); return }
     }
     when (route) {
         "profile" -> ProfileScreen(
@@ -156,6 +159,15 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "statement_import" -> com.familyhub.app.ui.money.StatementImportScreen(env)
         "data_tools" -> com.familyhub.app.ui.settings.DataToolsScreen(env)
         "import" -> ImportScreen(env)
+        "browser" -> com.familyhub.app.ui.browser.BrowserScreen(env)
+        "services" -> com.familyhub.app.ui.browser.ServicesScreen(env)
+        "agent" -> com.familyhub.app.ui.agent.AgentCentreScreen(env)
+        "agent_cab" -> com.familyhub.app.ui.agent.CabAgentScreen(env)
+        "agent_jobs" -> com.familyhub.app.ui.agent.JobsAgentScreen(env)
+        "career_profile" -> com.familyhub.app.ui.agent.CareerProfileScreen(env)
+        "gym" -> com.familyhub.app.ui.fitness.GymScreen(env)
+        "tools" -> com.familyhub.app.ui.tools.ToolsHubScreen(env)
+        "planner" -> com.familyhub.app.ui.tools.PlannerScreen(env)
         else -> Hubs.screens[route]?.let { HubScreen(it, env) }
     }
 }

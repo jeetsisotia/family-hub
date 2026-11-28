@@ -43,6 +43,7 @@
          No background-location permission: sharing runs only as a foreground service started from the app.
          Calls to 112 and contacts open the dialer, so no permission to place calls is needed. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
@@ -55,6 +56,32 @@
         <package android:name="com.rapido.passenger" />
         <package android:name="com.whatsapp" />
         <package android:name="com.zeptoconsumerapp" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="in.amazon.mShop.android.shopping" />
+        <package android:name="com.flipkart.android" />
+        <package android:name="com.myntra.android" />
+        <package android:name="com.ril.ajio" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="in.swiggy.android" />
+        <package android:name="com.application.zomato" />
+        <package android:name="com.linkedin.android" />
+        <package android:name="cris.org.in.prs.ima" />
+        <package android:name="com.makemytrip" />
+        <package android:name="net.one97.paytm" />
+        <package android:name="com.phonepe.app" />
+        <package android:name="com.google.android.apps.nbu.paisa.user" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="com.twitter.android" />
+        <package android:name="com.snapchat.android" />
+        <package android:name="com.grofers.customerapp" />
+        <package android:name="com.bigbasket.mobileapp" />
+        <package android:name="com.digilocker.android" />
+        <package android:name="in.gov.umang.negd.g2c" />
+        <package android:name="com.google.android.apps.translate" />
+        <package android:name="com.whatsapp.w4b" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
