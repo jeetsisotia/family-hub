@@ -2,7 +2,17 @@
 
 For picking up the work after a usage limit or a new session. Read this file and `PROGRESS.md`, fetch `main`, and continue from the first unfinished task. Do not repeat finished work.
 
-## Current brief (Brief 6, 28 Nov 2026 19:50): "FamilyHub — Master build prompt" (super-app)
+## Current brief (Brief 7, 28 Nov 2026 23:15): "ALZÉRA — Ultimate master product development prompt"
+
+Source: the ChatGPT share link from 28 Nov 23:15 ("Write Claude App Prompt"). It is a long-term specification in 33 parts. Its own directive: **audit first, produce the plan, wait for approval, then build in dependency-based phases (A–L).**
+
+**Status:**
+- **Phase A (audit): done.** Documents: `docs/ALZERA_FEATURE_INVENTORY.md`, `ALZERA_MASTER_ARCHITECTURE.md`, `ALZERA_IMPLEMENTATION_ROADMAP.md`, `ALZERA_SECURITY_MODEL.md`, `ALZERA_DATA_MODEL.md`, `ALZERA_DATA_MIGRATION.md`, `ALZERA_API_INTEGRATIONS.md`, `ALZERA_PLUGIN_ARCHITECTURE.md`, `ALZERA_AI_ARCHITECTURE.md`, `ALZERA_AUTOMATION_ARCHITECTURE.md`, `ALZERA_TEST_PLAN.md`, `ALZERA_LIMITATIONS.md`, `ALZERA_COST_MODEL.md`, `ALZERA_CHANGELOG.md`.
+- **Regression baseline:** build-126, 152 emulator checks PASS.
+- **Waiting for the owner's decisions** (roadmap, "Decisions I need from you"): brand name, navigation, rules, OAuth apps.
+- **Next, after approval:** Phase B and Phase D (no data or rules changes), then E.
+
+## Previous brief (Brief 6, 28 Nov 2026 19:50): "FamilyHub — Master build prompt" (super-app)
 
 **Your instruction:** "Complete all phases and do not disturb me; tell me once all phases are completed. We will solve the errors later."
 

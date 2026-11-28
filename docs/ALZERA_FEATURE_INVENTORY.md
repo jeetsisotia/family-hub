@@ -1,0 +1,124 @@
+# ALZÉRA feature inventory (Phase A audit)
+
+Audited 28 Nov 2026 at commit `68eba7d` (release build-126). The code is 158 Kotlin files, about 40,000 lines. Statuses come from reading the code and from CI evidence; a screen existing is not counted as working.
+
+**Statuses**
+- **WORKING:** implemented and verified by automated tests or emulator checks. Where a phone is still needed, the row says so.
+- **PARTIAL:** exists but is incomplete against the ALZÉRA specification.
+- **MISSING:** not implemented.
+- **BLOCKED:** needs something outside the code: your approval, a paid service, an OAuth app registration or hardware.
+- **DEFERRED:** a later phase by design.
+
+## Part 1–2. Brand and preservation
+
+| Capability | Status | Existing code | Notes |
+|---|---|---|---|
+| App identity: `com.familyhub.app`, signing SHA-256 `cb2097…576a`, Firebase `family-hub-1465f`, Google sign-in | WORKING | `app/build.gradle.kts`, `AuthRepository.kt`, CI certificate check | Must not change. The CI already fails a build signed with another key |
+| ALZÉRA brand and the "FamilyHub by ALZÉRA" sub-brand | MISSING | App label "Family Hub" (`AndroidManifest.xml`) | **Needs your decision:** the trademark, domain and Play name are not verified. Plan: a configurable `Brand` object; the launcher label stays "Family Hub" until you approve |
+
+## Part 3–5. Governance, design and navigation
+
+| Capability | Status | Existing code | Notes |
+|---|---|---|---|
+| Design system (glass cards, tile brushes, typography, light and dark) | PARTIAL | `core/theme/Glass.kt`, `Theme.kt` (1,535 lines) | Used by most screens. There is no shared catalogue of empty, error and loading states, and no approval or agent-activity components |
+| Navigation | WORKING (different layout) | Tabs Home, Finance, Health, Chats, Family, More; `MainNavHost.kt`; string routes in `MainActivity` | The spec proposes Home, Spaces, AI, App Hub, Automations, Profile. **Needs your decision** (big UX change) |
+| Universal search | WORKING | `core/search/SearchIndex.kt`, `ui/search` (emulator checks: Netflix, by amount) | Covers records only, not connected services |
+| Command bar and voice | PARTIAL | AI chat with voice (`assistant_voice`), `AppCommands.kt`, `FamilyActionsAi.kt` | There is no single global command bar |
+| Activity Centre | PARTIAL | `activity` route (family activity) | There is no Approval Centre separate from AI tasks |
+| Home dashboard customisation | PARTIAL | `arrange_home` (order and visibility) | No widget library |
+
+## Part 6–7. Spaces and family governance
+
+| Capability | Status | Existing code | Notes |
+|---|---|---|---|
+| Personal records ("Only me") | WORKING | `PRIVATE_FLAG`; `users/{uid}/...` (rules allow the owner only) | Record-level privacy exists. There is no "Personal Space" as a container in its own right |
+| Multiple families and switching | WORKING | `FamiliesScreen`, `familyIds`, `switchActiveFamily` | There is no "Choose your family" screen with photos and search |
+| Module-based sharing from Personal to selected families | MISSING | — | Needs new Firestore rules: **BLOCKED on your rules approval** |
+| Roles and per-member section access (None, View, Edit) | PARTIAL | `family/Permissions.kt`, `AccessState.kt`, rules `typesFor` | The rules for this (p80+) are written and tested but **not published**: BLOCKED on your approval |
+| Child profiles and parental approvals | PARTIAL | `FamilyRole.CHILD` exists | No restrictions are enforced for children beyond section access; no approval workflow |
+| Admin transfer with acceptance | PARTIAL | The owner can hand over (rules: "only the Super Admin may hand over") | No acceptance step |
+| Family audit trail | PARTIAL | `activity`, AI audit (`AiAudit.kt`) | |
+| Family inbox, decision board, availability, care coordination | MISSING | — | Notices exist (`notices`) |
+| Settlement centre | WORKING | `settle`, splitting (split-test) | |
+| Emergency centre | WORKING | `safety/*`, SOS (safety-test 64) | SMS sending needs a phone |
+
+## Part 8. Personal Life OS
+
+| Module | Status | Notes |
+|---|---|---|
+| Finance (expenses, splits, budgets, goals, challenges, recurring, subscriptions, insights, reports PDF/CSV, SMS share/paste, statement import) | WORKING | ledger-test 175, import-test; no READ_SMS (CI audit) |
+| Financial scenario simulation, forecasting, investment tracking | MISSING | Budget planner exists |
+| Health (Health Connect, vitals, medicines, periods, food, workouts, habits, emergency info) | WORKING (Health Connect on a phone) | health-test |
+| Gym (library, plans, set logger, rest timer, 1RM) | WORKING (emulator) | p94 |
+| Health goals and wearables | PARTIAL or MISSING | Steps goal only |
+| Tasks, chores, reminders, recurring | WORKING | reminder-test 40 |
+| Projects, dependencies, delegation, focus sessions | MISSING | |
+| Daily planner, meeting notes, voice notes, habits | WORKING (emulator) | p94 |
+| Documents and expiry alerts | WORKING | `documents`; files stay on the phone (no paid storage) |
+| Vault version history, time-limited sharing, AI extraction and Q&A | MISSING | |
+| Recycle bin and restore | WORKING | Recently deleted (soft delete) |
+| Calendar, birthdays, conflicts | WORKING | Planner checks "the clash is pointed out" |
+| RSVP and availability | MISSING | |
+| Google Calendar | PARTIAL | Read-only through the AI (needs your Cloud consent screen) |
+| Shopping, orders and returns, saved products, inventory (home vault), maintenance, vehicles, meals | WORKING | Live prices: BLOCKED (no reliable free source) |
+| Travel (trips, documents, budgets) | PARTIAL | `trips`, travel module; no itinerary builder |
+| Memories (albums, photos, comments, reactions) | WORKING | memory-test; photos are compressed into Firestore parts (Spark) |
+| Learning and career (courses, flashcards, tutoring) | MISSING | Career profile and job tracker exist (p94) |
+
+## Part 9–12. AI, commands, agents and automation
+
+| Capability | Status | Notes |
+|---|---|---|
+| Gemini, bring your own key (Keystore AES-GCM) | WORKING | `KeyVault`, `GeminiClient`, GeminiErrors tests |
+| Provider interface | PARTIAL | `AiProvider` exists with only a Gemini adapter |
+| OpenAI and Claude adapters | MISSING | Possible with your own keys; no backend needed |
+| Router, fallback, usage and limits | PARTIAL | `AiSession` model fallback, `AiLimiter` per uid |
+| Cost estimates per provider | MISSING | |
+| Personal AI memory | MISSING | |
+| AI debate, model lab, output workspace | MISSING | Reports to PDF/CSV exist |
+| Action registry with confirm and Undo | PARTIAL | `AiActions.kt`, `FamilyActionsAi.kt`, undo of the last create |
+| Agents (cab, jobs, browser) with modes and approvals | WORKING (emulator) | agent-test 53 |
+| Multi-agent orchestrator and agent registry | MISSING | |
+| Automation builder and event bus | MISSING | WorkManager is in use (reminders, low battery, chat) |
+| Daily and weekly brief | WORKING | `weekly_brief`, planner checks |
+
+## Part 13–15. App Hub, plugins and knowledge
+
+| Capability | Status | Notes |
+|---|---|---|
+| Gmail, Drive, Calendar read-only | PARTIAL | `GoogleLinks.kt`: read-only scopes, tokens in memory. **Needs your Google Cloud consent screen** |
+| Write scopes (create a calendar event, save to Drive) | MISSING | Needs separately authorised scopes and your consent-screen update |
+| Microsoft 365, Notion, Trello, Slack | BLOCKED | Each needs an OAuth app registration by you (Azure, Notion and so on) and its client IDs |
+| Service launcher (55 services) | WORKING | p94 |
+| Plugin registry and SDK | MISSING | Only declarative plugins are possible (Android/Play rules forbid downloading code) |
+| Knowledge vault, graph and semantic search | MISSING | Search is keyword-based |
+| Research studio with citations | PARTIAL | The AI chat with web search (Gemini grounding) cites sources |
+| Universal capture (Share intent) | PARTIAL | Text share is used for bank SMS only; links, images and PDFs are not handled |
+
+## Part 16–20. Communication, browser, voice, smart living and identity
+
+| Capability | Status | Notes |
+|---|---|---|
+| Chat: replies, reactions, edit, delete, pin, star, archive, mute, drafts, typing, read receipts, polls, attachments, mentions | WORKING (rules for typing and attachments not published) | chat-test; publishing the rules is BLOCKED on you |
+| Disappearing messages, stickers, GIFs, live location in chat | MISSING or PARTIAL | Live location exists in Safety |
+| One-to-one and group calls (WebRTC, free STUN) | WORKING (build) / phone needed | No TURN server: calls can fail behind strict NATs (BLOCKED: paid) |
+| Browser and browser agent | WORKING (emulator) | p94 |
+| Voice: speech-to-text and read-aloud | PARTIAL | Voice input to the AI exists |
+| Meeting transcription | MISSING | On-device speech recognition only; consent needed |
+| Smart living | PARTIAL | Launcher plus honest status; no device APIs |
+| Identity vault, renewals, government links | PARTIAL | Documents, ID numbers (private), service links |
+| Digital continuity and trusted contacts | MISSING | Emergency contacts exist |
+
+## Part 23–28. Security, backup, multi-device and cost
+
+| Capability | Status | Notes |
+|---|---|---|
+| Central permission engine | PARTIAL | `Permissions.kt`, Firestore rules and the agent rules are separate pieces; no single gateway |
+| App lock (fingerprint) | WORKING | `core/security/AppLock.kt` |
+| Privacy centre, device trust, global emergency stop | MISSING | |
+| Backup and restore, server-checked | WORKING (phone checks pending) | `DataToolsScreen.kt` |
+| Offline cache and sync status | WORKING | Firestore persistent cache, `SyncStatus.kt` (sync-test) |
+| Update checker | WORKING | update-test |
+| Android 9 | WORKING | CI android9-check |
+| Hindi UI | MISSING | Only the AI understands Hinglish |
+| Multi-device and web | DEFERRED | |

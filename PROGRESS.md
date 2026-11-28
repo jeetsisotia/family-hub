@@ -2,6 +2,10 @@
 
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
+## 28 Nov 2026 23:15: ALZÉRA master prompt, Phase A audit (bundle p97)
+
+Audit and architecture documents are written (`docs/ALZERA_*.md`). No code changes. Waiting for the owner to approve the roadmap and decide on brand, navigation, rules and OAuth before Phase B.
+
 ## 28 Nov 2026: super-app master build prompt (bundle p94)
 
 All phases of the master build prompt were built as one bundle on top of `b390011`: built-in browser, service launcher, AI agent framework and task centre, cab and job agents, browser agent, gym and fitness, daily planner, meeting notes, voice notes, utilities hub, saved places, saved products, orders and returns, smart-home and IR status, and the Apps & Tools hub. Unit tests: agent-test 53/53 PASS locally. Emulator checks added for 16 new screens (build-apk.yml). See `docs/CONTINUATION-REPORT.md` (Brief 6) and `docs/FINAL-REPORT-4.md`.
