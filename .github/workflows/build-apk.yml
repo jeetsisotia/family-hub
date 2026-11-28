@@ -478,6 +478,19 @@ jobs:
           srch connectors none az_conn; seen 'smallest permission' az_conn "connected apps: least privilege note"; seen 'Gmail' az_conn "connected apps: Google listed"
           srch space_sharing none az_share; seen 'Nothing is shared until' az_share "sharing: off until you turn it on"
           srch children none az_kids; seen 'Children' az_kids "children and guardians screen opens"
+          # ---- ALZÉRA phases E–J (memory, model lab, plugins, trip planner, family centre, inbox, decisions, learning, research, capture) ----
+          srch ai_memory none az_mem; seen 'remembers only what you add' az_mem "AI memory: only what you add"
+          srch model_lab none az_lab; seen 'second opinion' az_lab "model lab: compare providers"
+          srch plugins none az_plug; seen 'no code is downloaded' az_plug "plugins: declarative, no downloaded code"
+          srch agent_trip none az_trip; seen 'Start planning' az_trip "trip planner: agents work together"
+          srch command_centre none az_cmd; seen 'Open tasks' az_cmd "family command centre"
+          srch family_inbox none az_inbox; seen 'in one list' az_inbox "family inbox"
+          srch decisions none az_dec; seen 'Propose something' az_dec "decision board"
+          srch study none az_study; seen 'Learning' az_study "learning: flashcard study"
+          srch research none az_res2; seen 'Research studio' az_res2 "research studio opens"
+          srch capture_inbox none az_cap; seen 'Save to ALZ' az_cap "capture inbox: share target explained"
+          srch projects none az_proj; seen 'Projects' az_proj "projects module opens"
+          srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
           adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.3
           for r in home finance settle travel memories memory:mem-goa import settings access_sheet update_available chat_list chat:dm_asha_demo-user more family_tab challenges dark:home dark:finance dark:settle dark:memory:mem-goa; do
