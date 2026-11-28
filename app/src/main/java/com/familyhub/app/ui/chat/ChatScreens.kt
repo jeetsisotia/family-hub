@@ -566,14 +566,6 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             IconButton(onClick = { showGallery = true }) { Icon(Icons.Rounded.PhotoLibrary, "Photos, voice messages and files") }
             IconButton(onClick = { searching = !searching; if (!searching) search = "" }) { Icon(Icons.Rounded.Search, "Search in this chat") }
         }
-        if (typingNames.isNotEmpty()) Text(
-            com.familyhub.app.data.remote.ChatMedia.typingLine(typingNames),
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-            // A polite live region, so TalkBack also says who is typing.
-            modifier = Modifier.padding(start = 20.dp, bottom = 2.dp).semantics {
-                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
-            }
-        )
         if (searching) {
             GlassInputField(
                 value = search, onValueChange = { search = it }, singleLine = true, placeholder = { Text("Search loaded messages") },
@@ -602,6 +594,17 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    // "Asha is typing…" sits just above the message box, below the newest message (it used to sit under
+                    // the top bar, where messages scrolled over it). A polite live region, so TalkBack reads it too.
+                    if (typingNames.isNotEmpty()) item(key = "typing") {
+                        Text(
+                            com.familyhub.app.data.remote.ChatMedia.typingLine(typingNames),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp).semantics {
+                                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                            }
+                        )
+                    }
                     items(reversed.size, key = { reversed[it].id }) { i ->
                         val m = reversed[i]
                         val older = reversed.getOrNull(i + 1)

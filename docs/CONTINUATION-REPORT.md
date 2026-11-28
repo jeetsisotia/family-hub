@@ -347,3 +347,13 @@ Review: all requested features were already built and tested, so nothing was reb
   (`bigfont_*` on the demo-screenshots branch) for review; crash check covers them.
 - **Typing indicator check**: prints the chat screen's first nodes when the line is missing, to find the cause.
 - Docs: README (releases, new features), FEATURES (food diary was already built; 28 Nov additions), LIMITATIONS.
+- Verified (p92): Build APK run 46145464913 (commit 47c04b8, 2.1.122): permission audit PASS, same certificate PASS,
+  APK SHA-256 `403e74b65111614f0f11f374c8c63334b8507296e21cab336c993373815d5092`; Android 9 7/7 PASS; main emulator
+  126 PASS / 2 FAIL, no crash; release `build-122` published.
+- Review of the 130%-text, 360 dp screenshots found two real problems, fixed in p93:
+  1. **Chat typing line overlapped the messages** (it sat under the top bar, and messages scrolled over it) — this is
+     also why the screen-reader check never found it. It now sits just above the message box, under the newest message.
+  2. **Memories showed "overdue by 365d"** for past dates. A memory's date is now never "overdue".
+  Other screens (access sheet, challenges, finance, home, import, memories, more, settings, settle up, travel, updates,
+  dark theme) showed no clipping beyond normal "…" shortening of long titles.
+- The import "Paste SMS" check now scrolls once if the sample results push the buttons down.

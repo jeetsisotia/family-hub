@@ -501,7 +501,8 @@ val MemoriesModule = ModuleDef(
         FieldDef("dateMillis", "Date", FieldType.DATE, required = true),
         FieldDef("notes", "The story", FieldType.MULTILINE)
     ),
-    dateKeys = listOf(DateKey("dateMillis", "On")), newestFirst = true, alerts = false,
+    // A memory's date is in the past by nature: never "overdue".
+    dateKeys = listOf(DateKey("dateMillis", "On")), newestFirst = true, alerts = false, alertOverdue = false,
     emptyText = "Save your family's special moments. Open one to add photos, reactions and comments."
 )
 
