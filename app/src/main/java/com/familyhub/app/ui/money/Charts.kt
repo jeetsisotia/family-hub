@@ -136,7 +136,7 @@ fun BarChart(
     selected: Int?,
     modifier: Modifier = Modifier,
     height: Dp = 150.dp,
-    color: Color = Color(0xFF0A84FF),
+    color: Color = Color(0xFFB8893B),
     goal: Double? = null,
     onClick: ((Int) -> Unit)? = null
 ) {

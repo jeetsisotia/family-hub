@@ -14,8 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Light: iPhone style (system gray, white glass, iOS blue). Dark: ALZÉRA black and champagne gold.
-val IosBlue = Color(0xFF007AFF)
+// Light: iPhone "titanium" style (system gray, white glass, graphite ink, gold details). Dark: black and champagne gold.
+val IosBlue = Color(0xFF1C1C1E)
 val IosBlueDark = Color(0xFFD9B871)  // champagne gold (dark mode accent)
 val IosGrayBg = Color(0xFFF2F2F7)
 val Champagne = Color(0xFFC9A35B)
@@ -29,13 +29,13 @@ val LocalGlassDark = staticCompositionLocalOf { false }
 private val LightColors = lightColorScheme(
     primary = IosBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6E8FF),
-    onPrimaryContainer = Color(0xFF00244D),
+    primaryContainer = Color(0xFFF1E8D4),
+    onPrimaryContainer = Color(0xFF3A2C10),
     secondary = Color(0xFF8E8E93),
     onSecondary = Color.White,
-    secondaryContainer = Color(0x99D6E8FF),
-    onSecondaryContainer = Color(0xFF00244D),
-    tertiary = Color(0xFF34C759),
+    secondaryContainer = Color(0x99F1E8D4),
+    onSecondaryContainer = Color(0xFF3A2C10),
+    tertiary = Color(0xFFA9802F),
     background = Color.Transparent,
     onBackground = Color(0xFF1C1C1E),
     surface = Color(0xA6FFFFFF),
@@ -149,7 +149,7 @@ private val LightSolidColors = LightColors.copy(
     surface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFFF2F2F7),
     surfaceContainerHighest = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD6E8FF)
+    secondaryContainer = Color(0xFFF1E8D4)
 )
 
 private val DarkSolidColors = DarkColors.copy(

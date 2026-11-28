@@ -156,7 +156,7 @@ private fun inline(text: String, codeBg: Color): AnnotatedString = buildAnnotate
                 val mid = text.indexOf("](", i)
                 val end = text.indexOf(')', mid)
                 append(text.substring(i + 1, mid))
-                withStyle(SpanStyle(color = Color(0xFF0A84FF))) { append(" (" + text.substring(mid + 2, end) + ")") }
+                withStyle(SpanStyle(color = Color(0xFFB8893B))) { append(" (" + text.substring(mid + 2, end) + ")") }
                 i = end + 1
             }
             else -> { append(text[i]); i++ }

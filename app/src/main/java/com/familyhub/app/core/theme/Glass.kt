@@ -72,7 +72,7 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
     val glows = if (dark) {
         listOf(Color(0x4DB08A3E), Color(0x2E6B5226), Color(0x26D9B871))
     } else {
-        listOf(Color(0x70A8C8FF), Color(0x5CD2C6FF), Color(0x52B5EADF))
+        listOf(Color(0x5CEAD9B5), Color(0x47E1E1E8), Color(0x38F0E4CC))
     }
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(Brush.verticalGradient(base))
@@ -202,7 +202,7 @@ fun AccentCard(
     val fill = if (dark) {
         Brush.linearGradient(listOf(Color(0xFF2B2418), Color(0xFF0B0A08)))
     } else {
-        Brush.linearGradient(listOf(Color(0xFF3B9CFF), Color(0xFF0062E0)))
+        Brush.linearGradient(listOf(Color(0xFF3A3A3C), Color(0xFF0B0B0C)))
     }
     val scheme = MaterialTheme.colorScheme.copy(onPrimary = Color.White)
     MaterialTheme(colorScheme = scheme) {
@@ -212,11 +212,11 @@ fun AccentCard(
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(14.dp, shape, ambientColor = if (dark) Color(0x33A9802F) else Color(0x33004AAD), spotColor = if (dark) Color(0x55000000) else Color(0x55004AAD))
+                .shadow(14.dp, shape, ambientColor = Color(0x33A9802F), spotColor = Color(0x55000000))
                 .clip(shape)
                 .background(fill)
                 .border(1.dp, if (dark) Brush.linearGradient(listOf(Color(0xFFE6C987).copy(alpha = 0.7f), Color(0xFFE6C987).copy(alpha = 0.08f)))
-                    else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.05f))), shape)
+                    else Brush.linearGradient(listOf(Color(0xFFE6C987).copy(alpha = 0.6f), Color(0xFFE6C987).copy(alpha = 0.06f))), shape)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
