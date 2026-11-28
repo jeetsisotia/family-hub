@@ -942,3 +942,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Universal search also searches connected apps and offers Ask AI and Search Google.
 - New "Search or ask" home-screen widget (Search, Cab, Tasks, AI). Hinglish cab requests ("office ke liye cab book karo").
 
+
+## p106: free AI providers
+- OpenRouter (free key, model openrouter/free) and Groq (free tier) added beside Gemini; OpenAI and Claude stay optional (paid per use). Auto mode prefers the free ones.

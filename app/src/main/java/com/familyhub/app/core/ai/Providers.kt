@@ -13,11 +13,11 @@ import java.net.URL
 /**
  * More AI providers behind the same [AiProvider] calls, each with the person's own key (bring your own key),
  * kept encrypted in the phone's keystore ([KeyVault] slot "ai:<provider>:<uid>"). No shared key, no backend.
- * Official APIs only: OpenAI (api.openai.com) and Anthropic (api.anthropic.com).
+ * Official APIs only: OpenAI, Anthropic, and the free OpenRouter and Groq tiers (OpenAI-compatible).
  */
 object ProviderKeys {
-    val ALL = listOf("gemini", "openai", "anthropic")
-    fun label(id: String) = when (id) { "openai" -> "OpenAI"; "anthropic" -> "Anthropic Claude"; else -> "Google Gemini" }
+    val ALL = listOf("gemini", "openrouter", "groq", "openai", "anthropic")
+    fun label(id: String) = when (id) { "openai" -> "OpenAI"; "anthropic" -> "Anthropic Claude"; "openrouter" -> "OpenRouter (free)"; "groq" -> "Groq (free)"; else -> "Google Gemini" }
 
     fun key(ctx: Context, id: String): String =
         if (id == "gemini") AiSession.key else KeyVault.load(ctx, "ai:$id:" + AiSession.uid).orEmpty()
@@ -77,10 +77,16 @@ private fun sse(url: String, headers: Map<String, String>, body: String, onData:
 }
 @Volatile private var lastSseError = ""
 
-object OpenAiClient : AiProvider {
-    override val id = "openai"
-    override val displayName = "OpenAI"
-    const val DEFAULT_MODEL = "gpt-4o-mini"
+/** Any OpenAI-compatible API: OpenAI itself, and the free OpenRouter and Groq tiers (same request format, other address). */
+open class OpenAiCompat(
+    override val id: String,
+    override val displayName: String,
+    private val base: String,
+    val DEFAULT_MODEL: String,
+    private val modelOk: (String) -> Boolean,
+    private val extraHeaders: Map<String, String> = emptyMap()
+) : AiProvider {
+    private fun auth(key: String) = mapOf("Authorization" to "Bearer $key") + extraHeaders
 
     fun buildBody(req: GeminiClient.ChatRequest, model: String): String {
         val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", req.system))
@@ -98,10 +104,10 @@ object OpenAiClient : AiProvider {
 
     override suspend fun chat(req: GeminiClient.ChatRequest): GeminiClient.Reply = withContext(Dispatchers.IO) {
         val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your OpenAI key in AI settings → Providers.") }
+        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
         AiSession.limitMessage()?.let { throw AiException(it) }
-        val model = req.model.takeIf { it.startsWith("gpt") || it.startsWith("o") } ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
-        val (code, text) = http("https://api.openai.com/v1/chat/completions", mapOf("Authorization" to "Bearer $key"), buildBody(req, model))
+        val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
+        val (code, text) = http("$base/chat/completions", auth(key), buildBody(req, model))
         if (code !in 200..299) throw providerError(displayName, code, text)
         val o = JSONObject(text)
         val out = o.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
@@ -109,18 +115,18 @@ object OpenAiClient : AiProvider {
         val inT = u?.optLong("prompt_tokens") ?: 0L; val outT = u?.optLong("completion_tokens") ?: 0L
         AiSession.record(inT + outT, false)
         ProviderSettings.addCost(ctx, id, inT, outT)
-        GeminiClient.Reply(out.ifBlank { "(No answer.)" }, emptyList(), "OpenAI · $model", inT + outT, false)
+        GeminiClient.Reply(out.ifBlank { "(No answer.)" }, emptyList(), "$displayName · $model", inT + outT, false)
     }
 
     /** Streams the answer as it is written (OpenAI chat completions with stream=true). */
     suspend fun chatStream(req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply = withContext(Dispatchers.IO) {
         val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your OpenAI key in AI settings → Providers.") }
+        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
         AiSession.limitMessage()?.let { throw AiException(it) }
-        val model = req.model.takeIf { it.startsWith("gpt") || it.startsWith("o") } ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
+        val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
         val body = JSONObject(buildBody(req, model)).put("stream", true).put("stream_options", JSONObject().put("include_usage", true)).toString()
         val sb = StringBuilder(); var inT = 0L; var outT = 0L
-        val code = sse("https://api.openai.com/v1/chat/completions", mapOf("Authorization" to "Bearer $key"), body) { d ->
+        val code = sse("$base/chat/completions", auth(key), body) { d ->
             if (d == "[DONE]") return@sse
             val o = runCatching { JSONObject(d) }.getOrNull() ?: return@sse
             o.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.optString("content")?.takeIf { it.isNotEmpty() && it != "null" }?.let { sb.append(it); onText(sb.toString()) }
@@ -128,24 +134,33 @@ object OpenAiClient : AiProvider {
         }
         if (code !in 200..299) throw providerError(displayName, code, lastSseError)
         AiSession.record(inT + outT, false); ProviderSettings.addCost(ctx, id, inT, outT)
-        GeminiClient.Reply(sb.toString().ifBlank { "(No answer.)" }, emptyList(), "OpenAI · $model", inT + outT, false)
+        GeminiClient.Reply(sb.toString().ifBlank { "(No answer.)" }, emptyList(), "$displayName · $model", inT + outT, false)
     }
 
     override suspend fun listModels(key: String): List<String> = withContext(Dispatchers.IO) {
-        val (code, text) = http("https://api.openai.com/v1/models", mapOf("Authorization" to "Bearer $key"), null)
+        val (code, text) = http("$base/models", auth(key), null)
         if (code !in 200..299) throw providerError(displayName, code, text)
         JSONObject(text).optJSONArray("data")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("id") } }.orEmpty()
-            .filter { it.startsWith("gpt") || it.startsWith("o") }.sorted()
+            .filter(modelOk).sorted()
     }
 
     override suspend fun test(key: String): String = withContext(Dispatchers.IO) {
         val body = JSONObject().put("model", DEFAULT_MODEL).put("max_tokens", 5)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Reply with OK"))).toString()
-        val (code, text) = http("https://api.openai.com/v1/chat/completions", mapOf("Authorization" to "Bearer $key"), body)
+        val (code, text) = http("$base/chat/completions", auth(key), body)
         if (code !in 200..299) throw providerError(displayName, code, text)
         DEFAULT_MODEL
     }
 }
+
+object OpenAiClient : OpenAiCompat("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", { it.startsWith("gpt") || it.startsWith("o") })
+
+/** Free: openrouter.ai key (no card); "openrouter/free" picks a free model for each request. */
+object OpenRouterClient : OpenAiCompat("openrouter", "OpenRouter (free)", "https://openrouter.ai/api/v1", "openrouter/free", { it.contains('/') },
+    mapOf("X-Title" to "ALZERA"))
+
+/** Free tier: console.groq.com key; fast Llama models. */
+object GroqClient : OpenAiCompat("groq", "Groq (free)", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", { !it.startsWith("whisper") })
 
 object AnthropicClient : AiProvider {
     override val id = "anthropic"
@@ -240,7 +255,7 @@ object ProviderSettings {
     fun setConsent(ctx: Context, s: Set<String>) = p(ctx).edit().putStringSet("consent", s).apply()
 
     /** US$ per million tokens (input, output). Defaults are rough; edit them in settings to match your plan. */
-    val DEFAULT_PRICE = mapOf("gemini" to (0.10 to 0.40), "openai" to (0.15 to 0.60), "anthropic" to (1.0 to 5.0))
+    val DEFAULT_PRICE = mapOf("gemini" to (0.10 to 0.40), "openrouter" to (0.0 to 0.0), "groq" to (0.0 to 0.0), "openai" to (0.15 to 0.60), "anthropic" to (1.0 to 5.0))
     fun price(ctx: Context, id: String): Pair<Double, Double> {
         val d = DEFAULT_PRICE[id] ?: (0.0 to 0.0)
         return (p(ctx).getFloat("pin_$id", d.first.toFloat()).toDouble()) to (p(ctx).getFloat("pout_$id", d.second.toFloat()).toDouble())
@@ -264,7 +279,7 @@ object ProviderSettings {
  * or Auto (cheapest connected among those allowed). The reply always names the provider and model.
  */
 object AiRouter {
-    fun provider(id: String): AiProvider = when (id) { "openai" -> OpenAiClient; "anthropic" -> AnthropicClient; else -> GeminiClient }
+    fun provider(id: String): AiProvider = when (id) { "openai" -> OpenAiClient; "openrouter" -> OpenRouterClient; "groq" -> GroqClient; "anthropic" -> AnthropicClient; else -> GeminiClient }
 
     fun order(ctx: Context): List<String> = AiRouting.order(ProviderSettings.mode(ctx), ProviderSettings.chosen(ctx), ProviderKeys.connected(ctx),
         ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first })
@@ -284,6 +299,8 @@ object AiRouter {
                 val r = when (id) {
                     "gemini" -> GeminiClient.chatStream(req, onText)
                     "openai" -> OpenAiClient.chatStream(r2, onText)
+                    "openrouter" -> OpenRouterClient.chatStream(r2, onText)
+                    "groq" -> GroqClient.chatStream(r2, onText)
                     else -> AnthropicClient.chatStream(r2, onText)
                 }
                 if (n > 0) {

@@ -444,9 +444,9 @@ fun AiProvidersScreen(env: AppEnv) {
                     Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == m, { mode = m; ProviderSettings.setMode(ctx, m) }); Text(t) }
                 }
                 Text("Your pick", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProviderKeys.ALL.forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
-                        label = { Text(ProviderKeys.label(id).substringAfterLast(' ') + if (id in connected) "" else " (no key)") }) }
+                        label = { Text(ProviderKeys.label(id).replace(" (free)", "").substringAfterLast(' ') + if (id in connected) "" else " (no key)") }) }
                 }
                 if (mode != AiRouting.Mode.MANUAL) {
                     Text("Allowed as fallback", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
@@ -459,7 +459,8 @@ fun AiProvidersScreen(env: AppEnv) {
                     Text("A fallback answer is labelled with its provider, and noted in the Privacy centre.", style = MaterialTheme.typography.bodySmall)
                 }
             } }
-            listOf("openai" to OpenAiClient, "anthropic" to AnthropicClient).forEach { (id, client) ->
+            listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient,
+                "openai" to OpenAiClient, "anthropic" to AnthropicClient).forEach { (id, client) ->
                 var key by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("") }
                 var model by remember { mutableStateOf(ProviderSettings.model(ctx, id)) }
@@ -467,8 +468,13 @@ fun AiProvidersScreen(env: AppEnv) {
                 GlassCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(ProviderKeys.label(id), fontWeight = FontWeight.Bold)
                     Text(if (has) "Connected (" + KeyVault.masked(ProviderKeys.key(ctx, id)) + ")" else "Not connected", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to update)" else "Paste your ${if (id == "openai") "OpenAI" else "Anthropic"} API key") }, singleLine = true)
-                    OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model (blank = ${if (id == "openai") OpenAiClient.DEFAULT_MODEL else AnthropicClient.DEFAULT_MODEL})") }, singleLine = true)
+                    when (id) {
+                        "openrouter" -> Text("Free: make a key at openrouter.ai/keys (email or Google, no card). The model \"openrouter/free\" picks a free model each time. Free models change often and have daily limits.", style = MaterialTheme.typography.bodySmall)
+                        "groq" -> Text("Free tier: make a key at console.groq.com/keys (no card). Very fast Llama models, with daily limits.", style = MaterialTheme.typography.bodySmall)
+                        else -> Text("Paid by ${ProviderKeys.label(id)} per use (an API key is billed separately from a ChatGPT or Claude subscription).", style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to update)" else "Paste your ${ProviderKeys.label(id)} API key") }, singleLine = true)
+                    OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model (blank = ${(client as? com.familyhub.app.core.ai.OpenAiCompat)?.DEFAULT_MODEL ?: AnthropicClient.DEFAULT_MODEL})") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = key.isNotBlank(), onClick = {
                             status = "Checking…"

@@ -926,7 +926,7 @@ private fun routerLabel(ctx: android.content.Context): String {
     val first = com.familyhub.app.core.ai.AiRouter.order(ctx).firstOrNull() ?: "gemini"
     val mode = com.familyhub.app.core.ai.ProviderSettings.mode(ctx)
     val model = if (first == "gemini") AiSession.model.ifBlank { "automatic (free)" }
-        else com.familyhub.app.core.ai.ProviderSettings.model(ctx, first).ifBlank { if (first == "openai") com.familyhub.app.core.ai.OpenAiClient.DEFAULT_MODEL else com.familyhub.app.core.ai.AnthropicClient.DEFAULT_MODEL }
-    val name = when (first) { "openai" -> "OpenAI"; "anthropic" -> "Claude"; else -> "Gemini" }
+        else com.familyhub.app.core.ai.ProviderSettings.model(ctx, first).ifBlank { (com.familyhub.app.core.ai.AiRouter.provider(first) as? com.familyhub.app.core.ai.OpenAiCompat)?.DEFAULT_MODEL ?: com.familyhub.app.core.ai.AnthropicClient.DEFAULT_MODEL }
+    val name = when (first) { "openai" -> "OpenAI"; "anthropic" -> "Claude"; "openrouter" -> "OpenRouter"; "groq" -> "Groq"; else -> "Gemini" }
     return "$name · $model" + if (mode != com.familyhub.app.core.platform.AiRouting.Mode.MANUAL) " · " + mode.name.lowercase() else ""
 }
