@@ -1,5 +1,15 @@
 # ALZÉRA changelog
 
+## 29 Nov 2026: Phases E–J (bundle p99)
+- E: AI memory, model lab (second opinion).
+- F: plugin registry with switches enforced in agents, connectors, the browser agent, automations and AI providers.
+- G: multi-agent trip planner.
+- H: family command centre, family inbox, decision board.
+- I: projects, flashcards with study.
+- J: knowledge vault, research studio, universal capture.
+- Rules: new types mapped to sections (project, flashcard → Tasks; knowledge → Documents; decision → Family). Rules-test setup fix.
+- Tests: platform-test 63, agent-test 58.
+
 ## 29 Nov 2026: Phases B–G (bundle p98)
 - B: renamed to ALZÉRA (FamilyHub by ALZÉRA); new bottom navigation Home · Spaces · AI · App Hub · Automations · Profile.
 - C: Personal-to-Family sharing (family copies), children and guardians, family approvals. **Rules prepared and tested, not published.**

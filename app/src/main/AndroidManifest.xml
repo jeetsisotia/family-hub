@@ -125,7 +125,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Messages app → select bank SMS → Share → Family Hub: opens the import screen with that text. -->
-            <intent-filter>
+            <intent-filter android:label="Import bank SMS">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -173,6 +173,30 @@
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.FamilyHub" />
+
+        <!-- "Save to ALZÉRA" in the share sheet: text, links, pictures and PDFs wait in Captured until filed. -->
+        <activity
+            android:name=".CaptureActivity"
+            android:exported="true"
+            android:label="Save to ALZÉRA"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
 
         <!-- Microsoft 365 sign-in answer (OAuth with PKCE); the browser opens this after you sign in. -->
         <activity

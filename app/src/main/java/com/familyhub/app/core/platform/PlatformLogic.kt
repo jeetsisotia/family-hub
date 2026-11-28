@@ -191,3 +191,31 @@ object AiRouting {
     fun mayShare(section: String, consented: Set<String>, provider: String): Boolean =
         section !in setOf("health", "finance") || "$provider:$section" in consented
 }
+
+/** Flashcards with Leitner boxes: a card you know moves up a box and comes back later; one you miss goes back to box 1. */
+object Learning {
+    val INTERVAL_DAYS = listOf(0, 1, 3, 7, 14, 30)
+
+    data class Card(val id: String, val box: Int, val nextReview: Long)
+
+    fun review(c: Card, knew: Boolean, now: Long): Card {
+        val box = if (knew) (c.box + 1).coerceAtMost(5) else 1
+        return c.copy(box = box, nextReview = now + INTERVAL_DAYS[box] * 86_400_000L)
+    }
+
+    fun due(cards: List<Card>, now: Long): List<Card> = cards.filter { it.nextReview <= now }.sortedWith(compareBy({ it.box }, { it.nextReview }))
+}
+
+/** Family decisions: one vote per member, the leading option and whether it is settled. */
+object Decisions {
+    fun tally(options: List<String>, votes: Map<String, String>): List<Pair<String, Int>> =
+        options.map { o -> o to votes.values.count { it == o } }.sortedByDescending { it.second }
+
+    fun leader(options: List<String>, votes: Map<String, String>): String? {
+        val t = tally(options, votes)
+        if (t.isEmpty() || t[0].second == 0) return null
+        return if (t.size > 1 && t[1].second == t[0].second) null else t[0].first
+    }
+
+    fun parseOptions(text: String): List<String> = text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
+}

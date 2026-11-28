@@ -28,7 +28,7 @@ object ProviderKeys {
         if (k.isNullOrBlank()) KeyVault.clear(ctx, slot) else KeyVault.save(ctx, slot, k.trim())
     }
 
-    fun connected(ctx: Context): Set<String> = ALL.filter { key(ctx, it).isNotBlank() }.toSet()
+    fun connected(ctx: Context): Set<String> = ALL.filter { key(ctx, it).isNotBlank() && (it == "gemini" || com.familyhub.app.core.platform.Plugins.enabled(ctx, it)) }.toSet()
 }
 
 private fun http(url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {

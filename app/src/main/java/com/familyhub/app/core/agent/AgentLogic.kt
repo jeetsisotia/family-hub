@@ -19,6 +19,8 @@ object AgentLogic {
     /** Kinds of step. The sensitive ones always need the person, whatever the mode. */
     enum class StepKind(val label: String, val sensitive: Boolean) {
         PREPARE("Prepare details", false),
+        /** Save a record in ALZÉRA (trip, reminder, note). Waits in Assist and Approval modes. */
+        SAVE_RECORD("Save to ALZÉRA", false),
         OPEN_PAGE("Open a page", false),
         READ_PAGE("Read the page you are on", false),
         FILL_FORM("Fill in a form", false),
@@ -181,6 +183,38 @@ object AgentLogic {
             append("\nI would welcome the chance to talk about how I can help.\n\n")
             append("Regards,\n${v("name", "your name")}\n${v("email", "email")} · ${v("phone", "phone")}")
         }
+    }
+
+    // ---------- Trip planner: several agents on one task ----------
+
+    data class Trip(val destination: String, val startMillis: Long, val endMillis: Long, val budget: Double?, val people: Int)
+
+    fun tripProblems(t: Trip): List<String> = buildList {
+        if (t.destination.isBlank()) add("Where to?")
+        if (t.endMillis < t.startMillis) add("The trip ends before it starts")
+        if ((t.budget ?: 0.0) < 0) add("Budget can't be negative")
+        if (t.people < 1) add("At least one traveller")
+    }
+
+    /** Each step names the agent that owns it, so the task centre shows who does what. */
+    fun tripSteps(t: Trip): List<Step> = listOf(
+        Step(StepKind.PREPARE, "Travel agent: plan ${t.destination}", "${t.people} traveller(s)"),
+        Step(StepKind.SAVE_RECORD, "Calendar agent: add the trip to the family calendar", "trip"),
+        Step(StepKind.SAVE_RECORD, "Finance agent: set a reminder for the trip budget", if (t.budget != null) "budget" else "skip"),
+        Step(StepKind.SAVE_RECORD, "Document agent: add a packing and documents checklist", "checklist"),
+        Step(StepKind.OPEN_PAGE, "Travel agent: compare flights and trains", "flights"),
+        Step(StepKind.BOOK, "You compare prices and book on the site", "ALZÉRA never books or pays"),
+        Step(StepKind.CONFIRM_RESULT, "Tell ALZÉRA what was booked", "Only then is the trip marked booked")
+    )
+
+    /** A checklist from the trip, without inventing anything about the person. */
+    fun tripChecklist(t: Trip, international: Boolean): List<String> = buildList {
+        add("ID for every traveller (Aadhaar, PAN or driving licence)")
+        if (international) { add("Passports valid 6+ months"); add("Visa if needed"); add("Travel insurance"); add("Forex card or cash") }
+        add("Tickets and hotel confirmations (save them in Documents)")
+        add("Medicines for ${t.people} people, for the days away")
+        add("Chargers and power bank")
+        add("Home: lock up, pause deliveries, tell a neighbour")
     }
 
     // ---------- Browser agent ----------

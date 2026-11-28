@@ -145,3 +145,22 @@ Audited 28 Nov 2026 at commit `68eba7d` (release build-126). The code is 158 Kot
 | Microsoft 365 | **Done (code), needs your Azure client id:** OAuth with PKCE, no secret; read Outlook mail, the calendar for the next 7 days and recent OneDrive files | `MicrosoftLink`, `OAuthRedirectActivity` |
 | Notion, Slack | **BLOCKED:** their sign-in needs a client secret on a server (paid backend) | — |
 | Backup privacy | **Fixed:** browser history, agent tasks, audit log and Family Hub files are kept out of Android cloud backup | `backup_rules.xml`, `data_extraction_rules.xml` |
+
+
+## Update after bundle p99 (ALZÉRA phases E–J)
+
+| Capability | Now | Where |
+|---|---|---|
+| AI memory | **Done (code):** only what you add; Personal or per family; edit, pause, delete, export; on this phone, out of backups | `AiMemoryScreen`, `AiMemory` |
+| Model lab and second opinion | **Done (code), needs 2+ provider keys:** same question to the connected providers after you confirm; shows answer, time, tokens and estimated cost; no family data | `ModelLabScreen` |
+| Plugin registry | **Done:** 10 declarative built-in plugins (connectors, AI providers, agents, automations) with permissions, network hosts, sections and cost; turning one off stops it everywhere | `core/platform/Plugins.kt`, `PluginsScreen` |
+| Multi-agent trip planner | **Done (code), tested:** travel, calendar, finance and document agents on one task; the saves wait for approval in Approval mode; you book on the site; booked only after you confirm | `AgentLogic.tripSteps`, `TripAgentScreen` |
+| Family command centre | **Done:** members, today, open tasks, due this week, requests, decisions, inbox | `CommandCentreScreen` |
+| Family inbox | **Done:** due bills and renewals, notices, requests, invitations and shared items | `FamilyInboxScreen` |
+| Decision board | **Done, tested:** proposals with options, one vote per member, a tie is not a decision, the creator or an admin records the result | `DecisionsScreen`, `Decisions` |
+| Projects | **Done:** status, priority, owner, deadline with reminder, dependencies, steps | `ProjectsModule` |
+| Flashcards and learning | **Done, tested:** decks and study with Leitner boxes (1, 3, 7, 14, 30 days) | `FlashcardsModule`, `StudyScreen`, `Learning` |
+| Knowledge vault | **Done:** notes, links, research, files (files stay on the phone); searchable | `KnowledgeModule` |
+| Research studio | **Done (code):** asks for sources and disagreements, never invents citations; web search with Gemini when you allow it; save to the vault | `ResearchScreen` |
+| Universal capture | **Done (code):** "Save to ALZÉRA" share target for text, links, pictures and PDFs (up to 20 MB); filed from Captured | `CaptureActivity`, `CaptureInboxScreen` |
+| Family availability, care coordination, digital twin, knowledge graph, wearables | **DEFERRED** | — |

@@ -767,7 +767,7 @@ test('approvals: nobody approves their own request, and a child never approves',
 });
 test('approvals: an admin may decide; the requester may only cancel', async () => {
   await seedKid();
-  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `families/${F}/approvals/a1`), req()); await setDoc(doc(ctx.firestore(), `families/${F}/approvals/a2`), req()); });
+  await env.withSecurityRulesDisabled(async (ctx) => { const db = ctx.firestore(); await setDoc(doc(db, `families/${F}/approvals/a1`), req()); await setDoc(doc(db, `families/${F}/approvals/a2`), req()); });
   await assertSucceeds(updateDoc(doc(as('admin'), `families/${F}/approvals/a1`), { status: 'declined', decidedByUid: 'admin', decidedByName: 'A', decidedAt: 2 }));
   await assertFails(updateDoc(doc(as('kid'), `families/${F}/approvals/a2`), { status: 'approved' }));
   await assertSucceeds(updateDoc(doc(as('kid'), `families/${F}/approvals/a2`), { status: 'cancelled' }));

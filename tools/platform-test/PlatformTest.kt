@@ -100,6 +100,22 @@ fun main() {
     check("health needs consent", !AiRouting.mayShare("health", emptySet(), "openai") && AiRouting.mayShare("health", setOf("openai:health"), "openai"))
     check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
 
+    learningChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
+}
+
+fun learningChecks() {
+    val day = 86_400_000L
+    val c = com.familyhub.app.core.platform.Learning.Card("c", 1, 0)
+    val up = com.familyhub.app.core.platform.Learning.review(c, true, 10 * day)
+    check("knew it moves up a box", up.box == 2 && up.nextReview == 13 * day)
+    check("missed goes back to box 1", com.familyhub.app.core.platform.Learning.review(up.copy(box = 4), false, 10 * day).box == 1)
+    check("box never above 5", com.familyhub.app.core.platform.Learning.review(c.copy(box = 5), true, 0).box == 5)
+    check("due cards only", com.familyhub.app.core.platform.Learning.due(listOf(c, up), 11 * day).map { it.id } == listOf("c"))
+    val D = com.familyhub.app.core.platform.Decisions
+    check("options parsed", D.parseOptions("Goa, Manali\nGoa ,  ") == listOf("Goa", "Manali"))
+    check("leader by votes", D.leader(listOf("Goa", "Manali"), mapOf("a" to "Goa", "b" to "Goa", "c" to "Manali")) == "Goa")
+    check("tie has no leader", D.leader(listOf("Goa", "Manali"), mapOf("a" to "Goa", "b" to "Manali")) == null)
+    check("no votes no leader", D.leader(listOf("Goa"), emptyMap()) == null)
 }

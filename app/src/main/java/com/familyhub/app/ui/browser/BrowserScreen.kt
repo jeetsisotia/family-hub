@@ -159,7 +159,8 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "") {
                             })
                         DropdownMenuItem(text = { Text("Full screen") }, leadingIcon = { Icon(Icons.Rounded.Fullscreen, null) }, onClick = { menu = false; fullScreen = true })
                         DropdownMenuItem(text = { Text("Assistant on this page") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
-                            enabled = tab.url.startsWith("http"), onClick = { menu = false; sheet = "agent" })
+                            enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
+                                !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; sheet = "agent" })
                         DropdownMenuItem(text = { Text("Share link") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, enabled = tab.url.startsWith("http"), onClick = {
                             menu = false
                             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), "Share link"))

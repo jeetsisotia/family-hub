@@ -20,13 +20,8 @@ Source: the ChatGPT share link from 28 Nov 23:15 ("Write Claude App Prompt"). It
   - add the Google write scopes
   - register an Azure app and paste its client id
   - add OpenAI or Anthropic keys
-- **Next:**
-  - E: AI memory and model lab
-  - F: plugin registry screen
-  - G: multi-agent orchestrator
-  - H: family command centre, inbox and decision board
-  - I: projects and learning
-  - J: knowledge and research
+- **Bundle p99: phases E–J built**: AI memory, model lab, plugins, trip planner, command centre, inbox, decisions, projects, flashcards, knowledge vault, research and capture.
+- **Next (K and L):** availability, care coordination, the knowledge graph, wearables, final regression and the phone checklist.
 
 ## Previous brief (Brief 6, 28 Nov 2026 19:50): "FamilyHub — Master build prompt" (super-app)
 

@@ -60,7 +60,8 @@ val ExtraRouteIds: Set<String> = setOf(
     "accounts_home", "loans_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
     "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
-    "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children"
+    "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
+    "command_centre", "family_inbox", "decisions", "study", "research", "capture_inbox", "plugins", "ai_memory", "model_lab", "agent_trip"
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
@@ -179,6 +180,16 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "space_sharing" -> com.familyhub.app.ui.platform.SharingScreen(env)
         "shared_with_me" -> com.familyhub.app.ui.platform.SharedWithFamilyScreen(env)
         "children" -> com.familyhub.app.ui.platform.ChildrenScreen(env)
+        "command_centre" -> com.familyhub.app.ui.platform.CommandCentreScreen(env)
+        "family_inbox" -> com.familyhub.app.ui.platform.FamilyInboxScreen(env)
+        "decisions" -> com.familyhub.app.ui.platform.DecisionsScreen(env)
+        "study" -> com.familyhub.app.ui.platform.StudyScreen(env)
+        "research" -> com.familyhub.app.ui.platform.ResearchScreen(env)
+        "capture_inbox" -> com.familyhub.app.ui.platform.CaptureInboxScreen(env)
+        "plugins" -> com.familyhub.app.ui.platform.PluginsScreen(env)
+        "ai_memory" -> com.familyhub.app.ui.platform.AiMemoryScreen(env)
+        "model_lab" -> com.familyhub.app.ui.platform.ModelLabScreen(env)
+        "agent_trip" -> com.familyhub.app.ui.agent.TripAgentScreen(env)
         else -> Hubs.screens[route]?.let { HubScreen(it, env) }
     }
 }

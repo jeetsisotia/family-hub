@@ -102,7 +102,8 @@ fun SpacesScreen(env: AppEnv) {
                     Tile("calendar", "Calendar", Icons.Rounded.CalendarMonth), Tile("reminders_hub", "Reminders", Icons.Rounded.Alarm),
                     Tile("home_hub", "Home", Icons.Rounded.HomeWork), Tile("life_hub", "Family life", Icons.Rounded.FamilyRestroom),
                     Tile("documents", "Documents", Icons.Rounded.FolderShared), Tile("safety", "Safety", Icons.Rounded.Shield),
-                    Tile("activity", "Activity", Icons.Rounded.History), Tile("more", "All modules", Icons.Rounded.GridView)
+                    Tile("command_centre", "Command centre", Icons.Rounded.SpaceDashboard), Tile("family_inbox", "Inbox", Icons.Rounded.Inbox),
+                    Tile("decisions", "Decisions", Icons.Rounded.HowToVote), Tile("more", "All modules", Icons.Rounded.GridView)
                 ), env.navigate)
             } else {
                 GlassCard { Column(Modifier.padding(16.dp)) {
@@ -115,7 +116,8 @@ fun SpacesScreen(env: AppEnv) {
                     Tile("meeting_notes", "Meetings", Icons.Rounded.Groups), Tile("places", "Places", Icons.Rounded.Place),
                     Tile("wishlist", "Products", Icons.Rounded.FavoriteBorder), Tile("orders", "Orders", Icons.Rounded.LocalShipping),
                     Tile("agent_jobs", "Career", Icons.Rounded.Work), Tile("space_sharing", "Sharing", Icons.Rounded.Share),
-                    Tile("assistant", "My AI", Icons.Rounded.AutoAwesome), Tile("privacy", "Privacy", Icons.Rounded.Security)
+                    Tile("assistant", "My AI", Icons.Rounded.AutoAwesome), Tile("privacy", "Privacy", Icons.Rounded.Security),
+                    Tile("knowledge", "Knowledge", Icons.Rounded.AutoStories), Tile("projects", "Projects", Icons.Rounded.AccountTree), Tile("study", "Learning", Icons.Rounded.School)
                 ), env.navigate)
             }
         }
@@ -153,6 +155,7 @@ fun ProfileHubScreen(env: AppEnv) {
             val rows = listOf(
                 Triple("families", "Families", Icons.Rounded.Groups), Triple("approvals", "Approvals", Icons.Rounded.PanTool),
                 Triple("ai_settings", "AI settings (Gemini)", Icons.Rounded.AutoAwesome), Triple("ai_providers", "AI providers (OpenAI, Claude)", Icons.Rounded.Hub),
+                Triple("ai_memory", "AI memory", Icons.Rounded.Psychology), Triple("model_lab", "Model lab", Icons.Rounded.Science), Triple("plugins", "Plugins", Icons.Rounded.Extension),
                 Triple("connectors", "Connected apps", Icons.Rounded.Link), Triple("privacy", "Privacy centre", Icons.Rounded.Security),
                 Triple("space_sharing", "Personal sharing", Icons.Rounded.Share), Triple("children", "Children & guardians", Icons.Rounded.ChildCare), Triple("data_tools", "Data & backup", Icons.Rounded.Backup),
                 Triple("arrange_home", "Arrange Home", Icons.Rounded.Dashboard), Triple("activity", "Family activity", Icons.Rounded.History),

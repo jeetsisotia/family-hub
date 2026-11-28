@@ -41,11 +41,11 @@ service cloud.firestore {
     function canEdit(familyId, section) { return isFamilyAdmin(familyId) || myPerms(familyId).get(section, 'edit') == 'edit'; }
     function finTypes() { return ['subscription', 'loan', 'account', 'card', 'debit_card', 'policy', 'goal', 'challenge', 'category', 'settle', 'budget_limit', 'merchant_rule']; }
     function calTypes() { return ['birthday']; }
-    function taskTypes() { return ['reminder', 'chore', 'note', 'habit', 'meal', 'meeting_note']; }
-    function docTypes() { return ['document']; }
+    function taskTypes() { return ['reminder', 'chore', 'note', 'habit', 'meal', 'meeting_note', 'project', 'flashcard']; }
+    function docTypes() { return ['document', 'knowledge']; }
     function healthTypes() { return ['health', 'medicine', 'vital', 'food', 'workout', 'period']; }
     function homeTypes() { return ['vault', 'maintenance', 'vehicle', 'property', 'place', 'product', 'order']; }
-    function famTypes() { return ['staff', 'emergency', 'notice', 'pet', 'school']; }
+    function famTypes() { return ['staff', 'emergency', 'notice', 'pet', 'school', 'decision']; }
     function memTypes() { return ['memory']; }
     function knownItem(t) {
       return t in finTypes() || t in calTypes() || t in taskTypes() || t in docTypes() || t in healthTypes() ||

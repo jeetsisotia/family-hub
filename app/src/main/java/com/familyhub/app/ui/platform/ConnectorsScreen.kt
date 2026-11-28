@@ -83,6 +83,7 @@ fun ConnectorsScreen(env: AppEnv) {
     }
 
     fun doPending(p: Pending) {
+        if (!com.familyhub.app.core.platform.Plugins.enabled(ctx, "google_write")) { Toast.makeText(ctx, "Google (add events, save files) is turned off in Plugins.", Toast.LENGTH_LONG).show(); return }
         val d = PermissionEngine.decide(actorFor(env), familySpace(env), null, PermissionEngine.Op.SHARE, EmergencyStop.on.value)
         if (!d.allowed) { Toast.makeText(ctx, d.reason, Toast.LENGTH_LONG).show(); return }
         if (d.approver == PermissionEngine.Approver.GUARDIAN) {
@@ -146,7 +147,7 @@ fun ConnectorsScreen(env: AppEnv) {
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(clientId, { clientId = it }, Modifier.fillMaxWidth(), label = { Text("Application (client) ID") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = clientId.isNotBlank() && !EmergencyStop.on.value, onClick = {
+                        Button(enabled = clientId.isNotBlank() && !EmergencyStop.on.value && com.familyhub.app.core.platform.Plugins.enabled(ctx, "microsoft365"), onClick = {
                             MicrosoftLink.setClientId(ctx, clientId)
                             MicrosoftLink.signInUrl(ctx)?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }) { Text(if (ms is MicrosoftLink.State.On) "Reconnect" else "Connect") }

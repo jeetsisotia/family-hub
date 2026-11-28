@@ -87,6 +87,22 @@ fun main() {
     check("volume", ToolMath.volume(listOf(60.0 to 10, 70.0 to 8)) == 1160.0)
     check("clock", ToolMath.clock(90_000) == "01:30" && ToolMath.clock(3_661_000) == "1:01:01")
 
+    tripChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
+}
+
+fun tripChecks() {
+    val day = 86_400_000L
+    val trip = AgentLogic.Trip("Goa", 10 * day, 14 * day, 40_000.0, 4)
+    check("trip valid", AgentLogic.tripProblems(trip).isEmpty())
+    check("trip ending before start refused", AgentLogic.tripProblems(trip.copy(endMillis = 5 * day)).isNotEmpty())
+    check("trip without destination refused", AgentLogic.tripProblems(trip.copy(destination = "")).isNotEmpty())
+    val steps = AgentLogic.tripSteps(trip)
+    check("trip has a booking step you do", steps.any { it.kind == AgentLogic.StepKind.BOOK })
+    check("trip steps name their agents", steps.take(4).all { it.title.contains("agent:") })
+    check("saving records needs approval in approval mode", AgentLogic.needsApproval(AgentLogic.StepKind.SAVE_RECORD, AgentLogic.Mode.APPROVAL))
+    check("saving records runs in trusted mode", !AgentLogic.needsApproval(AgentLogic.StepKind.SAVE_RECORD, AgentLogic.Mode.TRUSTED))
+    check("international checklist has passports", AgentLogic.tripChecklist(trip, true).any { it.contains("Passport") })
+    check("domestic checklist has no visa", AgentLogic.tripChecklist(trip, false).none { it.contains("Visa") })
 }

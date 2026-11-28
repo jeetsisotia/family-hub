@@ -8,6 +8,8 @@
         <exclude domain="sharedpref" path="fh_browser.xml" />
         <exclude domain="sharedpref" path="fh_agent.xml" />
         <exclude domain="sharedpref" path="fh_audit.xml" />
+        <exclude domain="sharedpref" path="fh_ai_memory.xml" />
+        <exclude domain="sharedpref" path="fh_capture.xml" />
         <exclude domain="file" path="tools" />
     </cloud-backup>
     <device-transfer>
@@ -17,6 +19,8 @@
         <exclude domain="sharedpref" path="fh_browser.xml" />
         <exclude domain="sharedpref" path="fh_agent.xml" />
         <exclude domain="sharedpref" path="fh_audit.xml" />
+        <exclude domain="sharedpref" path="fh_ai_memory.xml" />
+        <exclude domain="sharedpref" path="fh_capture.xml" />
         <exclude domain="file" path="tools" />
     </device-transfer>
 </data-extraction-rules>

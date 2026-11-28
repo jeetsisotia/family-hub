@@ -114,7 +114,10 @@ object Hubs {
             HubItem("travel", "Travel", Icons.Rounded.FlightTakeoff),
             HubItem("memories", "Memories", Icons.Rounded.PhotoLibrary),
             HubItem("notices", "Notice board", Icons.Rounded.Campaign),
-            HubItem("notes", "Family notes", Icons.Rounded.StickyNote2)
+            HubItem("notes", "Family notes", Icons.Rounded.StickyNote2),
+            HubItem("command_centre", "Command centre", Icons.Rounded.SpaceDashboard),
+            HubItem("family_inbox", "Family inbox", Icons.Rounded.Inbox),
+            HubItem("decisions", "Decision board", Icons.Rounded.HowToVote)
         )
     )
 
@@ -133,7 +136,16 @@ object Hubs {
             HubItem("tools", "Utilities", Icons.Rounded.Handyman),
             HubItem("places", "Saved places", Icons.Rounded.Place),
             HubItem("wishlist", "Saved products", Icons.Rounded.FavoriteBorder),
-            HubItem("orders", "Orders & returns", Icons.Rounded.LocalShipping)
+            HubItem("orders", "Orders & returns", Icons.Rounded.LocalShipping),
+            HubItem("agent_trip", "Plan a trip", Icons.Rounded.FlightTakeoff),
+            HubItem("projects", "Projects", Icons.Rounded.AccountTree),
+            HubItem("knowledge", "Knowledge vault", Icons.Rounded.AutoStories),
+            HubItem("research", "Research studio", Icons.Rounded.TravelExplore),
+            HubItem("flashcards", "Flashcards", Icons.Rounded.Style),
+            HubItem("study", "Learning", Icons.Rounded.School),
+            HubItem("capture_inbox", "Captured", Icons.Rounded.Inbox),
+            HubItem("model_lab", "Model lab", Icons.Rounded.Science),
+            HubItem("plugins", "Plugins", Icons.Rounded.Extension)
         )
     )
 

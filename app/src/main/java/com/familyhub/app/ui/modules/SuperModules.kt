@@ -80,4 +80,51 @@ val OrdersModule = ModuleDef(
     emptyText = "Add orders by hand to keep delivery and return dates in one place. Family Hub does not read your shopping accounts."
 )
 
-val SuperModules: List<ModuleDef> = listOf(MeetingNotesModule, PlacesModule, WishlistModule, OrdersModule)
+val ProjectsModule = ModuleDef(
+    route = "projects", title = "Projects", icon = Icons.Rounded.AccountTree,
+    collection = "items", typeValue = "project",
+    subtitleKeys = listOf("status", "owner"),
+    fields = listOf(
+        FieldDef("title", "Project", required = true),
+        FieldDef("status", "Status", FieldType.CHOICE, listOf("Planned", "In progress", "Blocked", "Done")),
+        FieldDef("priority", "Priority", FieldType.CHOICE, listOf("High", "Medium", "Low")),
+        FieldDef("owner", "Owner", FieldType.MEMBER),
+        FieldDef("dueMillis", "Deadline", FieldType.DATE),
+        FieldDef("dependsOn", "Waits for (other project or task)"),
+        FieldDef("steps", "Steps (one per line; start a line with ✓ when done)", FieldType.MULTILINE),
+        FieldDef("notes", "Notes", FieldType.MULTILINE)
+    ),
+    dateKeys = listOf(DateKey("dueMillis", "Deadline")), alertDays = 7, privateByDefault = true, newestFirst = true, autoCreatedAt = true,
+    emptyText = "Plan bigger things with steps, an owner, a deadline and what they wait for."
+)
+
+val FlashcardsModule = ModuleDef(
+    route = "flashcards", title = "Flashcards", icon = Icons.Rounded.Style,
+    collection = "items", typeValue = "flashcard",
+    titleKey = "front", subtitleKeys = listOf("deck", "back"),
+    fields = listOf(
+        FieldDef("deck", "Deck (for example Spanish, Class 10 science)", required = true),
+        FieldDef("front", "Question or word", FieldType.MULTILINE, required = true),
+        FieldDef("back", "Answer", FieldType.MULTILINE, required = true),
+        FieldDef("memberName", "Learner", FieldType.MEMBER)
+    ),
+    alerts = false, privateByDefault = true, autoCreatedAt = true,
+    emptyText = "Add cards, then study them in Learning: cards you know come back less often."
+)
+
+val KnowledgeModule = ModuleDef(
+    route = "knowledge", title = "Knowledge Vault", icon = Icons.Rounded.AutoStories,
+    collection = "items", typeValue = "knowledge",
+    subtitleKeys = listOf("kind", "tags"),
+    fields = listOf(
+        FieldDef("title", "Title", required = true),
+        FieldDef("kind", "Kind", FieldType.CHOICE, listOf("Note", "Link", "Research", "Quote", "File", "Saved message")),
+        FieldDef("url", "Link"),
+        FieldDef("content", "Content", FieldType.MULTILINE),
+        FieldDef("tags", "Tags (comma separated)")
+    ),
+    alerts = false, privateByDefault = true, newestFirst = true, autoCreatedAt = true,
+    emptyText = "Save links, notes, research and things shared to ALZÉRA. Everything here is searchable."
+)
+
+val SuperModules: List<ModuleDef> = listOf(MeetingNotesModule, PlacesModule, WishlistModule, OrdersModule, ProjectsModule, FlashcardsModule, KnowledgeModule)

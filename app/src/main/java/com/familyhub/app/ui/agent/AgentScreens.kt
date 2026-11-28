@@ -75,7 +75,7 @@ fun AgentCentreScreen(env: AppEnv) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     FilledTonalButton(onClick = { env.navigate("agent_cab") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.LocalTaxi, null); Spacer(Modifier.width(6.dp)); Text("Cab") }
                     FilledTonalButton(onClick = { env.navigate("agent_jobs") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Work, null); Spacer(Modifier.width(6.dp)); Text("Jobs") }
-                    FilledTonalButton(onClick = { env.navigate("browser") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Language, null); Spacer(Modifier.width(6.dp)); Text("Web") }
+                    FilledTonalButton(onClick = { env.navigate("agent_trip") }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.FlightTakeoff, null); Spacer(Modifier.width(6.dp)); Text("Trip") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     OutlinedButton(onClick = { env.navigate("assistant") }, modifier = Modifier.weight(1f)) { Text("Ask the assistant") }
@@ -107,7 +107,7 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
     LaunchedEffect(t.id, t.current, t.currentStep?.state, t.state) {
         val s = t.currentStep ?: return@LaunchedEffect
         if (t.state == TaskState.RUNNING && s.state == StepState.WAITING) save(AgentLogic.advance(t, mode, System.currentTimeMillis()))
-        if (t.state == TaskState.RUNNING && s.state == StepState.RUNNING && (s.kind == StepKind.PREPARE || s.kind == StepKind.OPEN_PAGE)) {
+        if (t.state == TaskState.RUNNING && s.state == StepState.RUNNING && (s.kind == StepKind.PREPARE || s.kind == StepKind.OPEN_PAGE || s.kind == StepKind.SAVE_RECORD)) {
             val r = runStep(ctx, env, t, s)
             save(if (r == null) AgentLogic.advance(AgentLogic.complete(t, "", System.currentTimeMillis()), mode, System.currentTimeMillis())
                  else AgentLogic.fail(t, r, System.currentTimeMillis()))
@@ -116,7 +116,7 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
     GlassCard {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(when (t.workflow) { "cab" -> Icons.Rounded.LocalTaxi; "job" -> Icons.Rounded.Work; "browser" -> Icons.Rounded.Language; else -> Icons.Rounded.AutoAwesome }, null)
+                Icon(when (t.workflow) { "trip" -> Icons.Rounded.FlightTakeoff; "cab" -> Icons.Rounded.LocalTaxi; "job" -> Icons.Rounded.Work; "browser" -> Icons.Rounded.Language; else -> Icons.Rounded.AutoAwesome }, null)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontWeight = FontWeight.Bold)
@@ -192,13 +192,14 @@ private fun DoneInServiceCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mo
         Column(Modifier.padding(12.dp)) {
             if (s.kind == StepKind.CONFIRM_RESULT) {
                 Text("What did the ${if (t.workflow == "cab") "app" else "site"} show?", fontWeight = FontWeight.Bold)
+                if (t.workflow == "trip") Text("For example: IndiGo 6E-123, 12 Dec, PNR ABC123. Save tickets in Documents.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(said, { said = it }, Modifier.fillMaxWidth(), placeholder = { Text(if (t.workflow == "cab") "For example: driver Ravi, 6 min away" else "For example: Application submitted") })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     Button(onClick = {
                         val note = "You confirmed: " + said.ifBlank { if (t.workflow == "cab") "ride booked" else "application submitted" }
                         AgentStore.upsert(ctx, AgentLogic.complete(t, note, System.currentTimeMillis()))
                         if (t.workflow == "job") markJob(ctx, t, "Applied")
-                    }) { Text(if (t.workflow == "cab") "It's booked" else "It was submitted") }
+                    }) { Text(when (t.workflow) { "cab", "trip" -> "It's booked"; else -> "It was submitted" }) }
                     OutlinedButton(onClick = {
                         AgentStore.upsert(ctx, AgentLogic.fail(t, "Not completed: " + said.ifBlank { "you said it did not go through" }, System.currentTimeMillis()))
                     }) { Text("It didn't go through") }
@@ -208,7 +209,7 @@ private fun DoneInServiceCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mo
                 Text(s.detail)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     Button(onClick = { AgentStore.upsert(ctx, AgentLogic.advance(AgentLogic.complete(t, "", System.currentTimeMillis()), mode, System.currentTimeMillis())) }) { Text("I've done it") }
-                    if (t.workflow == "cab" || t.workflow == "job") OutlinedButton(onClick = { reopen(ctx, env, t) }) { Text("Open again") }
+                    if (t.workflow == "cab" || t.workflow == "job" || t.workflow == "trip") OutlinedButton(onClick = { reopen(ctx, env, t) }) { Text("Open again") }
                 }
             }
         }
@@ -216,10 +217,37 @@ private fun DoneInServiceCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mo
 }
 
 /** Runs a non-sensitive step. Returns null when it worked, or what went wrong. */
-private fun runStep(ctx: Context, env: AppEnv, t: Task, s: AgentLogic.Step): String? = when {
-    s.kind == StepKind.PREPARE -> null
-    s.kind == StepKind.OPEN_PAGE -> reopen(ctx, env, t)
-    else -> null
+private suspend fun runStep(ctx: Context, env: AppEnv, t: Task, s: AgentLogic.Step): String? {
+    if (com.familyhub.app.core.platform.EmergencyStop.on.value) return "Paused by the emergency stop"
+    val plugin = when (t.workflow) { "cab" -> "cab_agent"; "job" -> "job_agent"; "trip" -> "trip_agent"; else -> null }
+    if (plugin != null && !com.familyhub.app.core.platform.Plugins.enabled(ctx, plugin)) return "This agent is turned off in Plugins"
+    return when {
+        s.kind == StepKind.PREPARE -> null
+        s.kind == StepKind.OPEN_PAGE -> reopen(ctx, env, t)
+        s.kind == StepKind.SAVE_RECORD && t.workflow == "trip" -> saveTripStep(ctx, env, t, s)
+        else -> null
+    }
+}
+
+/** The calendar, finance and document agents' saves for a trip; each is recorded in the audit log. */
+private suspend fun saveTripStep(ctx: Context, env: AppEnv, t: Task, s: AgentLogic.Step): String? {
+    val m = AgentStore.meta(ctx, t.id)
+    val dest = m["dest"].orEmpty(); val start = m["start"]?.toLongOrNull() ?: return "Trip dates missing"; val end = m["end"]?.toLongOrNull() ?: start
+    val now = System.currentTimeMillis()
+    return try {
+        when (s.detail) {
+            "trip" -> env.repo.saveScoped(env.familyId, env.uid, "events", null, mapOf("title" to "Trip: $dest", "startTimeMillis" to start, "endTimeMillis" to end + 20 * 3_600_000L,
+                "description" to "Planned with ALZÉRA AI tasks", "uid" to env.uid, "createdByName" to env.profile.name, "isDeleted" to false, "createdAt" to now, "source" to "agent"), false)
+            "budget" -> env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "reminder", "title" to "Trip budget for $dest: ₹" + m["budget"].orEmpty(),
+                "dateMillis" to (start - 3 * 86_400_000L).coerceAtLeast(now), "time" to "09:00", "repeat" to "Once", "createdAt" to now, "createdByUid" to env.uid, "source" to "agent"), true)
+            "checklist" -> env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "note", "title" to "Packing list: $dest", "category" to "Other",
+                "notes" to AgentLogic.tripChecklist(AgentLogic.Trip(dest, start, end, null, m["people"]?.toIntOrNull() ?: 1), m["intl"] == "true").joinToString("\n") { "☐ $it" },
+                "createdAt" to now, "createdByUid" to env.uid, "source" to "agent"), false)
+            else -> Unit
+        }
+        com.familyhub.app.core.platform.AuditLog.add(ctx, "Trip planner", s.title, if (s.detail == "skip") "Skipped" else "Saved")
+        null
+    } catch (e: Exception) { e.message ?: "Could not save" }
 }
 
 private fun reopen(ctx: Context, env: AppEnv, t: Task): String? {
@@ -244,6 +272,13 @@ private fun reopen(ctx: Context, env: AppEnv, t: Task): String? {
                     else -> if (!openApp(ctx, "com.rapido.passenger")) env.navigate("browser:https://www.rapido.bike/")
                 }
                 if (service != "uber") Toast.makeText(ctx, "The drop address is copied. Paste it into ${service.replaceFirstChar { it.uppercase() }}.", Toast.LENGTH_LONG).show()
+                null
+            }
+            "trip" -> {
+                val mm = AgentStore.meta(ctx, t.id)
+                val q = ("Flights " + (if (mm["from"].isNullOrBlank()) "" else "from ${mm["from"]} ") + "to ${mm["dest"]} " +
+                    java.text.SimpleDateFormat("d MMM", Locale.US).format(Date(mm["start"]?.toLongOrNull() ?: System.currentTimeMillis()))).trim()
+                env.navigate("browser:https://www.google.com/travel/flights?q=" + enc(q))
                 null
             }
             "job" -> {
@@ -421,5 +456,59 @@ fun CareerProfileScreen(env: AppEnv) {
                 modifier = Modifier.fillMaxWidth()) { Text("Save") }
             TextButton(onClick = { AgentStore.saveProfile(ctx, env.uid, emptyMap()); values.clear() }) { Text("Delete my career profile") }
         }
+    }
+}
+
+
+// ---------- Trip planner (several agents) ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TripAgentScreen(env: AppEnv) {
+    val ctx = LocalContext.current
+    var dest by remember { mutableStateOf("") }
+    var from by remember { mutableStateOf("") }
+    var budget by remember { mutableStateOf("") }
+    var people by remember { mutableStateOf("2") }
+    var intl by remember { mutableStateOf(false) }
+    val today = com.familyhub.app.ui.modules.noonToday()
+    var start by remember { mutableLongStateOf(today + 7 * 86_400_000L) }
+    var end by remember { mutableLongStateOf(today + 10 * 86_400_000L) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    val df = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()) }
+    val trip = AgentLogic.Trip(dest, start, end, budget.toDoubleOrNull(), people.toIntOrNull() ?: 0)
+    val problems = AgentLogic.tripProblems(trip)
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Plan a trip", env.onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("The travel, calendar, finance and document agents work together: the trip goes on the calendar, a budget reminder and a packing list are made, and flights open for you to compare. You book and pay on the site yourself.",
+                style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(dest, { dest = it }, Modifier.fillMaxWidth(), label = { Text("Destination") }, singleLine = true)
+            OutlinedTextField(from, { from = it }, Modifier.fillMaxWidth(), label = { Text("From (optional)") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { picking = "start" }, modifier = Modifier.weight(1f)) { Text("Leave " + df.format(Date(start))) }
+                OutlinedButton(onClick = { picking = "end" }, modifier = Modifier.weight(1f)) { Text("Back " + df.format(Date(end))) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(people, { people = it }, Modifier.weight(1f), label = { Text("Travellers") }, singleLine = true)
+                OutlinedTextField(budget, { budget = it }, Modifier.weight(1f), label = { Text("Budget ₹ (optional)") }, singleLine = true)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(intl, { intl = it }); Text("Outside India") }
+            problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(enabled = problems.isEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
+                val t = AgentStore.newTask(ctx, "Trip to $dest", "trip", AgentLogic.tripSteps(trip))
+                AgentStore.saveMeta(ctx, t.id, mapOf("dest" to dest.trim(), "from" to from.trim(), "start" to start.toString(), "end" to end.toString(),
+                    "budget" to budget.trim(), "people" to people.trim(), "intl" to intl.toString()))
+                env.navigate("agent")
+            }) { Text("Start planning") }
+        }
+    }
+    picking?.let { which ->
+        val st = rememberDatePickerState(initialSelectedDateMillis = if (which == "start") start else end)
+        DatePickerDialog(onDismissRequest = { picking = null },
+            confirmButton = { TextButton(onClick = {
+                st.selectedDateMillis?.let { v -> val n = com.familyhub.app.ui.modules.localNoon(v); if (which == "start") { start = n; if (end < n) end = n } else end = n }
+                picking = null }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } }) { DatePicker(st) }
     }
 }

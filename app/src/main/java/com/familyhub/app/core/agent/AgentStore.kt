@@ -79,6 +79,17 @@ object AgentStore {
             runCatching { TaskState.valueOf(o.optString("state")) }.getOrDefault(TaskState.DRAFT), o.optLong("c"), o.optLong("u"), o.optString("r"))
     }
 
+    // ---------- Details a workflow needs later (for example the trip's dates) ----------
+
+    fun saveMeta(ctx: Context, taskId: String, m: Map<String, String>) {
+        val o = JSONObject(); m.forEach { (k, v) -> o.put(k, v) }
+        p(ctx).edit().putString("meta_$taskId", o.toString()).apply()
+    }
+
+    fun meta(ctx: Context, taskId: String): Map<String, String> = runCatching {
+        val o = JSONObject(p(ctx).getString("meta_$taskId", "{}")); o.keys().asSequence().associateWith { o.optString(it) }
+    }.getOrDefault(emptyMap())
+
     // ---------- Jobs ----------
 
     fun jobs(ctx: Context): List<Job> = runCatching {

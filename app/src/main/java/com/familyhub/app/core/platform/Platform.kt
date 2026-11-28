@@ -169,6 +169,7 @@ object AutomationEngine {
 
     fun run(ctx: Context, data: Map<String, List<Rec>>, actor: PermissionEngine.Actor, space: PermissionEngine.Space, now: Long = System.currentTimeMillis()) {
         AutomationStore.load(ctx)
+        if (!Plugins.enabled(ctx, "automations")) return
         val rules = AutomationStore.rules.value
         if (rules.none { it.enabled }) return
         val stop = EmergencyStop.on.value

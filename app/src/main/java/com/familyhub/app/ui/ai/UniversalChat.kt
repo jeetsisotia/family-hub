@@ -416,7 +416,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 val familyAllowed = firstProvider == "gemini" || "$firstProvider:family" in com.familyhub.app.core.ai.ProviderSettings.consent(context)
                 val family = if (useFamily && familyAllowed) AiContext.build(env) else null
                 partial = ""
-                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family), req, AiSession.model, searchNow)) { t ->
+                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family) + com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId), req, AiSession.model, searchNow)) { t ->
                     if (activeRequest == requestId) partial = t
                 }
                 // A reply that arrives after Stop is ignored.
