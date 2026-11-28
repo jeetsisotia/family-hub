@@ -468,6 +468,16 @@ jobs:
           srch planner none sa_planner; seen 'Focus for the day' sa_planner "planner: day page opens"
           srch orders none sa_orders; seen 'Orders' sa_orders "orders and returns screen opens"
           srch places none sa_places; seen 'Saved Places' sa_places "saved places screen opens"
+          # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
+          srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
+          srch profile_hub none az_profile; seen 'Approvals' az_profile "profile: approvals listed"; seen 'Families' az_profile "profile: families listed"
+          srch automations none az_auto; seen 'Your automations' az_auto "automations: list and templates"
+          srch privacy none az_privacy; seen 'Emergency stop' az_privacy "privacy centre: emergency stop"
+          srch approvals none az_approvals; seen 'Everything waiting for your yes' az_approvals "approvals centre opens"
+          srch ai_providers none az_aip; seen 'Who answers' az_aip "AI providers: router modes"
+          srch connectors none az_conn; seen 'smallest permission' az_conn "connected apps: least privilege note"; seen 'Gmail' az_conn "connected apps: Google listed"
+          srch space_sharing none az_share; seen 'Nothing is shared until' az_share "sharing: off until you turn it on"
+          srch children none az_kids; seen 'Children' az_kids "children and guardians screen opens"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
           adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.3
           for r in home finance settle travel memories memory:mem-goa import settings access_sheet update_available chat_list chat:dm_asha_demo-user more family_tab challenges dark:home dark:finance dark:settle dark:memory:mem-goa; do

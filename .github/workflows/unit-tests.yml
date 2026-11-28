@@ -94,5 +94,8 @@ jobs:
           (cd tools/agent-test && kotlinc $A/core/agent/AgentLogic.kt $A/ui/tools/ToolMath.kt AgentTest.kt -include-runtime -d $W/agent.jar 2>&1 | grep -v warning || true)
           run "AI agent rules, calculator and converters (agent-test)" $W/agent.jar
 
+          (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
+          run "ALZÉRA permission engine, gateway, automations and AI routing (platform-test)" $W/platform.jar
+
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]
