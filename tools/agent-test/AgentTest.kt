@@ -87,6 +87,6 @@ fun main() {
     check("volume", ToolMath.volume(listOf(60.0 to 10, 70.0 to 8)) == 1160.0)
     check("clock", ToolMath.clock(90_000) == "01:30" && ToolMath.clock(3_661_000) == "1:01:01")
 
-    println(if (fails == 0) "ALL PASS" else "$fails FAILED")
+    println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }
