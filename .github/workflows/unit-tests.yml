@@ -91,7 +91,7 @@ jobs:
           (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt SafetyTest.kt -include-runtime -d $W/safety.jar 2>&1 | grep -v warning || true)
           run "Safety logic (safety-test)" $W/safety.jar
 
-          (cd tools/agent-test && kotlinc $A/core/agent/AgentLogic.kt $A/ui/tools/ToolMath.kt AgentTest.kt -include-runtime -d $W/agent.jar 2>&1 | grep -v warning || true)
+          (cd tools/agent-test && kotlinc $A/core/agent/AgentLogic.kt $A/core/agent/BrowserAgentLogic.kt $A/core/agent/AgentIntents.kt $A/core/agent/TaskSuggester.kt $A/ui/tools/ToolMath.kt AgentTest.kt -include-runtime -d $W/agent.jar 2>&1 | grep -v warning || true)
           run "AI agent rules, calculator and converters (agent-test)" $W/agent.jar
 
           (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
