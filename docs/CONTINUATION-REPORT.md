@@ -21,6 +21,12 @@ Source: the ChatGPT share link from 28 Nov 23:15 ("Write Claude App Prompt"). It
   - register an Azure app and paste its client id
   - add OpenAI or Anthropic keys
 - **Bundle p99: phases E–J built**: AI memory, model lab, plugins, trip planner, command centre, inbox, decisions, projects, flashcards, knowledge vault, research and capture.
+- **Evidence:**
+  - p98 Build APK 46174541526: 164 PASS, no crash, build-128
+  - p99 Build APK 46178911842: 175 PASS, 1 off-screen check fixed, no crash, build-129 (SHA-256 `ef753f60…b253`)
+  - Rules tests 115/115
+  - Unit tests PASS
+  - Delivery report: `docs/ALZERA_FINAL_REPORT.md`
 - **Next (K and L):** availability, care coordination, the knowledge graph, wearables, final regression and the phone checklist.
 
 ## Previous brief (Brief 6, 28 Nov 2026 19:50): "FamilyHub — Master build prompt" (super-app)

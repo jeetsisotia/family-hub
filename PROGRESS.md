@@ -2,6 +2,15 @@
 
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
+## 29 Nov 2026: ALZÉRA delivery (bundle p100)
+
+CI evidence:
+- p99: 175 emulator checks PASS, no crash, release build-129
+- rules: 115/115
+- unit tests: PASS
+
+See `docs/ALZERA_FINAL_REPORT.md`, which includes the phone checklist and the rules publishing steps.
+
 ## 29 Nov 2026: ALZÉRA phases E–J (bundle p99)
 
 AI memory, model lab, plugin registry (enforced), multi-agent trip planner, family command centre, inbox, decision board, projects, flashcards with study, knowledge vault, research studio, universal capture. platform-test 63/63 and agent-test 58/58 PASS locally.
