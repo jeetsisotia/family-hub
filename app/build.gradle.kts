@@ -56,7 +56,18 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "SMS_READER", "false")
+        }
+        // The edition that can read bank SMS (opt-in, like Axio): the same app and signing key, plus READ_SMS in
+        // src/smsDebug/AndroidManifest.xml. Published as FamilyHub-2.1.N-sms.apk next to the standard APK.
+        create("smsDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            buildConfigField("boolean", "SMS_READER", "true")
+        }
         release {
+            buildConfigField("boolean", "SMS_READER", "false")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }

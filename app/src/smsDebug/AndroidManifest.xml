@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "with SMS reading" edition: adds READ_SMS for the opt-in "Read bank SMS" switch in Import bank alerts.
+     Only bank and card messages are used, on the phone; OTPs are skipped; nothing is uploaded or sent to the AI. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.READ_SMS" />
+</manifest>

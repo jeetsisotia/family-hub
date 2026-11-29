@@ -117,10 +117,12 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
 
     fun acceptAlerts(list: List<ParsedAlert>, source: String) {
         alerts = (alerts.filter { it.source != source } + list).distinctBy { it.key }
-            .sortedWith(compareBy<ParsedAlert> { listOf("card_due", "bill_due", "policy", "subscription", "action", "card", "account").indexOf(it.kind) }
+            .sortedWith(compareBy<ParsedAlert> { listOf("card_due", "bill_due", "policy", "subscription", "action", "card", "debit_card", "account").indexOf(it.kind) }
                 .thenBy { it.dueMillis ?: Long.MAX_VALUE })
         for (a in list) {
-            if (alertSel[a.key] == null) alertSel[a.key] = a.kind != "action" || (a.dueMillis ?: 0L) >= System.currentTimeMillis() - DAY_MS
+            // Cards and accounts are never added on a guess: you confirm what each number is (like CRED's card check).
+            if (alertSel[a.key] == null) alertSel[a.key] = a.kind !in setOf("card", "account", "debit_card") &&
+                (a.kind != "action" || (a.dueMillis ?: 0L) >= System.currentTimeMillis() - DAY_MS)
             if (alertEdit[a.key] == null) alertEdit[a.key] = defaultEdit(a)
         }
     }
@@ -280,6 +282,27 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
         if (ok) scanCalendar() else message = "Calendar access was not given."
     }
 
+    // Bank SMS on this phone (the "with SMS reading" edition, opt-in): bank senders only, never OTPs, all on the phone.
+    var smsOn by remember { mutableStateOf(com.familyhub.app.money.SmsInbox.enabled(context)) }
+    fun scanSms() {
+        busy = true
+        scope.launch {
+            val since = System.currentTimeMillis() - days.toLong().coerceAtMost(3650L) * 86_400_000L
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.familyhub.app.money.SmsText.parseInbox(com.familyhub.app.money.SmsInbox.read(context, since))
+            }
+            accept(r.txns, "SMS")
+            acceptAlerts(r.alerts, "SMS")
+            com.familyhub.app.money.SmsInbox.setLastRead(context, System.currentTimeMillis())
+            if (r.txns.isEmpty() && r.alerts.isEmpty()) message = "No new bank SMS found in the last ${if (days >= 3650) "years" else "$days days"}."
+            busy = false
+        }
+    }
+    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { com.familyhub.app.money.SmsInbox.setEnabled(context, true); smsOn = true; scanSms() }
+        else message = "SMS access wasn't allowed. If Android says it's a restricted setting: App info → ⋮ → Allow restricted settings, then try again."
+    }
+
     // One tap: SMS, the phone's calendars (Google calendars synced from Gmail included) and Gmail if connected.
     val allPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (CalendarReader.canRead(context)) scanCalendar()
@@ -291,6 +314,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
 
     fun scanEverything() {
         scanningAll = true
+        if (smsOn && com.familyhub.app.money.SmsInbox.allowed(context)) scanSms()
         section = "Bills & renewals"
         val need = listOf(Manifest.permission.READ_CALENDAR)
             .filter { context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
@@ -376,7 +400,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "Family Hub finds the amounts and places in bank and card alerts and lets you choose which to add. " +
-                                "It cannot read your SMS inbox: share bank SMS from your Messages app (select them → Share → Family Hub) " +
+                                (if (com.familyhub.app.BuildConfig.SMS_READER) "Turn on Read bank SMS below to read them from this phone, or "
+                                else "This edition doesn't read your SMS inbox: ") + "share bank SMS from your Messages app (select them → Share → Family Hub) " +
                                 "or paste them. Gmail alerts can be scanned after you connect Gmail.",
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -396,6 +421,38 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                     Icon(Icons.Outlined.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Scan Gmail and calendar")
+                }
+            }
+            item {
+                GlassCard {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Read bank SMS on this phone", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (!com.familyhub.app.BuildConfig.SMS_READER) "Needs the \"with SMS reading\" edition of the app (FamilyHub-…-sms.apk from the same release). This edition uses Share or Paste instead."
+                                    else "Like Axio: adds transactions, card bills and accounts from bank SMS. Only bank and card messages are read, on this phone; OTPs are skipped; nothing is uploaded.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(smsOn && com.familyhub.app.money.SmsInbox.allowed(context), enabled = com.familyhub.app.BuildConfig.SMS_READER && !busy, onCheckedChange = { on ->
+                                if (!on) { com.familyhub.app.money.SmsInbox.setEnabled(context, false); smsOn = false }
+                                else if (com.familyhub.app.money.SmsInbox.allowed(context)) { com.familyhub.app.money.SmsInbox.setEnabled(context, true); smsOn = true; scanSms() }
+                                else smsPermission.launch(Manifest.permission.READ_SMS)
+                            })
+                        }
+                        if (com.familyhub.app.BuildConfig.SMS_READER && smsOn && com.familyhub.app.money.SmsInbox.allowed(context)) {
+                            TextButton(onClick = { scanSms() }, enabled = !busy) { Text("Read bank SMS now") }
+                        }
+                        if (com.familyhub.app.BuildConfig.SMS_READER && !com.familyhub.app.money.SmsInbox.allowed(context)) {
+                            Text("If Android says the setting is restricted: open App info → ⋮ (top right) → Allow restricted settings, then turn this on again.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = {
+                                runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:" + context.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }) { Text("Open App info") }
+                        }
+                    }
                 }
             }
             item {

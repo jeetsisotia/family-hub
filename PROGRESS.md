@@ -1065,3 +1065,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Payment modes: UPI, Credit card, Debit card, Net banking, Wallet, FASTag, Cash, EMI, Pay later, Cheque, Auto-debit, Other; detected from alerts (FASTag/toll, e-mandate, Simpl/LazyPay, cheque, EMI).
 - Credit cards: More → "Not a credit card: it is a debit card / bank account" fixes one saved by mistake.
 - import-test: 6 checks with real alert wording.
+
+## p142: read bank SMS like Axio (opt-in edition); you confirm every card and account
+- Each release now has two APKs: FamilyHub-2.1.N.apk (no SMS permission) and FamilyHub-2.1.N-sms.apk (same app and key, plus READ_SMS). The update checker keeps each phone on its own edition.
+- Import bank alerts: "Read bank SMS on this phone" switch (SMS edition): reads only business senders (VM-HDFCBK style) with money in them, never OTPs or personal numbers; nothing leaves the phone. Included in Scan everything. Guidance for "Allow restricted settings".
+- Found cards and accounts are never added on a guess: they start unticked with "What is ••1234? Credit card / Debit card / Bank account".
+- Tests: import-test inbox checks (bank only, OTP skipped, copies dropped, bank from sender); update-test edition check. CI checks the SMS edition adds READ_SMS only.

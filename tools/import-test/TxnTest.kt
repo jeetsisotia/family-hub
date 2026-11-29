@@ -47,6 +47,7 @@ fun main() {
     check("shared: chat text and OTPs are not transactions", mixed.txns.isEmpty() && mixed.unread == 2, mixed)
     check("shared: a multi-line single SMS stays one message", SmsText.messages("Rs.450.00 debited from A/c XX1234\non 24-11-26 to VPA swiggy@icici").size == 1)
     instrumentChecks()
+    inboxChecks()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }
 
@@ -67,4 +68,22 @@ fun instrumentChecks() {
     check("FASTag toll", tag?.method == "FASTag", tag)
     val accts = com.familyhub.app.money.AlertParser.accounts(listOfNotNull(upi, atm, axis, cc))
     check("kinds from alerts", accts.associate { it.last4 to it.kind } == mapOf("2855" to "account", "9252" to "debit_card", "0316" to "account", "9007" to "card"), accts.map { it.last4 + ":" + it.kind + ":" + it.bank })
+}
+
+
+// Reading the phone's SMS inbox: bank senders only, never OTPs, and the same message read twice is one entry.
+fun inboxChecks() {
+    val now = 1_800_000_000_000L
+    val S = com.familyhub.app.money.SmsText
+    check("bank sender with money is read", S.isBankSms("VM-HDFCBK", "Rs.60.00 debited from a/c **2855 on 21-11-26 to VPA x@ybl"))
+    check("OTP is never read", !S.isBankSms("VM-HDFCBK", "123456 is your OTP for txn of Rs 500. Do not share."))
+    check("a person's number is never read", !S.isBankSms("+919800000000", "Rs 500 sent, check"))
+    val list = listOf(
+        com.familyhub.app.money.SmsText.InboxSms(1, "VM-HDFCBK-S", "Rs.60.00 is debited from your account ending 2855 towards VPA abc@ybl (Star saloon) on 16-11-26.", now),
+        com.familyhub.app.money.SmsText.InboxSms(2, "VM-HDFCBK-S", "Rs.60.00 is debited from your account ending 2855 towards VPA abc@ybl (Star saloon) on 16-11-26.", now),
+        com.familyhub.app.money.SmsText.InboxSms(3, "AX-ICICIT", "Your OTP is 445566 for Rs 100 at Amazon", now),
+        com.familyhub.app.money.SmsText.InboxSms(4, "JD-AXISBK", "INR 330.00 was debited from your A/c no. XX0316. Date & Time: 28-03-25. Transaction Info: UPI/P2M/1/SWIGGY", now))
+    val r = S.parseInbox(list)
+    check("inbox: 2 transactions, OTP skipped, copy dropped", r.txns.size == 2, r.txns.map { it.key })
+    check("inbox: bank from the sender (HDFC, Axis)", r.txns.map { it.bank }.toSet() == setOf("HDFC Bank", "Axis Bank"), r.txns.map { it.bank })
 }

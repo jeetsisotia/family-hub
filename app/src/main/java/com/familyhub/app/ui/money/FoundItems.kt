@@ -33,7 +33,8 @@ import com.familyhub.app.ui.modules.str
 import java.util.Calendar
 
 /** What the person changed on a found item before adding it. */
-data class AlertEdit(val title: String, val amount: Double?, val dateMillis: Long?)
+/** [kind]: what you said a found number is ("card", "debit_card" or "account"); null keeps what the alerts suggested. */
+data class AlertEdit(val title: String, val amount: Double?, val dateMillis: Long?, val kind: String? = null)
 
 fun defaultEdit(a: ParsedAlert) = AlertEdit(a.title, a.amount?.takeIf { a.kind !in setOf("card", "account") }, a.dueMillis ?: a.expiryMillis)
 
@@ -65,7 +66,8 @@ private val kindColors = mapOf(
 )
 
 /** Saves one found item where it belongs: bills to Finance, renewals and policies to their lists, actions as reminders. */
-suspend fun saveFoundAlert(env: AppEnv, a: ParsedAlert, e: AlertEdit, familyVisible: Boolean, cards: List<Rec>, dues: List<ParsedAlert>) {
+suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVisible: Boolean, cards: List<Rec>, dues: List<ParsedAlert>) {
+    val a = if (e.kind != null && a0.kind in setOf("card", "account", "debit_card")) a0.copy(kind = e.kind) else a0
     val now = System.currentTimeMillis()
     val repo = env.repo
     val note = "Found in ${if (a.source == "SMS") "SMS" else "email"}" + (a.minDue?.let { " • minimum due ₹%,.0f".format(it) } ?: "")
@@ -217,6 +219,21 @@ fun FoundAlertRow(
                     )
                 }
                 if (edit.amount != null) Text(inr(edit.amount), fontWeight = FontWeight.Bold)
+            }
+            if (a.kind in setOf("card", "account", "debit_card")) {
+                // Confirm what this number is before it's added; the alerts' guess is pre-selected.
+                val now = edit.kind ?: a.kind
+                Text("What is ••${a.last4}?", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp, top = 4.dp))
+                Row(Modifier.padding(start = 12.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("card" to "Credit card", "debit_card" to "Debit card", "account" to "Bank account").forEach { (k, label) ->
+                        com.familyhub.app.core.theme.GlassFilterChip(selected = now == k, onClick = {
+                            val word = when (k) { "card" -> "card"; "debit_card" -> "debit card"; else -> "account" }
+                            val bankPart = a.bank.ifBlank { if (k == "card") "Credit" else "Bank" }
+                            onEdit(edit.copy(kind = k, title = "$bankPart $word ••${a.last4}"))
+                            onCheck(true)
+                        }, label = { Text(label, maxLines = 1) })
+                    }
+                }
             }
             if (open) {
                 Column(modifier = Modifier.padding(start = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

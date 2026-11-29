@@ -46,4 +46,35 @@ object SmsText {
         }
         return Result(txns.distinctBy { it.key }, alerts.distinctBy { it.key } + AlertParser.accounts(txns), unread)
     }
+
+    /** One SMS from the phone's inbox. */
+    data class InboxSms(val id: Long, val address: String, val body: String, val dateMillis: Long)
+
+    private val otpRx = Regex("""(?i)\b(otp|one[ -]time password|verification code|passcode|do not share|never share)\b""")
+    // Indian business SMS come from headers like "VM-HDFCBK", "AX-ICICIT-S" or "JD-AXISBK"; people's numbers are digits.
+    private val headerRx = Regex("""^[A-Za-z]{2}-[A-Za-z0-9]{3,9}(-[A-Za-z])?$""")
+    private val moneyRx = Regex("""(?i)(rs\.?|inr|₹)\s*[0-9]""")
+
+    /** True for a bank or card message worth reading: a business sender, money in it, and never an OTP. */
+    fun isBankSms(address: String, body: String): Boolean =
+        headerRx.matches(address.trim()) && moneyRx.containsMatchIn(body) && !otpRx.containsMatchIn(body)
+
+    /**
+     * Reads the phone's bank SMS (already filtered to [isBankSms]): each becomes a transaction or a bill/renewal
+     * alert, keyed by the message so reading again never adds a copy.
+     */
+    fun parseInbox(list: List<InboxSms>): Result {
+        val txns = ArrayList<ParsedTxn>()
+        val alerts = ArrayList<ParsedAlert>()
+        var unread = 0
+        for (m in list) {
+            if (!isBankSms(m.address, m.body)) continue
+            val key = "sms-" + keyOf(m.body).removePrefix("shared-")
+            val txn = TxnParser.parse(m.body, m.address, m.dateMillis, "SMS")
+            if (txn != null) { txns.add(txn.copy(key = key)); continue }
+            val alert = AlertParser.parse(m.body, m.address, m.dateMillis, "SMS", key)
+            if (alert != null) alerts.add(alert) else unread++
+        }
+        return Result(txns.distinctBy { it.key }, alerts.distinctBy { it.key } + AlertParser.accounts(txns), unread)
+    }
 }

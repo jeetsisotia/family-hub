@@ -78,7 +78,7 @@ object UpdateChecker {
             val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
             val assets = o.optJSONArray("assets")
             val list = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
-            val apk = UpdateMath.pickApk(list.map { it.optString("name") })?.let { n -> list.first { it.optString("name") == n } }
+            val apk = UpdateMath.pickApk(list.map { it.optString("name") }, com.familyhub.app.BuildConfig.SMS_READER)?.let { n -> list.first { it.optString("name") == n } }
             return Release(
                 tag = o.optString("tag_name"),
                 name = o.optString("name").ifBlank { o.optString("tag_name") },

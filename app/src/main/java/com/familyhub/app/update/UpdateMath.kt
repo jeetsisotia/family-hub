@@ -9,8 +9,14 @@ object UpdateMath {
 
     fun isNewer(tag: String, currentVersionCode: Int): Boolean = (buildNumber(tag) ?: 0) > currentVersionCode
 
-    /** The installable file among a release's files (the first .apk). */
-    fun pickApk(names: List<String>): String? = names.firstOrNull { it.endsWith(".apk", ignoreCase = true) }
+    /**
+     * The installable file among a release's files: the same edition as this app ("-sms.apk" is the edition that can
+     * read bank SMS), else the first .apk.
+     */
+    fun pickApk(names: List<String>, sms: Boolean = false): String? {
+        val apks = names.filter { it.endsWith(".apk", ignoreCase = true) }
+        return apks.firstOrNull { it.endsWith("-sms.apk", ignoreCase = true) == sms } ?: apks.firstOrNull()
+    }
 
     fun dueToCheck(lastCheckMs: Long, nowMs: Long): Boolean = lastCheckMs <= 0 || nowMs - lastCheckMs >= CHECK_EVERY_MS || nowMs < lastCheckMs
 
