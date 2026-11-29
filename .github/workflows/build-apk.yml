@@ -284,7 +284,7 @@ jobs:
           adb shell am start -W -n $PKG/.DemoActivity --es route home >/dev/null 2>&1; sleep 8
           screen_text home_fam
           grep -q 'text="Today"' shots/home_fam.xml && echo "CHECK Home: today timeline: PASS" || echo "CHECK Home: today timeline: FAIL"
-          tap_desc "Personal space" sp1; sleep 3; shot demo_home_personal; screen_text home_personal
+          tap_desc "Demo Family space, selected" sp0 || tap_desc "Personal space, selected" sp0; sleep 2; tap_desc "Personal space" sp1; sleep 3; shot demo_home_personal; screen_text home_personal
           grep -q 'Quick actions' shots/home_personal.xml && echo "CHECK Home: quick actions: PASS" || echo "CHECK Home: quick actions: FAIL"
           grep -q 'content-desc="Personal space, selected' shots/home_personal.xml && echo "CHECK Home: Personal | Family switch works: PASS" || echo "CHECK Home: Personal | Family switch works: FAIL"
           adb shell am force-stop $PKG
