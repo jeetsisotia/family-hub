@@ -162,7 +162,8 @@ private fun pressScale(interaction: MutableInteractionSource): Float {
 /** A frosted glass card that gently shrinks when pressed. */
 @Composable
 fun GlassCard(
-    modifier: Modifier = Modifier,
+    // Cards span the screen width unless a caller sizes them (half-width cards looked broken on phones).
+    modifier: Modifier = Modifier.fillMaxWidth(),
     onClick: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape((24f * DesignPrefs.corner.floatValue).dp),
     strong: Boolean = false,

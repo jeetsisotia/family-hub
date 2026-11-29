@@ -336,7 +336,7 @@ fun SafetyScreen(env: AppEnv) {
                 val arrivalCount = contacts.count { it.arrival }
                 Hint(
                     "When time is up the phone asks if you arrived. With no answer in 5 minutes, " +
-                        (if (arrivalCount > 0) "$arrivalCount contact" + (if (arrivalCount == 1) "" else "s") + " get an SMS and " else "") +
+                        (if (arrivalCount > 0) "$arrivalCount contact" + (if (arrivalCount == 1) " gets" else "s get") + " an SMS and " else "") +
                         "the family chat is told."
                 )
             }

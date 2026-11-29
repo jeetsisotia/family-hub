@@ -1042,3 +1042,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p137: Themes screen polish
 - App design link no longer clipped; Make with AI and Without AI buttons side by side on one line.
+
+## p138: fixes from phone screenshots
+- Cards span the full width (Connected apps, Daily planner, Gym plans were half-width).
+- Buttons keep one-line labels (Jobs, Calendar, Reminders, Meetings no longer split).
+- Step charts keep every day label with large text.
+- Connected apps: no Slack placeholder; GitHub, Todoist, Notion and Trello listed once (with their token cards); Google apps say "sign in with Google when you first use it".
+- Settings shows the light and dark theme names; More describes Settings correctly; safe-arrival grammar.

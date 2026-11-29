@@ -74,9 +74,9 @@ fun PlannerScreen(env: AppEnv) {
             section("Habits", habits, "No habits yet.") { h -> Text(h.str("title")) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { env.navigate("calendar") }, Modifier.weight(1f)) { Text("Calendar") }
-                    OutlinedButton(onClick = { env.navigate("reminders") }, Modifier.weight(1f)) { Text("Reminders") }
-                    OutlinedButton(onClick = { env.navigate("meeting_notes") }, Modifier.weight(1f)) { Text("Meetings") }
+                    OutlinedButton(onClick = { env.navigate("calendar") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Calendar", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    OutlinedButton(onClick = { env.navigate("reminders") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Reminders", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    OutlinedButton(onClick = { env.navigate("meeting_notes") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Meetings", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 }
             }
         }

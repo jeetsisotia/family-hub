@@ -194,19 +194,14 @@ object MicrosoftLink {
 
 object ConnectorRegistry {
     fun all(ctx: Context): List<Connector> = listOf(
-        Connector("gmail", "Gmail", "Search your mail for the assistant (read-only)", "gmail.readonly", "Ready (needs the Google Cloud consent screen)"),
-        Connector("gdrive", "Google Drive", "Search your files (read-only); save files you choose", "drive.readonly · drive.file", "Ready (needs the Google Cloud consent screen)"),
-        Connector("gcal", "Google Calendar", "Read your calendar; add events you choose", "calendar.readonly · calendar.events", "Ready (needs the Google Cloud consent screen)"),
+        Connector("gmail", "Gmail", "Search your mail for the assistant (read-only)", "gmail.readonly", "Ready · sign in with Google when you first use it"),
+        Connector("gdrive", "Google Drive", "Search your files (read-only); save files you choose", "drive.readonly · drive.file", "Ready · sign in with Google when you first use it"),
+        Connector("gcal", "Google Calendar", "Read your calendar; add events you choose", "calendar.readonly · calendar.events", "Ready · sign in with Google when you first use it"),
         Connector("ms365", "Microsoft 365", "Outlook mail, calendar and OneDrive (read-only)", "Mail.Read Calendars.Read Files.Read",
             if (MicrosoftLink.clientId(ctx).isBlank()) "Needs your Azure app's client ID" else "Ready to connect"),
         Connector("weather", "Weather", "Today's forecast for your city (Open-Meteo)", "your city name only", "Built in · free, no key"),
         Connector("news", "News", "Top headlines and topics (Google News)", "none", "Built in · free, no key"),
         Connector("fx", "Currency", "Live exchange rates (ECB via Frankfurter)", "none", "Built in · free, no key"),
-        Connector("wiki", "Wikipedia", "Quick summaries in search and the AI", "your search words", "Built in · free, no key"),
-        Connector("slack", "Slack", "—", "—", "Not possible yet: Slack's sign-in needs a secret server (paid backend)"),
-        Connector("github", "GitHub", "Issues and pull requests", "your personal token", if (TokenConnectors.connected(ctx, "github")) "Connected" else "Free · paste a token below"),
-        Connector("todoist", "Todoist", "Tasks; add tasks you confirm", "your API token", if (TokenConnectors.connected(ctx, "todoist")) "Connected" else "Free · paste a token below"),
-        Connector("notion", "Notion", "Pages and databases you share", "your integration secret", if (TokenConnectors.connected(ctx, "notion")) "Connected" else "Free · paste a token below"),
-        Connector("trello", "Trello", "Cards across your boards", "your key and token", if (TokenConnectors.connected(ctx, "trello")) "Connected" else "Free · paste a token below")
+        Connector("wiki", "Wikipedia", "Quick summaries in search and the AI", "your search words", "Built in · free, no key")
     )
 }

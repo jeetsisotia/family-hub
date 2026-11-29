@@ -144,7 +144,9 @@ fun BarChart(
     val still = com.familyhub.app.core.theme.reducedMotion()
     val progress = remember(values) { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(values) { if (still) progress.snapTo(1f) else progress.animateTo(1f, tween(600)) }
-    val barArea = height - 34.dp
+    // Room for the value above and the day below, also with large text (or the tallest bar hides its day).
+    val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val barArea = height - (12f + 24f * fs).dp
     Row(
         modifier = modifier.fillMaxWidth().height(height),
         verticalAlignment = Alignment.Bottom

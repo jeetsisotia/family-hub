@@ -73,13 +73,13 @@ fun AgentCentreScreen(env: AppEnv) {
             item {
                 Text("Start a task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    FilledTonalButton(onClick = { env.navigate("agent_cab") }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.LocalTaxi, null); Spacer(Modifier.width(6.dp)); Text("Cab") }
-                    FilledTonalButton(onClick = { env.navigate("agent_jobs") }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.Work, null); Spacer(Modifier.width(6.dp)); Text("Jobs") }
-                    FilledTonalButton(onClick = { env.navigate("agent_trip") }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.FlightTakeoff, null); Spacer(Modifier.width(6.dp)); Text("Trip") }
+                    FilledTonalButton(onClick = { env.navigate("agent_cab") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Icon(Icons.Outlined.LocalTaxi, null); Spacer(Modifier.width(6.dp)); Text("Cab", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    FilledTonalButton(onClick = { env.navigate("agent_jobs") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Icon(Icons.Outlined.Work, null); Spacer(Modifier.width(6.dp)); Text("Jobs", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    FilledTonalButton(onClick = { env.navigate("agent_trip") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Icon(Icons.Outlined.FlightTakeoff, null); Spacer(Modifier.width(6.dp)); Text("Trip", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    OutlinedButton(onClick = { env.navigate("assistant") }, modifier = Modifier.weight(1f)) { Text("Ask the assistant") }
-                    OutlinedButton(onClick = { env.navigate("career_profile") }, modifier = Modifier.weight(1f)) { Text("Career profile") }
+                    OutlinedButton(onClick = { env.navigate("assistant") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Ask the assistant", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    OutlinedButton(onClick = { env.navigate("career_profile") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Career profile", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 }
             }
             item { Text(if (active.isEmpty()) "Nothing running" else "Running and waiting for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
@@ -486,8 +486,8 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
             OutlinedTextField(dest, { dest = it }, Modifier.fillMaxWidth(), label = { Text("Destination") }, singleLine = true)
             OutlinedTextField(from, { from = it }, Modifier.fillMaxWidth(), label = { Text("From (optional)") }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { picking = "start" }, modifier = Modifier.weight(1f)) { Text("Leave " + df.format(Date(start))) }
-                OutlinedButton(onClick = { picking = "end" }, modifier = Modifier.weight(1f)) { Text("Back " + df.format(Date(end))) }
+                OutlinedButton(onClick = { picking = "start" }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Leave " + df.format(Date(start))) }
+                OutlinedButton(onClick = { picking = "end" }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Back " + df.format(Date(end))) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(people, { people = it }, Modifier.weight(1f), label = { Text("Travellers") }, singleLine = true)
