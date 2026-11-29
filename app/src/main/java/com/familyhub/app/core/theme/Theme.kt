@@ -163,8 +163,9 @@ private val DarkSolidColors = DarkColors.copy(
 fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -> Unit) {
     val solid = solidGlassChosen()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(Unit) { Palettes.load(ctx) }
+    androidx.compose.runtime.remember { Palettes.load(ctx); DesignPrefs.load(ctx); 0 }
     val pal = if (darkTheme) Palettes.dark.value else Palettes.light.value
+    androidx.compose.runtime.SideEffect { Palettes.current.value = pal; Palettes.currentDark.value = darkTheme }
     val d = androidx.compose.ui.platform.LocalDensity.current
     val scaled = androidx.compose.ui.unit.Density(d.density, d.fontScale * Palettes.textScale.value)
     CompositionLocalProvider(LocalGlassDark provides darkTheme, LocalSolidGlass provides solid, androidx.compose.ui.platform.LocalDensity provides scaled) {
@@ -176,11 +177,16 @@ fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -
                 else -> LightColors
             }, pal, darkTheme),
             typography = GlassTypography,
-            shapes = GlassShapes
+            shapes = DesignPrefs.corner.floatValue.let { k -> Shapes(
+                extraSmall = RoundedCornerShape((10f * k).dp), small = RoundedCornerShape((14f * k).dp), medium = RoundedCornerShape((20f * k).dp),
+                large = RoundedCornerShape((26f * k).dp), extraLarge = RoundedCornerShape((32f * k).dp)) }
         ) {
             // Text and icons without their own colour follow the theme (white in dark mode). Without this they
             // default to black, which is unreadable on the dark background.
-            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            // Every tappable card, tile and row ticks when tapped (Settings: Haptic feedback).
+            val haptic = androidx.compose.runtime.remember { HapticIndication(androidx.compose.material3.ripple()) }
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                androidx.compose.foundation.LocalIndication provides haptic) {
                 // The softly moving background sits behind every screen.
                 Box(modifier = Modifier.fillMaxSize()) {
                     AuroraBackground()

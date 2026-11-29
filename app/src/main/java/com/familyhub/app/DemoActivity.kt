@@ -67,7 +67,11 @@ class DemoActivity : FragmentActivity() {
         // "dark:" shows the screen in the dark theme, "solid:" with Reduce transparency (not saved).
         val dark = asked.startsWith("dark:")
         val solid = asked.startsWith("solid:")
-        val route0 = asked.removePrefix("dark:").removePrefix("solid:")
+        val route00 = asked.removePrefix("dark:").removePrefix("solid:")
+        // "pal:<theme>:" picks a theme for both modes (saved, so the test ends with "pal:titanium:").
+        val pal = Regex("^pal:([a-z]+):").find(route00)?.groupValues?.get(1)
+        if (pal != null) com.familyhub.app.core.theme.Palettes.set(this, pal)
+        val route0 = if (pal != null) route00.removePrefix("pal:$pal:") else route00
         // "limited:" shows the screen as a member a Family Admin restricted (no Health, view-only Finance and Chat).
         val limited = route0.startsWith("limited:")
         val route = route0.removePrefix("limited:")

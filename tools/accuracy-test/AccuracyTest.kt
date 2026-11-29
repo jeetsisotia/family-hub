@@ -38,5 +38,20 @@ fun main() {
     val issues = Accuracy.check(items, tx, now)
     check("missing last4 flagged", issues.any { it.title.contains("without their last 4 digits") && it.count == 1 })
     check("not linked flagged", issues.any { it.title.contains("not linked") })
+    onlyAccountChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
+}
+
+fun onlyAccountChecks() {
+    val now = 1_800_000_000_000L
+    val one = listOf(mapOf("id" to "a1", "type" to "account", "title" to "SBI Savings", "bank" to "SBI", "last4" to "9988"))
+    val two = one + mapOf("id" to "a2", "type" to "account", "title" to "HDFC", "bank" to "HDFC", "last4" to "1111")
+    val tx = listOf(
+        mapOf("id" to "u1", "type" to "EXPENSE", "title" to "Chai", "amountInr" to 20.0, "dateMillis" to now, "paymentMethod" to "UPI", "category" to "Food"),
+        mapOf("id" to "u2", "type" to "EXPENSE", "title" to "Cash tea", "amountInr" to 20.0, "dateMillis" to now, "paymentMethod" to "Cash", "category" to "Food"))
+    val f = Accuracy.onlyAccountFixes(one, tx, now)
+    check("UPI spend goes to the only account", f.size == 1 && f[0].fields["accountId"] == "a1")
+    check("two accounts: no guess", Accuracy.onlyAccountFixes(two, tx, now).isEmpty())
+    check("not applied by itself", Accuracy.autoLinkFixes(one, tx, now).isEmpty())
+    check("offered under Fix automatically", Accuracy.autoFixes(tx, now, one).any { it.rec["id"] == "u1" })
 }

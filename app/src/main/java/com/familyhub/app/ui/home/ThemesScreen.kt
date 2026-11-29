@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,12 +30,48 @@ import com.familyhub.app.core.theme.ThemeChoice
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 
-/** Ten themes with a live mini preview; light or dark follows Appearance. The choice applies at once. */
+/**
+ * Colour themes only (App design has the rest): pick a theme for dark mode and one for light mode, browse by style,
+ * or describe one and let the app (or a free AI) make it.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ThemesScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val chosenLight = Palettes.light.value
     val chosenDark = Palettes.dark.value
+    val nowDark = com.familyhub.app.core.theme.LocalGlassDark.current
+    var forDark by remember { mutableStateOf(nowDark) }
+    var group by remember { mutableStateOf("All") }
+    var describe by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val all = Palettes.ALL
+    val shown = if (group == "All") all else all.filter { it.group == group }
+    fun make(useAi: Boolean) {
+        val text = describe.trim()
+        if (text.isBlank()) { note = "Describe the look first, for example: warm midnight with gold."; return }
+        busy = true; note = ""
+        scope.launch {
+            var pal: com.familyhub.app.core.theme.Palette? = null
+            if (useAi) {
+                pal = runCatching {
+                    val req = com.familyhub.app.core.ai.GeminiClient.ChatRequest(
+                        system = "You design colour themes for a luxury phone app. Reply with JSON only.",
+                        messages = listOf(com.familyhub.app.core.ai.GeminiClient.Msg(true, listOf(com.familyhub.app.core.ai.GeminiClient.Part(text = com.familyhub.app.core.theme.ThemeGen.aiPrompt(text, forDark))))),
+                        json = true, temperature = 0.7)
+                    com.familyhub.app.core.theme.ThemeGen.fromAi(com.familyhub.app.core.ai.AiRouter.chatStream(ctx, req) {}.text, text)
+                }.getOrNull()
+                if (pal == null) note = "The AI didn't answer, so the theme was made from your colour words instead."
+            }
+            val made = pal ?: com.familyhub.app.core.theme.ThemeGen.local(text, forDark)
+            Palettes.addCustom(ctx, made, forDark)
+            com.familyhub.app.core.theme.Haptics.success(ctx)
+            if (note.isBlank()) note = "\"${made.name}\" is now your ${if (forDark) "dark" else "light"} mode theme. It's saved under My themes."
+            group = "My themes"; busy = false
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Themes", env.onBack)
         LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -46,36 +84,53 @@ fun ThemesScreen(env: AppEnv) {
                     com.familyhub.app.core.theme.SegmentedControl(options = labels.map { it.second },
                         selected = labels.firstOrNull { it.first == ThemeChoice.mode.value }?.second ?: "Automatic",
                         onSelect = { p -> ThemeChoice.set(ctx, labels.first { it.second == p }.first) })
-                    Spacer(Modifier.height(12.dp))
-                    Text("Text size", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Choose the theme for", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    val sizes = listOf(1f to "Standard", 1.15f to "Large", 1.3f to "Extra large")
-                    com.familyhub.app.core.theme.SegmentedControl(options = sizes.map { it.second },
-                        selected = sizes.minByOrNull { kotlin.math.abs(it.first - Palettes.textScale.value) }!!.second,
-                        onSelect = { p -> Palettes.setTextScale(ctx, sizes.first { it.second == p }.first) })
-                    Spacer(Modifier.height(8.dp))
-                    var hap by remember { mutableStateOf(com.familyhub.app.core.theme.Haptics.enabled(ctx)) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Haptic feedback", style = MaterialTheme.typography.labelLarge)
-                            Text("A gentle buzz when the app opens, finishes something or needs you", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    com.familyhub.app.core.theme.SegmentedControl(options = listOf("Dark mode", "Light mode"),
+                        selected = if (forDark) "Dark mode" else "Light mode", onSelect = { forDark = it == "Dark mode" })
+                    Text("Now: ${chosenDark.name} in dark mode · ${chosenLight.name} in light mode", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    TextButton(onClick = { env.navigate("app_design") }, contentPadding = PaddingValues(0.dp)) { Text("Glass, icons, corners and text size: App design ›") }
+                }
+            }
+            item(span = { GridItemSpan(2) }) {
+                com.familyhub.app.core.theme.GlassCard {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("Make your own ${if (forDark) "dark" else "light"} mode theme", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Describe it, like \"midnight blue with rose gold\" or \"calm sage and cream\".", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(describe, { describe = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                            placeholder = { Text("Describe a look") }, shape = RoundedCornerShape(14.dp))
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = { make(true) }, enabled = !busy) { Text(if (busy) "Making…" else "Make with AI") }
+                            OutlinedButton(onClick = { make(false) }, enabled = !busy) { Text("Make offline") }
                         }
-                        Switch(hap, { hap = it; com.familyhub.app.core.theme.Haptics.setEnabled(ctx, it); if (it) com.familyhub.app.core.theme.Haptics.success(ctx) })
-                    }
-                    var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Morning brief", style = MaterialTheme.typography.labelLarge)
-                            Text("A 7:30 notification with the weather and your day", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(brief, { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, it) })
+                        Text("AI uses your free AI provider if one is connected; offline works from the colour words.", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }
-            item(span = { GridItemSpan(2) }) { Header("Dark mode theme", "Used when your phone or the app is in dark mode") }
-            items(Palettes.ALL, key = { "d_" + it.id }) { p -> ThemeTile(p, true, p.id == chosenDark.id) { Palettes.setFor(ctx, true, p.id) } }
-            item(span = { GridItemSpan(2) }) { Header("Light mode theme", "Used in light mode") }
-            items(Palettes.ALL, key = { "l_" + it.id }) { p -> ThemeTile(p, false, p.id == chosenLight.id) { Palettes.setFor(ctx, false, p.id) } }
+            item(span = { GridItemSpan(2) }) {
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val groups = listOf("All") + Palettes.GROUPS.filter { g -> all.any { it.group == g } }
+                    items(groups.size) { i ->
+                        val g = groups[i]
+                        com.familyhub.app.core.theme.GlassFilterChip(selected = group == g, onClick = { group = g },
+                            label = { Text(if (g == "All") "All (${all.size})" else g) })
+                    }
+                }
+            }
+            items(shown, key = { (if (forDark) "d_" else "l_") + it.id }) { p ->
+                val chosen = if (forDark) chosenDark else chosenLight
+                Box {
+                    ThemeTile(p, forDark, p.id == chosen.id) { Palettes.setFor(ctx, forDark, p.id) }
+                    if (p.group == "My themes") IconButton(onClick = { Palettes.removeCustom(ctx, p.id) }, modifier = Modifier.align(Alignment.TopEnd)) {
+                        Icon(Icons.Outlined.Delete, "Delete ${p.name}", tint = Color.White)
+                    }
+                }
+            }
         }
     }
 }

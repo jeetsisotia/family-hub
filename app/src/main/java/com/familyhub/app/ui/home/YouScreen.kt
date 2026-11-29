@@ -79,11 +79,11 @@ val LIBRARY: List<LibCategory> = listOf(
 )
 
 private val ACCOUNT_ROWS = listOf(
-    Triple("profile", "Profile", Icons.Outlined.Person), Triple("families", "Families", Icons.Outlined.Groups),
-    Triple("approvals", "Approvals", Icons.Outlined.PanTool), Triple("space_sharing", "Personal sharing", Icons.Outlined.Share),
-    Triple("children", "Children & guardians", Icons.Outlined.ChildCare), Triple("privacy", "Privacy centre", Icons.Outlined.Security),
-    Triple("ai_settings", "AI (free Gemini key)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "More AI providers (optional)", Icons.Outlined.Hub),
-    Triple("themes", "Themes", Icons.Outlined.Palette), Triple("data_tools", "Data, backup & reset", Icons.Outlined.Backup), Triple("settings", "Settings", Icons.Outlined.Settings)
+    // The profile card above opens Profile; Themes, App design and Data & backup are in Settings (one place each).
+    Triple("families", "Families", Icons.Outlined.Groups), Triple("approvals", "Approvals", Icons.Outlined.PanTool),
+    Triple("space_sharing", "Personal sharing", Icons.Outlined.Share), Triple("children", "Children & guardians", Icons.Outlined.ChildCare),
+    Triple("privacy", "Privacy centre", Icons.Outlined.Security), Triple("ai_providers", "AI providers (free)", Icons.Outlined.AutoAwesome),
+    Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 
 @Composable
@@ -141,9 +141,10 @@ fun YouScreen(env: AppEnv) {
                                     Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally) {
                                         // App-icon style: a jewel-tone squircle with a soft sheen and a white symbol.
-                                        Box(Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = c.color.copy(alpha = 0.35f), spotColor = c.color.copy(alpha = 0.45f))
+                                        val tone = com.familyhub.app.core.theme.Palettes.themed(c.color, 0.45f)
+                                        Box(Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = tone.copy(alpha = 0.35f), spotColor = tone.copy(alpha = 0.45f))
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(c.color, Color.White, 0.22f), c.color))),
+                                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tone, Color.White, 0.22f), tone))),
                                             contentAlignment = Alignment.Center) {
                                             Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
                                         }

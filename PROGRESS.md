@@ -1019,3 +1019,12 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Accuracy flags cards and accounts saved without their last 4 digits.
 - Accuracy and the Money warning are worked out in the background.
 - New unit suite tools/accuracy-test (12 checks) and emulator checks for Paid from, Not tagged and unlinked entries.
+
+## p133: themes that work everywhere, App design, 50+ themes, AI themes, real haptics, cleaner menus
+- Theme now reaches backgrounds (also Solid), cards, You tiles, app icons, categories and charts.
+- Haptics: own short vibration (the faint system tick was often off); every tappable card, tile, row, tab and Back ticks.
+- Themes screen: pick for Dark mode or Light mode, browse by Luxury, iPhone style, Android style, Nature, Bold and My themes (55 built in).
+- Make your own theme by describing it, with a free AI provider or offline from colour words, separately for light and dark.
+- New App design screen: Glass or Solid, moving background, icon style, corners, text size, haptics, with a live preview.
+- Settings: one place each (Look and feel, Layout, Data/privacy/AI, Notifications, widgets, family, sign out); You no longer repeats Profile, Themes, Data or two AI rows; Home quick actions no longer repeat the AI and Browse tabs by default.
+- Accuracy: offers to link UPI and net-banking spends to your only bank account (you confirm).

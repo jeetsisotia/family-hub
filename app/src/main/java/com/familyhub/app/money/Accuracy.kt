@@ -94,13 +94,27 @@ object Accuracy {
         }
     }
 
+    /**
+     * UPI and net-banking spends with no card or account, when you have exactly one bank account: that account is
+     * the only place they can have come from. Offered under Fix automatically (you confirm), never applied by itself.
+     */
+    fun onlyAccountFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
+        val accounts = items.filter { Ledger.live(it) && it.s("type") == "account" }
+        val only = accounts.singleOrNull() ?: return emptyList()
+        return txns.filter { t -> Ledger.live(t) && Ledger.isSpend(t) && t.s("paymentMethod") in setOf("UPI", "Net banking") &&
+            t.s("cardId").isBlank() && t.s("accountId").isBlank() && (t.s("card").isBlank() || t.s("card") == "None") && t.s("account").isBlank() }
+            .map { Fix(it, mapOf("accountId" to only.s("id"), "account" to only.s("title"), "updatedAt" to now), "Linked to " + only.s("title") + " (your only bank account)") }
+    }
+
     /** The link fixes that are safe to apply without asking: only for entries the app imported from the bank. */
     fun autoLinkFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> =
         linkFixes(items, txns, now).filter { it.rec.s("notes").startsWith("Added from bank") || it.rec.s("sourceKey").isNotBlank() }
 
     fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis(), items: List<Map<String, Any?>> = emptyList()): List<Fix> {
         val tx = txns.filter { Ledger.live(it) }
-        val out = ArrayList<Fix>(linkFixes(items, tx, now))
+        val linked = linkFixes(items, tx, now)
+        val linkedIds = linked.map { it.rec["id"] }.toSet()
+        val out = ArrayList<Fix>(linked + onlyAccountFixes(items, tx, now).filter { it.rec["id"] !in linkedIds })
         runCatching { Duplicates.find(tx) }.getOrDefault(emptyList()).filter { it.confidence == Duplicates.Confidence.HIGH }.forEach { g ->
             g.remove.forEach { r -> out.add(Fix(r, Duplicates.removeFields(g.keep, now), "Duplicate of " + (g.keep["title"] as? String).orEmpty())) }
         }

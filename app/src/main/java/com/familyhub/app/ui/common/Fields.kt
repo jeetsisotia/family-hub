@@ -61,8 +61,9 @@ fun ScreenTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
+            val tick = com.familyhub.app.core.theme.rememberTick()
             IconButton(
-                onClick = onBack,
+                onClick = { tick(); onBack() },
                 modifier = Modifier.padding(start = 4.dp, end = 8.dp).glass(CircleShape, strong = true)
             ) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Back") }
         } else {

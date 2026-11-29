@@ -102,8 +102,9 @@ val QUICK_ACTIONS: List<QuickAction> = listOf(
     QuickAction("qr", "QR", Icons.Outlined.QrCodeScanner, "tool:qr")
 )
 
-private val DEFAULT_PERSONAL = listOf("expense", "ask", "tasks", "cab", "search", "reminder", "scan")
-private val DEFAULT_FAMILY = listOf("expense", "ask", "shopping", "pay", "sos", "trip")
+// Ask AI and Google are already tabs at the bottom, so they aren't quick actions by default (you can still add them).
+private val DEFAULT_PERSONAL = listOf("expense", "tasks", "reminder", "pay", "scan", "cab", "planner")
+private val DEFAULT_FAMILY = listOf("expense", "shopping", "pay", "sos", "trip", "chores")
 
 private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("fh_home", Context.MODE_PRIVATE)
 
@@ -119,7 +120,7 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
     var family by Space.family
     var editing by remember { mutableStateOf(false) }
     // Personal follows the chosen theme (gold in dark, graphite in light); Family is warm bronze.
-    val accent by animateColorAsState(if (family) BrandColors.Family else MaterialTheme.colorScheme.primary, tween(400), label = "accent")
+    val accent by animateColorAsState(if (family) com.familyhub.app.core.theme.Palettes.themed(BrandColors.Family, 0.35f) else MaterialTheme.colorScheme.primary, tween(400), label = "accent")
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Header(env, family, accent, alerts.count { it.overdue }) { v -> Space.set(ctx, v); com.familyhub.app.core.theme.Haptics.tick(ctx) }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
@@ -148,10 +149,10 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
             Column(Modifier.weight(1f)) {
                 // Luxury touch: a champagne-gold eyebrow line over a large name.
                 Text(hello.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(1.6f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    color = if (com.familyhub.app.core.theme.LocalGlassDark.current) Color(0xFFE3C27D) else Color(0xFFA9802F))
+                    color = MaterialTheme.colorScheme.primary)
                 Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Box(Modifier.padding(top = 6.dp).width(28.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
-                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFE3C27D), Color(0x00E3C27D)))))
+                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0f)))))
             }
             IconButton(onClick = { env.navigate("notifications") }) {
                 BadgedBox(badge = { if (alertCount > 0) Badge { Text("$alertCount") } }) { Icon(Icons.Outlined.NotificationsNone, "Notifications") }
@@ -377,7 +378,7 @@ private fun FamilyBlock(env: AppEnv, chatBadge: Int) {
             BlockTitle(env.family.name.ifBlank { "Family" }, "Open") { env.navigate("command_centre") }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 active.take(6).forEach { m ->
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(BrandColors.Family.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(com.familyhub.app.core.theme.Palettes.themed(BrandColors.Family, 0.35f).copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
                         Text(m.name.take(1).uppercase(), fontWeight = FontWeight.Bold)
                     }
                 }

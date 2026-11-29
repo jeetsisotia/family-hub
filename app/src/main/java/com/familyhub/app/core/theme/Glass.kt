@@ -51,11 +51,12 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
     val dark = LocalGlassDark.current
     // Reduce transparency: a plain system colour, nothing moving behind the screens.
     if (LocalSolidGlass.current) {
-        Box(modifier = modifier.fillMaxSize().background(if (dark) Color(0xFF0C0B09) else IosGrayBg))
+        val pal = if (dark) Palettes.dark.value else Palettes.light.value
+        Box(modifier = modifier.fillMaxSize().background(if (dark) pal.baseDark[0] else pal.baseLight.last()))
         return
     }
     // Animations turned off on the phone: the glows stay still.
-    val still = reducedMotion()
+    val still = reducedMotion() || !DesignPrefs.motion.value
     val transition = rememberInfiniteTransition(label = "aurora")
     val t1 = transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -92,12 +93,13 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
 }
 
 /** Frosted glass: a see-through white fill, a bright edge and a soft shadow. */
-fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = false): Modifier = composed {
+fun Modifier.glass(shape: Shape = RoundedCornerShape((24f * DesignPrefs.corner.floatValue).dp), strong: Boolean = false): Modifier = composed {
     val dark = LocalGlassDark.current
     if (LocalSolidGlass.current) {
         // Reduce transparency: solid cards with a hairline edge, like iPhone grouped lists.
-        val solid = if (dark) (if (strong) Color(0xFF221F19) else Color(0xFF171511)) else Color.White
-        val line = if (dark) Color(0x33D9B871) else Color(0x1F3C3C43)
+        val pal = if (dark) Palettes.dark.value else Palettes.light.value
+        val solid = if (dark) androidx.compose.ui.graphics.lerp(pal.baseDark[0], Color.White, if (strong) 0.11f else 0.07f) else Color.White
+        val line = if (dark) pal.edge.copy(alpha = 0.2f) else Color(0x1F3C3C43)
         return@composed this
             .clip(shape)
             .background(solid)
@@ -105,7 +107,8 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
     }
     val fill = if (dark) {
         Brush.verticalGradient(
-            listOf(Color(0xFFFFF6E0).copy(alpha = if (strong) 0.15f else 0.09f), Color(0xFFFFF6E0).copy(alpha = if (strong) 0.08f else 0.04f))
+            androidx.compose.ui.graphics.lerp(Color.White, Palettes.dark.value.accentDark, 0.25f).let { t ->
+                listOf(t.copy(alpha = if (strong) 0.15f else 0.09f), t.copy(alpha = if (strong) 0.08f else 0.04f)) }
         )
     } else {
         Brush.verticalGradient(
@@ -161,7 +164,7 @@ private fun pressScale(interaction: MutableInteractionSource): Float {
 fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape((24f * DesignPrefs.corner.floatValue).dp),
     strong: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -209,7 +212,7 @@ fun AccentCard(
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(14.dp, shape, ambientColor = Color(0x33A9802F), spotColor = Color(0x55000000))
+                .shadow(14.dp, shape, ambientColor = (if (dark) Palettes.dark.value.accentDark else Palettes.light.value.accent).copy(alpha = 0.2f), spotColor = Color(0x55000000))
                 .clip(shape)
                 .background(fill)
                 .border(1.dp, Brush.linearGradient(listOf((if (dark) Palettes.dark.value else Palettes.light.value).edge.copy(alpha = 0.65f), (if (dark) Palettes.dark.value else Palettes.light.value).edge.copy(alpha = 0.07f))), shape)
@@ -357,7 +360,8 @@ private val tileColors = listOf(
 /** A colourful gradient for icon tile number [index]; each tile gets a different colour. */
 fun tileBrush(index: Int): Brush {
     val (top, bottom) = tileColors[((index % tileColors.size) + tileColors.size) % tileColors.size]
-    return Brush.verticalGradient(listOf(top, bottom))
+    // Each tile keeps its own colour, moved towards the chosen theme.
+    return Brush.verticalGradient(listOf(Palettes.themed(top, 0.45f), Palettes.themed(bottom, 0.45f)))
 }
 
 /** True when the person turned animations off (Settings → Accessibility → Remove animations). */

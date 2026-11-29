@@ -459,47 +459,37 @@ fun SettingsScreen(
                     }
                 }
             }
+            // Each setting lives in one place: colours in Themes, the rest of the look in App design.
+            item {
+                com.familyhub.app.core.theme.GroupedSection(title = "Look and feel") {
+                    com.familyhub.app.core.theme.GroupedRow("Themes", value = com.familyhub.app.core.theme.Palettes.dark.value.name,
+                        note = "Light, dark or automatic, and the colours for each", icon = Icons.Outlined.Palette, tile = 4) { onOpen?.invoke("themes") }
+                    com.familyhub.app.core.theme.GroupedRow("App design", value = if (com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value) "Solid" else "Glass",
+                        note = "Glass, icons, corners, text size and haptics", icon = Icons.Outlined.AutoAwesomeMosaic, tile = 5, divider = false) { onOpen?.invoke("app_design") }
+                }
+            }
             if (onOpen != null) {
                 item {
-                    com.familyhub.app.core.theme.GroupedSection(title = "Layout and data") {
+                    com.familyhub.app.core.theme.GroupedSection(title = "Layout") {
                         com.familyhub.app.core.theme.GroupedRow("Arrange Home", note = "Move Home categories up or down, or hide them", icon = Icons.Outlined.Dashboard, tile = 1) { onOpen("arrange_home") }
-                        com.familyhub.app.core.theme.GroupedRow("Arrange More", note = "Order and hide the More icons", icon = Icons.Outlined.Tune, tile = 2) { onOpen("arrange") }
-                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
+                        com.familyhub.app.core.theme.GroupedRow("Arrange More", note = "Order and hide the More icons", icon = Icons.Outlined.Tune, tile = 2, divider = false) { onOpen("arrange") }
+                    }
+                }
+                item {
+                    com.familyhub.app.core.theme.GroupedSection(title = "Data, privacy and AI") {
+                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6) { onOpen("data_tools") }
+                        com.familyhub.app.core.theme.GroupedRow("Privacy centre", note = "What's shared, emergency stop, activity", icon = Icons.Outlined.Security, tile = 3) { onOpen("privacy") }
+                        com.familyhub.app.core.theme.GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8, divider = false) { onOpen("ai_providers") }
                     }
                 }
             }
             item {
-                com.familyhub.app.core.theme.GroupedSection(
-                    title = "Appearance",
-                    footer = "Reduce transparency makes cards and bars solid and stops the moving background. It can be easier to read and lighter on older phones."
-                ) {
-                    val labels = mapOf(
-                        com.familyhub.app.core.theme.ThemeChoice.SYSTEM to "Automatic",
-                        com.familyhub.app.core.theme.ThemeChoice.LIGHT to "Light",
-                        com.familyhub.app.core.theme.ThemeChoice.DARK to "Dark"
-                    )
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text("Theme", style = MaterialTheme.typography.bodyLarge)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        com.familyhub.app.core.theme.SegmentedControl(
-                            options = labels.values.toList(),
-                            selected = labels[com.familyhub.app.core.theme.ThemeChoice.mode.value] ?: "Automatic",
-                            onSelect = { picked ->
-                                val key = labels.entries.firstOrNull { it.value == picked }?.key ?: com.familyhub.app.core.theme.ThemeChoice.SYSTEM
-                                com.familyhub.app.core.theme.ThemeChoice.set(ctx, key)
-                            }
-                        )
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(start = 14.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().clickable { onOpen?.invoke("themes") }.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Text("Colour theme", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Text((com.familyhub.app.core.theme.Palettes.light.value.name + " · " + com.familyhub.app.core.theme.Palettes.dark.value.name) + "  ›", color = MaterialTheme.colorScheme.primary)
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(start = 14.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
+                com.familyhub.app.core.theme.GroupedSection(title = "Notifications") {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
-                        title = "Reduce transparency",
-                        checked = com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value,
-                        onChange = { com.familyhub.app.core.theme.GlassPrefs.setReduceTransparency(ctx, it) },
+                        title = "Morning brief at 7:30",
+                        checked = brief,
+                        onChange = { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, it) },
                         divider = false
                     )
                 }
@@ -533,7 +523,7 @@ fun SettingsScreen(
             }
             item {
                 com.familyhub.app.core.theme.GroupedSection(
-                    title = "Privacy",
+                    title = "Sign out",
                     footer = "Your family's data lives in your own private Firebase project and is visible only to approved family members. " +
                         "Pictures stay on the phone that added them. Documents, health and other records store details only. " +
                         "Chats are protected by access rules and Google's encryption in transit and at rest; they are not end-to-end encrypted."

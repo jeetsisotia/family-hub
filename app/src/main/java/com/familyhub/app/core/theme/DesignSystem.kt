@@ -106,8 +106,9 @@ fun solidGlassChosen(): Boolean {
 /** A light tap feel for selections (tabs, segments, toggles). Uses the phone's own haptics setting. */
 @Composable
 fun rememberTick(): () -> Unit {
-    val haptic = LocalHapticFeedback.current
-    return remember(haptic) { { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
+    // The app's own haptics (the system's faint "text handle" tick was too weak to feel, or off on many phones).
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(ctx) { { Haptics.tick(ctx) } }
 }
 
 /**

@@ -435,7 +435,15 @@ fun AiProvidersScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("AI providers", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Use your own keys from Google, OpenAI or Anthropic. A ChatGPT or Claude app subscription does not include API credit; API use is billed by the provider to you. Keys stay encrypted on this phone.",
+            GlassCard(onClick = { env.navigate("ai_settings") }) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null); Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Free Google Gemini key", fontWeight = FontWeight.Bold)
+                    Text("The free way to use the assistant: add your own key, model and limits", style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.Outlined.ChevronRight, null)
+            } }
+            Text("Also free: OpenRouter and Groq keys. OpenAI and Anthropic keys are optional; their API use is billed to you by them, not included in a ChatGPT or Claude subscription. Keys stay encrypted on this phone.",
                 style = MaterialTheme.typography.bodySmall)
             GlassCard { Column(Modifier.padding(16.dp)) {
                 Text("Who answers", fontWeight = FontWeight.Bold)

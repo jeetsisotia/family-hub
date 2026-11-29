@@ -36,7 +36,7 @@ val ChartColors: List<Color> = listOf(
     0xFF5AC8FA, 0xFF5856D6, 0xFFFFCC00, 0xFF30D158, 0xFFA2845E, 0xFF8E8E93
 ).map { Color(it) }
 
-fun chartColor(i: Int): Color = ChartColors[((i % ChartColors.size) + ChartColors.size) % ChartColors.size]
+fun chartColor(i: Int): Color = com.familyhub.app.core.theme.Palettes.themed(ChartColors[((i % ChartColors.size) + ChartColors.size) % ChartColors.size], 0.25f)
 
 private val inrFormat: NumberFormat = NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply { maximumFractionDigits = 0 }
 

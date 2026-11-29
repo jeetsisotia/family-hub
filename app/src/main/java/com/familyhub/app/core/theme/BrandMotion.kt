@@ -43,7 +43,8 @@ object BrandColors {
     val Indigo = Color(0xFF141B33)
     val Violet = Color(0xFF3B2A5C)
     val Coral = Color(0xFFC9A35B)
-    val gradient get() = Brush.linearGradient(listOf(Indigo, Violet, Coral))
+    /** The brand gradient in the chosen theme's colours. */
+    val gradient get() = Palettes.accentNow().let { a -> Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(a, Color.Black, 0.75f), androidx.compose.ui.graphics.lerp(a, Color.Black, 0.45f), a)) }
     /** Accent per space: Personal is violet-blue, Family is warm coral. */
     val Personal = Color(0xFF2E3D66)
     val Family = Color(0xFFA4673F)

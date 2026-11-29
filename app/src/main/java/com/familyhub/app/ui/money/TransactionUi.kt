@@ -70,7 +70,7 @@ private val categoryColors = listOf(
 )
 
 fun categoryColor(category: String): Color =
-    categoryColors[(category.lowercase().hashCode() and 0x7fffffff) % categoryColors.size]
+    com.familyhub.app.core.theme.Palettes.themed(categoryColors[(category.lowercase().hashCode() and 0x7fffffff) % categoryColors.size], 0.3f)
 
 /** A clean transaction line: icon, merchant, details, amount. Tap for actions, long-press to select. */
 @OptIn(ExperimentalFoundationApi::class)
