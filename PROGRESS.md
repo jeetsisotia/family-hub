@@ -1086,3 +1086,4 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Home, Money (transactions, filters, add entry with "Paid from", cards and accounts), Family chat, Reminders and events, Documents, Search, Assistant (own Gemini key, local answers without one), light/dark.
 - Installable app (PWA) for Windows, Linux, Chromebook; offline shell and Firestore offline cache. Guide: docs/WEB-AND-DESKTOP.md.
 - CI: "Deploy web app" checks the JS syntax, manifest and shell files before publishing.
+- Web demo: https://jeetsisotia.github.io/family-hub/?demo shows every screen with sample data, without signing in; nothing is saved.

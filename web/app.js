@@ -109,7 +109,49 @@ $("btnSignIn").addEventListener("click", async () => {
 });
 $("btnSignOut").addEventListener("click", async () => { stopListening(); await signOut(auth); });
 
+// Demo (?demo): sample data, no sign-in, nothing saved. Lets anyone (and CI) see every screen.
+const DEMO = new URLSearchParams(location.search).has("demo");
+function startDemo() {
+  const now = Date.now(), d = DAY;
+  S.user = { uid: "demo", displayName: "Demo User", email: "demo@example.com" };
+  S.profile = { name: "Demo User" };
+  S.families = [{ id: "demo", name: "Demo family", monthlyBudget: 60000 }];
+  S.familyId = "demo";
+  const tx = (title, cat, amt, days, extra = {}) => ({ id: title + days, type: "EXPENSE", title, category: cat, amountInr: amt, dateMillis: now - days * d, account: "None", card: "None", paymentMethod: "UPI", ...extra });
+  S.shared.expenses = [
+    tx("DMart", "Groceries", 2450, 1, { card: "HDFC Millennia", paymentMethod: "Credit card" }),
+    tx("Swiggy", "Dining", 640, 2), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
+    tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
+    { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: now - 5 * d, account: "SBI Savings", card: "None" }
+  ];
+  S.mine.expenses = [tx("Gym", "Health", 1500, 2)];
+  S.shared.items = [
+    { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270" },
+    { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007" },
+    { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071" },
+    { id: "r1", type: "reminder", title: "Pay HDFC card bill", dateMillis: now + d, time: "10:00", repeat: "Monthly", done: false },
+    { id: "r2", type: "reminder", title: "Car service", dateMillis: now + 6 * d, time: "", repeat: "None", done: false },
+    { id: "doc1", type: "document", title: "Car insurance", category: "Insurance", expiryMillis: now + 20 * d },
+    { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryMillis: now + 900 * d }
+  ];
+  S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d }];
+  S.messages = [
+    { id: "m1", senderUid: "x", senderName: "Priya", text: "Groceries done, ₹2,450 at DMart", clientAt: now - 3600e3 },
+    { id: "m2", senderUid: "demo", senderName: "Demo User", text: "Thanks! I'll pay the card bill tomorrow.", clientAt: now - 1800e3 }
+  ];
+  $("loading").classList.add("hidden"); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("greet").textContent = "Demo · nothing is saved"; $("who").textContent = "Demo mode";
+  $("family").innerHTML = `<option value="demo">Demo family</option>`; $("family").classList.add("hidden");
+  show((location.hash || "#home").slice(1) in TITLES ? location.hash.slice(1) : "home");
+}
+// In demo, writes are not sent anywhere.
+const demoGuard = (e) => { if (!DEMO) return false; e.preventDefault(); e.stopImmediatePropagation(); toast("Demo: nothing is saved"); if (e.target.closest("dialog")) e.target.closest("dialog").close(); return true; };
+["chatForm", "remForm", "txForm"].forEach((id) => $(id).addEventListener("submit", (e) => { if (!(e.submitter && e.submitter.value === "cancel")) demoGuard(e); }, true));
+$("remList").addEventListener("change", (e) => { if (DEMO) { e.stopImmediatePropagation(); toast("Demo: nothing is saved"); } }, true);
+if (DEMO) setTimeout(startDemo, 0);
+
 onAuthStateChanged(auth, async (user) => {
+  if (DEMO) return;
   S.user = user;
   if (!user) {
     $("loading").classList.add("hidden"); $("app").classList.add("hidden"); $("signin").classList.remove("hidden");
