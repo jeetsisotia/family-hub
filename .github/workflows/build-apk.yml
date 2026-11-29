@@ -358,6 +358,10 @@ jobs:
           # ---- Universal search and Liquid Glass (27 Nov 22:38) ----
           srch() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "$1" --es ask "$2" >/dev/null 2>&1; sleep 8; shot "demo_$3"; screen_text "$3"; adb shell am force-stop $PKG; }
           srch home none home_search; seen 'Search or ask' home_search "home: the search bar is on Home"
+          # Card and account tagging: unlinked bank entries are found, and every entry can be tagged by hand.
+          srch accuracy none acc_link; seen 'not linked to their card' acc_link "accuracy: a bank entry not linked to its card is found"
+          srch txn_sheet none txn_paid; seen 'Paid from' txn_paid "transaction sheet: Paid from (card, account or method)"
+          srch transactions none txn_untag; seen 'Not tagged' txn_untag "transactions: Not tagged filter"
           srch search none search_empty; seen 'Search all of FamilyHub' search_empty "search: the empty page says what it searches"
           srch search_q Netflix search_netflix; seen 'All (' search_netflix "search: results with an All filter and counts"
           seen 'Subscriptions (' search_netflix "search: results from Subscriptions"
