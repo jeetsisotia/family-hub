@@ -1080,3 +1080,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p144: much smaller APK (faster download)
 - The published APK was ~82 MB: unshrunk library code (mostly unused icons), 32-bit Intel call libraries and BouncyCastle post-quantum tables. Library code is now shrunk with R8 (all app code kept as is), lib/x86 and the PQC tables are left out.
+
+## p145: ALZÉRA on the web, Windows and Linux
+- New web app (web/), deployed by GitHub Pages: https://jeetsisotia.github.io/family-hub/ . Google sign-in (domain authorized in Firebase), same family data and rules as the phone.
+- Home, Money (transactions, filters, add entry with "Paid from", cards and accounts), Family chat, Reminders and events, Documents, Search, Assistant (own Gemini key, local answers without one), light/dark.
+- Installable app (PWA) for Windows, Linux, Chromebook; offline shell and Firestore offline cache. Guide: docs/WEB-AND-DESKTOP.md.
+- CI: "Deploy web app" checks the JS syntax, manifest and shell files before publishing.

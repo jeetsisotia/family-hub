@@ -1,0 +1,434 @@
+// ALZÉRA web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
+// Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc,
+  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
+const firebaseConfig = {
+  apiKey: "AIzaSyDdjQRc94C8at8dZWcZQXQYEImr4jfwAx8",
+  authDomain: "family-hub-1465f.firebaseapp.com",
+  projectId: "family-hub-1465f",
+  messagingSenderId: "1070062203046",
+  appId: "1:1070062203046:web:22007d3bde3f7df3928467"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+let db;
+try {
+  db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+} catch (e) {
+  db = initializeFirestore(app, {});
+}
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+const DAY = 86400000;
+const fmtDate = (ms) => ms ? new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+const fmtTime = (ms) => ms ? new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "";
+const num = (v) => typeof v === "number" ? v : (v && typeof v.toMillis === "function" ? v.toMillis() : Number(v) || 0);
+const monthKey = (ms) => { const d = new Date(ms); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+const noon = (dateStr) => { const [y, m, d] = dateStr.split("-").map(Number); return new Date(y, m - 1, d, 12, 0, 0).getTime(); };
+const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+let toastTimer;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3500); }
+function vibrate() { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} }
+
+const CATEGORIES = ["Groceries", "Dining", "Fuel", "Shopping", "Utilities", "Rent", "Health", "Education", "Entertainment", "Transport", "Travel", "Bills", "EMI", "Investment", "Salary", "Gift", "Other"];
+const FIN_TYPES = ["account", "card", "debit_card"];
+
+// ---------- state ----------
+const S = {
+  user: null, profile: null, families: [], familyId: "",
+  shared: { expenses: [], items: [], events: [] }, mine: { expenses: [], items: [] },
+  messages: [], unsub: [], errors: new Set()
+};
+const allExpenses = () => [...S.shared.expenses, ...S.mine.expenses.map((r) => ({ ...r, _private: true }))]
+  .filter((r) => !r.isDeleted).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
+const allItems = () => [...S.shared.items, ...S.mine.items.map((r) => ({ ...r, _private: true }))].filter((r) => !r.isDeleted);
+const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
+
+// ---------- theme ----------
+function applyTheme(v) {
+  const dark = v === "dark" || (v === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#0e0d0b" : "#f6f2ea";
+}
+const savedTheme = localStorage.getItem("fh_theme") || "auto";
+applyTheme(savedTheme);
+document.querySelectorAll('input[name="theme"]').forEach((r) => {
+  r.checked = r.value === savedTheme;
+  r.addEventListener("change", () => { localStorage.setItem("fh_theme", r.value); applyTheme(r.value); });
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
+
+// ---------- navigation ----------
+const TITLES = { home: "Home", money: "Money", chat: "Family chat", plan: "Reminders", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+function show(tab) {
+  if (tab === "more") tab = "settings";
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
+  document.querySelectorAll(".nav").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab || (tab === "settings" && b.dataset.tab === "more")));
+  $("title").textContent = TITLES[tab] || "";
+  if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+  if (tab === "chat") setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30);
+  if (tab === "search") $("q").focus();
+  render();
+}
+document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => { vibrate(); show(b.dataset.tab); }));
+// Bottom bar "More" opens a small sheet with the remaining sections.
+const more = document.querySelector('#bottom [data-tab="more"]');
+more.addEventListener("click", (e) => {
+  e.stopImmediatePropagation();
+  let sheet = $("moreSheet");
+  if (!sheet) {
+    sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
+    sheet.innerHTML = ["plan", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
+    document.body.appendChild(sheet);
+  } else sheet.remove();
+}, true);
+
+// ---------- sign in ----------
+$("btnSignIn").addEventListener("click", async () => {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try { await signInWithPopup(auth, provider); }
+  catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") await signInWithRedirect(auth, provider);
+    else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("Could not sign in: " + (e.message || e.code));
+  }
+});
+$("btnSignOut").addEventListener("click", async () => { stopListening(); await signOut(auth); });
+
+onAuthStateChanged(auth, async (user) => {
+  S.user = user;
+  if (!user) {
+    $("loading").classList.add("hidden"); $("app").classList.add("hidden"); $("signin").classList.remove("hidden");
+    return;
+  }
+  $("signin").classList.add("hidden");
+  try {
+    const snap = await getDoc(doc(db, "users", user.uid));
+    S.profile = snap.exists() ? snap.data() : {};
+  } catch (e) { S.profile = {}; }
+  const ids = [...new Set([S.profile.activeFamilyId, ...(S.profile.familyIds || [])].filter(Boolean))];
+  S.families = [];
+  for (const id of ids) {
+    try { const f = await getDoc(doc(db, "families", id)); if (f.exists()) S.families.push({ id, ...f.data() }); }
+    catch (e) { /* a family this person is no longer in */ }
+  }
+  $("loading").classList.add("hidden"); $("app").classList.remove("hidden");
+  const name = (S.profile.name || user.displayName || "").split(" ")[0];
+  const h = new Date().getHours();
+  $("greet").textContent = (h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening") + (name ? ", " + name : "");
+  $("who").textContent = (user.displayName || "") + " · " + (user.email || "");
+  const sel = $("family");
+  sel.innerHTML = S.families.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Family")}</option>`).join("");
+  sel.classList.toggle("hidden", S.families.length < 2);
+  if (!S.families.length) {
+    toast("No family found for this account. Create or join one in the ALZÉRA app first.");
+  }
+  const want = localStorage.getItem("fh_family");
+  S.familyId = S.families.some((f) => f.id === want) ? want : (S.profile.activeFamilyId && S.families.some((f) => f.id === S.profile.activeFamilyId) ? S.profile.activeFamilyId : (S.families[0]?.id || ""));
+  sel.value = S.familyId;
+  listen();
+  show((location.hash || "#home").slice(1) in TITLES ? location.hash.slice(1) : "home");
+});
+$("family").addEventListener("change", (e) => { S.familyId = e.target.value; localStorage.setItem("fh_family", S.familyId); listen(); render(); });
+
+// ---------- live data ----------
+function stopListening() { S.unsub.forEach((u) => { try { u(); } catch (e) {} }); S.unsub = []; }
+function watch(ref, onRows, tag) {
+  S.unsub.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
+    S.errors.delete(tag);
+    onRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    $("sync").classList.toggle("pending", snap.metadata.hasPendingWrites);
+    $("sync").title = snap.metadata.hasPendingWrites ? "Saving…" : (snap.metadata.fromCache ? "Offline copy" : "Up to date");
+    render();
+  }, (err) => { S.errors.add(tag); console.warn(tag, err.code); render(); }));
+}
+function listen() {
+  stopListening();
+  S.shared = { expenses: [], items: [], events: [] }; S.mine = { expenses: [], items: [] }; S.messages = [];
+  const uid = S.user.uid, f = S.familyId;
+  watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
+  watch(collection(db, "users", uid, "items"), (r) => (S.mine.items = r), "my items");
+  if (!f) return;
+  watch(collection(db, "families", f, "expenses"), (r) => (S.shared.expenses = r), "expenses");
+  watch(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
+  watch(collection(db, "families", f, "events"), (r) => (S.shared.events = r), "events");
+  watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
+    (r) => (S.messages = r.reverse()), "chat");
+}
+
+// ---------- rendering ----------
+let renderQueued = false;
+function render() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; doRender(); }); }
+function doRender() {
+  if (!S.user) return;
+  const tab = (location.hash || "#home").slice(1);
+  const ex = allExpenses();
+  const mk = monthKey(Date.now());
+  const thisMonth = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
+  const spent = thisMonth.filter((r) => r.type !== "INCOME" && r.type !== "TRANSFER").reduce((s, r) => s + num(r.amountInr), 0);
+  const income = thisMonth.filter((r) => r.type === "INCOME").reduce((s, r) => s + num(r.amountInr), 0);
+  const fam = S.families.find((x) => x.id === S.familyId) || {};
+  const rems = remindersList();
+  const due = rems.filter((r) => !r.done && num(r.dateMillis) < Date.now() + DAY).length;
+
+  if (tab === "home") {
+    $("hSpent").textContent = inr(spent);
+    $("hIncome").textContent = inr(income);
+    $("hDue").textContent = String(due);
+    const budget = num(fam.monthlyBudget);
+    $("hBudget").textContent = budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget` : "";
+    const last = S.messages[S.messages.length - 1];
+    $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : last.text}` : "No messages yet";
+    bars($("hCats"), byCategory(thisMonth.filter((r) => r.type !== "INCOME" && r.type !== "TRANSFER")));
+    const upcoming = [
+      ...rems.filter((r) => !r.done).map((r) => ({ at: num(r.dateMillis), t: r.title, k: "Reminder" + (r.time ? " · " + r.time : "") })),
+      ...S.shared.events.filter((e) => !e.isDeleted).map((e) => ({ at: num(e.startTimeMillis), t: e.title, k: e.category || "Event" }))
+    ].filter((x) => x.at > Date.now() - DAY).sort((a, b) => a.at - b.at).slice(0, 8);
+    $("hUpcoming").innerHTML = upcoming.length ? upcoming.map((x) => `<li><div><b>${esc(x.t)}</b><div class="small muted">${esc(x.k)}</div></div><span class="small">${fmtDate(x.at)}</span></li>`).join("") : `<li class="muted">Nothing coming up.</li>`;
+  }
+
+  if (tab === "money") renderMoney(ex);
+  if (tab === "chat") renderChat();
+  if (tab === "plan") renderPlan(rems);
+  if (tab === "docs") renderDocs();
+  if (tab === "search") renderSearch();
+  const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
+  if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
+}
+function byCategory(rows) {
+  const m = new Map(); rows.forEach((r) => m.set(r.category || "Other", (m.get(r.category || "Other") || 0) + num(r.amountInr)));
+  return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+}
+function bars(el, pairs) {
+  const max = Math.max(1, ...pairs.map((p) => p[1]));
+  el.innerHTML = pairs.length ? pairs.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div><b>${inr(v)}</b></div>`).join("") : `<p class="muted">No spending this month yet.</p>`;
+}
+function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
+
+function renderMoney(ex) {
+  const monthSel = $("txMonth");
+  const months = [...new Set(ex.map((r) => monthKey(num(r.dateMillis))))].sort().reverse();
+  if (!months.includes(monthKey(Date.now()))) months.unshift(monthKey(Date.now()));
+  const cur = monthSel.value || monthKey(Date.now());
+  const opts = `<option value="all">All months</option>` + months.map((m) => `<option value="${m}">${new Date(m + "-01T12:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</option>`).join("");
+  if (monthSel.dataset.sig !== opts) { monthSel.innerHTML = opts; monthSel.dataset.sig = opts; monthSel.value = cur; }
+  const srcSel = $("txSource");
+  const srcs = [...new Set(ex.map(sourceOf).filter(Boolean))].sort();
+  const sOpts = `<option value="">All cards and accounts</option>` + srcs.map((s) => `<option>${esc(s)}</option>`).join("");
+  if (srcSel.dataset.sig !== sOpts) { const v = srcSel.value; srcSel.innerHTML = sOpts; srcSel.dataset.sig = sOpts; srcSel.value = v; }
+  const q = $("txFilter").value.trim().toLowerCase();
+  const rows = ex.filter((r) => (monthSel.value === "all" || monthKey(num(r.dateMillis)) === monthSel.value) &&
+    (!srcSel.value || sourceOf(r) === srcSel.value) &&
+    (!q || [r.title, r.category, r.notes, sourceOf(r), r.memberName].join(" ").toLowerCase().includes(q)));
+  const spent = rows.filter((r) => r.type !== "INCOME" && r.type !== "TRANSFER").reduce((s, r) => s + num(r.amountInr), 0);
+  const income = rows.filter((r) => r.type === "INCOME").reduce((s, r) => s + num(r.amountInr), 0);
+  $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
+  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${r.type === "INCOME" ? "in" : ""}">${r.type === "INCOME" ? "+" : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
+  const src = itemsOf(FIN_TYPES);
+  $("srcList").innerHTML = src.map((r) => {
+    const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
+    const used = ex.filter((t) => sourceOf(t) === r.title && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && t.type !== "INCOME").reduce((s, t) => s + num(t.amountInr), 0);
+    return `<li><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
+  }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
+}
+["txFilter", "txMonth", "txSource"].forEach((id) => $(id).addEventListener("input", render));
+
+function renderChat() {
+  const uid = S.user.uid;
+  const el = $("msgs");
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  el.innerHTML = S.messages.map((m) => {
+    const mine = m.senderUid === uid;
+    const body = m.deletedForAll ? "<i>Message deleted</i>" : esc(m.text) + (m.attachment ? `<div class="small muted">📎 ${esc(m.attachment.name || m.attachment.kind)} (open in the app)</div>` : "") +
+      (m.pollOptions ? `<div class="small muted">Poll: ${m.pollOptions.map(esc).join(" · ")}</div>` : "");
+    return `<div class="msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div>${body}</div><div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
+  }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+$("chatForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("chatText").value.trim().slice(0, 4000);
+  if (!text || !S.familyId) return;
+  $("chatText").value = ""; vibrate();
+  const uid = S.user.uid, f = S.familyId;
+  const chatRef = doc(db, "families", f, "chats", "family");
+  try {
+    const c = await getDoc(chatRef);
+    if (!c.exists()) await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+    const id = newId();
+    const b = writeBatch(db);
+    b.set(doc(chatRef, "messages", id), { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text, at: serverTimestamp(), clientAt: Date.now() });
+    b.set(chatRef, { lastText: text.slice(0, 160), lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
+    b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
+    await b.commit();
+  } catch (err) { toast("Not sent: " + (err.code || err.message)); $("chatText").value = text; }
+});
+
+function remindersList() { return itemsOf(["reminder"]).sort((a, b) => num(a.dateMillis) - num(b.dateMillis)); }
+function renderPlan(rems) {
+  const open = rems.filter((r) => !r.done), done = rems.filter((r) => r.done).slice(-10).reverse();
+  $("remList").innerHTML = [...open, ...done].map((r) => {
+    const late = !r.done && num(r.dateMillis) < Date.now() - DAY / 2;
+    return `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
+  }).join("") || `<li class="muted">No reminders.</li>`;
+  const evs = S.shared.events.filter((e) => !e.isDeleted && num(e.startTimeMillis) > Date.now() - DAY).sort((a, b) => num(a.startTimeMillis) - num(b.startTimeMillis)).slice(0, 30);
+  $("evList").innerHTML = evs.map((e) => `<li><div><b>${esc(e.title)}</b><div class="small muted">${esc(e.category || "")}</div></div><span class="small">${fmtDate(num(e.startTimeMillis))} ${fmtTime(num(e.startTimeMillis))}</span></li>`).join("") || `<li class="muted">No upcoming events.</li>`;
+}
+$("remDate").value = todayStr();
+$("remList").addEventListener("change", async (e) => {
+  const id = e.target.dataset.rem; if (!id) return;
+  vibrate();
+  const ref = e.target.dataset.priv === "1" ? doc(db, "users", S.user.uid, "items", id) : doc(db, "families", S.familyId, "items", id);
+  try { await updateDoc(ref, { done: e.target.checked, updatedAt: Date.now() }); } catch (err) { toast("Could not update: " + err.code); }
+});
+$("remForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const priv = $("remPrivate").checked || !S.familyId;
+  const data = {
+    type: "reminder", title: $("remTitle").value.trim(), dateMillis: noon($("remDate").value), time: $("remTime").value || "",
+    repeat: "None", done: false, familyId: S.familyId, isDeleted: false,
+    createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now(), updatedAt: Date.now()
+  };
+  if (!data.title) return;
+  const id = newId();
+  const ref = priv ? doc(db, "users", S.user.uid, "items", id) : doc(db, "families", S.familyId, "items", id);
+  $("remTitle").value = ""; vibrate();
+  try { await setDoc(ref, data); toast("Reminder added. Your phone app will ring at that time."); } catch (err) { toast("Could not add: " + err.code); }
+});
+
+function renderDocs() {
+  const docs = itemsOf(["document", "vault", "policy", "vehicle"]).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  $("docList").innerHTML = docs.map((r) => {
+    const exp = num(r.expiryMillis || r.expiryDateMillis || r.renewalMillis || r.dueMillis);
+    const soon = exp && exp < Date.now() + 30 * DAY;
+    return `<li><div><b>${esc(r.title)}</b><div class="small muted">${esc(r.category || r.type)}${r.memberName ? " · " + esc(r.memberName) : ""}${r._private ? " · Only me" : ""}</div></div><span class="small ${soon ? "warn" : ""}">${exp ? (exp < Date.now() ? "Expired " : "Renews ") + fmtDate(exp) : ""}</span></li>`;
+  }).join("") || `<li class="muted">No documents saved yet.</li>`;
+}
+
+function renderSearch() {
+  const q = $("q").value.trim().toLowerCase();
+  if (q.length < 2) { $("qList").innerHTML = `<li class="muted">Type at least 2 letters.</li>`; return; }
+  const hit = (...xs) => xs.join(" ").toLowerCase().includes(q);
+  const out = [];
+  allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
+  S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
+  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
+  S.shared.events.filter((e) => !e.isDeleted && hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
+  $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
+}
+$("q").addEventListener("input", render);
+$("qList").addEventListener("click", (e) => { const li = e.target.closest("[data-go]"); if (li) show(li.dataset.go); });
+
+// ---------- add transaction ----------
+$("txCategory").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
+$("btnAddTx").addEventListener("click", () => {
+  const src = itemsOf(FIN_TYPES);
+  $("txPaid").innerHTML = `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option>` +
+    src.map((r) => `<option value="${r.type}|${esc(r.title)}">${esc(r.title)}${r.last4 ? " ••" + esc(r.last4) : ""}</option>`).join("");
+  $("txDate").value = todayStr(); $("txTitle").value = ""; $("txAmount").value = "";
+  $("txDialog").showModal(); $("txTitle").focus();
+});
+$("txForm").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  const amt = Number($("txAmount").value);
+  if (!(amt > 0)) { toast("Enter an amount"); return; }
+  const kind = document.querySelector('input[name="kind"]:checked').value;
+  const [ptype, pname] = $("txPaid").value.split("|");
+  const cat = $("txCategory").value;
+  const data = {
+    type: kind, title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, dateMillis: noon($("txDate").value),
+    isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
+    createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now(), updatedAt: Date.now(),
+    account: "None", card: "None", paymentMethod: "UPI"
+  };
+  if (ptype === "card") { data.card = pname; data.paymentMethod = "Credit card"; }
+  else if (ptype === "debit_card") { data.card = pname; data.paymentMethod = "Debit card"; }
+  else if (ptype === "account") { data.account = pname; }
+  else if (ptype === "Cash") { data.paymentMethod = "Cash"; }
+  const priv = $("txPrivate").checked || !S.familyId;
+  const id = newId();
+  const ref = priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id);
+  $("txDialog").close(); vibrate();
+  try { await setDoc(ref, data); toast("Saved"); } catch (err) { toast("Could not save: " + err.code); }
+});
+
+// ---------- assistant (the person's own free Gemini key, kept in this browser only) ----------
+$("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";
+$("btnSaveKey").addEventListener("click", () => {
+  const v = $("geminiKey").value.trim();
+  if (v && !v.startsWith("••")) { localStorage.setItem("fh_gemini", v); toast("Key saved in this browser"); }
+  else if (!v) { localStorage.removeItem("fh_gemini"); toast("Key removed"); }
+  $("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";
+  aiNote();
+});
+function aiNote() { $("aiNote").textContent = localStorage.getItem("fh_gemini") ? "Answers use your own Gemini key. Only a short summary of your data is sent." : "Add your free Gemini key in Settings to ask anything. Money questions below are answered here without AI."; }
+aiNote();
+function aiAdd(who, text) { const d = document.createElement("div"); d.className = "msg " + (who === "me" ? "me" : ""); d.textContent = text; $("aiLog").appendChild(d); $("aiLog").scrollTop = 1e9; return d; }
+function context() {
+  const ex = allExpenses(); const mk = monthKey(Date.now());
+  const m = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
+  const spent = m.filter((r) => r.type !== "INCOME").reduce((s, r) => s + num(r.amountInr), 0);
+  const cats = byCategory(m.filter((r) => r.type !== "INCOME")).map(([k, v]) => `${k} ${inr(v)}`).join(", ");
+  const recent = ex.slice(0, 25).map((r) => `${fmtDate(num(r.dateMillis))} ${r.type === "INCOME" ? "+" : "-"}${Math.round(num(r.amountInr))} ${r.title} [${r.category}; ${sourceOf(r)}]`).join("\n");
+  const rem = remindersList().filter((r) => !r.done).slice(0, 15).map((r) => `${fmtDate(num(r.dateMillis))} ${r.time || ""} ${r.title}`).join("\n");
+  return `Today ${new Date().toDateString()}. Currency INR.\nThis month spent ${inr(spent)}. By category: ${cats}.\nRecent transactions:\n${recent}\nOpen reminders:\n${rem}`;
+}
+function localAnswer(q) {
+  const s = q.toLowerCase();
+  if (/spen|expense|kharch/.test(s)) {
+    const mk = monthKey(Date.now()); const m = allExpenses().filter((r) => monthKey(num(r.dateMillis)) === mk && r.type !== "INCOME");
+    const tot = m.reduce((a, r) => a + num(r.amountInr), 0);
+    return `This month you have spent ${inr(tot)} across ${m.length} entries. Top: ${byCategory(m).slice(0, 3).map(([k, v]) => `${k} ${inr(v)}`).join(", ") || "none"}.`;
+  }
+  if (/remind|due|today/.test(s)) {
+    const r = remindersList().filter((x) => !x.done).slice(0, 5);
+    return r.length ? "Next reminders: " + r.map((x) => `${x.title} (${fmtDate(num(x.dateMillis))}${x.time ? " " + x.time : ""})`).join("; ") : "No open reminders.";
+  }
+  return "";
+}
+$("aiForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("aiText").value.trim(); if (!q) return;
+  $("aiText").value = ""; aiAdd("me", q);
+  const key = localStorage.getItem("fh_gemini");
+  if (!key) { aiAdd("ai", localAnswer(q) || "Add your free Gemini key in Settings for full answers."); return; }
+  const out = aiAdd("ai", "…");
+  const body = { systemInstruction: { parts: [{ text: "You are ALZÉRA, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] },
+    contents: [{ role: "user", parts: [{ text: context() + "\n\nQuestion: " + q }] }] };
+  for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body)
+      });
+      const j = await r.json();
+      if (!r.ok) { if (r.status === 429 || r.status === 404 || r.status >= 500) continue; out.textContent = "Gemini: " + (j.error?.message || r.status); return; }
+      out.textContent = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer.";
+      return;
+    } catch (err) { out.textContent = "Could not reach Gemini: " + err.message; }
+  }
+  if (out.textContent === "…") out.textContent = (localAnswer(q) || "Gemini is busy right now. Try again in a minute.");
+});
+
+// ---------- install as an app ----------
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("btnInstall").disabled = false; });
+$("btnInstall").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("btnInstall").disabled = true; });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (t in TITLES) show(t); });
+window.addEventListener("online", () => toast("Back online"));
+window.addEventListener("offline", () => toast("Offline: changes are saved and sent later"));
