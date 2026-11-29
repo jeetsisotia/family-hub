@@ -39,7 +39,7 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("due_calendar", "Bills due", Icons.Outlined.EventNote), LibItem("budget_planner", "Budgets", Icons.Outlined.PieChart),
         LibItem("insights", "Insights", Icons.Outlined.Insights), LibItem("reports", "Reports", Icons.Outlined.Description),
         LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions), LibItem("goals", "Savings goals", Icons.Outlined.Savings),
-        LibItem("settle", "Settle up", Icons.Outlined.Handshake), LibItem("import", "Import bank SMS", Icons.Outlined.MarkEmailRead))),
+        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck), LibItem("settle", "Settle up", Icons.Outlined.Handshake), LibItem("import", "Import bank SMS", Icons.Outlined.MarkEmailRead))),
     LibCategory("Health", Color(0xFFB23A4E), listOf(
         LibItem("health_hub", "Health", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
         LibItem("medicines", "Medicines", Icons.Outlined.Medication), LibItem("periods", "Periods", Icons.Outlined.WaterDrop),
@@ -83,7 +83,7 @@ private val ACCOUNT_ROWS = listOf(
     Triple("approvals", "Approvals", Icons.Outlined.PanTool), Triple("space_sharing", "Personal sharing", Icons.Outlined.Share),
     Triple("children", "Children & guardians", Icons.Outlined.ChildCare), Triple("privacy", "Privacy centre", Icons.Outlined.Security),
     Triple("ai_settings", "AI (free Gemini key)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "More AI providers (optional)", Icons.Outlined.Hub),
-    Triple("themes", "Themes", Icons.Outlined.Palette), Triple("data_tools", "Data & backup", Icons.Outlined.Backup), Triple("settings", "Settings", Icons.Outlined.Settings)
+    Triple("themes", "Themes", Icons.Outlined.Palette), Triple("data_tools", "Data, backup & reset", Icons.Outlined.Backup), Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 
 @Composable

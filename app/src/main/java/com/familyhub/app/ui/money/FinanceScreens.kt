@@ -431,6 +431,7 @@ fun AccountsScreen(env: AppEnv) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                             Button(onClick = { env.navigate("transfer") }) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(4.dp)); Text("Transfer") }
                             OutlinedButton(onClick = { env.navigate("debit_cards") }) { Text("Debit cards") }
+                            OutlinedButton(onClick = { env.navigate("accuracy") }) { Text("Check") }
                         }
                     }
                 }

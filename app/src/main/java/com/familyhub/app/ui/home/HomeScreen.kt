@@ -71,7 +71,7 @@ object Space {
     val FAMILY_QUICK = setOf("expense", "ask", "shopping", "pay", "sos", "trip", "reminder", "calendar", "chores")
     /** Library areas shown in the Family space. */
     val FAMILY_LIBRARY = setOf(
-        "finance", "due_calendar", "budget_planner", "subscriptions", "goals", "settle",
+        "finance", "accuracy", "due_calendar", "budget_planner", "subscriptions", "goals", "settle",
         "calendar", "reminders", "reminders_hub", "projects",
         "shopping", "household", "meals", "maintenance", "vehicles", "property", "pets", "travel", "memories", "places",
         "documents", "notes", "agent_trip",

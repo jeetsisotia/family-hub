@@ -984,3 +984,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p122: Personal and Family spaces
 - One space menu on Home (Personal, your family, switch/create/join a family). Family shows only shared things (quick actions and You library); Personal hides family-admin areas. You has Personal and Family chips; searching shows everything.
+
+## p123: accuracy check and reset options
+- Accuracy check (You → Money, and Check on Accounts): finds bank mismatches, missing opening balances or card limits, card bills counted as spending, spends with no account, transfers with no destination, duplicates and uncategorised spends, each with a fix.
+- Data, backup & reset: new Reset all my personal (Only me) data, and Reset app settings on this phone (settings only; data and sign-in untouched). Existing resets keep the backup-first and type-RESET safeguards.

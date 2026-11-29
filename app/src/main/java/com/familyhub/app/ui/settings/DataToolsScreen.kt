@@ -118,6 +118,17 @@ fun DataToolsScreen(env: AppEnv) {
     }
 
     var pendingReset by remember { mutableStateOf<String?>(null) }
+    var askSettings by remember { mutableStateOf(false) }
+    val ctxR = androidx.compose.ui.platform.LocalContext.current
+    if (askSettings) GlassDialog(onDismissRequest = { askSettings = false }, title = { Text("Reset app settings?") },
+        text = { Text("Themes, text size, Home layout and quick actions, language, haptics, morning brief, saved city, and task history on this phone go back to the defaults. " +
+            "Your data, sign-in and connected-app tokens are not touched. The app restarts.") },
+        confirmButton = { TextButton(onClick = {
+            askSettings = false
+            com.familyhub.app.core.platform.AppReset.resetSettings(ctxR)
+            (ctxR as? android.app.Activity)?.recreate()
+        }) { Text("Reset settings", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { askSettings = false }) { Text("Cancel") } })
     var typed by remember { mutableStateOf("") }
     var restoreFile by remember { mutableStateOf<Backup?>(null) }
     var confirmPurge by remember { mutableStateOf<Pair<String, Rec>?>(null) }
@@ -148,6 +159,7 @@ fun DataToolsScreen(env: AppEnv) {
     fun recordsToReset(kind: String): Map<String, List<Rec>> = when {
         kind == "finance" -> mapOf("expenses" to raw["expenses"].orEmpty())
         kind == "health" -> mapOf("items" to raw["items"].orEmpty().filter { it[PRIVATE_FLAG] == true && it.str("type") in HEALTH_TYPES })
+        kind == "mine" -> raw.mapValues { (_, l) -> l.filter { it[PRIVATE_FLAG] == true } }
         kind.startsWith("kind:") -> com.familyhub.app.ui.modules.ModuleByRoute[kind.removePrefix("kind:")]
             ?.let { mapOf(it.collection to ofKind(it)) }.orEmpty()
         else -> raw.mapValues { (_, l) -> l.filter { it[PRIVATE_FLAG] != true } }
@@ -325,6 +337,7 @@ fun DataToolsScreen(env: AppEnv) {
         val what = when {
             kind == "finance" -> "all Finance entries (shared ones and your Only me ones)"
             kind == "health" -> "your own health records (medicines, vitals, periods, habits, workouts, doctor records)"
+            kind == "mine" -> "all your Only me records in every section (money, health, notes, documents…); shared family data stays"
             kind.startsWith("kind:") -> "all ${com.familyhub.app.ui.modules.ModuleByRoute[kind.removePrefix("kind:")]?.title ?: "these"} entries (shared ones and your Only me ones)"
             else -> "everything shared in ${env.family.name} (your Only me records stay)"
         }
@@ -444,7 +457,9 @@ fun DataToolsScreen(env: AppEnv) {
                             OutlinedButton(onClick = { askReset = "finance" }, enabled = !busy) { Text("Reset Finance entries") }
                             OutlinedButton(onClick = { askReset = "health" }, enabled = !busy) { Text("Reset my health records") }
                             OutlinedButton(onClick = { pickKind = true }, enabled = !busy) { Text("Reset one kind (reminders, cards…)") }
+                            OutlinedButton(onClick = { askReset = "mine" }, enabled = !busy) { Text("Reset all my personal (Only me) data", color = MaterialTheme.colorScheme.error) }
                             OutlinedButton(onClick = { askReset = "all" }, enabled = !busy) { Text("Reset all shared family data", color = MaterialTheme.colorScheme.error) }
+                            OutlinedButton(onClick = { askSettings = true }, enabled = !busy) { Text("Reset app settings on this phone") }
                         }
                     }
                 }
