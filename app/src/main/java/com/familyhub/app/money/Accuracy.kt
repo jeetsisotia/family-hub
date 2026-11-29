@@ -94,6 +94,10 @@ object Accuracy {
         }
     }
 
+    /** The link fixes that are safe to apply without asking: only for entries the app imported from the bank. */
+    fun autoLinkFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> =
+        linkFixes(items, txns, now).filter { it.rec.s("notes").startsWith("Added from bank") || it.rec.s("sourceKey").isNotBlank() }
+
     fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis(), items: List<Map<String, Any?>> = emptyList()): List<Fix> {
         val tx = txns.filter { Ledger.live(it) }
         val out = ArrayList<Fix>(linkFixes(items, tx, now))
@@ -114,6 +118,11 @@ object Accuracy {
         val debit = live.filter { it.s("type") == "debit_card" }
         val cards = live.filter { it.s("type") == "card" }
 
+        val noNumber = (accounts + cards + debit).filter { it.s("last4").isBlank() }
+        if (noNumber.isNotEmpty()) out.add(Issue(2, "${noNumber.size} cards or accounts without their last 4 digits",
+            noNumber.take(3).joinToString { it.s("title") } + (if (noNumber.size > 3) "…" else "") +
+                ". Add the last 4 digits (as on the bank SMS) so new entries link to them by themselves.",
+            if (noNumber.any { it.s("type") == "account" }) "accounts" else "cards", noNumber.size))
         for (a in accounts) {
             if (a.n("openingBalance") == null || a.l("openingDateMillis") == null)
                 out.add(Issue(1, "${a.s("title")}: no opening balance", "Every balance starts from it. Add the balance on a date you know.", "accounts"))

@@ -21,8 +21,14 @@ import kotlinx.coroutines.launch
 /** Accuracy check: everything that can make balances or card figures wrong, most important first, each with a fix. */
 @Composable
 fun AccuracyScreen(env: AppEnv) {
-    val issues = remember(env.data) { Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()) }
-    val fixes = remember(env.data) { Accuracy.autoFixes(env.data["expenses"].orEmpty(), System.currentTimeMillis(), env.data["items"].orEmpty()) }
+    // Worked out away from the screen thread, so long histories don't make scrolling stutter.
+    val issues by produceState<List<Accuracy.Issue>?>(null, env.data) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()) }
+    }
+    val list = issues.orEmpty()
+    val fixes by produceState(emptyList<Accuracy.Fix>(), env.data) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accuracy.autoFixes(env.data["expenses"].orEmpty(), System.currentTimeMillis(), env.data["items"].orEmpty()) }
+    }
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirm by remember { mutableStateOf(false) }
@@ -45,12 +51,12 @@ fun AccuracyScreen(env: AppEnv) {
             item {
                 GlassCard(strong = true) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (issues.isEmpty()) Icons.Outlined.Verified else Icons.Outlined.FactCheck, null,
-                            tint = if (issues.isEmpty()) Color(0xFF30D158) else MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                        Icon(if (list.isEmpty()) Icons.Outlined.Verified else Icons.Outlined.FactCheck, null,
+                            tint = if (list.isEmpty()) Color(0xFF30D158) else MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(if (issues.isEmpty()) "Everything matches" else "${issues.size} things to fix", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text(if (issues.isEmpty()) "Balances, cards and entries look consistent." else "Fix the red ones first: they change your balances.",
+                            Text(if (issues == null) "Checking…" else if (list.isEmpty()) "Everything matches" else "${list.size} things to fix", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text(if (list.isEmpty()) "Balances, cards and entries look consistent." else "Fix the red ones first: they change your balances.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -60,7 +66,7 @@ fun AccuracyScreen(env: AppEnv) {
                 Button(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.AutoFixHigh, null); Spacer(Modifier.width(8.dp)); Text("Fix ${fixes.size} automatically") }
             }
             if (msg.isNotBlank()) item { Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-            items(issues) { i ->
+            items(list) { i ->
                 GlassCard(onClick = { env.navigate(i.route) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(when (i.severity) { 1 -> Icons.Outlined.ErrorOutline; 2 -> Icons.Outlined.WarningAmber; else -> Icons.Outlined.Info }, null,

@@ -1013,3 +1013,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p131: Not tagged filter
 - Transactions has a "Not tagged (N)" chip (no card or account, not cash); select them and tap Paid from to tag all at once.
+
+## p132: tagging works by itself, and is tested
+- New bank entries (SMS, email, statements) are linked to their card or account automatically, safe matches only, never ones set by hand.
+- Accuracy flags cards and accounts saved without their last 4 digits.
+- Accuracy and the Money warning are worked out in the background.
+- New unit suite tools/accuracy-test (12 checks) and emulator checks for Paid from, Not tagged and unlinked entries.

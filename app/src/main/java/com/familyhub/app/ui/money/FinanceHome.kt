@@ -231,7 +231,11 @@ fun FinanceDashboard(env: AppEnv) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenTopBar(title = "Finance", onBack = null, compact = true)
-            val accIssues = remember(env.data) { runCatching { com.familyhub.app.money.Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()).count { it.severity == 1 } }.getOrDefault(0) }
+            val accIssues by produceState(0, env.data) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching { com.familyhub.app.money.Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()).count { it.severity == 1 } }.getOrDefault(0)
+                }
+            }
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -452,8 +456,8 @@ fun TransactionsScreen(env: AppEnv) {
             if (sources.size > 1 || source.isNotBlank() || (untagged > 0 && sources.isNotEmpty())) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item { GlassFilterChip(selected = source.isBlank(), onClick = { source = "" }, label = { Text("All accounts") }) }
-                    items(sources) { a -> GlassFilterChip(selected = source.equals(a, true), onClick = { source = if (source.equals(a, true)) "" else a }, label = { Text(a, maxLines = 1) }) }
                     if (untagged > 0) item { GlassFilterChip(selected = source == UNTAGGED, onClick = { source = if (source == UNTAGGED) "" else UNTAGGED }, label = { Text("Not tagged ($untagged)") }) }
+                    items(sources) { a -> GlassFilterChip(selected = source.equals(a, true), onClick = { source = if (source.equals(a, true)) "" else a }, label = { Text(a, maxLines = 1) }) }
                 }
             }
             lastChange?.let { at ->

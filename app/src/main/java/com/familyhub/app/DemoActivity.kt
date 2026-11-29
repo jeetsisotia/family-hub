@@ -381,6 +381,10 @@ object DemoData {
             "isPaid" to true, "isDeleted" to false))
         expenses.add(rec("type" to "EXPENSE", "title" to "SWIGGY", "category" to "Other", "sourceKey" to "sms-demo-1",
             "amountInr" to 645.0, "dateMillis" to now - 2 * d + 600_000L, "paymentMethod" to "UPI", "isPaid" to true, "isDeleted" to false))
+        // A bank SMS entry not yet linked to its card: Accuracy check links it (card ending 4321).
+        expenses.add(rec("type" to "EXPENSE", "title" to "CROMA", "category" to "Shopping", "sourceKey" to "sms-demo-2", "last4" to "4321",
+            "amountInr" to 1299.0, "dateMillis" to now - d, "notes" to "Added from bank SMS (ending 4321)", "card" to "None",
+            "memberName" to "Demo User", "memberUid" to UID, "isPaid" to true, "isDeleted" to false))
         // A UPI payment to a person, for "Change the category of Mukul to Shopping".
         expenses.add(rec("type" to "EXPENSE", "title" to "UPI/MUKUL KUMAR/okaxis", "category" to "Other", "amountInr" to 350.0,
             "dateMillis" to now - 3 * d, "paymentMethod" to "UPI", "memberName" to "Demo User", "memberUid" to UID, "isPaid" to true, "isDeleted" to false))

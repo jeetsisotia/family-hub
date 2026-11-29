@@ -281,6 +281,21 @@ class MainActivity : FragmentActivity() {
                     val alerts = remember(recordData, userDoc, members) {
                         (allAlerts(recordData) + profileAlerts(userDoc) + memberAlerts(members, uid)).sortedBy { it.dateMillis }
                     }
+                    // New bank entries (SMS, email, statements) are linked to their card or account by themselves.
+                    // Only safe links are made (a saved card/account number, or your only account at that bank), each
+                    // entry is tried once per app run, and nothing set by hand is changed.
+                    val autoLinked = remember(activeFamilyId) { HashSet<String>() }
+                    LaunchedEffect(expenseRecs, itemRecs, activeFamilyId) {
+                        kotlinx.coroutines.delay(3_000)
+                        val fixes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            runCatching { com.familyhub.app.money.Accuracy.autoLinkFixes(itemRecs, expenseRecs) }.getOrDefault(emptyList())
+                        }.filter { autoLinked.add(com.familyhub.app.ui.money.recKey(it.rec)) }
+                        if (fixes.isEmpty()) return@LaunchedEffect
+                        val (mine, shared) = fixes.partition { it.rec[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }
+                        for (part in listOf(mine, shared)) if (part.isNotEmpty()) runCatching {
+                            recordRepository.setFieldsMany(activeFamilyId, uid, "expenses", part.map { it.rec to it.fields })
+                        }
+                    }
                     // Home screen widgets read a small summary kept on the phone (updated a moment after data changes).
                     LaunchedEffect(alerts, recordData) {
                         kotlinx.coroutines.delay(1_500)
