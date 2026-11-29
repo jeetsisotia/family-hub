@@ -11,7 +11,15 @@ plugins {
 
 android {
     // Library licence files that several dependencies ship (keeps the build from failing on duplicates).
-    packaging { resources { excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/versions/9/OSGI-INF/MANIFEST.MF") } }
+    packaging {
+        resources {
+            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+            // Post-quantum tables BouncyCastle ships for algorithms the app never uses (PDF passwords use AES/RC4): ~8 MB.
+            excludes += setOf("org/bouncycastle/pqc/crypto/picnic/**", "org/bouncycastle/pqc/crypto/sike/**")
+        }
+        // 32-bit Intel phones essentially don't exist; the test emulator is 64-bit. Saves ~12 MB of call library.
+        jniLibs { excludes += setOf("lib/x86/**") }
+    }
     namespace = "com.familyhub.app"
     compileSdk = 36
 
@@ -58,6 +66,12 @@ android {
     buildTypes {
         debug {
             buildConfigField("boolean", "SMS_READER", "false")
+            // The published APK is this build: shrink unused library code (most of it is unused icons) so the download
+            // is a fraction of the size. App classes are all kept (proguard-rules.pro), so nothing of ours is renamed.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
         }
         // The edition that can read bank SMS (opt-in, like Axio): the same app and signing key, plus READ_SMS in
         // src/smsDebug/AndroidManifest.xml. Published as FamilyHub-2.1.N-sms.apk next to the standard APK.

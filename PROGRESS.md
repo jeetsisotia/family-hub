@@ -1077,3 +1077,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Import bank alerts: "Check these cards and accounts" lists any saved card or account your bank's messages call something else, with a one-tap fix (or removes a duplicate copy).
 - SMS edition: on opening the app, new bank SMS since the last look are offered in one notification (nothing is added by itself).
 - import-test: 3 statement checks (ICICI, Axis, HDFC wording).
+
+## p144: much smaller APK (faster download)
+- The published APK was ~82 MB: unshrunk library code (mostly unused icons), 32-bit Intel call libraries and BouncyCastle post-quantum tables. Library code is now shrunk with R8 (all app code kept as is), lib/x86 and the PQC tables are left out.
