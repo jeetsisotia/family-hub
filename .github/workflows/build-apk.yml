@@ -46,7 +46,8 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           FH_BUILD_NUMBER: ${{ github.run_number }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        # The standard APK, and the opt-in "with SMS reading" edition (same app and key, plus READ_SMS).
+        run: gradle assembleDebug assembleSmsDebug --no-daemon --stacktrace
 
 
       - name: Verify signing key and Web client ID
@@ -78,6 +79,13 @@ jobs:
           bad=$(grep -oE "android.permission.(READ_SMS|RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
           bad2=$($BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" | sort -u || true)
           if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK no SMS-reading, notification-listener or accessibility permission: PASS"; fi
+          # The SMS edition adds READ_SMS only (never RECEIVE_SMS, notification listeners or accessibility).
+          SMSAPK=app/build/outputs/apk/smsDebug/app-smsDebug.apk
+          $BT/aapt2 dump permissions "$SMSAPK" > perms-sms.txt
+          grep -q "android.permission.READ_SMS" perms-sms.txt || { echo "CHECK SMS edition has READ_SMS: FAIL"; exit 1; }
+          extra=$(grep -oE "android.permission.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms-sms.txt | sort -u || true)
+          if [ -n "$extra" ]; then echo "CHECK SMS edition permissions: FAIL ($extra)"; exit 1; else echo "CHECK SMS edition: READ_SMS only: PASS"; fi
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs "$SMSAPK" | grep "SHA-256" | head -1
           echo "== APK"
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
@@ -95,6 +103,13 @@ jobs:
         with:
           name: family-hub-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload SMS edition APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: family-hub-apk-sms
+          path: app/build/outputs/apk/smsDebug/app-smsDebug.apk
           if-no-files-found: error
 
   # Installs the new APK on an Android emulator, opens it, taps "Continue with Google"
@@ -454,7 +469,7 @@ jobs:
             screen_text imp_screen2; adb shell am force-stop $PKG; cat shots/imp_screen2.xml >> shots/imp_screen.xml
           fi
           seen 'Paste SMS' imp_screen "import: paste bank SMS button"
-          seen 'cannot read your SMS inbox' imp_screen "import: says the app cannot read the SMS inbox"
+          seen 'read your SMS inbox' imp_screen "import: says the standard edition does not read the SMS inbox"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
@@ -705,6 +720,11 @@ jobs:
         with:
           name: family-hub-apk
           path: apk
+      - name: Download SMS edition APK
+        uses: actions/download-artifact@v4
+        with:
+          name: family-hub-apk-sms
+          path: apk-sms
       - name: Download emulator check results
         uses: actions/download-artifact@v4
         with:
@@ -724,6 +744,7 @@ jobs:
         run: |
           set -e
           cp apk/app-debug.apk "FamilyHub-2.1.$N.apk"
+          cp apk-sms/app-smsDebug.apk "FamilyHub-2.1.$N-sms.apk"
           {
             echo "FamilyHub 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
@@ -731,9 +752,10 @@ jobs:
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."
+            echo "FamilyHub-2.1.$N-sms.apk is the same app that can also read bank SMS (opt-in in Import bank alerts); Play Protect may warn about it."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
           # The tag is made by GitHub with the release (a git push of a tag is refused after workflow changes).
-          gh release create "build-$N" "FamilyHub-2.1.$N.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "build-$N" "FamilyHub-2.1.$N.apk" "FamilyHub-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "FamilyHub 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"
