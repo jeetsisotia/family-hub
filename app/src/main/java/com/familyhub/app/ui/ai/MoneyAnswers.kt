@@ -44,6 +44,7 @@ object MoneyAnswers {
     private val Q_UNCAT = Regex("\\b(categori[sz]e|uncategori[sz]ed|no category|without (a )?category)\\b")
     private val ADD_CAT = Regex("^\\s*(please\\s+)?(add|create|new)\\s+(a\\s+)?(spending |money )?(category|sub-?category)\\s+(?:called\\s+|named\\s+)?\"?([\\p{L}0-9 &'-]{2,30}?)\"?(?:\\s+(?:under|inside|in)\\s+\"?([\\p{L}0-9 &'-]{2,30})\"?)?\\s*$")
     private val THEME = Regex("\\b(?:switch|change|set|use|turn on|make)\\b.{0,25}?\\b(dark|light|night|day|system)\\s+(?:mode|theme)\\b|\\b(?:theme|appearance)\\b.{0,12}?\\b(dark|light|system)\\b")
+    private val PALETTE = Regex("\\b(?:switch|change|set|use|apply|make|try)\\b.{0,12}?(?:\\bto\\s+)?([\\p{L} ]{3,26}?)\\s+(?:theme|colou?rs?)\\b")
     private val SET_BUDGET = Regex("\\b(set|change|make)\\b.{0,20}\\b(monthly |family )?budget\\b.{0,15}?(?:to\\s+)?(?:rs\\.?|₹|inr)?\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(k|thousand|lakh|l)?\\b")
 
     /** True when this is a money question answered on the phone (no AI key, no network). */
@@ -59,8 +60,18 @@ object MoneyAnswers {
             val want = (m.groupValues[1].ifBlank { m.groupValues[2] }).let { if (it == "night") "dark" else if (it == "day") "light" else it }
             val label = when (want) { "dark" -> "Dark"; "light" -> "Light"; else -> "the phone's setting" }
             return AppCommands.Result(
-                "Tap Apply to switch the app to $label. You can change it back any time in Family → Settings → Appearance.",
+                "Tap Apply to switch the app to $label. You can change it back any time in Settings → Themes.",
                 listOf(AiAction(kind = "theme", title = if (want == "system") "Phone setting" else label, value = want))
+            )
+        }
+        // "Use the Peacock theme", "switch to Rose Gold theme": a colour theme by name, for both modes.
+        PALETTE.find(s.lowercase())?.let { m ->
+            val asked = m.groupValues[1].trim().removePrefix("to ").trim().removePrefix("the ").removePrefix("my ").trim()
+            val pal = com.familyhub.app.core.theme.Palettes.ALL.firstOrNull { it.name.lowercase() == asked }
+                ?: com.familyhub.app.core.theme.Palettes.ALL.firstOrNull { asked.length >= 4 && it.name.lowercase().contains(asked) }
+            if (pal != null) return AppCommands.Result(
+                "Tap Apply to use ${pal.name} (${pal.tagline.lowercase()}) in light and dark mode. Settings → Themes has ${com.familyhub.app.core.theme.Palettes.ALL.size} more, or describe your own.",
+                listOf(AiAction(kind = "palette", title = pal.name, value = pal.id))
             )
         }
         ADD_CAT.find(s)?.let { m ->

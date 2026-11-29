@@ -211,6 +211,7 @@ fun actionLabel(a: AiAction): String {
         "category" -> if (a.value.isNotBlank()) "New subcategory in ${a.value}" else "New money category"
         "budget" -> "Family monthly budget"
         "theme" -> "Appearance"
+        "palette" -> "Theme"
         FinanceActions.KIND -> "Change category"
         else -> "Note"
     }
@@ -292,7 +293,7 @@ fun actionButton(kind: String): String = when (kind) {
     "task_done" -> "Mark done"
     "emergency" -> "Save"
     "budget" -> "Set"
-    "theme" -> "Apply"
+    "theme", "palette" -> "Apply"
     FinanceActions.KIND -> "Change"
     else -> "Add"
 }
@@ -339,6 +340,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                     "isDeleted" to false, "createdByUid" to env.uid, "createdAt" to now), false)
         }
         "theme" -> com.familyhub.app.core.theme.ThemeChoice.set(context, a.value)
+        "palette" -> com.familyhub.app.core.theme.Palettes.set(context, a.value)
         // Same path as Finance → Transactions; confirmed by a fresh read from the server before it counts as done.
         FinanceActions.KIND -> a.undoAt = FinanceActions.apply(env, context, a)
         "budget" -> {

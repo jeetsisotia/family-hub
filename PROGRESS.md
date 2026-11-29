@@ -1032,3 +1032,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p134: one place for each option
 - You: Families, Approvals, Personal sharing, Children & guardians, Settings. Settings: account, Look and feel, Layout, Data/privacy/AI, Notifications, widgets, family, sign out. No option in both.
 - Money tiles reordered (where money is, what is due, what it means, keeping it right); Accuracy check added, Duplicates is inside it; same names on every page (Credit cards, Bills due, Budgets, Import bank alerts).
+
+## p135: change theme by asking
+- "Use the Peacock theme", "switch to Rose Gold theme": the assistant offers Apply for any of the 55 themes (and yours).
