@@ -203,6 +203,21 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 val mailTxns = GmailReader.fetch(token, days, if (days > 90) 300 else 120)
                 accept(mailTxns, "Email")
                 acceptAlerts(GmailReader.fetchAlerts(token, days, if (days > 90) 300 else 150) + AlertParser.accounts(mailTxns), "Email")
+                // Statement PDFs attached to emails (card bills like CRED reads them): opened with your saved passwords.
+                val pdfs = runCatching { GmailReader.fetchStatementPdfs(token, days) }.getOrDefault(emptyList())
+                val pw = com.familyhub.app.money.PdfText.passwords(context)
+                var locked = 0
+                val pdfAlerts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    pdfs.mapNotNull { p ->
+                        when (val r = com.familyhub.app.money.PdfText.read(context, p.bytes, pw)) {
+                            is com.familyhub.app.money.PdfText.Result.Ok -> AlertParser.parse(p.subject + ". " + r.text.take(6000), p.sender, p.receivedMillis, "Email", "pdf" + p.messageId)
+                            is com.familyhub.app.money.PdfText.Result.Locked -> { locked++; null }
+                            else -> null
+                        }
+                    }
+                }
+                if (pdfAlerts.isNotEmpty()) acceptAlerts(pdfAlerts, "Email")
+                if (locked > 0) message = "$locked statement PDF${if (locked > 1) "s are" else " is"} locked. Add the password under Statement PDF passwords, then scan again."
                 context.getSharedPreferences("family_hub_worker", Context.MODE_PRIVATE).edit().putBoolean("gmailConnected", true).apply()
             } catch (e: GmailAuthException) {
                 gmailToken = null
@@ -411,6 +426,18 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                     ) {
                         Text(if (gmailToken == null) "Gmail" else "Gmail ✓", maxLines = 1, softWrap = false)
                     }
+                }
+            }
+            item {
+                var pwText by remember { mutableStateOf(com.familyhub.app.money.PdfText.passwords(context).joinToString("\n")) }
+                var show by remember { mutableStateOf(false) }
+                TextButton(onClick = { show = !show }) { Text(if (show) "Hide statement PDF passwords" else "Statement PDF passwords (for locked card bills)") }
+                if (show) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Banks lock statement PDFs, usually with the first 4 letters of your name and your birth date (DDMM), or your date of birth. " +
+                        "Put one password per line. They stay encrypted on this phone and are only used to open your statements.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(pwText, { pwText = it }, Modifier.fillMaxWidth(), minLines = 2,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    Button(onClick = { com.familyhub.app.money.PdfText.savePasswords(context, pwText.lines()); message = "Saved. Scan Gmail again to read locked statements." }) { Text("Save") }
                 }
             }
             item {

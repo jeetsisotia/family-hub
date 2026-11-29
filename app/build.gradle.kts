@@ -10,6 +10,8 @@ plugins {
 }
 
 android {
+    // Library licence files that several dependencies ship (keeps the build from failing on duplicates).
+    packaging { resources { excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/versions/9/OSGI-INF/MANIFEST.MF") } }
     namespace = "com.familyhub.app"
     compileSdk = 36
 
@@ -103,6 +105,8 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Reads card and bank statement PDFs (including password-locked ones) on the phone. Apache 2.0, free.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // Steps from Google Fit, watches and other apps via Health Connect (Google Fit's own APIs are being retired).
     implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
     implementation("androidx.biometric:biometric:1.1.0")

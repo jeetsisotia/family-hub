@@ -992,3 +992,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p124: automatic data fixes, card bills from email
 - Accuracy check: "Fix automatically" moves high-confidence duplicate copies to Recently deleted (keeps the most detailed) and stops card bill payments counting as spending; both reversible.
 - Card bill emails (Gmail import) are recorded on the matching card (bill, minimum, due date), like CRED; Cards shows the bank bill and whether ALZÉRA matches. Finance shows a warning card when something makes balances wrong.
+
+## p125: full bill emails and statement PDFs
+- Gmail import reads the whole email for bills and statements (not just the preview), so amounts, minimums and due dates are found more often.
+- Card statement PDFs attached to emails are read on the phone, including password-locked ones, using passwords you save (encrypted) under Import → Statement PDF passwords. Free library pdfbox-android (Apache 2.0).

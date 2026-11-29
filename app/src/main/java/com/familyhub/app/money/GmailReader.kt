@@ -71,6 +71,54 @@ object GmailReader {
     @Suppress("DEPRECATION")
     private fun decode(s: String): String = Html.fromHtml(s).toString()
 
+    private fun b64url(s: String): ByteArray = android.util.Base64.decode(s, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+
+    /** The readable text of a message (plain text, or HTML turned into text), from a format=full payload. */
+    private fun bodyText(payload: JSONObject?): String {
+        if (payload == null) return ""
+        val plain = StringBuilder(); val html = StringBuilder()
+        fun walk(p: JSONObject) {
+            val mime = p.optString("mimeType"); val data = p.optJSONObject("body")?.optString("data").orEmpty()
+            if (data.isNotBlank() && p.optString("filename").isBlank()) runCatching {
+                val t = String(b64url(data), Charsets.UTF_8)
+                if (mime == "text/plain") plain.append(t).append('\n') else if (mime == "text/html") html.append(t)
+            }
+            p.optJSONArray("parts")?.let { a -> for (i in 0 until a.length()) walk(a.getJSONObject(i)) }
+        }
+        walk(payload)
+        return (if (plain.isNotBlank()) plain.toString() else decode(html.toString())).replace(Regex("\\s+"), " ").take(6000)
+    }
+
+    data class StatementPdf(val messageId: String, val sender: String, val subject: String, val receivedMillis: Long, val bytes: ByteArray)
+
+    /** Card and bank statement PDFs attached to emails (most are locked with a password; see [PdfText]). */
+    suspend fun fetchStatementPdfs(token: String, days: Int, max: Int = 25): List<StatementPdf> = withContext(Dispatchers.IO) {
+        val q = "newer_than:${days}d has:attachment filename:pdf (statement OR \"credit card\" OR \"card account\")"
+        val msgs = get("$API/messages?maxResults=$max&q=" + URLEncoder.encode(q, "UTF-8"), token).optJSONArray("messages") ?: return@withContext emptyList()
+        val out = ArrayList<StatementPdf>()
+        for (i in 0 until msgs.length()) {
+            val id = msgs.getJSONObject(i).optString("id")
+            val m = runCatching { get("$API/messages/$id?format=full", token) }.getOrNull() ?: continue
+            val headers = m.optJSONObject("payload")?.optJSONArray("headers")
+            var from = ""; var subject = ""
+            if (headers != null) for (h in 0 until headers.length()) { val o = headers.getJSONObject(h)
+                when (o.optString("name").lowercase()) { "from" -> from = o.optString("value"); "subject" -> subject = o.optString("value") } }
+            val sender = from.substringAfter('<', from).substringBefore('>').substringAfter('@', from)
+            val date = m.optString("internalDate").toLongOrNull() ?: continue
+            fun parts(p: JSONObject, acc: MutableList<JSONObject>) { acc.add(p); p.optJSONArray("parts")?.let { a -> for (k in 0 until a.length()) parts(a.getJSONObject(k), acc) } }
+            val all = ArrayList<JSONObject>(); m.optJSONObject("payload")?.let { parts(it, all) }
+            for (p in all.filter { it.optString("filename").lowercase().endsWith(".pdf") }) {
+                val attId = p.optJSONObject("body")?.optString("attachmentId").orEmpty()
+                if (attId.isBlank()) continue
+                val att = runCatching { get("$API/messages/$id/attachments/$attId", token) }.getOrNull() ?: continue
+                val data = att.optString("data"); if (data.isBlank()) continue
+                out.add(StatementPdf(id, sender, decode(subject), date, b64url(data)))
+                break
+            }
+        }
+        out
+    }
+
     /** Bills, renewals, policy dates and pending actions in email from the last [days] days. */
     suspend fun fetchAlerts(token: String, days: Int, max: Int = 150): List<ParsedAlert> = withContext(Dispatchers.IO) {
         val q = "newer_than:${days}d -category:promotions -category:social " +
@@ -102,8 +150,13 @@ object GmailReader {
                 }
             }
             val sender = from.substringAfter('<', from).substringBefore('>').substringAfter('@', from)
-            val text = decode(subject) + ". " + decode(m.optString("snippet"))
+            var text = decode(subject) + ". " + decode(m.optString("snippet"))
             val date = m.optString("internalDate").toLongOrNull() ?: continue
+            // Bills and statements: read the whole email, not just the preview, so the amount, minimum and due date are found.
+            if (Regex("(?i)statement|due|bill|e-?mandate|payment").containsMatchIn(subject)) runCatching {
+                val full = get("$API/messages/$id?format=full", token)
+                text = decode(subject) + ". " + bodyText(full.optJSONObject("payload"))
+            }
             AlertParser.parse(text, sender, date, "Email", "mail$id")?.let { out.add(it) }
         }
         out.sortedByDescending { it.receivedMillis }
