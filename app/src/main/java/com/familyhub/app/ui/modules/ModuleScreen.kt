@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -408,6 +409,23 @@ fun ModuleScreen(
                 itemsIndexed(shown, key = { _, it -> (it[PRIVATE_FLAG] == true).toString() + it.str("id") }) { index, rec ->
                     Box(modifier = Modifier.animateItem().then(if (isFinance) Modifier.padding(bottom = 10.dp) else Modifier)) {
                     if (isFinance) {
+                        // Swipe right: actions (edit, category, split, delete…). Swipe left: select for bulk changes.
+                        val hctx = androidx.compose.ui.platform.LocalContext.current
+                        val sw = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+                            when (v) {
+                                SwipeToDismissBoxValue.StartToEnd -> { com.familyhub.app.core.theme.Haptics.tick(hctx); sheetKey = com.familyhub.app.ui.money.recKey(rec) }
+                                SwipeToDismissBoxValue.EndToStart -> { com.familyhub.app.core.theme.Haptics.tick(hctx); toggleSelect(rec) }
+                                else -> Unit
+                            }
+                            false
+                        })
+                        SwipeToDismissBox(state = sw, backgroundContent = {
+                            val toEnd = sw.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                            Row(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End) {
+                                Text(if (toEnd) "Actions" else "Select", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                            }
+                        }) {
                         com.familyhub.app.ui.money.TransactionRow(
                             rec = rec,
                             selected = com.familyhub.app.ui.money.recKey(rec) in selected,
@@ -418,6 +436,7 @@ fun ModuleScreen(
                             },
                             onLongClick = { toggleSelect(rec) }
                         )
+                        }
                     } else RecordCard(
                         def = def,
                         rec = rec,

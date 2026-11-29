@@ -978,3 +978,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Accounts: swipe right to transfer, left to open, long-press for options; bank-reported balance shown with a one-tap Match when it differs.
 - Credit cards: Pay bill, Details and Import buttons on each card; compares with the bank alert (limit minus available) and says when they differ.
 - Search shows a Wikipedia summary.
+
+## p121: transaction swipes
+- Finance list: swipe a transaction right for its actions, left to select it for bulk changes.
