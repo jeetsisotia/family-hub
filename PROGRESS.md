@@ -1054,3 +1054,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Accounts: "Open" no longer shows through the glass behind each account (and "Actions/Select" behind transactions); Transfer, Debit cards and Check buttons fit.
 - Accuracy: Fix automatically sets an opening balance from the balance your bank reported (so balances match the bank); flags the same last 4 digits on two accounts or cards (e.g. SBI and Axis ending 0316, HDFC account and card ending 2855).
 - accuracy-test: 3 more checks.
+
+## p140: step bars and safety wording
+- Bar charts (steps, sleep, calories, money): bars share the height left after the labels, so the tallest bar can never cross its day label, at any text size.
+- Safety: SOS and low-battery texts mention WhatsApp; accounts hide "0 debit cards".

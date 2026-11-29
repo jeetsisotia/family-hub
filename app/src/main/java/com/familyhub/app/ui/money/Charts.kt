@@ -144,9 +144,8 @@ fun BarChart(
     val still = com.familyhub.app.core.theme.reducedMotion()
     val progress = remember(values) { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(values) { if (still) progress.snapTo(1f) else progress.animateTo(1f, tween(600)) }
-    // Room for the value above and the day below, also with large text (or the tallest bar hides its day).
-    val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val barArea = height - (12f + 24f * fs).dp
+    // The bars share whatever height is left after the value above and the day below, so the tallest bar can never
+    // run past its label, whatever the text size.
     Row(
         modifier = modifier.fillMaxWidth().height(height),
         verticalAlignment = Alignment.Bottom
@@ -156,6 +155,7 @@ fun BarChart(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .then(if (onClick != null) Modifier.clickable { onClick(i) } else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom
@@ -166,22 +166,23 @@ fun BarChart(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
-                val h = (barArea.value * (v / max).toFloat() * progress.value).coerceAtLeast(2f)
+                val frac = ((v / max).toFloat() * progress.value).coerceIn(0.015f, 1f)
                 val reached = goal != null && v >= goal
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .fillMaxWidth(0.62f)
-                        .height(h.dp)
-                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
-                        .background(
-                            when {
-                                reached -> Color(0xFF34C759)
-                                isSel || selected == null -> color
-                                else -> color.copy(alpha = 0.35f)
-                            }
-                        )
-                )
+                Box(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.62f)
+                            .fillMaxHeight(frac)
+                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                            .background(
+                                when {
+                                    reached -> Color(0xFF34C759)
+                                    isSel || selected == null -> color
+                                    else -> color.copy(alpha = 0.35f)
+                                }
+                            )
+                    )
+                }
                 Text(
                     labels.getOrElse(i) { "" },
                     fontSize = 9.sp,

@@ -187,7 +187,7 @@ fun SafetyScreen(env: AppEnv) {
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("SOS", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text("5-second countdown, then SMS to your contacts and a family chat message. You can cancel.",
+                            Text("5-second countdown, then SMS with your location to your contacts, WhatsApp opens ready to send, and the family chat is told. You can cancel.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -389,7 +389,7 @@ fun SafetyScreen(env: AppEnv) {
             }
 
             // ---------- Low battery ----------
-            item { SectionTitle("Low-battery SMS") }
+            item { SectionTitle("Low-battery alert (SMS and WhatsApp)") }
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     SwitchRow(
@@ -426,7 +426,7 @@ fun SafetyScreen(env: AppEnv) {
                         )
                         val lowCount = contacts.count { it.lowBattery }
                         Text(
-                            "Goes to $lowCount contact" + (if (lowCount == 1) "" else "s") + " from your SIM. Carrier SMS charges may apply." +
+                            "Goes to $lowCount contact" + (if (lowCount == 1) "" else "s") + " by SMS from your SIM (carrier charges may apply), and a notification lets you send it on WhatsApp with one tap." +
                                 (if (lowOn && SafetySms.problem(context) != null) " Right now: " + SafetySms.problem(context) + "." else ""),
                             style = MaterialTheme.typography.bodySmall
                         )

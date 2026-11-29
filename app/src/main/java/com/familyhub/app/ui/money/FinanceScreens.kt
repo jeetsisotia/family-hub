@@ -476,7 +476,7 @@ fun AccountsScreen(env: AppEnv) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(a.str("title"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOf(b.kind, a.str("last4").takeIf { it.isNotBlank() }?.let { "••$it" }.orEmpty(), plural(debit.count { it.str("accountId") == a.str("id") || it.str("account") == a.str("title") }, "debit card")).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.labelSmall)
+                            Text(listOf(b.kind, a.str("last4").takeIf { it.isNotBlank() }?.let { "••$it" }.orEmpty(), debit.count { it.str("accountId") == a.str("id") || it.str("account") == a.str("title") }.let { n -> if (n == 0) "" else plural(n, "debit card") }).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.labelSmall)
                         }
                         Text(inr(b.balance), fontWeight = FontWeight.Bold, color = if (b.balance < 0) Red else Color.Unspecified)
                     }
