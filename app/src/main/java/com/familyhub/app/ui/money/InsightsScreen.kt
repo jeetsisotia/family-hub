@@ -117,6 +117,10 @@ fun InsightsScreen(env: AppEnv) {
 
     val byCategory = remember(totals) { totals.byCategory.map { it.first to rs(it.second) } }
     val byMethod = remember(totals) { byKey(periodSpends) { it.str("paymentMethod").ifBlank { "Not set" } } }
+    // Which card or account the money left from; "Not tagged" shows what Accuracy check can still link.
+    val bySource = remember(totals) {
+        byKey(periodSpends) { r -> r.str("card").takeIf { it.isNotBlank() && it != "None" } ?: r.str("account").ifBlank { "Not tagged" } }.take(8)
+    }
     val byMember = remember(totals) { byKey(periodSpends) { it.str("memberName").ifBlank { "Someone" } } }
     // Shops are grouped by merchant, so "SWIGGY", "swiggy@icici" and "Swiggy order" count as one.
     val topPlaces = remember(totals) {
@@ -353,6 +357,11 @@ fun InsightsScreen(env: AppEnv) {
                                 Text("By payment method", style = MaterialTheme.typography.labelLarge)
                                 val max = byMethod.first().second
                                 byMethod.forEachIndexed { i, (n, v) -> HBar(n, v, max, inr(v), chartColor(i + 3)) }
+                            }
+                            if (bySource.size > 1 || bySource.firstOrNull()?.first?.let { it != "Not tagged" } == true) {
+                                Text("By card or account", style = MaterialTheme.typography.labelLarge)
+                                val max = bySource.first().second
+                                bySource.forEachIndexed { i, (n, v) -> HBar(n, v, max, inr(v), chartColor(i + 5)) }
                             }
                         }
                     }

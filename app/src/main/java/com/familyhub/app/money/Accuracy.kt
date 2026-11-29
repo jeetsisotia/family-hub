@@ -45,7 +45,21 @@ object Accuracy {
             val l4 = t.s("last4").ifBlank { endRx.find(t.s("notes") + " " + t.s("title"))?.groupValues?.get(1).orEmpty() }
             if (l4.length != 4) {
                 val m = if ((pm.isBlank() || pm == "Other") && ty0 != "TRANSFER" && ty0 != "CARD_PAYMENT") methodFromText(text) else null
-                if (m != null) out.add(Fix(t, mapOf("paymentMethod" to m, "updatedAt" to now), "Linked payment method: $m"))
+                // The bank's own alert with no number: link it only when you have exactly one account and no card with that bank.
+                val bankHit = if (ty0 == "CARD_PAYMENT" || !t.s("notes").startsWith("Added from bank")) null else {
+                    val words = live.filter { it.s("type") in setOf("account", "card", "debit_card") }
+                        .map { it.s("bank").substringBefore(' ').lowercase() }.filter { it.length >= 3 }.distinct()
+                        .filter { w -> Regex("\\b" + Regex.escape(w) + "\\b").containsMatchIn(text) }
+                    words.singleOrNull()?.let { w ->
+                        val same = live.filter { it.s("bank").lowercase().startsWith(w) && it.s("type") in setOf("account", "card", "debit_card") }
+                        same.singleOrNull()?.takeIf { it.s("type") == "account" }
+                    }
+                }
+                if (bankHit != null) {
+                    val f = HashMap<String, Any?>(); f["accountId"] = bankHit.s("id"); f["account"] = bankHit.s("title"); f["updatedAt"] = now
+                    if (m != null) f["paymentMethod"] = m
+                    out.add(Fix(t, f, "Linked to " + bankHit.s("title") + " (your only " + bankHit.s("bank") + " account)"))
+                } else if (m != null) out.add(Fix(t, mapOf("paymentMethod" to m, "updatedAt" to now), "Linked payment method: $m"))
                 continue
             }
             val ty = Ledger.type(t)

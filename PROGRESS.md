@@ -1003,3 +1003,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p128: tag payment method; pick card or account on an entry
 - Accuracy fix also fills a missing payment method from the entry text (UPI ids, NEFT/IMPS, ATM, wallets).
 - Transaction sheet (swipe right) has "Paid from": tap a saved credit card, debit card (links its bank account), account, or a method.
+
+## p129: spending by card or account; bank-name linking
+- Insights shows "By card or account" (with Not tagged).
+- Accuracy links a bank alert with no number to your only account at that bank (never when you also have a card there).
