@@ -46,5 +46,25 @@ fun main() {
     val mixed = SmsText.parse("Hi, see you at 6?\n\nYour OTP is 123456", now)
     check("shared: chat text and OTPs are not transactions", mixed.txns.isEmpty() && mixed.unread == 2, mixed)
     check("shared: a multi-line single SMS stays one message", SmsText.messages("Rs.450.00 debited from A/c XX1234\non 24-11-26 to VPA swiggy@icici").size == 1)
+    instrumentChecks()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+}
+
+
+// What the last 4 digits belong to, and the payment mode, from real Indian alert wording.
+fun instrumentChecks() {
+    val now = 1_800_000_000_000L
+    fun p(t: String, s: String = "alerts") = com.familyhub.app.money.TxnParser.parse(t, s, now, "Email")
+    val upi = p("Rs.60.00 is debited from your account ending 2855 towards VPA abc@ybl (Star saloon) on 16-11-26.", "HDFC Bank InstaAlerts")
+    check("account ending 2855 is an account, UPI", upi?.instrument == "account" && upi.method == "UPI" && upi.last4 == "2855", upi)
+    val atm = p("Thank you for using your HDFC Bank Debit Card ending 9252 for ATM withdrawal for Rs 2000.00 on 10-11-26.", "HDFC Bank InstaAlerts")
+    check("debit card ending 9252", atm?.instrument == "debit" && atm.last4 == "9252", atm)
+    val axis = p("INR 330.00 was debited from your A/c no. XX0316. Date & Time: 28-03-25, 17:09:32 IST. Transaction Info: UPI/P2M/508770609798/SWIGGY", "alerts")
+    check("Axis A/c XX0316 is an account", axis?.instrument == "account" && axis.last4 == "0316", axis)
+    val cc = p("Rs.499.00 spent on your ICICI Bank Credit Card XX9007 at AMAZON on 12-11-26.", "credit_cards")
+    check("credit card XX9007", cc?.instrument == "credit" && cc.method == "Credit card", cc)
+    val tag = p("Rs.85.00 debited from your FASTag wallet for toll at Kherki Daula plaza on 12-11-26.", "IDFC FASTag")
+    check("FASTag toll", tag?.method == "FASTag", tag)
+    val accts = com.familyhub.app.money.AlertParser.accounts(listOfNotNull(upi, atm, axis, cc))
+    check("kinds from alerts", accts.associate { it.last4 to it.kind } == mapOf("2855" to "account", "9252" to "debit_card", "0316" to "account", "9007" to "card"), accts.map { it.last4 + ":" + it.kind + ":" + it.bank })
 }

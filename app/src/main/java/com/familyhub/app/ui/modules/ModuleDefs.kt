@@ -111,7 +111,7 @@ data class ModuleDef(
     val privateByDefault: Boolean = false
 )
 
-val PAYMENT_METHODS = listOf("UPI", "Cash", "Debit card", "Credit card", "Net banking", "Wallet", "Other")
+val PAYMENT_METHODS = listOf("UPI", "Credit card", "Debit card", "Net banking", "Wallet", "FASTag", "Cash", "EMI", "Pay later", "Cheque", "Auto-debit", "Other")
 
 val financeCategories = listOf(
     "Groceries", "Rent", "Utilities", "Education", "Health", "Transport", "Travel", "Fuel",

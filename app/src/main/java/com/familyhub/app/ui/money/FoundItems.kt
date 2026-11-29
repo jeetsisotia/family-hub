@@ -44,12 +44,13 @@ fun alertKindLabel(kind: String): String = when (kind) {
     "policy" -> "Insurance"
     "action" -> "Needs action"
     "card" -> "Credit card"
+    "debit_card" -> "Debit card"
     "account" -> "Bank account"
     else -> "Found"
 }
 
 fun alertIcon(kind: String): ImageVector = when (kind) {
-    "card_due", "card" -> Icons.Outlined.CreditCard
+    "card_due", "card", "debit_card" -> Icons.Outlined.CreditCard
     "bill_due" -> Icons.Outlined.ReceiptLong
     "subscription" -> Icons.Outlined.Subscriptions
     "policy" -> Icons.Outlined.Shield
@@ -132,6 +133,20 @@ suspend fun saveFoundAlert(env: AppEnv, a: ParsedAlert, e: AlertEdit, familyVisi
                 true
             )
         }
+        "debit_card" -> {
+            // Linked to your only account with the same bank, so its spends lower that account's balance.
+            val acct = env.data["items"].orEmpty().filter { it["isDeleted"] != true && it.str("type") == "account" &&
+                a.bank.isNotBlank() && it.str("bank").lowercase().startsWith(a.bank.substringBefore(' ').lowercase()) }.singleOrNull()
+            repo.saveScoped(
+                env.familyId, env.uid, "items", null,
+                mapOf(
+                    "type" to "debit_card", "title" to e.title, "bank" to a.bank, "last4" to a.last4,
+                    "account" to (acct?.str("title") ?: ""), "accountId" to (acct?.str("id") ?: ""),
+                    "notes" to "Found in bank alerts", "sourceKey" to a.key, "createdAt" to now
+                ),
+                true
+            )
+        }
         "account" -> repo.saveScoped(
             env.familyId, env.uid, "items", null,
             mapOf(
@@ -193,7 +208,7 @@ fun FoundAlertRow(
                                 (when (a.kind) { "subscription" -> "renews "; "policy" -> if (a.dueMillis == null) "expires " else "due "; "action" -> "by "; else -> "due " }) + formatDate(it)
                             },
                             a.minDue?.let { "min ₹%,.0f".format(it) },
-                            if (a.kind == "card" || a.kind == "account") "seen in ${a.amount?.toInt() ?: 1} alert(s)" else null,
+                            if (a.kind == "card" || a.kind == "account" || a.kind == "debit_card") "seen in ${a.amount?.toInt() ?: 1} alert(s)" else null,
                             a.source
                         ).joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall,

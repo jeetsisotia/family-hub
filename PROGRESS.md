@@ -1058,3 +1058,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p140: step bars and safety wording
 - Bar charts (steps, sleep, calories, money): bars share the height left after the labels, so the tallest bar can never cross its day label, at any text size.
 - Safety: SOS and low-battery texts mention WhatsApp; accounts hide "0 debit cards".
+
+## p141: cards, accounts and payment modes from your real alerts
+- Bank alerts now decide what each number is from the words before it: "A/c XX0316" is an account, "Debit Card ending 9252" a debit card (saved and linked to its account), "Credit Card XX9007" a credit card. A card-bill payment from a savings account no longer creates a credit card.
+- The bank named in the message is used, so an Axis account is not saved as SBI when the sender is just "alerts".
+- Payment modes: UPI, Credit card, Debit card, Net banking, Wallet, FASTag, Cash, EMI, Pay later, Cheque, Auto-debit, Other; detected from alerts (FASTag/toll, e-mandate, Simpl/LazyPay, cheque, EMI).
+- Credit cards: More → "Not a credit card: it is a debit card / bank account" fixes one saved by mistake.
+- import-test: 6 checks with real alert wording.

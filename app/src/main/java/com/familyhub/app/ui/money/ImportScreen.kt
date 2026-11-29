@@ -111,7 +111,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     var section by rememberSaveable { mutableStateOf("Bills & renewals") }
     var scanningAll by remember { mutableStateOf(false) }
     val freshAlerts = alerts.filter { a ->
-        a.key !in known && a.key !in ignored && !((a.kind == "card" || a.kind == "account") && a.last4 in knownLast4)
+        a.key !in known && a.key !in ignored && !((a.kind == "card" || a.kind == "account" || a.kind == "debit_card") && a.last4 in knownLast4)
     }
     val freshEvents = events.filter { it.key !in known && it.key !in ignored }
 
@@ -482,7 +482,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             if (freshAlerts.isNotEmpty() || freshEvents.isNotEmpty() || fresh.isNotEmpty()) {
                 item {
                     val bills = freshAlerts.count { it.kind !in setOf("card", "account") }
-                    val accts = freshAlerts.count { it.kind in setOf("card", "account") }
+                    val accts = freshAlerts.count { it.kind in setOf("card", "account", "debit_card") }
                     ChoiceChips(
                         listOf("Bills & renewals ($bills)", "Transactions (${fresh.size})", "Cards & accounts ($accts)", "Calendar (${freshEvents.size})"),
                         listOf("Bills & renewals ($bills)", "Transactions (${fresh.size})", "Cards & accounts ($accts)", "Calendar (${freshEvents.size})")
@@ -493,7 +493,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             if (section != "Transactions") {
                 val shownAlerts = when (section) {
-                    "Cards & accounts" -> freshAlerts.filter { it.kind in setOf("card", "account") }
+                    "Cards & accounts" -> freshAlerts.filter { it.kind in setOf("card", "account", "debit_card") }
                     "Calendar" -> emptyList()
                     else -> freshAlerts.filter { it.kind !in setOf("card", "account") }
                 }

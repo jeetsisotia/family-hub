@@ -243,16 +243,23 @@ object AlertParser {
     /** Bank accounts and cards seen in transaction alerts, one per bank and last four digits. */
     fun accounts(txns: List<ParsedTxn>): List<ParsedAlert> =
         txns.filter { it.last4.isNotBlank() }
-            .groupBy { bankName(it.sender) + "|" + it.last4 }
+            // The bank named in the message beats a generic sender ("alerts"), so an Axis account isn't saved as SBI.
+            .groupBy { it.bank.ifBlank { bankName(it.sender) } + "|" + it.last4 }
             .map { (_, list) ->
                 val t = list.maxByOrNull { it.dateMillis } ?: list.first()
-                val bank = bankName(t.sender)
-                val isCard = list.any { it.method == "Credit card" }
+                val bank = t.bank.ifBlank { bankName(t.sender) }
+                // What the number is, by what most alerts call it: "A/c XX0316" is an account, "Debit Card 9252" a
+                // debit card. Only a number the alerts call a credit card becomes one (a card-bill UPI from a savings
+                // account no longer turns that account into a credit card).
+                val votes = list.map { it.instrument }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+                val kindOf = votes.maxByOrNull { it.value }?.key ?: (if (list.count { it.method == "Credit card" } * 2 > list.size) "credit" else "account")
+                val kind = when (kindOf) { "credit" -> "card"; "debit" -> "debit_card"; else -> "account" }
+                val word = when (kind) { "card" -> "card"; "debit_card" -> "debit card"; else -> "account" }
                 ParsedAlert(
                     key = "acct-${bank.ifBlank { "bank" }.lowercase(Locale.ROOT).filter { it.isLetter() }}-${t.last4}",
-                    kind = if (isCard) "card" else "account",
+                    kind = kind,
                     source = t.source, sender = t.sender,
-                    title = listOf(bank.ifBlank { if (isCard) "Credit" else "Bank" }, if (isCard) "card" else "account", "••${t.last4}").joinToString(" "),
+                    title = listOf(bank.ifBlank { if (kind == "card") "Credit" else "Bank" }, word, "••${t.last4}").joinToString(" "),
                     last4 = t.last4, bank = bank,
                     amount = list.size.toDouble(),
                     receivedMillis = t.dateMillis

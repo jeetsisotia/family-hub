@@ -30,7 +30,9 @@ data class ParsedTxn(
     /** HIGH, MEDIUM or LOW: how sure the reading is. Low ones start unticked. */
     val confidence: String = "HIGH",
     /** Money back for a purchase (refund or reversal): it lowers spending and is never income. */
-    val isRefund: Boolean = false
+    val isRefund: Boolean = false,
+    /** What the last 4 digits belong to: "account", "debit", "credit" or "" when the alert doesn't say. */
+    val instrument: String = ""
 )
 
 /**
@@ -115,14 +117,30 @@ object TxnParser {
         val lower = t.lowercase(Locale.ROOT)
         val isCardPayment = cardPaymentRx.containsMatchIn(t)
         val isTransfer = isCardPayment || transferRx.containsMatchIn(t)
-        val last4 = last4Rx.find(t)?.groupValues?.get(1).orEmpty()
+        val l4m = last4Rx.find(t)
+        val last4 = l4m?.groupValues?.get(1).orEmpty()
+        // The words just before the number say what it is: "A/c XX0316", "Debit Card ending 9252", "Credit Card XX9007".
+        val instrument = if (l4m == null) "" else {
+            val before = t.substring(maxOf(0, l4m.range.first - 20), l4m.range.first + minOf(12, l4m.value.length)).lowercase(Locale.ROOT)
+            when {
+                Regex("""\b(a/c|ac|acct|account)\b""").containsMatchIn(before) -> "account"
+                "debit card" in before -> "debit"
+                "credit card" in before || Regex("""\bcc\b""").containsMatchIn(before) -> "credit"
+                else -> ""
+            }
+        }
         val method = when {
+            "fastag" in lower || Regex("""\bnetc\b|\btoll\b""").containsMatchIn(lower) -> "FASTag"
+            Regex("""\b(simpl|lazypay|pay ?later|postpaid)\b""").containsMatchIn(lower) -> "Pay later"
+            Regex("""\b(e-?mandate|auto ?pay(ment)?|auto-?debit|standing instruction|nach|ecs)\b""").containsMatchIn(lower) -> "Auto-debit"
             "upi" in lower || "vpa" in lower || vpaRx.containsMatchIn(t) -> "UPI"
             "credit card" in lower || Regex("""(?i)\bcc\b""").containsMatchIn(t) -> "Credit card"
             "debit card" in lower || "atm" in lower -> if ("withdraw" in lower) "Cash" else "Debit card"
             "card" in lower && !isCredit -> "Credit card"
             "neft" in lower || "imps" in lower || "rtgs" in lower || "net banking" in lower || "netbanking" in lower -> "Net banking"
-            "wallet" in lower -> "Wallet"
+            "wallet" in lower || Regex("""\b(mobikwik|freecharge|amazon pay balance|paytm balance)\b""").containsMatchIn(lower) -> "Wallet"
+            "cheque" in lower || Regex("""\bchq\b""").containsMatchIn(lower) -> "Cheque"
+            Regex("""\bemi\b""").containsMatchIn(lower) -> "EMI"
             else -> "Other"
         }
         val merchant = findMerchant(t, amountMatch.range.last, isCredit)
@@ -167,7 +185,8 @@ object TxnParser {
             refNo = refNo,
             bank = bank,
             confidence = confidence,
-            isRefund = isCredit && !isTransfer && refundRx.containsMatchIn(t)
+            isRefund = isCredit && !isTransfer && refundRx.containsMatchIn(t),
+            instrument = instrument
         )
     }
 

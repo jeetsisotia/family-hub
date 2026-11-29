@@ -87,6 +87,7 @@ object Accuracy {
     fun methodFromText(text: String): String? {
         val t = text.lowercase()
         return when {
+            Regex("\\bfastag\\b|\\bnetc\\b|\\btoll\\b").containsMatchIn(t) -> "FASTag"
             Regex("\\bupi\\b|\\bvpa\\b|@ok(?:axis|hdfc|icici|sbi)|@ybl|@paytm|@upi|@ibl|@axl|gpay|phonepe|bhim").containsMatchIn(t) -> "UPI"
             Regex("\\b(neft|imps|rtgs|net ?banking|netbanking)\\b").containsMatchIn(t) -> "Net banking"
             Regex("\\batm\\b|cash withdrawal|\\bcash\\b").containsMatchIn(t) -> "Cash"

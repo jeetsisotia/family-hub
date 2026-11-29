@@ -660,7 +660,37 @@ fun CreditCardsScreen(env: AppEnv) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = c.outstanding > 0) { Text("Pay bill") }
                         OutlinedButton(onClick = { env.navigate("ccard:" + cards[i].str("id")) }) { Text("Details") }
-                        OutlinedButton(onClick = { env.navigate("statement_import") }) { Text("Import") }
+                        var more by remember { mutableStateOf(false) }
+                        val scopeC = rememberCoroutineScope()
+                        Box {
+                            OutlinedButton(onClick = { more = true }) { Text("More") }
+                            DropdownMenu(more, { more = false }) {
+                                DropdownMenuItem(text = { Text("Import statement") }, onClick = { more = false; env.navigate("statement_import") })
+                                // Saved from a bank message by mistake? Turn it into what it really is (nothing is deleted).
+                                DropdownMenuItem(text = { Text("Not a credit card: it's a debit card") }, onClick = {
+                                    more = false
+                                    val card = cards[i]
+                                    val acct = env.data["items"].orEmpty().filter { Ledger.live(it) && it.str("type") == "account" && card.str("bank").isNotBlank() &&
+                                        it.str("bank").lowercase().startsWith(card.str("bank").substringBefore(' ').lowercase()) }.singleOrNull()
+                                    scopeC.launch {
+                                        env.repo.setFieldsScoped(env.familyId, env.uid, "items", card, mapOf("type" to "debit_card",
+                                            "title" to card.str("title").replace("card", "debit card"), "account" to (acct?.str("title") ?: ""),
+                                            "accountId" to (acct?.str("id") ?: ""), "updatedAt" to System.currentTimeMillis()))
+                                    }
+                                })
+                                DropdownMenuItem(text = { Text("Not a credit card: it's a bank account") }, onClick = {
+                                    more = false
+                                    val card = cards[i]
+                                    val same = env.data["items"].orEmpty().any { Ledger.live(it) && it.str("type") == "account" && it.str("last4") == card.str("last4") }
+                                    scopeC.launch {
+                                        // If that account is already saved, this card copy goes to Recently deleted instead.
+                                        env.repo.setFieldsScoped(env.familyId, env.uid, "items", card,
+                                            if (same) mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis())
+                                            else mapOf("type" to "account", "title" to card.str("title").replace("card", "account"), "category" to "Savings", "updatedAt" to System.currentTimeMillis()))
+                                    }
+                                })
+                            }
+                        }
                     }
                     Text("Statement ${formatDate(c.lastStatementMillis)} • due ${formatDate(c.dueMillis)} • " + DueActions.cardOutstandingNote(c), style = MaterialTheme.typography.labelMedium)
                 }

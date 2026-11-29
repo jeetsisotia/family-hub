@@ -9,7 +9,7 @@ object StatementImport {
     private fun Map<String, Any?>.s(k: String): String = when (val v = this[k]) { null -> ""; is String -> v; else -> v.toString() }
     private fun Map<String, Any?>.n(k: String): Long? = (this[k] as? Number)?.toLong()
 
-    private val METHODS = setOf("UPI", "Cash", "Debit card", "Credit card", "Net banking", "Wallet", "Other")
+    private val METHODS = setOf("UPI", "Credit card", "Debit card", "Net banking", "Wallet", "FASTag", "Cash", "EMI", "Pay later", "Cheque", "Auto-debit", "Other")
 
     fun typeFor(t: ParsedTxn): String = when {
         t.isCardPayment -> "CARD_PAYMENT"
