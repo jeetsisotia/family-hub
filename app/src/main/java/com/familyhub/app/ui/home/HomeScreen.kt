@@ -101,8 +101,10 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { TodayBlock(env, fam, mine, alerts, accent) }
                 item { QuickBlock(env, fam, accent) { editing = true } }
+                item { WeatherCard(env) }
                 item { com.familyhub.app.ui.platform.SuggestedTasksCard(env) }
                 item { AiBlock(env) }
+                item { HeadlinesCard(env) }
                 item { MoneyBlock(env, mine, fam, alerts) }
                 if (fam) item { FamilyBlock(env, chatBadge) }
             }
@@ -235,11 +237,12 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
     val ctx = LocalContext.current
     val ids = quickIds(ctx, family)
     val list = ids.mapNotNull { id -> QUICK_ACTIONS.firstOrNull { it.id == id } }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column {
         BlockTitle("Quick actions", "Edit", onEdit)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             list.forEach { a ->
-                Column(Modifier.width(64.dp).clickable { env.navigate(a.route) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(64.dp).clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); env.navigate(a.route) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(56.dp).glass(CircleShape, strong = true), contentAlignment = Alignment.Center) {
                         Icon(a.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                     }

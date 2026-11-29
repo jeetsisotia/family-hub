@@ -394,6 +394,18 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 updatedAt = System.currentTimeMillis()))
             return
         }
+        // Live facts from free sources (currency, weather): no key and no AI cost.
+        if (asked.isNotBlank() && (com.familyhub.app.core.connectors.FreeData.parseFx(asked) != null ||
+                com.familyhub.app.core.connectors.FreeData.parseWeatherCity(asked) != null)) {
+            busy = true
+            scope.launch {
+                val ans = com.familyhub.app.core.connectors.FreeData.quickAnswer(context, asked)
+                val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
+                persist(conv.copy(messages = mine + UMsg(false, ans ?: "I couldn't get that right now.", local = true), updatedAt = System.currentTimeMillis()))
+                busy = false
+            }
+            return
+        }
         if (asked.isNotBlank() && FamilyActionsAi.looksLikeAdd(asked) && GeminiClient.isConfigured()) {
             busy = true
             scope.launch {

@@ -24,6 +24,8 @@ object TokenConnectors {
             "github.com → Settings → Developer settings → Fine-grained tokens → Generate (read-only access is enough).", "https://github.com/settings/personal-access-tokens/new"),
         Def("todoist", "Todoist", "Your tasks; add tasks you confirm",
             "todoist.com → Settings → Integrations → Developer → copy the API token.", "https://app.todoist.com/app/settings/integrations/developer"),
+        Def("notion", "Notion", "Your pages and databases; search them",
+            "notion.so/my-integrations → New integration → copy the secret, then in Notion share the pages you want with it (⋯ → Connections).", "https://www.notion.so/my-integrations"),
         Def("trello", "Trello", "Your cards across boards; search them",
             "trello.com/power-ups/admin → create a Power-Up to get an API key, then press Token. Paste as key:token.", "https://trello.com/power-ups/admin", twoPart = true)
     )
@@ -47,6 +49,14 @@ object TokenConnectors {
 
     private fun gh(t: String) = mapOf("Authorization" to "Bearer $t", "Accept" to "application/vnd.github+json")
     private fun td(t: String) = mapOf("Authorization" to "Bearer $t")
+    private fun nt(t: String) = mapOf("Authorization" to "Bearer $t", "Notion-Version" to "2022-06-28")
+    private fun notionTitle(o: JSONObject): String {
+        val props = o.optJSONObject("properties") ?: return o.optString("object")
+        for (k in props.keys()) { val p = props.getJSONObject(k)
+            if (p.optString("type") == "title") { val a = p.optJSONArray("title"); if (a != null && a.length() > 0) return (0 until a.length()).joinToString("") { a.getJSONObject(it).optString("plain_text") } } }
+        o.optJSONArray("title")?.let { a -> if (a.length() > 0) return a.getJSONObject(0).optString("plain_text") }
+        return "Untitled"
+    }
     private fun tr(t: String): Map<String, String> { val (k, tok) = t.split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         return mapOf("Authorization" to "OAuth oauth_consumer_key=\"$k\", oauth_token=\"$tok\"") }
 
@@ -56,6 +66,7 @@ object TokenConnectors {
         val who = when (id) {
             "github" -> JSONObject(call("https://api.github.com/user", gh(t))).optString("login")
             "todoist" -> { call("https://api.todoist.com/api/v1/projects?limit=1", td(t)); "your Todoist" }
+            "notion" -> JSONObject(call("https://api.notion.com/v1/users/me", nt(t))).optString("name").ifBlank { "your Notion" }
             "trello" -> { require(':' in t) { "Paste it as key:token" }; JSONObject(call("https://api.trello.com/1/members/me", tr(t))).optString("username") }
             else -> throw IllegalArgumentException("Unknown connector")
         }
@@ -83,6 +94,14 @@ object TokenConnectors {
                     .filter { q.isBlank() || it.optString("content").contains(q, true) }
                     .map { o -> Item(o.optString("content"), o.optJSONObject("due")?.optString("string")?.let { "Due $it" } ?: "No date", "https://app.todoist.com/app/task/" + o.optString("id")) }
                     .take(20)
+            }
+            "notion" -> {
+                val body = JSONObject().put("page_size", 15).apply { if (q.isNotBlank()) put("query", q) }
+                    .put("sort", JSONObject().put("direction", "descending").put("timestamp", "last_edited_time"))
+                val arr = JSONObject(call("https://api.notion.com/v1/search", nt(t), body.toString())).optJSONArray("results") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+                    Item(notionTitle(o), (if (o.optString("object") == "database") "Database" else "Page") + " · edited " + o.optString("last_edited_time").take(10), o.optString("url"))
+                }
             }
             "trello" -> {
                 val raw = if (q.isBlank()) call("https://api.trello.com/1/members/me/cards?filter=open&fields=name,due,shortUrl", tr(t))

@@ -99,6 +99,7 @@ fun main() {
     suggesterChecks()
     disappearingChecks()
     hinglishChecks()
+    freeParseChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }
@@ -208,4 +209,16 @@ fun hinglishChecks() {
     check("hinglish: office ke liye cab book karo", I.classify("office ke liye cab book karo").let { it.kind.name == "CAB" && it.target == "office" })
     check("hinglish: airport tak ola bulao", I.classify("airport tak ola bulao").let { it.kind.name == "CAB" && it.service == "ola" && it.target == "airport" })
     check("hinglish: kitna kharcha hua is not a task", I.classify("food pe kitna kharcha hua").kind.name == "NONE")
+}
+
+fun freeParseChecks() {
+    val F = com.familyhub.app.core.connectors.FreeParse
+    check("free: weather in Pune", F.parseWeatherCity("weather in Pune") == "Pune")
+    check("free: Pune weather", F.parseWeatherCity("Pune weather") == "Pune")
+    check("free: plain weather uses saved city", F.parseWeatherCity("weather?") == "")
+    check("free: weather in a sentence is not a lookup", F.parseWeatherCity("how will the weather affect my trip") == null)
+    check("free: 100 usd to inr", F.parseFx("100 usd to inr")?.let { it.amount == 100.0 && it.from == "USD" && it.to == "INR" } == true)
+    check("free: spending question is not currency", F.parseFx("how much did I spend in usd") == null)
+    val h = F.parseRss("<item><title>Rain in Mumbai &amp; Pune - The Hindu</title><link>https://x/1</link><source url='a'>The Hindu</source></item>")
+    check("free: RSS headline and source", h.size == 1 && h[0].title == "Rain in Mumbai & Pune" && h[0].source == "The Hindu")
 }

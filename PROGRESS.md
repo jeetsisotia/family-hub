@@ -965,3 +965,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p117: review fixes
 - Calendar clash warning also covers the next 30 days (a clash just after month end was hidden). Shorter quick-action labels (Expense, Do it); You library names on two lines instead of being cut. Null-safe task notes.
+
+## p118: free live data and Notion
+- Weather card on Home (Open-Meteo, set your city once), Top news card (Google News), currency and weather answered in the AI chat without a key ("100 usd to inr", "weather in Pune"), Notion connector (free integration secret), built-in free sources listed in Connected apps, haptic touch on quick actions.
