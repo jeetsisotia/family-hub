@@ -566,11 +566,13 @@ jobs:
           adb logcat -d > shots/logcat.txt
           echo "---- App log lines:"
           grep -iE "familyhub|FamilyRepository|RecordRepository|credential|GoogleId" shots/logcat.txt | tail -60
-          if grep -q "FATAL EXCEPTION" shots/logcat.txt; then
+          # Only the app's own crashes count. The test tool (UiAutomation) sometimes dies on the emulator by itself.
+          if grep -A 3 "FATAL EXCEPTION" shots/logcat.txt | grep -q "Process: $PKG"; then
             echo "RESULT: APP CRASHED"
             grep -A 40 "FATAL EXCEPTION" shots/logcat.txt | head -80
             exit 1
           fi
+          grep -q "FATAL EXCEPTION: UiAutomation" shots/logcat.txt && echo "NOTE: the emulator's test tool (UiAutomation) crashed; the app did not."
           if [ -z "$(adb shell pidof $PKG)" ]; then
             echo "RESULT: APP IS NOT RUNNING"
             exit 1
