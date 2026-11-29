@@ -296,6 +296,25 @@ class MainActivity : FragmentActivity() {
                             recordRepository.setFieldsMany(activeFamilyId, uid, "expenses", part.map { it.rec to it.fields })
                         }
                     }
+                    // SMS edition (like Axio): new bank SMS since the last look are offered with one notification.
+                    // Nothing is added by itself; tapping opens Import bank alerts with them ready to tick.
+                    LaunchedEffect(uid) {
+                        if (!com.familyhub.app.BuildConfig.SMS_READER) return@LaunchedEffect
+                        kotlinx.coroutines.delay(4_000)
+                        runCatching {
+                            val p = context.getSharedPreferences("fh_sms", android.content.Context.MODE_PRIVATE)
+                            if (!com.familyhub.app.money.SmsInbox.enabled(context) || !com.familyhub.app.money.SmsInbox.allowed(context)) return@runCatching
+                            val since = maxOf(com.familyhub.app.money.SmsInbox.lastRead(context), p.getLong("notified", 0L), System.currentTimeMillis() - 3L * 86_400_000L)
+                            val inbox = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.familyhub.app.money.SmsInbox.read(context, since + 1, 300) }
+                            val keys = expenseRecs.mapNotNull { it["sourceKey"] as? String }.toSet()
+                            val fresh = com.familyhub.app.money.SmsText.parseInbox(inbox).txns.filter { it.key !in keys }
+                            if (fresh.isNotEmpty()) {
+                                p.edit().putLong("notified", inbox.maxOf { it.dateMillis }).apply()
+                                com.familyhub.app.safety.SafetyNotify.show(context, 4501, "${fresh.size} new bank " + (if (fresh.size == 1) "message" else "messages"),
+                                    "Tap to add them to Money: " + fresh.take(3).joinToString(", ") { "₹%,.0f".format(it.amount) + " " + it.merchant.take(18) }, "import")
+                            }
+                        }
+                    }
                     // Home screen widgets read a small summary kept on the phone (updated a moment after data changes).
                     LaunchedEffect(alerts, recordData) {
                         kotlinx.coroutines.delay(1_500)

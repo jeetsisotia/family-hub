@@ -136,15 +136,22 @@ object AlertParser {
             !Regex("""\b(due|renew|expir|premium)\b""").containsMatchIn(lower)
         ) return null
         val keyBase = (if (id.isNotBlank()) id else "${sender.filter { it.isLetterOrDigit() }.takeLast(8)}-${received / 60_000L}")
-        val last4 = last4Rx.find(t)?.groupValues?.get(1).orEmpty()
+        // Statements write the number many ways: "Card No: 4375XXXXXXXX9007", "XXXX XXXX XXXX 8071", "ending XX11".
+        // Only two digits (Axis) are kept as "11" and matched to the card that ends with them.
+        val last4 = last4Rx.find(t)?.groupValues?.get(1)
+            ?: Regex("""(?:\d{4}|[xX*]{4})[ -]?[xX*]{2,4}[ -]?[xX*]{4}[ -]?(\d{4})\b""").find(t)?.groupValues?.get(1)
+            ?: Regex("""(?i)(?:ending|card|a/c)\s*(?:no\.?)?\s*[:\-]?\s*[xX*]{2,}([0-9]{2})\b""").find(t)?.groupValues?.get(1)
+            ?: ""
         val bank = bankName(sender, t)
 
         // Credit card statement or due reminder.
         val isCard = Regex("""credit card|\bcard\b.*\b(xx|ending|\*\*)|\bcc\b""").containsMatchIn(lower)
         val cardDueWords = Regex("""total (amount )?due|tad\b|minimum (amount )?due|min\.? (amt )?due|mad\b|statement|payment (is )?due|due date""")
         if (isCard && cardDueWords.containsMatchIn(lower) && !Regex("""payment (of .{0,20})?(has been )?received|thank you for (your )?payment""").containsMatchIn(lower)) {
-            val total = amountAfter(t, Regex("""(?i)total (?:amount )?due|tad|total outstanding|statement (?:amount|balance)""")) ?: firstAmount(t)
-            val min = amountAfter(t, Regex("""(?i)min(?:imum)?\.? (?:amount |amt )?due|mad"""))
+            // Every issuer names the bill differently: ICICI/SBI/BOBCARD "Total Amount Due", Axis "Total Payment Due",
+            // HDFC "Total Dues", Amex "Closing Balance", others "Amount payable" or "Outstanding".
+            val total = amountAfter(t, Regex("""(?i)total (?:amount )?(?:payment )?due|total dues|tad|total (?:amount )?outstanding|total amount payable|amount payable|closing balance|new balance|statement (?:amount|balance)""")) ?: firstAmount(t)
+            val min = amountAfter(t, Regex("""(?i)min(?:imum)?\.? (?:amount |amt |payment )?(?:due|payable)|mad"""))
             val due = dateAfter(t, dueLabel, received) ?: parseDate(t, received)
             return ParsedAlert(
                 key = "${source.lowercase(Locale.ROOT)}-due-$keyBase", kind = "card_due", source = source, sender = sender,

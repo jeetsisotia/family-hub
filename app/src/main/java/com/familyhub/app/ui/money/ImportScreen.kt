@@ -88,7 +88,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     }
     // Cards and accounts already saved are recognised by their last four digits.
     val knownLast4 = remember(env.data) {
-        env.data["items"].orEmpty().filter { it.str("type") == "card" || it.str("type") == "account" }.map { it.str("last4") }.filter { it.isNotBlank() }.toSet()
+        env.data["items"].orEmpty().filter { it["isDeleted"] != true && it.str("type") in setOf("card", "account", "debit_card") }.map { it.str("last4") }.filter { it.isNotBlank() }.toSet()
     }
 
     var visibility by rememberSaveable { mutableStateOf("Only me") }
@@ -482,6 +482,38 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (gmailToken == null) "Gmail" else "Gmail ✓", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+            // Recheck: a saved card or account that your bank's own messages call something else (like Accuracy check,
+            // but with the messages as evidence). One tap changes it; a copy of an account that already exists goes to
+            // Recently deleted.
+            val saved = env.data["items"].orEmpty().filter { it["isDeleted"] != true && it.str("type") in setOf("card", "account", "debit_card") }
+            val mismatches = alerts.filter { it.kind in setOf("card", "account", "debit_card") && it.last4.length == 4 }.flatMap { a ->
+                saved.filter { it.str("last4") == a.last4 && it.str("type") != a.kind }.map { it to a }
+            }.distinctBy { it.first.str("id") }
+            if (mismatches.isNotEmpty()) item {
+                val scopeM = rememberCoroutineScope()
+                fun word(k: String) = when (k) { "card" -> "credit card"; "debit_card" -> "debit card"; else -> "bank account" }
+                com.familyhub.app.core.theme.GlassCard {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Check these cards and accounts", fontWeight = FontWeight.SemiBold)
+                        mismatches.forEach { (item, a) ->
+                            val n = a.amount?.toInt() ?: 1
+                            Text("${item.str("title")} is saved as a ${word(item.str("type"))}, but ${if (n == 1) "your bank's message calls" else "$n of your bank's messages call"} ••${a.last4} a ${word(a.kind)}.",
+                                style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = {
+                                val dup = saved.any { it.str("id") != item.str("id") && it.str("last4") == a.last4 && it.str("type") == a.kind }
+                                scopeM.launch {
+                                    runCatching {
+                                        env.repo.setFieldsScoped(env.familyId, env.uid, "items", item,
+                                            if (dup) mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis())
+                                            else mapOf("type" to a.kind, "title" to a.title, "bank" to a.bank.ifBlank { item.str("bank") }, "updatedAt" to System.currentTimeMillis()))
+                                    }
+                                    message = if (dup) "Removed the extra ${item.str("title")} (it's in Recently deleted)." else "${item.str("title")} is now a ${word(a.kind)}."
+                                }
+                            }) { Text(if (saved.any { it.str("id") != item.str("id") && it.str("last4") == a.last4 && it.str("type") == a.kind }) "Remove this copy" else "Make it a ${word(a.kind)}") }
+                        }
                     }
                 }
             }

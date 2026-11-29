@@ -1071,3 +1071,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Import bank alerts: "Read bank SMS on this phone" switch (SMS edition): reads only business senders (VM-HDFCBK style) with money in them, never OTPs or personal numbers; nothing leaves the phone. Included in Scan everything. Guidance for "Allow restricted settings".
 - Found cards and accounts are never added on a guess: they start unticked with "What is ••1234? Credit card / Debit card / Bank account".
 - Tests: import-test inbox checks (bank only, OTP skipped, copies dropped, bank from sender); update-test edition check. CI checks the SMS edition adds READ_SMS only.
+
+## p143: card bills from every issuer, recheck against messages, new-SMS notice
+- Statement emails: the card number in any format (4375XXXXXXXX9007, XXXX XXXX XXXX 8071, Axis "ending XX11") and the bill in each issuer's words (Total Amount Due, Total Payment Due, Total Dues, Closing Balance, Amount payable). A bill with only 2 digits goes to that bank's card ending with them, or that bank's only card.
+- Import bank alerts: "Check these cards and accounts" lists any saved card or account your bank's messages call something else, with a one-tap fix (or removes a duplicate copy).
+- SMS edition: on opening the app, new bank SMS since the last look are offered in one notification (nothing is added by itself).
+- import-test: 3 statement checks (ICICI, Axis, HDFC wording).

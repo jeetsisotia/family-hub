@@ -73,7 +73,15 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
     val note = "Found in ${if (a.source == "SMS") "SMS" else "email"}" + (a.minDue?.let { " • minimum due ₹%,.0f".format(it) } ?: "")
     when (a.kind) {
         "card_due", "bill_due" -> {
-            val card = if (a.last4.isNotBlank()) cards.firstOrNull { it.str("last4") == a.last4 } else null
+            // The card this bill is for: the same last 4 digits; or, when the bank shows only 2 ("XX11"), that bank's card
+            // ending with them; or, failing both, that bank's only credit card.
+            val live = cards.filter { it["isDeleted"] != true && it.str("type") == "card" }
+            val sameBank = live.filter { a.bank.isNotBlank() && (it.str("bank") + " " + it.str("title")).lowercase().contains(a.bank.substringBefore(' ').lowercase()) }
+            val card = when {
+                a.last4.length == 4 -> live.firstOrNull { it.str("last4") == a.last4 }
+                a.last4.length == 2 -> sameBank.filter { it.str("last4").endsWith(a.last4) }.singleOrNull()
+                else -> null
+            } ?: if (a.kind == "card_due" && a.last4.isBlank()) sameBank.singleOrNull() else null
             val due = e.dateMillis ?: localNoon(now)
             repo.saveScoped(
                 env.familyId, env.uid, "expenses", null,

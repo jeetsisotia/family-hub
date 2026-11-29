@@ -48,6 +48,7 @@ fun main() {
     check("shared: a multi-line single SMS stays one message", SmsText.messages("Rs.450.00 debited from A/c XX1234\non 24-11-26 to VPA swiggy@icici").size == 1)
     instrumentChecks()
     inboxChecks()
+    statementChecks()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }
 
@@ -86,4 +87,17 @@ fun inboxChecks() {
     val r = S.parseInbox(list)
     check("inbox: 2 transactions, OTP skipped, copy dropped", r.txns.size == 2, r.txns.map { it.key })
     check("inbox: bank from the sender (HDFC, Axis)", r.txns.map { it.bank }.toSet() == setOf("HDFC Bank", "Axis Bank"), r.txns.map { it.bank })
+}
+
+
+// Card statements from different issuers: the bill amount and the card number in each issuer's own wording.
+fun statementChecks() {
+    val now = 1_800_000_000_000L
+    fun a(t: String, s: String) = com.familyhub.app.money.AlertParser.parse(t, s, now, "Email")
+    val icici = a("Amazon Pay ICICI Bank Credit Card Statement. Card No: 4375XXXXXXXX9007. Total Amount due Rs. 83,745.19 Minimum Amount due Rs. 4,190.00 Payment due by December 1, 2026.", "icicibank.com")
+    check("ICICI statement: card 9007, total and minimum", icici?.kind == "card_due" && icici.last4 == "9007" && icici.amount == 83745.19 && icici.minDue == 4190.0, icici)
+    val axis = a("Your Axis Bank My Zone Credit Card Statement ending XX11 - November 2026. Total Payment Due INR 590.00 Minimum Payment Due INR 200.00 Payment Due Date 08/12/2026", "axisbank.com")
+    check("Axis statement: ends with 11, total 590", axis?.kind == "card_due" && axis.last4 == "11" && axis.amount == 590.0 && axis.bank == "Axis Bank", axis)
+    val hdfc = a("HDFC Bank Regalia Gold Credit Card XXXX XXXX XXXX 8071 statement. Total Dues Rs. 30,665.00 Minimum Due Rs. 1,540.00 Payment Due Date 03 Dec 2026", "hdfcbank.net")
+    check("HDFC statement: 8071, Total Dues", hdfc?.kind == "card_due" && hdfc.last4 == "8071" && hdfc.amount == 30665.0, hdfc)
 }
