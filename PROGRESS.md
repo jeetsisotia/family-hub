@@ -959,3 +959,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p114: ten themes
 - You → Themes (or Settings → Appearance → Colour theme): Titanium (default), Noir Gold, iPhone Classic, Rose Gold, Emerald, Sapphire, Platinum, Royal Amethyst, Desert Sand, Ocean Pearl, each with a light and dark look and a live preview.
+
+## p116: theme-coloured accents
+- Personal pill, sparkle, avatar and task icons follow the chosen theme (gold in dark) instead of navy.

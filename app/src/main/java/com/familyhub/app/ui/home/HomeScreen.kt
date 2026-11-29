@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -91,7 +92,8 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
     val ctx = LocalContext.current
     var family by remember { mutableStateOf(prefs(ctx).getBoolean("family", true)) }
     var editing by remember { mutableStateOf(false) }
-    val accent by animateColorAsState(if (family) BrandColors.Family else BrandColors.Personal, tween(400), label = "accent")
+    // Personal follows the chosen theme (gold in dark, graphite in light); Family is warm bronze.
+    val accent by animateColorAsState(if (family) BrandColors.Family else MaterialTheme.colorScheme.primary, tween(400), label = "accent")
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Header(env, family, accent, alerts.count { it.overdue }) { v -> family = v; prefs(ctx).edit().putBoolean("family", v).apply() }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
@@ -147,6 +149,8 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
 }
 
 /** The big Personal | Family pill. The highlight slides with a spring. */
+private fun onAccent(c: Color): Color = if (c.luminance() > 0.45f) Color(0xFF16130C) else Color.White
+
 @Composable
 private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSwitch: (Boolean) -> Unit) {
     val pos by animateFloatAsState(if (family) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "pill")
@@ -161,10 +165,10 @@ private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSw
                     .semantics { contentDescription = "$label space" + if (on) ", selected" else "" },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (fam) Icons.Outlined.Groups else Icons.Outlined.Person, null, Modifier.size(18.dp),
-                        tint = if (on) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+                        tint = if (on) onAccent(accent) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
                     Spacer(Modifier.width(6.dp))
                     Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (on) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f))
+                        color = if (on) onAccent(accent) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f))
                 }
             }
         }
@@ -276,7 +280,7 @@ private fun AiBlock(env: AppEnv) {
     if (com.familyhub.app.core.ai.AiRouter.anyConnected(LocalContext.current)) return
     GlassCard(onClick = { env.navigate("ai_providers") }) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(BrandColors.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White) }
+            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.onPrimary) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Turn on your free AI", fontWeight = FontWeight.SemiBold)

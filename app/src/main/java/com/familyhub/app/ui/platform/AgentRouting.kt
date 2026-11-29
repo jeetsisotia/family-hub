@@ -197,8 +197,8 @@ fun SuggestedTasksCard(env: AppEnv) {
 @Composable
 private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(BrandColors.gradient), contentAlignment = Alignment.Center) {
-            Icon(iconFor(s.icon), null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Icon(iconFor(s.icon), null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
