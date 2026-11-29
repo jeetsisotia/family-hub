@@ -90,8 +90,13 @@ private val ACCOUNT_ROWS = listOf(
 fun YouScreen(env: AppEnv) {
     var q by remember { mutableStateOf("") }
     val stop by EmergencyStop.on.collectAsState()
+    val ctxY = androidx.compose.ui.platform.LocalContext.current
+    remember { Space.load(ctxY); 0 }
+    val fam = Space.family.value
+    // Personal shows your things; Family shows only what the family shares. Searching shows everything.
     val cats = LIBRARY.mapNotNull { c ->
-        c.copy(items = c.items.filter { routeVisible(it.route) && (q.isBlank() || it.label.contains(q, true) || c.title.contains(q, true)) }).takeIf { it.items.isNotEmpty() }
+        c.copy(items = c.items.filter { routeVisible(it.route) && (q.isBlank() || it.label.contains(q, true) || c.title.contains(q, true)) &&
+            (q.isNotBlank() || (if (fam) it.route in Space.FAMILY_LIBRARY else it.route !in Space.FAMILY_ONLY_LIBRARY)) }).takeIf { it.items.isNotEmpty() }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -119,6 +124,10 @@ fun YouScreen(env: AppEnv) {
         item {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find anything in ${Brand.NAME}") },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!fam, { Space.set(ctxY, false) }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) })
+                FilterChip(fam, { Space.set(ctxY, true) }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp)) })
+            }
         }
         items(cats, key = { it.title }) { c ->
             Column {

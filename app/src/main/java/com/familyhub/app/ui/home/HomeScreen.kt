@@ -57,6 +57,29 @@ import java.util.Date
 import java.util.Locale
 
 /** A shortcut the person can put on Home. */
+/**
+ * The space you are in, shared by Home and You: Personal shows everything for you; Family shows only what the family
+ * shares (shared money, bills, shopping, calendar, chores, trips, safety). Saved on this phone.
+ */
+object Space {
+    val family = mutableStateOf(true)
+    private var loaded = false
+    fun load(ctx: Context) { if (!loaded) { family.value = prefs(ctx).getBoolean("family", true); loaded = true } }
+    fun set(ctx: Context, fam: Boolean) { family.value = fam; prefs(ctx).edit().putBoolean("family", fam).apply() }
+
+    /** Quick actions that make sense when sharing with the family. */
+    val FAMILY_QUICK = setOf("expense", "ask", "shopping", "pay", "sos", "trip", "reminder", "calendar", "chores")
+    /** Library areas shown in the Family space. */
+    val FAMILY_LIBRARY = setOf(
+        "finance", "due_calendar", "budget_planner", "subscriptions", "goals", "settle",
+        "calendar", "reminders", "reminders_hub", "projects",
+        "shopping", "household", "meals", "maintenance", "vehicles", "property", "pets", "travel", "memories", "places",
+        "documents", "notes", "agent_trip",
+        "family", "command_centre", "family_inbox", "decisions", "safety", "birthdays", "school", "notices", "staff", "emergency", "shared_with_me", "activity")
+    /** Family-only areas hidden in the Personal space (safety, emergency info and shared items stay). */
+    val FAMILY_ONLY_LIBRARY = setOf("family", "command_centre", "family_inbox", "decisions", "school", "notices", "staff", "activity")
+}
+
 data class QuickAction(val id: String, val label: String, val icon: ImageVector, val route: String, val familyOnly: Boolean = false)
 
 val QUICK_ACTIONS: List<QuickAction> = listOf(
@@ -73,6 +96,8 @@ val QUICK_ACTIONS: List<QuickAction> = listOf(
     QuickAction("trip", "Trip", Icons.Outlined.FlightTakeoff, "agent_trip"),
     QuickAction("sos", "SOS", Icons.Outlined.Warning, "sos", familyOnly = true),
     QuickAction("shopping", "Shopping", Icons.Outlined.ShoppingCart, "shopping", familyOnly = true),
+    QuickAction("calendar", "Calendar", Icons.Outlined.CalendarMonth, "calendar"),
+    QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "household", familyOnly = true),
     QuickAction("calc", "Calculator", Icons.Outlined.Calculate, "tool:calculator"),
     QuickAction("qr", "QR", Icons.Outlined.QrCodeScanner, "tool:qr")
 )
@@ -90,12 +115,13 @@ private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("f
 @Composable
 fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyList()) {
     val ctx = LocalContext.current
-    var family by remember { mutableStateOf(prefs(ctx).getBoolean("family", true)) }
+    remember { Space.load(ctx); 0 }
+    var family by Space.family
     var editing by remember { mutableStateOf(false) }
     // Personal follows the chosen theme (gold in dark, graphite in light); Family is warm bronze.
     val accent by animateColorAsState(if (family) BrandColors.Family else MaterialTheme.colorScheme.primary, tween(400), label = "accent")
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Header(env, family, accent, alerts.count { it.overdue }) { v -> family = v; prefs(ctx).edit().putBoolean("family", v).apply() }
+        Header(env, family, accent, alerts.count { it.overdue }) { v -> Space.set(ctx, v); com.familyhub.app.core.theme.Haptics.tick(ctx) }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
             val mine: (Rec) -> Boolean = { r -> if (fam) r[PRIVATE_FLAG] != true else r[PRIVATE_FLAG] == true }
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -146,33 +172,40 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
             Icon(Icons.Outlined.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clickable { env.navigate("ai_tab") })
         }
         Spacer(Modifier.height(12.dp))
-        SpaceSwitch(family, accent, env.family.name.ifBlank { "Family" }, onSwitch)
+        SpaceSwitch(family, accent, env.family.name.ifBlank { "Family" }, onSwitch) { env.navigate("families") }
     }
 }
 
 /** The big Personal | Family pill. The highlight slides with a spring. */
 private fun onAccent(c: Color): Color = if (c.luminance() > 0.45f) Color(0xFF16130C) else Color.White
 
+/** One tap opens the space menu: Personal, your family, switch family, create or join one. */
 @Composable
-private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSwitch: (Boolean) -> Unit) {
-    val pos by animateFloatAsState(if (family) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "pill")
-    BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
-        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f)).padding(4.dp)) {
-        val half = maxWidth / 2
-        Box(Modifier.offset(x = half * pos).width(half).fillMaxHeight().clip(RoundedCornerShape(19.dp)).background(accent))
-        Row(Modifier.fillMaxSize()) {
-            listOf(false to "Personal", true to familyName).forEach { (fam, label) ->
-                val on = fam == family
-                Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(19.dp)).clickable { onSwitch(fam) }
-                    .semantics { contentDescription = "$label space" + if (on) ", selected" else "" },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (fam) Icons.Outlined.Groups else Icons.Outlined.Person, null, Modifier.size(18.dp),
-                        tint = if (on) onAccent(accent) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
-                    Spacer(Modifier.width(6.dp))
-                    Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (on) onAccent(accent) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f))
-                }
+private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSwitch: (Boolean) -> Unit, onManage: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = if (family) familyName else "Personal"
+    Box {
+        Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(accent)
+            .clickable { open = true }.semantics { contentDescription = "$label space, selected. Change space" }
+            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (family) Icons.Outlined.Groups else Icons.Outlined.Person, null, Modifier.size(20.dp), tint = onAccent(accent))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, fontWeight = FontWeight.SemiBold, color = onAccent(accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (family) "Shared with your family" else "Only you", style = MaterialTheme.typography.labelSmall, color = onAccent(accent).copy(alpha = 0.75f))
             }
+            Icon(Icons.Outlined.UnfoldMore, null, tint = onAccent(accent))
+        }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Column { Text("Personal", fontWeight = FontWeight.SemiBold); Text("Only you: your money, health, work and tools", style = MaterialTheme.typography.labelSmall) } },
+                leadingIcon = { Icon(Icons.Outlined.Person, null) }, trailingIcon = { if (!family) Icon(Icons.Outlined.Check, null) },
+                modifier = Modifier.semantics { contentDescription = "Personal space" }, onClick = { open = false; onSwitch(false) })
+            DropdownMenuItem(text = { Column { Text(familyName, fontWeight = FontWeight.SemiBold); Text("Shared: bills, shopping, calendar, chores, trips, safety", style = MaterialTheme.typography.labelSmall) } },
+                leadingIcon = { Icon(Icons.Outlined.Groups, null) }, trailingIcon = { if (family) Icon(Icons.Outlined.Check, null) },
+                modifier = Modifier.semantics { contentDescription = "$familyName space" }, onClick = { open = false; onSwitch(true) })
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Switch, create or join a family") }, leadingIcon = { Icon(Icons.Outlined.GroupAdd, null) },
+                onClick = { open = false; onManage() })
         }
     }
 }
@@ -254,7 +287,8 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
 }
 
 private fun quickIds(ctx: Context, family: Boolean): List<String> =
-    prefs(ctx).getString(if (family) "quick_f" else "quick_p", null)?.split(',')?.filter { it.isNotBlank() } ?: if (family) DEFAULT_FAMILY else DEFAULT_PERSONAL
+    (prefs(ctx).getString(if (family) "quick_f" else "quick_p", null)?.split(',')?.filter { it.isNotBlank() } ?: if (family) DEFAULT_FAMILY else DEFAULT_PERSONAL)
+        .filter { !family || it in Space.FAMILY_QUICK }
 
 @Composable
 private fun EditQuick(family: Boolean, onDone: () -> Unit) {
@@ -263,7 +297,7 @@ private fun EditQuick(family: Boolean, onDone: () -> Unit) {
     AlertDialog(onDismissRequest = onDone, title = { Text("Quick actions") },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                QUICK_ACTIONS.filter { family || !it.familyOnly }.forEach { a ->
+                QUICK_ACTIONS.filter { if (family) it.id in Space.FAMILY_QUICK else !it.familyOnly }.forEach { a ->
                     item(key = a.id) {
                         Row(Modifier.fillMaxWidth().clickable { if (a.id in chosen) chosen.remove(a.id) else if (chosen.size < 8) chosen.add(a.id) }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {

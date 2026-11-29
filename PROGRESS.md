@@ -981,3 +981,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p121: transaction swipes
 - Finance list: swipe a transaction right for its actions, left to select it for bulk changes.
+
+## p122: Personal and Family spaces
+- One space menu on Home (Personal, your family, switch/create/join a family). Family shows only shared things (quick actions and You library); Personal hides family-admin areas. You has Personal and Family chips; searching shows everything.
