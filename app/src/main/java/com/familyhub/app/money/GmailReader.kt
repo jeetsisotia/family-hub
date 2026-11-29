@@ -81,7 +81,8 @@ object GmailReader {
             val mime = p.optString("mimeType"); val data = p.optJSONObject("body")?.optString("data").orEmpty()
             if (data.isNotBlank() && p.optString("filename").isBlank()) runCatching {
                 val t = String(b64url(data), Charsets.UTF_8)
-                if (mime == "text/plain") plain.append(t).append('\n') else if (mime == "text/html") html.append(t)
+                when (mime) { "text/plain" -> { plain.append(t); plain.append('\n') }; "text/html" -> { html.append(t) } }
+                Unit
             }
             p.optJSONArray("parts")?.let { a -> for (i in 0 until a.length()) walk(a.getJSONObject(i)) }
         }
