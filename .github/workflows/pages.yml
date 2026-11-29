@@ -1,0 +1,38 @@
+name: Deploy web app
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the web app
+        run: |
+          node --check web/app.js
+          node --check web/sw.js
+          python3 -c "import json; json.load(open('web/manifest.webmanifest'))"
+          # The service worker caches every shell file; each must exist.
+          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png; do test -f "web/$f"; done
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
