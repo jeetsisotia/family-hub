@@ -87,7 +87,7 @@ object AgentStore {
     }
 
     fun meta(ctx: Context, taskId: String): Map<String, String> = runCatching {
-        val o = JSONObject(p(ctx).getString("meta_$taskId", "{}")); o.keys().asSequence().associateWith { o.optString(it) }
+        val o = JSONObject(p(ctx).getString("meta_$taskId", "{}") ?: "{}"); o.keys().asSequence().associateWith { o.optString(it) }
     }.getOrDefault(emptyMap())
 
     // ---------- Jobs ----------

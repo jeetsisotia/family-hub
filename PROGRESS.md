@@ -962,3 +962,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p116: theme-coloured accents
 - Personal pill, sparkle, avatar and task icons follow the chosen theme (gold in dark) instead of navy.
+
+## p117: review fixes
+- Calendar clash warning also covers the next 30 days (a clash just after month end was hidden). Shorter quick-action labels (Expense, Do it); You library names on two lines instead of being cut. Null-safe task notes.

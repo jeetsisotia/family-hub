@@ -138,7 +138,8 @@ fun YouScreen(env: AppEnv) {
                                             contentAlignment = Alignment.Center) {
                                             Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
                                         }
-                                        Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
+                                        Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
                                     }
                                 }
                                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }

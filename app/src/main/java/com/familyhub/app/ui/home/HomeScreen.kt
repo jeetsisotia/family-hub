@@ -60,13 +60,13 @@ import java.util.Locale
 data class QuickAction(val id: String, val label: String, val icon: ImageVector, val route: String, val familyOnly: Boolean = false)
 
 val QUICK_ACTIONS: List<QuickAction> = listOf(
-    QuickAction("expense", "Add expense", Icons.Outlined.Add, "transactions"),
+    QuickAction("expense", "Expense", Icons.Outlined.Add, "transactions"),
     QuickAction("ask", "Ask AI", Icons.Outlined.AutoAwesome, "ai_tab"),
     QuickAction("search", "Google", Icons.Outlined.Search, "browse_tab"),
     QuickAction("reminder", "Reminder", Icons.Outlined.Alarm, "reminders"),
     QuickAction("scan", "Scan", Icons.Outlined.DocumentScanner, "tool:scanner"),
     QuickAction("cab", "Cab", Icons.Outlined.LocalTaxi, "agent_cab"),
-    QuickAction("tasks", "Do it for me", Icons.Outlined.SmartToy, "agent_tasks"),
+    QuickAction("tasks", "Do it", Icons.Outlined.SmartToy, "agent_tasks"),
     QuickAction("pay", "Due bills", Icons.Outlined.ReceiptLong, "due_calendar"),
     QuickAction("health", "Health", Icons.Outlined.FavoriteBorder, "health_hub"),
     QuickAction("planner", "My day", Icons.Outlined.Today, "planner"),

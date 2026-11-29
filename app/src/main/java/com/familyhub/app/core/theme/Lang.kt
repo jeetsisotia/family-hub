@@ -18,7 +18,7 @@ object Lang {
         "Home" to "होम", "Chats" to "चैट", "AI" to "AI", "Browse" to "ब्राउज़", "You" to "आप",
         "Today" to "आज", "Calendar" to "कैलेंडर", "Quick actions" to "झटपट काम", "Edit" to "बदलें",
         "Add expense" to "खर्च जोड़ें", "Ask AI" to "AI से पूछें", "Google" to "Google", "Reminder" to "रिमाइंडर", "Scan" to "स्कैन",
-        "Cab" to "कैब", "Do it for me" to "मेरे लिए करो", "Due bills" to "बकाया बिल", "Health" to "सेहत", "My day" to "मेरा दिन",
+        "Cab" to "कैब", "Do it for me" to "मेरे लिए करो", "Do it" to "करो", "Expense" to "खर्च", "Due bills" to "बकाया बिल", "Health" to "सेहत", "My day" to "मेरा दिन",
         "Trip" to "यात्रा", "SOS" to "SOS", "Shopping" to "खरीदारी", "Calculator" to "कैलकुलेटर", "QR" to "QR",
         "Money" to "पैसा", "Family" to "परिवार", "Tasks" to "काम", "Search or ask" to "खोजें या पूछें",
         "Profile" to "प्रोफ़ाइल", "Families" to "परिवार", "Approvals" to "मंज़ूरियाँ", "Personal sharing" to "निजी शेयरिंग",

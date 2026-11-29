@@ -253,7 +253,15 @@ fun CalendarOverview(env: AppEnv) {
         (cat.isBlank() || o.rec.s("category").equals(cat, true)) &&
             (who.isBlank() || who.lowercase(Locale.ROOT) in CalendarMath.people(o.rec) || o.rec.s("createdByName").equals(who, true))
     }
-    val clashes = remember(shown) { CalendarMath.conflicts(shown) }
+    // Clashes in the view you're looking at, plus any in the next 30 days (so one next month isn't missed at month end).
+    val clashes = remember(events, birthdays, from, to, cat, who) {
+        val now = System.currentTimeMillis()
+        CalendarMath.occurrences(events + birthdays, minOf(from, now), maxOf(to, now + 30L * 86_400_000L)).filter { o ->
+            ((o.start in from..to) || o.start >= now) &&
+            (cat.isBlank() || o.rec.s("category").equals(cat, true)) &&
+                (who.isBlank() || who.lowercase(Locale.ROOT) in CalendarMath.people(o.rec) || o.rec.s("createdByName").equals(who, true))
+        }.let { CalendarMath.conflicts(it) }
+    }
     val clashIds = clashes.flatMap { listOf(it.first, it.second) }.toSet()
     val dayFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
