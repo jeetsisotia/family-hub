@@ -228,7 +228,8 @@ fun TransactionSheet(
     onSet: (Rec, Map<String, Any?>) -> Unit,
     onDelete: () -> Unit,
     onAskAi: (() -> Unit)? = null,
-    onRemember: ((merchant: String, category: String) -> Unit)? = null
+    onRemember: ((merchant: String, category: String) -> Unit)? = null,
+    sources: List<Rec> = emptyList()
 ) {
     val type = rec.str("type").ifBlank { "EXPENSE" }
     // After a category change: offer the same category for this merchant (like Axio).
@@ -360,6 +361,13 @@ fun TransactionSheet(
                         )
                     }
                 }
+            }
+            if (type != "TRANSFER") {
+                var showPaid by remember { mutableStateOf(false) }
+                val now = rec.str("card").takeIf { it.isNotBlank() && it != "None" } ?: rec.str("account")
+                SheetAction(Icons.Outlined.CreditCard, "Paid from (card, account or method)",
+                    note = listOf(now, rec.str("paymentMethod")).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Not tagged yet" }) { showPaid = !showPaid }
+                if (showPaid) PaidFromPicker(rec, sources) { f -> onSet(rec, f + mapOf("updatedAt" to System.currentTimeMillis())); showPaid = false }
             }
             if (type == "BILL" || type == "EMI") {
                 val paid = rec.bool("isPaid")
@@ -525,4 +533,65 @@ fun BulkActionBar(
             }
         }
     }
+}
+
+
+/** Chips to tag an entry with the saved card or account it was paid from, or just the payment method. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PaidFromPicker(rec: Rec, sources: List<Rec>, onPick: (Map<String, Any?>) -> Unit) {
+    val live = sources.filter { it["isDeleted"] != true }
+    val cards = live.filter { it.str("type") == "card" || it.str("type") == "debit_card" }
+    val accounts = live.filter { it.str("type") == "account" }
+    fun end(r: Rec) = r.str("last4").let { if (it.isBlank()) "" else " ••$it" }
+    fun accountOf(d: Rec) = accounts.firstOrNull { it.str("id") == d.str("accountId") || (d.str("account").isNotBlank() && it.str("title") == d.str("account")) }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(start = 40.dp, bottom = 8.dp)
+    ) {
+        cards.forEach { c ->
+            val credit = c.str("type") == "card"
+            GlassFilterChip(
+                selected = rec.str("cardId") == c.str("id"),
+                onClick = {
+                    val f = HashMap<String, Any?>()
+                    f["cardId"] = c.str("id"); f["card"] = c.str("title"); f["cardKind"] = if (credit) "credit" else "debit"
+                    f["paymentMethod"] = if (credit) "Credit card" else "Debit card"
+                    val a = if (credit) null else accountOf(c)
+                    f["accountId"] = a?.str("id") ?: ""; f["account"] = a?.str("title") ?: ""
+                    onPick(f)
+                },
+                label = { Text(c.str("title") + end(c)) },
+                leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+        }
+        accounts.forEach { a ->
+            GlassFilterChip(
+                selected = rec.str("accountId") == a.str("id") && rec.str("cardId").isBlank(),
+                onClick = {
+                    val m = rec.str("paymentMethod").takeIf { it == "UPI" || it == "Net banking" } ?: "UPI"
+                    onPick(mapOf("accountId" to a.str("id"), "account" to a.str("title"), "cardId" to "", "card" to "None", "cardKind" to "", "paymentMethod" to m))
+                },
+                label = { Text(a.str("title") + end(a)) },
+                leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+        }
+        com.familyhub.app.ui.modules.PAYMENT_METHODS.filter { it != "Credit card" && it != "Debit card" }.forEach { m ->
+            GlassFilterChip(
+                selected = rec.str("paymentMethod") == m,
+                onClick = {
+                    // Cash or a wallet isn't paid from a card; UPI and net banking keep the bank account.
+                    val f = HashMap<String, Any?>(); f["paymentMethod"] = m
+                    if (m == "Cash" || m == "Wallet" || m == "Other") { f["cardId"] = ""; f["card"] = "None"; f["cardKind"] = "" }
+                    if (m == "Cash" || m == "Wallet") { f["accountId"] = ""; f["account"] = "" }
+                    if ((m == "UPI" || m == "Net banking") && rec.str("cardKind") == "credit") { f["cardId"] = ""; f["card"] = "None"; f["cardKind"] = "" }
+                    onPick(f)
+                },
+                label = { Text(m) }
+            )
+        }
+    }
+    if (cards.isEmpty() && accounts.isEmpty()) Text("Add your cards and accounts under Money to tag entries with them.",
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 40.dp, bottom = 8.dp))
 }

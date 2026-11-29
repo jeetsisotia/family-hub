@@ -129,6 +129,8 @@ fun ModuleScreen(
     onExport: (() -> Unit)? = null,
     onOpen: ((String) -> Unit)? = null,
     extraOptions: Map<String, List<String>> = emptyMap(),
+    /** Saved cards and accounts, to tag an entry with the one it was paid from. */
+    sources: List<Rec> = emptyList(),
     families: List<com.familyhub.app.data.remote.FamilyInfo> = emptyList(),
     onAskAi: ((String) -> Unit)? = null,
     /** Shown above the module's own summary (the Finance dashboard). */
@@ -466,6 +468,7 @@ fun ModuleScreen(
             com.familyhub.app.ui.money.TransactionSheet(
                 rec = sheetRec,
                 all = records,
+                sources = sources,
                 onDismiss = { sheetKey = null },
                 onEdit = { sheetKey = null; if (mayChange(sheetRec)) { editing = sheetRec; showForm = true } else error = VIEW_ONLY_TEXT },
                 onSet = { r, f -> setFields(r, f) },

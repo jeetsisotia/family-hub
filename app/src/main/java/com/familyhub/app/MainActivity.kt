@@ -555,6 +555,7 @@ class MainActivity : FragmentActivity() {
                                         onSaveBudget = saveBudget,
                                         onOpen = navigate,
                                         extraOptions = moneyOptions,
+                                        sources = itemRecs,
                                         families = familyList,
                                         onAskAi = { t -> askAi(moduleDef.title, t) }
                                     )

@@ -32,9 +32,22 @@ object Accuracy {
         for (t in txns.filter { Ledger.live(it) }) {
             val linked = t.s("cardId").isNotBlank() || t.s("accountId").isNotBlank() || t.s("toAccountId").isNotBlank() ||
                 (t.s("card").isNotBlank() && t.s("card") != "None") || t.s("account").isNotBlank()
-            if (linked) continue
+            val text = (t.s("title") + " " + t.s("notes") + " " + t.s("merchant")).lowercase()
+            val pm = t.s("paymentMethod")
+            val ty0 = Ledger.type(t)
+            if (linked) {
+                // Already linked to an account (not a card): only fill a missing payment method from the entry's words.
+                val onCard = t.s("cardId").isNotBlank() || (t.s("card").isNotBlank() && t.s("card") != "None")
+                val m = if (!onCard && ty0 != "TRANSFER" && ty0 != "CARD_PAYMENT" && (pm.isBlank() || pm == "Other")) methodFromText(text) else null
+                if (m != null) out.add(Fix(t, mapOf("paymentMethod" to m, "updatedAt" to now), "Linked payment method: $m"))
+                continue
+            }
             val l4 = t.s("last4").ifBlank { endRx.find(t.s("notes") + " " + t.s("title"))?.groupValues?.get(1).orEmpty() }
-            if (l4.length != 4) continue
+            if (l4.length != 4) {
+                val m = if ((pm.isBlank() || pm == "Other") && ty0 != "TRANSFER" && ty0 != "CARD_PAYMENT") methodFromText(text) else null
+                if (m != null) out.add(Fix(t, mapOf("paymentMethod" to m, "updatedAt" to now), "Linked payment method: $m"))
+                continue
+            }
             val ty = Ledger.type(t)
             val credit = by("card", l4); val debit = by("debit_card", l4)
             val acct = by("account", l4) ?: debit?.let { d -> live.firstOrNull { it.s("type") == "account" && (it.s("id") == d.s("accountId") || it.s("title") == d.s("account")) } }
@@ -46,13 +59,25 @@ object Accuracy {
                 debit != null -> { f["cardId"] = debit.s("id"); f["card"] = debit.s("title"); f["cardKind"] = "debit"; f["paymentMethod"] = "Debit card"
                     if (acct != null) { f["accountId"] = acct.s("id"); f["account"] = acct.s("title") } }
                 acct != null -> { f["accountId"] = acct.s("id"); f["account"] = acct.s("title")
-                    if (t.s("paymentMethod").isBlank() || t.s("paymentMethod") == "Other") f["paymentMethod"] = "Bank transfer" }
+                    if (t.s("paymentMethod").isBlank() || t.s("paymentMethod") == "Other") f["paymentMethod"] = methodFromText(text) ?: "Net banking" }
             }
             if (f.isEmpty()) continue
             f["last4"] = l4; f["updatedAt"] = now
             out.add(Fix(t, f, "Linked to " + ((f["card"] ?: f["account"]) as? String).orEmpty() + " (ending $l4)"))
         }
         return out
+    }
+
+    /** The payment method named in an entry's text: UPI, net banking, cash (ATM) or wallet. Null when it says nothing clear. */
+    fun methodFromText(text: String): String? {
+        val t = text.lowercase()
+        return when {
+            Regex("\\bupi\\b|\\bvpa\\b|@ok(?:axis|hdfc|icici|sbi)|@ybl|@paytm|@upi|@ibl|@axl|gpay|phonepe|bhim").containsMatchIn(t) -> "UPI"
+            Regex("\\b(neft|imps|rtgs|net ?banking|netbanking)\\b").containsMatchIn(t) -> "Net banking"
+            Regex("\\batm\\b|cash withdrawal|\\bcash\\b").containsMatchIn(t) -> "Cash"
+            Regex("\\b(wallet|paytm wallet|amazon pay|mobikwik)\\b").containsMatchIn(t) -> "Wallet"
+            else -> null
+        }
     }
 
     fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis(), items: List<Map<String, Any?>> = emptyList()): List<Fix> {

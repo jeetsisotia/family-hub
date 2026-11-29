@@ -999,3 +999,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p127: link entries to the right card or account
 - Fix automatically now also links entries that mention a saved card or account number (ending 1234) to that credit card, debit card (and its bank account) or account, and sets the payment method. Shown as an issue in Accuracy check.
+
+## p128: tag payment method; pick card or account on an entry
+- Accuracy fix also fills a missing payment method from the entry text (UPI ids, NEFT/IMPS, ATM, wallets).
+- Transaction sheet (swipe right) has "Paid from": tap a saved credit card, debit card (links its bank account), account, or a method.

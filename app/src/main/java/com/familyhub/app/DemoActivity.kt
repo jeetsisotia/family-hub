@@ -205,6 +205,7 @@ class DemoActivity : FragmentActivity() {
                                 onBack = null,
                                 onOpen = {},
                                 onAskAi = {},
+                                sources = env.data["items"].orEmpty(),
                                 preview = env.data["expenses"],
                                 previewState = if (route == "txn_sheet") "sheet" else "select"
                             )
