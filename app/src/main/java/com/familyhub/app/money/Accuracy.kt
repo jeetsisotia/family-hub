@@ -20,9 +20,44 @@ object Accuracy {
      * Safe, reversible fixes: extra copies in high-confidence duplicate groups are moved to Recently deleted
      * (keeping the most detailed one), and card bill payments saved as spending stop counting as spending.
      */
-    fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
-        val tx = txns.filter { Ledger.live(it) }
+    /**
+     * Entries that name a card or account number (ending 1234) but aren't linked to it: links them to the matching
+     * credit card, debit card (and its bank account) or account, and sets the payment method.
+     */
+    fun linkFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
+        val live = items.filter { Ledger.live(it) }
+        fun by(type: String, l4: String) = live.firstOrNull { it.s("type") == type && it.s("last4") == l4 }
+        val endRx = Regex("(?i)(?:ending|xx+|\\*+|a/c\\s*(?:no\\.?)?\\s*x*|card\\s*(?:no\\.?)?\\s*x*)\\s*([0-9]{4})\\b")
         val out = ArrayList<Fix>()
+        for (t in txns.filter { Ledger.live(it) }) {
+            val linked = t.s("cardId").isNotBlank() || t.s("accountId").isNotBlank() || t.s("toAccountId").isNotBlank() ||
+                (t.s("card").isNotBlank() && t.s("card") != "None") || t.s("account").isNotBlank()
+            if (linked) continue
+            val l4 = t.s("last4").ifBlank { endRx.find(t.s("notes") + " " + t.s("title"))?.groupValues?.get(1).orEmpty() }
+            if (l4.length != 4) continue
+            val ty = Ledger.type(t)
+            val credit = by("card", l4); val debit = by("debit_card", l4)
+            val acct = by("account", l4) ?: debit?.let { d -> live.firstOrNull { it.s("type") == "account" && (it.s("id") == d.s("accountId") || it.s("title") == d.s("account")) } }
+            val f = HashMap<String, Any?>()
+            when {
+                ty == "TRANSFER" && acct != null -> { f["accountId"] = acct.s("id"); f["account"] = acct.s("title") }
+                ty == "CARD_PAYMENT" && credit != null -> { f["cardId"] = credit.s("id"); f["card"] = credit.s("title") }
+                credit != null -> { f["cardId"] = credit.s("id"); f["card"] = credit.s("title"); f["cardKind"] = "credit"; f["paymentMethod"] = "Credit card" }
+                debit != null -> { f["cardId"] = debit.s("id"); f["card"] = debit.s("title"); f["cardKind"] = "debit"; f["paymentMethod"] = "Debit card"
+                    if (acct != null) { f["accountId"] = acct.s("id"); f["account"] = acct.s("title") } }
+                acct != null -> { f["accountId"] = acct.s("id"); f["account"] = acct.s("title")
+                    if (t.s("paymentMethod").isBlank() || t.s("paymentMethod") == "Other") f["paymentMethod"] = "Bank transfer" }
+            }
+            if (f.isEmpty()) continue
+            f["last4"] = l4; f["updatedAt"] = now
+            out.add(Fix(t, f, "Linked to " + ((f["card"] ?: f["account"]) as? String).orEmpty() + " (ending $l4)"))
+        }
+        return out
+    }
+
+    fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis(), items: List<Map<String, Any?>> = emptyList()): List<Fix> {
+        val tx = txns.filter { Ledger.live(it) }
+        val out = ArrayList<Fix>(linkFixes(items, tx, now))
         runCatching { Duplicates.find(tx) }.getOrDefault(emptyList()).filter { it.confidence == Duplicates.Confidence.HIGH }.forEach { g ->
             g.remove.forEach { r -> out.add(Fix(r, Duplicates.removeFields(g.keep, now), "Duplicate of " + (g.keep["title"] as? String).orEmpty())) }
         }
@@ -72,6 +107,9 @@ object Accuracy {
         val billAsSpend = tx.filter { Ledger.type(it) == "EXPENSE" && it["notExpense"] != true && Regex("(?i)credit ?card (bill|payment)|cc bill|card payment").containsMatchIn(it.s("title") + " " + it.s("notes")) }
         if (billAsSpend.isNotEmpty()) out.add(Issue(1, "${billAsSpend.size} card bill payments counted as spending",
             "Paying a card bill is not new spending (the purchases already were). Change them to Card payment.", "transactions", billAsSpend.size))
+        val links = linkFixes(items, tx, now)
+        if (links.isNotEmpty()) out.add(Issue(1, "${links.size} entries not linked to their card or account",
+            "They mention a card or account number (ending 1234) you have saved. Fix automatically links them and sets the payment method.", "accuracy", links.size))
         val dups = runCatching { Duplicates.find(tx) }.getOrDefault(emptyList())
         if (dups.isNotEmpty()) out.add(Issue(1, "${dups.size} possible duplicate entries", "The same payment saved twice (for example from SMS and email). Review and keep one.", "duplicates", dups.size))
         val uncategorised = tx.count { Ledger.isSpend(it) && (it.s("category").isBlank() || it.s("category") == "Other") }

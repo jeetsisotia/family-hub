@@ -22,14 +22,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun AccuracyScreen(env: AppEnv) {
     val issues = remember(env.data) { Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()) }
-    val fixes = remember(env.data) { Accuracy.autoFixes(env.data["expenses"].orEmpty()) }
+    val fixes = remember(env.data) { Accuracy.autoFixes(env.data["expenses"].orEmpty(), System.currentTimeMillis(), env.data["items"].orEmpty()) }
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Fix ${fixes.size} entries?") },
-        text = { Text("Duplicate copies (${fixes.count { it.why.startsWith("Duplicate") }}) move to Recently deleted, keeping the most detailed one; card bill payments " +
-            "(${fixes.count { !it.why.startsWith("Duplicate") }}) stop counting as spending. You can restore anything from Data, backup & reset → Recently deleted.") },
+        text = { Text("Link to card or account: ${fixes.count { it.why.startsWith("Linked") }}. Duplicate copies (${fixes.count { it.why.startsWith("Duplicate") }}) move to Recently deleted, keeping the most detailed one. Card bill payments " +
+            "(${fixes.count { it.why.startsWith("Card bill") }}) stop counting as spending. You can restore anything from Data, backup & reset → Recently deleted.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             scope.launch {

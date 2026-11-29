@@ -996,3 +996,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p125: full bill emails and statement PDFs
 - Gmail import reads the whole email for bills and statements (not just the preview), so amounts, minimums and due dates are found more often.
 - Card statement PDFs attached to emails are read on the phone, including password-locked ones, using passwords you save (encrypted) under Import → Statement PDF passwords. Free library pdfbox-android (Apache 2.0).
+
+## p127: link entries to the right card or account
+- Fix automatically now also links entries that mention a saved card or account number (ending 1234) to that credit card, debit card (and its bank account) or account, and sets the payment method. Shown as an issue in Accuracy check.
