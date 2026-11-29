@@ -483,9 +483,20 @@ fun BulkActionBar(
     onCategory: (String) -> Unit,
     onNotExpense: (Boolean) -> Unit,
     onPrivate: (Boolean) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    sources: List<Rec> = emptyList(),
+    onPaidFrom: ((Map<String, Any?>) -> Unit)? = null
 ) {
     var pickCategory by remember { mutableStateOf(false) }
+    var pickPaid by remember { mutableStateOf(false) }
+    if (pickPaid && onPaidFrom != null) {
+        GlassDialog(
+            onDismissRequest = { pickPaid = false },
+            title = { Text("Paid from, for $count entries") },
+            text = { Column { PaidFromPicker(emptyMap(), sources, indent = 0) { f -> pickPaid = false; onPaidFrom(f) } } },
+            confirmButton = { TextButton(onClick = { pickPaid = false }) { Text("Cancel") } }
+        )
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) {
         GlassDialog(
@@ -524,6 +535,7 @@ fun BulkActionBar(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
                 AssistChip(onClick = { pickCategory = true }, label = { Text("Category") }, leadingIcon = { Icon(Icons.Outlined.Category, null, Modifier.size(16.dp)) })
+                if (onPaidFrom != null) AssistChip(onClick = { pickPaid = true }, label = { Text("Paid from") }, leadingIcon = { Icon(Icons.Outlined.CreditCard, null, Modifier.size(16.dp)) })
                 AssistChip(onClick = { onNotExpense(true) }, label = { Text("Not an expense") }, leadingIcon = { Icon(Icons.Outlined.RemoveCircleOutline, null, Modifier.size(16.dp)) })
                 AssistChip(onClick = { onNotExpense(false) }, label = { Text("Count again") }, leadingIcon = { Icon(Icons.Outlined.AddCircleOutline, null, Modifier.size(16.dp)) })
                 AssistChip(onClick = { onPrivate(true) }, label = { Text("Only me") }, leadingIcon = { Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp)) })
@@ -539,7 +551,7 @@ fun BulkActionBar(
 /** Chips to tag an entry with the saved card or account it was paid from, or just the payment method. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PaidFromPicker(rec: Rec, sources: List<Rec>, onPick: (Map<String, Any?>) -> Unit) {
+private fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPick: (Map<String, Any?>) -> Unit) {
     val live = sources.filter { it["isDeleted"] != true }
     val cards = live.filter { it.str("type") == "card" || it.str("type") == "debit_card" }
     val accounts = live.filter { it.str("type") == "account" }
@@ -548,7 +560,7 @@ private fun PaidFromPicker(rec: Rec, sources: List<Rec>, onPick: (Map<String, An
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(start = 40.dp, bottom = 8.dp)
+        modifier = Modifier.padding(start = indent.dp, bottom = 8.dp)
     ) {
         cards.forEach { c ->
             val credit = c.str("type") == "card"
@@ -593,5 +605,5 @@ private fun PaidFromPicker(rec: Rec, sources: List<Rec>, onPick: (Map<String, An
         }
     }
     if (cards.isEmpty() && accounts.isEmpty()) Text("Add your cards and accounts under Money to tag entries with them.",
-        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 40.dp, bottom = 8.dp))
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = indent.dp, bottom = 8.dp))
 }

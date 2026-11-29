@@ -1007,3 +1007,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p129: spending by card or account; bank-name linking
 - Insights shows "By card or account" (with Not tagged).
 - Accuracy links a bank alert with no number to your only account at that bank (never when you also have a card there).
+
+## p130: bulk Paid from
+- Select several transactions (swipe left) and tag them all with a card, account or payment method at once.

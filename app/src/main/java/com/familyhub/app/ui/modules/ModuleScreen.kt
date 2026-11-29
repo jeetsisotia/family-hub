@@ -304,7 +304,14 @@ fun ModuleScreen(
                     onCategory = { c -> selectedRecs().forEach { setFields(it, mapOf("category" to c)) }; selected = emptySet() },
                     onNotExpense = { b -> selectedRecs().forEach { setFields(it, mapOf("notExpense" to b)) }; selected = emptySet() },
                     onPrivate = { b -> selectedRecs().forEach { setPrivate(it, b) }; selected = emptySet() },
-                    onDelete = { selectedRecs().forEach { remove(it) }; selected = emptySet() }
+                    onDelete = { selectedRecs().forEach { remove(it) }; selected = emptySet() },
+                    sources = sources,
+                    onPaidFrom = { f ->
+                        val stamp = f + mapOf("updatedAt" to System.currentTimeMillis())
+                        // Own transfers keep their accounts; only spending and income get the new source.
+                        selectedRecs().filter { it.str("type") != "TRANSFER" }.forEach { setFields(it, stamp) }
+                        selected = emptySet()
+                    }
                 )
             } else Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
