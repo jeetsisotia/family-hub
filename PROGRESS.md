@@ -968,3 +968,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p118: free live data and Notion
 - Weather card on Home (Open-Meteo, set your city once), Top news card (Google News), currency and weather answered in the AI chat without a key ("100 usd to inr", "weather in Pune"), Notion connector (free integration secret), built-in free sources listed in Connected apps, haptic touch on quick actions.
+
+## p119: easier to read, morning brief
+- Text size (Standard, Large, Extra large) and an optional 7:30 Morning brief notification (weather and a tap into your day), both in You → Themes.

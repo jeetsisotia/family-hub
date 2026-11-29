@@ -57,8 +57,11 @@ object Palettes {
     fun byId(id: String) = ALL.firstOrNull { it.id == id } ?: ALL[0]
 
     val current = mutableStateOf(ALL[0])
+    /** Text size for easier reading: 1.0 standard, 1.15 large, 1.3 extra large (on top of the phone's own setting). */
+    val textScale = mutableStateOf(1f)
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("family_hub_ui", Context.MODE_PRIVATE)
-    fun load(c: Context) { current.value = byId(p(c).getString("palette", "titanium") ?: "titanium") }
+    fun load(c: Context) { current.value = byId(p(c).getString("palette", "titanium") ?: "titanium"); textScale.value = p(c).getFloat("text_scale", 1f) }
+    fun setTextScale(c: Context, s: Float) { p(c).edit().putFloat("text_scale", s).apply(); textScale.value = s }
     fun set(c: Context, id: String) { p(c).edit().putString("palette", id).apply(); current.value = byId(id) }
 
     /** The scheme for this theme, built on the app's base light or dark scheme. */

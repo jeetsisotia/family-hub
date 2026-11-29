@@ -47,6 +47,22 @@ fun ThemesScreen(env: AppEnv) {
                     com.familyhub.app.core.theme.SegmentedControl(options = labels.map { it.second },
                         selected = labels.firstOrNull { it.first == ThemeChoice.mode.value }?.second ?: "Automatic",
                         onSelect = { p -> ThemeChoice.set(ctx, labels.first { it.second == p }.first) })
+                    Spacer(Modifier.height(12.dp))
+                    Text("Text size", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(6.dp))
+                    val sizes = listOf(1f to "Standard", 1.15f to "Large", 1.3f to "Extra large")
+                    com.familyhub.app.core.theme.SegmentedControl(options = sizes.map { it.second },
+                        selected = sizes.minByOrNull { kotlin.math.abs(it.first - Palettes.textScale.value) }!!.second,
+                        onSelect = { p -> Palettes.setTextScale(ctx, sizes.first { it.second == p }.first) })
+                    Spacer(Modifier.height(8.dp))
+                    var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Morning brief", style = MaterialTheme.typography.labelLarge)
+                            Text("A 7:30 notification with the weather and your day", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(brief, { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, it) })
+                    }
                 }
             }
             items(Palettes.ALL, key = { it.id }) { p -> ThemeTile(p, dark, p.id == chosen.id) { Palettes.set(ctx, p.id) } }
