@@ -43,6 +43,17 @@ let toastTimer;
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3500); }
 function vibrate() { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} }
 
+// Same rules as the phone's money engine (money/Ledger.kt): spending is EXPENSE, plus BILL and EMI once paid;
+// transfers, card payments, adjustments and savings never count; a refund lowers spending and is not income.
+const T = (r) => String(r.type || "EXPENSE").toUpperCase();
+const isSpend = (r) => !r.isDeleted && r.notExpense !== true && (T(r) === "EXPENSE" || ((T(r) === "BILL" || T(r) === "EMI") && r.isPaid !== false));
+const isIncome = (r) => !r.isDeleted && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
+const isRefund = (r) => !r.isDeleted && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
+const spendAmt = (r) => Math.max(0, num(r.amountInr) - num(r.refundAmount));
+const spentOf = (rows) => Math.max(0, rows.filter(isSpend).reduce((s, r) => s + spendAmt(r), 0) - rows.filter(isRefund).reduce((s, r) => s + num(r.amountInr), 0));
+const incomeOf = (rows) => rows.filter(isIncome).reduce((s, r) => s + num(r.amountInr), 0);
+const isMove = (r) => ["TRANSFER", "CARD_PAYMENT", "ADJUSTMENT", "SAVING"].includes(T(r));
+
 const CATEGORIES = ["Groceries", "Dining", "Fuel", "Shopping", "Utilities", "Rent", "Health", "Education", "Entertainment", "Transport", "Travel", "Bills", "EMI", "Investment", "Salary", "Gift", "Other"];
 const FIN_TYPES = ["account", "card", "debit_card"];
 
@@ -122,6 +133,7 @@ function startDemo() {
     tx("DMart", "Groceries", 2450, 1, { card: "HDFC Millennia", paymentMethod: "Credit card" }),
     tx("Swiggy", "Dining", 640, 2), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
     tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
+    { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: now - 2 * d, account: "SBI Savings", card: "None" },
     { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: now - 5 * d, account: "SBI Savings", card: "None" }
   ];
   S.mine.expenses = [tx("Gym", "Health", 1500, 2)];
@@ -221,8 +233,8 @@ function doRender() {
   const ex = allExpenses();
   const mk = monthKey(Date.now());
   const thisMonth = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
-  const spent = thisMonth.filter((r) => r.type !== "INCOME" && r.type !== "TRANSFER").reduce((s, r) => s + num(r.amountInr), 0);
-  const income = thisMonth.filter((r) => r.type === "INCOME").reduce((s, r) => s + num(r.amountInr), 0);
+  const spent = spentOf(thisMonth);
+  const income = incomeOf(thisMonth);
   const fam = S.families.find((x) => x.id === S.familyId) || {};
   const rems = remindersList();
   const due = rems.filter((r) => !r.done && num(r.dateMillis) < Date.now() + DAY).length;
@@ -235,7 +247,7 @@ function doRender() {
     $("hBudget").textContent = budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget` : "";
     const last = S.messages[S.messages.length - 1];
     $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : last.text}` : "No messages yet";
-    bars($("hCats"), byCategory(thisMonth.filter((r) => r.type !== "INCOME" && r.type !== "TRANSFER")));
+    bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
       ...rems.filter((r) => !r.done).map((r) => ({ at: num(r.dateMillis), t: r.title, k: "Reminder" + (r.time ? " · " + r.time : "") })),
       ...S.shared.events.filter((e) => !e.isDeleted).map((e) => ({ at: num(e.startTimeMillis), t: e.title, k: e.category || "Event" }))
@@ -252,7 +264,7 @@ function doRender() {
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
 }
 function byCategory(rows) {
-  const m = new Map(); rows.forEach((r) => m.set(r.category || "Other", (m.get(r.category || "Other") || 0) + num(r.amountInr)));
+  const m = new Map(); rows.forEach((r) => m.set(r.category || "Other", (m.get(r.category || "Other") || 0) + spendAmt(r)));
   return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
 }
 function bars(el, pairs) {
@@ -276,14 +288,14 @@ function renderMoney(ex) {
   const rows = ex.filter((r) => (monthSel.value === "all" || monthKey(num(r.dateMillis)) === monthSel.value) &&
     (!srcSel.value || sourceOf(r) === srcSel.value) &&
     (!q || [r.title, r.category, r.notes, sourceOf(r), r.memberName].join(" ").toLowerCase().includes(q)));
-  const spent = rows.filter((r) => r.type !== "INCOME" && r.type !== "TRANSFER").reduce((s, r) => s + num(r.amountInr), 0);
-  const income = rows.filter((r) => r.type === "INCOME").reduce((s, r) => s + num(r.amountInr), 0);
+  const spent = spentOf(rows);
+  const income = incomeOf(rows);
   $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
-  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${r.type === "INCOME" ? "in" : ""}">${r.type === "INCOME" ? "+" : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
+  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
   const src = itemsOf(FIN_TYPES);
   $("srcList").innerHTML = src.map((r) => {
     const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
-    const used = ex.filter((t) => sourceOf(t) === r.title && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && t.type !== "INCOME").reduce((s, t) => s + num(t.amountInr), 0);
+    const used = ex.filter((t) => sourceOf(t) === r.title && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
     return `<li><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
   }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
 }
@@ -424,17 +436,17 @@ function aiAdd(who, text) { const d = document.createElement("div"); d.className
 function context() {
   const ex = allExpenses(); const mk = monthKey(Date.now());
   const m = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
-  const spent = m.filter((r) => r.type !== "INCOME").reduce((s, r) => s + num(r.amountInr), 0);
-  const cats = byCategory(m.filter((r) => r.type !== "INCOME")).map(([k, v]) => `${k} ${inr(v)}`).join(", ");
-  const recent = ex.slice(0, 25).map((r) => `${fmtDate(num(r.dateMillis))} ${r.type === "INCOME" ? "+" : "-"}${Math.round(num(r.amountInr))} ${r.title} [${r.category}; ${sourceOf(r)}]`).join("\n");
+  const spent = spentOf(m);
+  const cats = byCategory(m.filter(isSpend)).map(([k, v]) => `${k} ${inr(v)}`).join(", ");
+  const recent = ex.slice(0, 25).map((r) => `${fmtDate(num(r.dateMillis))} ${T(r) === "INCOME" ? "+" : isMove(r) ? "move " : "-"}${Math.round(num(r.amountInr))} ${r.title} [${r.category}; ${sourceOf(r)}]`).join("\n");
   const rem = remindersList().filter((r) => !r.done).slice(0, 15).map((r) => `${fmtDate(num(r.dateMillis))} ${r.time || ""} ${r.title}`).join("\n");
   return `Today ${new Date().toDateString()}. Currency INR.\nThis month spent ${inr(spent)}. By category: ${cats}.\nRecent transactions:\n${recent}\nOpen reminders:\n${rem}`;
 }
 function localAnswer(q) {
   const s = q.toLowerCase();
   if (/spen|expense|kharch/.test(s)) {
-    const mk = monthKey(Date.now()); const m = allExpenses().filter((r) => monthKey(num(r.dateMillis)) === mk && r.type !== "INCOME");
-    const tot = m.reduce((a, r) => a + num(r.amountInr), 0);
+    const mk = monthKey(Date.now()); const m = allExpenses().filter((r) => monthKey(num(r.dateMillis)) === mk && isSpend(r));
+    const tot = m.reduce((a, r) => a + spendAmt(r), 0);
     return `This month you have spent ${inr(tot)} across ${m.length} entries. Top: ${byCategory(m).slice(0, 3).map(([k, v]) => `${k} ${inr(v)}`).join(", ") || "none"}.`;
   }
   if (/remind|due|today/.test(s)) {

@@ -1087,3 +1087,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Installable app (PWA) for Windows, Linux, Chromebook; offline shell and Firestore offline cache. Guide: docs/WEB-AND-DESKTOP.md.
 - CI: "Deploy web app" checks the JS syntax, manifest and shell files before publishing.
 - Web demo: https://jeetsisotia.github.io/family-hub/?demo shows every screen with sample data, without signing in; nothing is saved.
+
+## p147: web money totals match the phone; web link in Settings
+- Web app: spending and income now use the phone's money rules (money/Ledger.kt): EXPENSE plus paid BILL/EMI; transfers, card bill payments, adjustments and savings never count (shown as ⇄); refunds lower spending and are not income. Check: node tools/web-test/money-rules.mjs.
+- Android Settings: "On your computer": open ALZÉRA on the web, or send the link to yourself.
