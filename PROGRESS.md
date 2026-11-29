@@ -1028,3 +1028,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - New App design screen: Glass or Solid, moving background, icon style, corners, text size, haptics, with a live preview.
 - Settings: one place each (Look and feel, Layout, Data/privacy/AI, Notifications, widgets, family, sign out); You no longer repeats Profile, Themes, Data or two AI rows; Home quick actions no longer repeat the AI and Browse tabs by default.
 - Accuracy: offers to link UPI and net-banking spends to your only bank account (you confirm).
+
+## p134: one place for each option
+- You: Families, Approvals, Personal sharing, Children & guardians, Settings. Settings: account, Look and feel, Layout, Data/privacy/AI, Notifications, widgets, family, sign out. No option in both.
+- Money tiles reordered (where money is, what is due, what it means, keeping it right); Accuracy check added, Duplicates is inside it; same names on every page (Credit cards, Bills due, Budgets, Import bank alerts).

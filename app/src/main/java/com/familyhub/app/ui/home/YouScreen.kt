@@ -35,11 +35,11 @@ data class LibCategory(val title: String, val color: Color, val items: List<LibI
 val LIBRARY: List<LibCategory> = listOf(
     LibCategory("Money", Color(0xFF1F7A5A), listOf(
         LibItem("finance", "Finance", Icons.Outlined.AccountBalanceWallet), LibItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
-        LibItem("cards", "Cards", Icons.Outlined.CreditCard), LibItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
+        LibItem("cards", "Credit cards", Icons.Outlined.CreditCard), LibItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
         LibItem("due_calendar", "Bills due", Icons.Outlined.EventNote), LibItem("budget_planner", "Budgets", Icons.Outlined.PieChart),
         LibItem("insights", "Insights", Icons.Outlined.Insights), LibItem("reports", "Reports", Icons.Outlined.Description),
         LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions), LibItem("goals", "Savings goals", Icons.Outlined.Savings),
-        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck), LibItem("settle", "Settle up", Icons.Outlined.Handshake), LibItem("import", "Import bank SMS", Icons.Outlined.MarkEmailRead))),
+        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck), LibItem("settle", "Settle up", Icons.Outlined.Handshake), LibItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead))),
     LibCategory("Health", Color(0xFFB23A4E), listOf(
         LibItem("health_hub", "Health", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
         LibItem("medicines", "Medicines", Icons.Outlined.Medication), LibItem("periods", "Periods", Icons.Outlined.WaterDrop),
@@ -82,7 +82,7 @@ private val ACCOUNT_ROWS = listOf(
     // The profile card above opens Profile; Themes, App design and Data & backup are in Settings (one place each).
     Triple("families", "Families", Icons.Outlined.Groups), Triple("approvals", "Approvals", Icons.Outlined.PanTool),
     Triple("space_sharing", "Personal sharing", Icons.Outlined.Share), Triple("children", "Children & guardians", Icons.Outlined.ChildCare),
-    Triple("privacy", "Privacy centre", Icons.Outlined.Security), Triple("ai_providers", "AI providers (free)", Icons.Outlined.AutoAwesome),
+    // Privacy centre, AI providers, Themes, App design and Data & backup are in Settings.
     Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 

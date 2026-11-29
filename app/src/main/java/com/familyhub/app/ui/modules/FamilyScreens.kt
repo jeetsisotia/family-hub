@@ -451,12 +451,10 @@ fun SettingsScreen(
                         note = user.email,
                         icon = Icons.Outlined.AccountCircle,
                         tile = 0,
-                        divider = onOpen != null,
+                        divider = false,
                         onClick = onOpen?.let { open -> { open("profile") } }
                     )
-                    if (onOpen != null) {
-                        com.familyhub.app.core.theme.GroupedRow("My Families", note = "Switch, create or join a family", icon = Icons.Outlined.Diversity3, tile = 7, divider = false) { onOpen("families") }
-                    }
+                    // Families are on the You page (one place).
                 }
             }
             // Each setting lives in one place: colours in Themes, the rest of the look in App design.

@@ -69,24 +69,25 @@ object Hubs {
     val money = Hub(
         "finance", "Money", "Spending, cards, bills and savings", Icons.Outlined.AccountBalanceWallet,
         listOf(
+            // Where money is, what's due, what it means, and keeping it right. Duplicates are inside Accuracy check.
             HubItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
             HubItem("cards", "Credit cards", Icons.Outlined.CreditCard),
             HubItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
-            HubItem("due_calendar", "Due calendar", Icons.Outlined.EventNote),
+            HubItem("due_calendar", "Bills due", Icons.Outlined.EventNote),
             HubItem("transfer", "Transfer", Icons.Outlined.SwapHoriz),
-            HubItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
+            HubItem("settle", "Settle up", Icons.Outlined.Groups),
             HubItem("insights", "Insights", Icons.Outlined.PieChart),
-            HubItem("budget_planner", "Budget planner", Icons.Outlined.AccountBalanceWallet),
-            HubItem("money_intel", "Money insights", Icons.Outlined.Lightbulb),
+            HubItem("money_intel", "Compare months", Icons.Outlined.Lightbulb),
+            HubItem("budget_planner", "Budgets", Icons.Outlined.AccountBalanceWallet),
             HubItem("reports", "Reports (PDF, CSV)", Icons.Outlined.Description),
             HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
             HubItem("recurring", "Recurring payments", Icons.Outlined.EventRepeat),
-            HubItem("categories", "Categories", Icons.Outlined.Category),
-            HubItem("duplicates", "Duplicates", Icons.Outlined.ContentCopy),
             HubItem("goals", "Savings goals", Icons.Outlined.Savings),
             HubItem("challenges", "Savings challenges", Icons.Outlined.EmojiEvents),
-            HubItem("settle", "Settle up", Icons.Outlined.Groups),
-            HubItem("policies", "Insurance", Icons.Outlined.Shield)
+            HubItem("policies", "Insurance", Icons.Outlined.Shield),
+            HubItem("categories", "Categories", Icons.Outlined.Category),
+            HubItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
+            HubItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck)
         )
     )
 
