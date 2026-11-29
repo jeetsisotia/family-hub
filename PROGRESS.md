@@ -1035,3 +1035,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p135: change theme by asking
 - "Use the Peacock theme", "switch to Rose Gold theme": the assistant offers Apply for any of the 55 themes (and yours).
+
+## p136: cleaner theme colours on tiles
+- Tiles and icons move towards the theme around the colour wheel (a green tile in Ruby turns rose, not brown).
+- Long one-word labels (Subscriptions) use slightly smaller type instead of breaking mid-word.

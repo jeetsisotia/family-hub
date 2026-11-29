@@ -173,7 +173,26 @@ object Palettes {
      * A fixed colour (a category, an icon tile) moved towards the chosen theme, so every page and icon follows the
      * theme while categories stay told apart.
      */
-    fun themed(c: Color, amount: Float = 0.5f): Color = lerp(c, accentNow(), DesignPrefs.tint(amount))
+    fun themed(c: Color, amount: Float = 0.5f): Color = blendHue(c, accentNow(), DesignPrefs.tint(amount))
+
+    /**
+     * Moves [from] towards [to] around the colour wheel (the short way) instead of straight through grey, so a green
+     * tile in a ruby theme turns rose rather than muddy brown. Grey accents (Platinum, Graphite) just desaturate.
+     */
+    fun blendHue(from: Color, to: Color, t: Float): Color {
+        fun hsv(c: Color): FloatArray { val a = FloatArray(3); android.graphics.Color.RGBToHSV((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt(), a); return a }
+        val f = hsv(from); val g = hsv(to)
+        val tt = t.coerceIn(0f, 1f)
+        val hue = if (g[1] < 0.12f) f[0] else {
+            var d = g[0] - f[0]
+            if (d > 180f) d -= 360f
+            if (d < -180f) d += 360f
+            ((f[0] + d * tt) % 360f + 360f) % 360f
+        }
+        val sat = f[1] + (g[1] - f[1]) * tt
+        val v = f[2] + (g[2] - f[2]) * tt * 0.6f
+        return Color.hsv(hue, sat.coerceIn(0f, 1f), v.coerceIn(0.18f, 1f), from.alpha)
+    }
     /** Text size for easier reading: 1.0 standard, 1.15 large, 1.3 extra large (on top of the phone's own setting). */
     val textScale = mutableStateOf(1f)
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("family_hub_ui", Context.MODE_PRIVATE)

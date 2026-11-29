@@ -148,7 +148,9 @@ fun YouScreen(env: AppEnv) {
                                             contentAlignment = Alignment.Center) {
                                             Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
                                         }
+                                        // A long single word ("Subscriptions") gets slightly smaller type instead of breaking mid-word.
                                         Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                                            fontSize = if (it2.label.split(' ').any { w -> w.length >= 11 }) 9.5.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
                                     }
                                 }
