@@ -988,3 +988,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p123: accuracy check and reset options
 - Accuracy check (You → Money, and Check on Accounts): finds bank mismatches, missing opening balances or card limits, card bills counted as spending, spends with no account, transfers with no destination, duplicates and uncategorised spends, each with a fix.
 - Data, backup & reset: new Reset all my personal (Only me) data, and Reset app settings on this phone (settings only; data and sign-in untouched). Existing resets keep the backup-first and type-RESET safeguards.
+
+## p124: automatic data fixes, card bills from email
+- Accuracy check: "Fix automatically" moves high-confidence duplicate copies to Recently deleted (keeps the most detailed) and stops card bill payments counting as spending; both reversible.
+- Card bill emails (Gmail import) are recorded on the matching card (bill, minimum, due date), like CRED; Cards shows the bank bill and whether ALZÉRA matches. Finance shows a warning card when something makes balances wrong.

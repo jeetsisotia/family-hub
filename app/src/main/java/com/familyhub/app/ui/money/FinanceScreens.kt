@@ -639,6 +639,11 @@ fun CreditCardsScreen(env: AppEnv) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardFace(c, cards[i], i) { env.navigate("ccard:" + cards[i].str("id")) }
+                    val bankBill = (cards[i]["bankBillAmount"] as? Number)?.toDouble()
+                    val bankDue = (cards[i]["bankDueMillis"] as? Number)?.toLong()
+                    if (bankBill != null && bankDue != null) Text("Bank bill ${inr(bankBill)}" + ((cards[i]["bankMinDue"] as? Number)?.toDouble()?.let { " (min ${inr(it)})" } ?: "") +
+                        " due ${formatDate(bankDue)}" + if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) " • ALZÉRA's bill is ${inr(c.statementAmount)}" else " • matches",
+                        style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) Amber else Green)
                     // What the bank last reported (from card alerts: "Avl Lmt"), so a wrong outstanding is easy to spot.
                     val seenAvail = (cards[i]["lastSeenAvailable"] as? Number)?.toDouble()
                     val lim = c.limit

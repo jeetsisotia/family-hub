@@ -85,6 +85,12 @@ suspend fun saveFoundAlert(env: AppEnv, a: ParsedAlert, e: AlertEdit, familyVisi
                 ),
                 !familyVisible
             )
+            // Like CRED: the bank's own bill is recorded on the card, so its bill, minimum and due date match the bank.
+            if (a.kind == "card_due" && card != null && card.str("id").isNotBlank()) runCatching {
+                repo.setFieldsMany(env.familyId, env.uid, "items", listOf(card to mapOf(
+                    "bankBillAmount" to (e.amount ?: a.amount), "bankMinDue" to a.minDue, "bankDueMillis" to due,
+                    "bankBillSeenAt" to now, "bankBillFrom" to a.source)))
+            }
         }
         "subscription" -> repo.saveScoped(
             env.familyId, env.uid, "items", null,

@@ -228,6 +228,7 @@ fun FinanceDashboard(env: AppEnv) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenTopBar(title = "Finance", onBack = null, compact = true)
+            val accIssues = remember(env.data) { runCatching { com.familyhub.app.money.Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()).count { it.severity == 1 } }.getOrDefault(0) }
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -236,6 +237,17 @@ fun FinanceDashboard(env: AppEnv) {
                     SegmentedControl(listOf("Mine", "Family (shared)"), if (familyView) "Family (shared)" else "Mine", { familyView = it != "Mine" })
                 }
                 item { MonthBar(offset, { offset = it }, monthTitle(range)) }
+                // Things that make balances wrong, so the figures below can be trusted.
+                if (accIssues > 0) item {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("accuracy") }) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.FactCheck, null, tint = Color(0xFFFF9F0A))
+                            Spacer(Modifier.width(10.dp))
+                            Text("$accIssues thing${if (accIssues > 1) "s" else ""} may make your balances wrong", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text("Fix", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

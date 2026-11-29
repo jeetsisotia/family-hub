@@ -13,6 +13,25 @@ object Accuracy {
     private fun Map<String, Any?>.l(k: String) = (this[k] as? Number)?.toLong()
     private fun inr(v: Double) = "₹" + String.format("%,.0f", kotlin.math.abs(v))
 
+    /** A change to one record: the record and the fields to set. */
+    data class Fix(val rec: Map<String, Any?>, val fields: Map<String, Any?>, val why: String)
+
+    /**
+     * Safe, reversible fixes: extra copies in high-confidence duplicate groups are moved to Recently deleted
+     * (keeping the most detailed one), and card bill payments saved as spending stop counting as spending.
+     */
+    fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
+        val tx = txns.filter { Ledger.live(it) }
+        val out = ArrayList<Fix>()
+        runCatching { Duplicates.find(tx) }.getOrDefault(emptyList()).filter { it.confidence == Duplicates.Confidence.HIGH }.forEach { g ->
+            g.remove.forEach { r -> out.add(Fix(r, Duplicates.removeFields(g.keep, now), "Duplicate of " + (g.keep["title"] as? String).orEmpty())) }
+        }
+        tx.filter { Ledger.type(it) == "EXPENSE" && it["notExpense"] != true &&
+            Regex("(?i)credit ?card (bill|payment)|cc bill|card payment").containsMatchIn((it["title"] as? String).orEmpty() + " " + (it["notes"] as? String).orEmpty()) }
+            .forEach { out.add(Fix(it, mapOf("notExpense" to true, "updatedAt" to now), "Card bill payment, not new spending")) }
+        return out
+    }
+
     fun check(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Issue> {
         val out = ArrayList<Issue>()
         val live = items.filter { Ledger.live(it) }
@@ -50,7 +69,7 @@ object Accuracy {
         val transfersNoTo = tx.filter { Ledger.type(it) == "TRANSFER" && it.s("toAccountId").isBlank() && it.s("toAccount").isBlank() }
         if (transfersNoTo.isNotEmpty()) out.add(Issue(2, "${transfersNoTo.size} transfers with no destination",
             "Money leaves one account but never arrives. Pick the account it went to.", "transactions", transfersNoTo.size))
-        val billAsSpend = tx.filter { Ledger.type(it) == "EXPENSE" && Regex("(?i)credit ?card (bill|payment)|cc bill|card payment").containsMatchIn(it.s("title") + " " + it.s("notes")) }
+        val billAsSpend = tx.filter { Ledger.type(it) == "EXPENSE" && it["notExpense"] != true && Regex("(?i)credit ?card (bill|payment)|cc bill|card payment").containsMatchIn(it.s("title") + " " + it.s("notes")) }
         if (billAsSpend.isNotEmpty()) out.add(Issue(1, "${billAsSpend.size} card bill payments counted as spending",
             "Paying a card bill is not new spending (the purchases already were). Change them to Card payment.", "transactions", billAsSpend.size))
         val dups = runCatching { Duplicates.find(tx) }.getOrDefault(emptyList())
