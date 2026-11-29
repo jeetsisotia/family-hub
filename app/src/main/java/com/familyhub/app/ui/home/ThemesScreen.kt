@@ -91,7 +91,8 @@ fun ThemesScreen(env: AppEnv) {
                         selected = if (forDark) "Dark mode" else "Light mode", onSelect = { forDark = it == "Dark mode" })
                     Text("Now: ${chosenDark.name} in dark mode · ${chosenLight.name} in light mode", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                    TextButton(onClick = { env.navigate("app_design") }, contentPadding = PaddingValues(0.dp)) { Text("Glass, icons, corners and text size: App design ›") }
+                    Text("App design: glass, icons, corners, text size ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable { env.navigate("app_design") }.padding(vertical = 6.dp))
                 }
             }
             item(span = { GridItemSpan(2) }) {
@@ -103,10 +104,10 @@ fun ThemesScreen(env: AppEnv) {
                         OutlinedTextField(describe, { describe = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
                             placeholder = { Text("Describe a look") }, shape = RoundedCornerShape(14.dp))
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = { make(true) }, enabled = !busy) { Text(if (busy) "Making…" else "Make with AI") }
-                            OutlinedButton(onClick = { make(false) }, enabled = !busy) { Text("Make offline") }
+                            Button(onClick = { make(true) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(if (busy) "Making…" else "Make with AI", maxLines = 1) }
+                            OutlinedButton(onClick = { make(false) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Without AI", maxLines = 1) }
                         }
-                        Text("AI uses your free AI provider if one is connected; offline works from the colour words.", style = MaterialTheme.typography.labelSmall,
+                        Text("With AI uses your free AI provider, if one is connected. Without AI works from the colour words, offline.", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                         if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                     }

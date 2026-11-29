@@ -1039,3 +1039,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p136: cleaner theme colours on tiles
 - Tiles and icons move towards the theme around the colour wheel (a green tile in Ruby turns rose, not brown).
 - Long one-word labels (Subscriptions) use slightly smaller type instead of breaking mid-word.
+
+## p137: Themes screen polish
+- App design link no longer clipped; Make with AI and Without AI buttons side by side on one line.
