@@ -137,6 +137,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.familyhub.app.core.theme.Lang.init(this)
+        if (savedInstanceState == null) com.familyhub.app.core.theme.Haptics.tick(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             intent?.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }

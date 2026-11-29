@@ -68,7 +68,7 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
         label = "aurora2"
     )
     // Onyx with a soft gold and aubergine glow at night; warm ivory with champagne and blush by day.
-    val pal = Palettes.current.value
+    val pal = (if (dark) Palettes.dark.value else Palettes.light.value)
     val base = if (dark) pal.baseDark else pal.baseLight
     val glows = if (dark) pal.glowsDark else pal.glowsLight
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -113,7 +113,7 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
         )
     }
     val edge = if (dark) {
-        Brush.linearGradient(listOf(Palettes.current.value.edge.copy(alpha = 0.38f), Palettes.current.value.edge.copy(alpha = 0.05f)))
+        Brush.linearGradient(listOf((if (dark) Palettes.dark.value else Palettes.light.value).edge.copy(alpha = 0.38f), (if (dark) Palettes.dark.value else Palettes.light.value).edge.copy(alpha = 0.05f)))
     } else {
         Brush.linearGradient(listOf(Color.White, Color.White.copy(alpha = 0.30f)))
     }
@@ -197,9 +197,9 @@ fun AccentCard(
     val interaction = remember { MutableInteractionSource() }
     val scale = pressScale(interaction)
     val fill = if (dark) {
-        Palettes.current.value.accentDark.let { a -> Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(a, Color.Black, 0.62f), androidx.compose.ui.graphics.lerp(a, Color.Black, 0.9f))) }
+        (if (dark) Palettes.dark.value else Palettes.light.value).accentDark.let { a -> Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(a, Color.Black, 0.62f), androidx.compose.ui.graphics.lerp(a, Color.Black, 0.9f))) }
     } else {
-        Palettes.current.value.accent.let { a -> Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(a, Color.White, 0.12f), androidx.compose.ui.graphics.lerp(a, Color.Black, 0.5f))) }
+        (if (dark) Palettes.dark.value else Palettes.light.value).accent.let { a -> Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(a, Color.White, 0.12f), androidx.compose.ui.graphics.lerp(a, Color.Black, 0.5f))) }
     }
     val scheme = MaterialTheme.colorScheme.copy(onPrimary = Color.White)
     MaterialTheme(colorScheme = scheme) {
@@ -212,7 +212,7 @@ fun AccentCard(
                 .shadow(14.dp, shape, ambientColor = Color(0x33A9802F), spotColor = Color(0x55000000))
                 .clip(shape)
                 .background(fill)
-                .border(1.dp, Brush.linearGradient(listOf(Palettes.current.value.edge.copy(alpha = 0.65f), Palettes.current.value.edge.copy(alpha = 0.07f))), shape)
+                .border(1.dp, Brush.linearGradient(listOf((if (dark) Palettes.dark.value else Palettes.light.value).edge.copy(alpha = 0.65f), (if (dark) Palettes.dark.value else Palettes.light.value).edge.copy(alpha = 0.07f))), shape)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)

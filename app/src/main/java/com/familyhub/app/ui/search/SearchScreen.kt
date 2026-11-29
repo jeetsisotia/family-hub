@@ -168,7 +168,19 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                 remote = com.familyhub.app.core.connectors.TokenConnectors.searchAll(ctx, query)
             }
         }
+        // A free Wikipedia summary for the words you typed (only the search words are sent).
+        var wiki by remember { mutableStateOf<com.familyhub.app.core.connectors.FreeData.Wiki?>(null) }
+        LaunchedEffect(query) {
+            wiki = null
+            if (query.trim().length >= 4) { kotlinx.coroutines.delay(800); wiki = runCatching { com.familyhub.app.core.connectors.FreeData.wiki(query) }.getOrNull() }
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            wiki?.takeIf { it.extract.isNotBlank() }?.let { w -> item(key = "wiki") {
+                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).clickable { env.navigate("browser:" + w.url) }.padding(14.dp)) {
+                    Text("Wikipedia · " + w.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(w.extract, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            } }
             if (query.isNotBlank()) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = { com.familyhub.app.ui.platform.AgentRouting.handPrompt(query); env.navigate("ai_tab") }, label = { Text("Ask AI") },

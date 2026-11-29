@@ -53,16 +53,45 @@ object Palettes {
         Palette("ocean", "Ocean Pearl", "Deep teal and pearl", c(0xFF0E6E78), c(0xFF6FD3D8),
             listOf(c(0xFFF5FAFA), c(0xFFE2EFEF)), listOf(c(0xFF061012), c(0xFF010405)),
             listOf(c(0x52B5E0E2), c(0x40DDEBE6), c(0x38CFE8EC)), listOf(c(0x4D0E6E78), c(0x33204A5A), c(0x266FD3D8)), c(0xFFA9D8DA))
+        ,
+        Palette("peacock", "Peacock", "Iridescent teal, royal blue and gold", c(0xFF006D77), c(0xFF2EC4B6),
+            listOf(c(0xFFF3FAF9), c(0xFFDDEFEE)), listOf(c(0xFF04161A), c(0xFF01080A)),
+            listOf(c(0x5C83C5BE), c(0x473A6EA5), c(0x40E9C46A)), listOf(c(0x59006D77), c(0x403A2F8F), c(0x33E9C46A)), c(0xFFE9C46A)),
+        Palette("velvet", "Midnight Velvet", "Deep navy velvet with rose gold", c(0xFF2C3E73), c(0xFFE8B4A0),
+            listOf(c(0xFFF6F6FB), c(0xFFE6E7F2)), listOf(c(0xFF0A0D1C), c(0xFF030409)),
+            listOf(c(0x4DB8C0E6), c(0x40E8C5B8), c(0x33D6DAF0)), listOf(c(0x4D2C3E73), c(0x33E8B4A0), c(0x26151C3A)), c(0xFFE8B4A0)),
+        Palette("ruby", "Obsidian Ruby", "Black with a deep ruby glow", c(0xFF9B1B30), c(0xFFFF6B7A),
+            listOf(c(0xFFFBF6F6), c(0xFFF0E3E4)), listOf(c(0xFF120607), c(0xFF050203)),
+            listOf(c(0x4DF0B8BE), c(0x38E9D7C9), c(0x2EF5DADD)), listOf(c(0x529B1B30), c(0x33601020), c(0x26D9B871)), c(0xFFD9B871)),
+        Palette("pearl", "Pearl", "Soft white pearl with silver", c(0xFF4A5568), c(0xFFE2E8F0),
+            listOf(c(0xFFFDFDFD), c(0xFFF1F2F5)), listOf(c(0xFF141519), c(0xFF07080A)),
+            listOf(c(0x40E9EEF5), c(0x33F5EFE6), c(0x33E6ECF2)), listOf(c(0x33A0AEC0), c(0x26E2E8F0), c(0x1F708090)), c(0xFFC9CED6)),
+        Palette("sakura", "Sakura", "Cherry blossom pink and soft green", c(0xFFC2185B), c(0xFFF8BBD0),
+            listOf(c(0xFFFFF7FA), c(0xFFFBE7EF)), listOf(c(0xFF160A10), c(0xFF070305)),
+            listOf(c(0x5CF8BBD0), c(0x38C8E6C9), c(0x33FCE4EC)), listOf(c(0x47C2185B), c(0x2E4A7856), c(0x26F8BBD0)), c(0xFFF4A6C0))
     )
     fun byId(id: String) = ALL.firstOrNull { it.id == id } ?: ALL[0]
 
+    /** The theme for light mode and the theme for dark mode are chosen separately. */
+    val light = mutableStateOf(ALL[0])
+    val dark = mutableStateOf(ALL[0])
+    /** The theme for the mode on screen now (set by FamilyHubTheme). */
     val current = mutableStateOf(ALL[0])
     /** Text size for easier reading: 1.0 standard, 1.15 large, 1.3 extra large (on top of the phone's own setting). */
     val textScale = mutableStateOf(1f)
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("family_hub_ui", Context.MODE_PRIVATE)
-    fun load(c: Context) { current.value = byId(p(c).getString("palette", "titanium") ?: "titanium"); textScale.value = p(c).getFloat("text_scale", 1f) }
+    fun load(c: Context) {
+        val old = p(c).getString("palette", "titanium") ?: "titanium"
+        light.value = byId(p(c).getString("palette_light", old) ?: old)
+        dark.value = byId(p(c).getString("palette_dark", old) ?: old)
+        textScale.value = p(c).getFloat("text_scale", 1f)
+    }
+    fun setFor(c: Context, darkMode: Boolean, id: String) {
+        p(c).edit().putString(if (darkMode) "palette_dark" else "palette_light", id).apply()
+        if (darkMode) dark.value = byId(id) else light.value = byId(id)
+    }
     fun setTextScale(c: Context, s: Float) { p(c).edit().putFloat("text_scale", s).apply(); textScale.value = s }
-    fun set(c: Context, id: String) { p(c).edit().putString("palette", id).apply(); current.value = byId(id) }
+    fun set(c: Context, id: String) { setFor(c, false, id); setFor(c, true, id) }
 
     /** The scheme for this theme, built on the app's base light or dark scheme. */
     fun apply(base: ColorScheme, pal: Palette, dark: Boolean): ColorScheme {

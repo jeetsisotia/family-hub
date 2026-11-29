@@ -164,7 +164,7 @@ fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -
     val solid = solidGlassChosen()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { Palettes.load(ctx) }
-    val pal = Palettes.current.value
+    val pal = if (darkTheme) Palettes.dark.value else Palettes.light.value
     val d = androidx.compose.ui.platform.LocalDensity.current
     val scaled = androidx.compose.ui.unit.Density(d.density, d.fontScale * Palettes.textScale.value)
     CompositionLocalProvider(LocalGlassDark provides darkTheme, LocalSolidGlass provides solid, androidx.compose.ui.platform.LocalDensity provides scaled) {

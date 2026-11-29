@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.Palette
 import com.familyhub.app.core.theme.Palettes
 import com.familyhub.app.core.theme.ThemeChoice
-import com.familyhub.app.core.theme.themeIsDark
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 
@@ -33,8 +32,8 @@ import com.familyhub.app.ui.common.ScreenTopBar
 @Composable
 fun ThemesScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    val chosen = Palettes.current.value
-    val dark = themeIsDark()
+    val chosenLight = Palettes.light.value
+    val chosenDark = Palettes.dark.value
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Themes", env.onBack)
         LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -55,6 +54,14 @@ fun ThemesScreen(env: AppEnv) {
                         selected = sizes.minByOrNull { kotlin.math.abs(it.first - Palettes.textScale.value) }!!.second,
                         onSelect = { p -> Palettes.setTextScale(ctx, sizes.first { it.second == p }.first) })
                     Spacer(Modifier.height(8.dp))
+                    var hap by remember { mutableStateOf(com.familyhub.app.core.theme.Haptics.enabled(ctx)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Haptic feedback", style = MaterialTheme.typography.labelLarge)
+                            Text("A gentle buzz when the app opens, finishes something or needs you", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(hap, { hap = it; com.familyhub.app.core.theme.Haptics.setEnabled(ctx, it); if (it) com.familyhub.app.core.theme.Haptics.success(ctx) })
+                    }
                     var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -65,9 +72,18 @@ fun ThemesScreen(env: AppEnv) {
                     }
                 }
             }
-            items(Palettes.ALL, key = { it.id }) { p -> ThemeTile(p, dark, p.id == chosen.id) { Palettes.set(ctx, p.id) } }
+            item(span = { GridItemSpan(2) }) { Header("Dark mode theme", "Used when your phone or the app is in dark mode") }
+            items(Palettes.ALL, key = { "d_" + it.id }) { p -> ThemeTile(p, true, p.id == chosenDark.id) { Palettes.setFor(ctx, true, p.id) } }
+            item(span = { GridItemSpan(2) }) { Header("Light mode theme", "Used in light mode") }
+            items(Palettes.ALL, key = { "l_" + it.id }) { p -> ThemeTile(p, false, p.id == chosenLight.id) { Palettes.setFor(ctx, false, p.id) } }
         }
     }
+}
+
+@Composable
+private fun Header(t: String, sub: String) = Column(Modifier.padding(top = 10.dp)) {
+    Text(t, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -94,10 +110,10 @@ private fun ThemeTile(p: Palette, dark: Boolean, selected: Boolean, onPick: () -
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(if (dark) Color(0xFF15130F) else Color(0xFFFFFFFF)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                Text(p.tagline, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                Text(p.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = text)
+                Text(p.tagline, style = MaterialTheme.typography.labelSmall, color = text.copy(alpha = 0.65f), maxLines = 2)
             }
             if (selected) Icon(Icons.Outlined.CheckCircle, "Selected", tint = accent)
         }

@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -409,8 +410,10 @@ fun DueCalendarScreen(env: AppEnv) {
 
 // ---------- accounts ----------
 
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AccountsScreen(env: AppEnv) {
+    val scope = rememberCoroutineScope()
     val items = env.data["items"].orEmpty()
     val debit = items.filter { it.str("type") == "debit_card" && Ledger.live(it) }
     val accounts = items.filter { it.str("type") == "account" && Ledger.live(it) }
@@ -435,8 +438,33 @@ fun AccountsScreen(env: AppEnv) {
             if (accounts.isEmpty()) item {
                 Text("Add your bank accounts and cash with an opening balance. Balances then follow every entry paid from them; transfers between your accounts are not counted as spending.", style = MaterialTheme.typography.bodySmall)
             }
-            items(balances) { (a, b) ->
-                GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("acct:" + a.str("id")) }) {
+            items(balances, key = { it.first.str("id") }) { (a, b) ->
+                val seen = (a["lastSeenBalance"] as? Number)?.toDouble()
+                val seenAt = (a["lastSeenBalanceAt"] as? Number)?.toLong()
+                val off = if (seen != null && seenAt != null) Ledger.round2(seen - Ledger.accountBalance(a, env.data["expenses"].orEmpty(), debit, Ledger.endOfDay(seenAt)).balance) else 0.0
+                var menu by remember { mutableStateOf(false) }
+                val ctxA = androidx.compose.ui.platform.LocalContext.current
+                // Swipe right: transfer. Swipe left: open (to match the bank or see entries). Long-press: more options.
+                val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+                    when (v) {
+                        SwipeToDismissBoxValue.StartToEnd -> { com.familyhub.app.core.theme.Haptics.tick(ctxA); env.navigate("transfer") }
+                        SwipeToDismissBoxValue.EndToStart -> { com.familyhub.app.core.theme.Haptics.tick(ctxA); env.navigate("acct:" + a.str("id")) }
+                        else -> Unit
+                    }
+                    false
+                })
+                SwipeToDismissBox(state = swipe, backgroundContent = {
+                    val toEnd = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                    Row(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End) {
+                        Icon(if (toEnd) Icons.Outlined.SwapHoriz else Icons.Outlined.OpenInNew, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (toEnd) "Transfer" else "Open", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                    }
+                }) {
+                Box {
+                GlassCard(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { env.navigate("acct:" + a.str("id")) }, onLongClick = { com.familyhub.app.core.theme.Haptics.tick(ctxA); menu = true })) {
+                    Column {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp).clip(CircleShape).background(if (b.kind == "Cash" || b.kind == "Wallet") Color(0xFFFF9F0A) else Color(0xFF34C759)), contentAlignment = Alignment.Center) {
                             Icon(if (b.kind == "Cash" || b.kind == "Wallet") Icons.Outlined.Payments else Icons.Outlined.AccountBalance, null, tint = Color.White)
@@ -448,6 +476,22 @@ fun AccountsScreen(env: AppEnv) {
                         }
                         Text(inr(b.balance), fontWeight = FontWeight.Bold, color = if (b.balance < 0) Red else Color.Unspecified)
                     }
+                    if (kotlin.math.abs(off) >= 1 && seen != null && seenAt != null) Row(Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Bank said ${inr(seen)} on ${formatDate(seenAt)}: differs by ${inr(off)}", style = MaterialTheme.typography.labelMedium, color = Amber, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { scope.launch { DueActions.reconcile(env, a, b.balance, b.balance + off, seenAt); com.familyhub.app.core.theme.Haptics.success(ctxA) } }) { Text("Match") }
+                    }
+                    }
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; env.navigate("acct:" + a.str("id")) })
+                    DropdownMenuItem(text = { Text("Transfer money") }, onClick = { menu = false; env.navigate("transfer") })
+                    DropdownMenuItem(text = { Text("Import statement") }, onClick = { menu = false; env.navigate("statement_import") })
+                    if (kotlin.math.abs(off) >= 1 && seen != null && seenAt != null) DropdownMenuItem(text = { Text("Match bank balance ${inr(seen)}") },
+                        onClick = { menu = false; scope.launch { DueActions.reconcile(env, a, b.balance, b.balance + off, seenAt); com.familyhub.app.core.theme.Haptics.success(ctxA) } })
+                    DropdownMenuItem(text = { Text("Edit accounts") }, onClick = { menu = false; env.navigate("accounts") })
+                }
+                }
                 }
             }
         }
@@ -586,8 +630,29 @@ fun CreditCardsScreen(env: AppEnv) {
             if (cards.isEmpty()) item { Text("Add a card with its statement and due dates. Purchases count as spending when you make them; paying the bill lowers what you owe and is not counted again.", style = MaterialTheme.typography.bodySmall) }
             items(cards.indices.toList()) { i ->
                 val c = status[i]
+                var payIt by remember { mutableStateOf(false) }
+                val ctxC = androidx.compose.ui.platform.LocalContext.current
+                if (payIt) {
+                    val card = cards[i]
+                    DueSheet(env, Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card")) { payIt = false }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardFace(c, cards[i], i) { env.navigate("ccard:" + cards[i].str("id")) }
+                    // What the bank last reported (from card alerts: "Avl Lmt"), so a wrong outstanding is easy to spot.
+                    val seenAvail = (cards[i]["lastSeenAvailable"] as? Number)?.toDouble()
+                    val lim = c.limit
+                    if (seenAvail != null && lim != null && lim > 0) {
+                        val bankOut = Ledger.round2(lim - seenAvail)
+                        val diff = Ledger.round2(bankOut - c.outstanding)
+                        Text(if (kotlin.math.abs(diff) < 1) "Matches the bank: ${inr(bankOut)} used of ${inr(lim)}"
+                            else "Bank alert says ${inr(bankOut)} used; ALZÉRA has ${inr(c.outstanding)}. Import the statement or add missing entries.",
+                            style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(diff) < 1) Green else Amber)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = c.outstanding > 0) { Text("Pay bill") }
+                        OutlinedButton(onClick = { env.navigate("ccard:" + cards[i].str("id")) }) { Text("Details") }
+                        OutlinedButton(onClick = { env.navigate("statement_import") }) { Text("Import") }
+                    }
                     Text("Statement ${formatDate(c.lastStatementMillis)} • due ${formatDate(c.dueMillis)} • " + DueActions.cardOutstandingNote(c), style = MaterialTheme.typography.labelMedium)
                 }
             }

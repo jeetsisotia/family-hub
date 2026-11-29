@@ -971,3 +971,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p119: easier to read, morning brief
 - Text size (Standard, Large, Extra large) and an optional 7:30 Morning brief notification (weather and a tap into your day), both in You → Themes.
+
+## p120: themes for light and dark, haptics, accounts and cards
+- Peacock, Midnight Velvet, Obsidian Ruby, Pearl and Sakura themes (15 in all); separate theme choice for light mode and dark mode.
+- Haptic feedback: a tick when the app opens, a double tap when a task finishes, a firmer buzz when the agent needs you (switch in Themes).
+- Accounts: swipe right to transfer, left to open, long-press for options; bank-reported balance shown with a one-tap Match when it differs.
+- Credit cards: Pay bill, Details and Import buttons on each card; compares with the bank alert (limit minus available) and says when they differ.
+- Search shows a Wikipedia summary.

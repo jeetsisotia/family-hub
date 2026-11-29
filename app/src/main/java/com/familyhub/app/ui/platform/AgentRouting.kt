@@ -72,6 +72,7 @@ object AgentRouting {
             AgentIntents.Kind.NONE -> null
         } ?: return null
         AgentTaskStore.add(ctx ?: return r, text, r.first)
+        com.familyhub.app.core.theme.Haptics.success(ctx)
         return r
     }
 
@@ -146,6 +147,7 @@ object AgentTaskStore {
         if (i < 0) list.add(0, Task(System.currentTimeMillis(), goal, "webagent:$goal", status, note, System.currentTimeMillis()))
         else list[i] = list[i].copy(status = status, note = note.ifBlank { list[i].note }, at = System.currentTimeMillis())
         save(c, list)
+        when (status) { "needs_you" -> com.familyhub.app.core.theme.Haptics.attention(c); "done" -> com.familyhub.app.core.theme.Haptics.success(c) }
     }
 
     fun remove(c: Context, id: Long) = save(c, all(c).filter { it.id != id })
