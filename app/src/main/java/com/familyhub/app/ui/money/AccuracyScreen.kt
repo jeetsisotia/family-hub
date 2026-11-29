@@ -34,13 +34,15 @@ fun AccuracyScreen(env: AppEnv) {
     var confirm by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Fix ${fixes.size} entries?") },
-        text = { Text("Link to card or account: ${fixes.count { it.why.startsWith("Linked") }}. Duplicate copies (${fixes.count { it.why.startsWith("Duplicate") }}) move to Recently deleted, keeping the most detailed one. Card bill payments " +
+        text = { Text("Opening balances from your bank's figures: ${fixes.count { it.collection == "items" }}. Link to card or account: ${fixes.count { it.why.startsWith("Linked") }}. Duplicate copies (${fixes.count { it.why.startsWith("Duplicate") }}) move to Recently deleted, keeping the most detailed one. Card bill payments " +
             "(${fixes.count { it.why.startsWith("Card bill") }}) stop counting as spending. You can restore anything from Data, backup & reset → Recently deleted.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             scope.launch {
                 msg = try {
-                    val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", fixes.map { it.rec to it.fields })
+                    val (acc, ent) = fixes.partition { it.collection == "items" }
+                    val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", ent.map { it.rec to it.fields }) +
+                        (if (acc.isEmpty()) 0 else env.repo.setFieldsMany(env.familyId, env.uid, "items", acc.map { it.rec to it.fields }))
                     com.familyhub.app.core.theme.Haptics.success(ctx); "Fixed $n entries."
                 } catch (e: Exception) { com.familyhub.app.core.theme.Haptics.attention(ctx); "Couldn't fix: ${e.message}" }
             }

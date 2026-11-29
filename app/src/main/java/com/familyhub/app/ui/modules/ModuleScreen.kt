@@ -429,10 +429,13 @@ fun ModuleScreen(
                             false
                         })
                         SwipeToDismissBox(state = sw, backgroundContent = {
+                            // Nothing behind the row until it is swiped (rows are see-through glass).
+                            if (sw.dismissDirection != SwipeToDismissBoxValue.Settled) {
                             val toEnd = sw.dismissDirection == SwipeToDismissBoxValue.StartToEnd
                             Row(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End) {
                                 Text(if (toEnd) "Actions" else "Select", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                            }
                             }
                         }) {
                         com.familyhub.app.ui.money.TransactionRow(

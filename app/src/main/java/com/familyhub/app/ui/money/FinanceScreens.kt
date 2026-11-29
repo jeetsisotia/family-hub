@@ -429,9 +429,10 @@ fun AccountsScreen(env: AppEnv) {
                         Text("Total in accounts", style = MaterialTheme.typography.labelMedium)
                         Text(inr(balances.sumOf { it.second.balance }), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            Button(onClick = { env.navigate("transfer") }) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(4.dp)); Text("Transfer") }
-                            OutlinedButton(onClick = { env.navigate("debit_cards") }) { Text("Debit cards") }
-                            OutlinedButton(onClick = { env.navigate("accuracy") }) { Text("Check") }
+                            val pad = PaddingValues(horizontal = 8.dp)
+                            Button(onClick = { env.navigate("transfer") }, Modifier.weight(1f), contentPadding = pad) { Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Transfer", maxLines = 1) }
+                            OutlinedButton(onClick = { env.navigate("debit_cards") }, Modifier.weight(1f), contentPadding = pad) { Text("Debit cards", maxLines = 1) }
+                            OutlinedButton(onClick = { env.navigate("accuracy") }, Modifier.weight(1f), contentPadding = pad) { Text("Check", maxLines = 1) }
                         }
                     }
                 }
@@ -455,6 +456,8 @@ fun AccountsScreen(env: AppEnv) {
                     false
                 })
                 SwipeToDismissBox(state = swipe, backgroundContent = {
+                    // Nothing behind the card until it is swiped ("Open" showed through the glass).
+                    if (swipe.dismissDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
                     val toEnd = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
                     Row(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End) {

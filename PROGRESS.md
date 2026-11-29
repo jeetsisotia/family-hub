@@ -1049,3 +1049,8 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Step charts keep every day label with large text.
 - Connected apps: no Slack placeholder; GitHub, Todoist, Notion and Trello listed once (with their token cards); Google apps say "sign in with Google when you first use it".
 - Settings shows the light and dark theme names; More describes Settings correctly; safe-arrival grammar.
+
+## p139: fixes from phone screenshots (money)
+- Accounts: "Open" no longer shows through the glass behind each account (and "Actions/Select" behind transactions); Transfer, Debit cards and Check buttons fit.
+- Accuracy: Fix automatically sets an opening balance from the balance your bank reported (so balances match the bank); flags the same last 4 digits on two accounts or cards (e.g. SBI and Axis ending 0316, HDFC account and card ending 2855).
+- accuracy-test: 3 more checks.

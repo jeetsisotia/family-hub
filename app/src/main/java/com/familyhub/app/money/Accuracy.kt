@@ -14,7 +14,8 @@ object Accuracy {
     private fun inr(v: Double) = "₹" + String.format("%,.0f", kotlin.math.abs(v))
 
     /** A change to one record: the record and the fields to set. */
-    data class Fix(val rec: Map<String, Any?>, val fields: Map<String, Any?>, val why: String)
+    /** One change to make; [collection] is "expenses" for entries and "items" for accounts and cards. */
+    data class Fix(val rec: Map<String, Any?>, val fields: Map<String, Any?>, val why: String, val collection: String = "expenses")
 
     /**
      * Safe, reversible fixes: extra copies in high-confidence duplicate groups are moved to Recently deleted
@@ -110,6 +111,25 @@ object Accuracy {
     fun autoLinkFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> =
         linkFixes(items, txns, now).filter { it.rec.s("notes").startsWith("Added from bank") || it.rec.s("sourceKey").isNotBlank() }
 
+    /**
+     * Accounts with no opening balance but a balance the bank reported (an alert's "Avl Bal"): the opening balance is
+     * set so the app's balance equals the bank's on that day. Nothing is guessed when the bank never said.
+     */
+    fun accountFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
+        val live = items.filter { Ledger.live(it) }
+        val debit = live.filter { it.s("type") == "debit_card" }
+        return live.filter { it.s("type") == "account" && (it.n("openingBalance") == null || it.l("openingDateMillis") == null) }.mapNotNull { a ->
+            val seen = a.n("lastSeenBalance") ?: return@mapNotNull null
+            val at = a.l("lastSeenBalanceAt") ?: return@mapNotNull null
+            val day = Ledger.startOfDay(at)
+            // What already moved that day before the bank's figure, so the start-of-day balance is right.
+            val moved = Ledger.accountBalance(a + mapOf("openingBalance" to 0.0, "openingDateMillis" to day), txns, debit, at).balance
+            val opening = Ledger.round2(seen - moved)
+            Fix(a, mapOf("openingBalance" to opening, "openingDateMillis" to day, "updatedAt" to now),
+                "Opening balance for ${a.s("title")} from the bank's ${"%,.0f".format(seen)} on that day", "items")
+        }
+    }
+
     fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis(), items: List<Map<String, Any?>> = emptyList()): List<Fix> {
         val tx = txns.filter { Ledger.live(it) }
         val linked = linkFixes(items, tx, now)
@@ -121,6 +141,7 @@ object Accuracy {
         tx.filter { Ledger.type(it) == "EXPENSE" && it["notExpense"] != true &&
             Regex("(?i)credit ?card (bill|payment)|cc bill|card payment").containsMatchIn((it["title"] as? String).orEmpty() + " " + (it["notes"] as? String).orEmpty()) }
             .forEach { out.add(Fix(it, mapOf("notExpense" to true, "updatedAt" to now), "Card bill payment, not new spending")) }
+        if (items.isNotEmpty()) out.addAll(accountFixes(items, txns, now))
         return out
     }
 
@@ -137,6 +158,13 @@ object Accuracy {
             noNumber.take(3).joinToString { it.s("title") } + (if (noNumber.size > 3) "…" else "") +
                 ". Add the last 4 digits (as on the bank SMS) so new entries link to them by themselves.",
             if (noNumber.any { it.s("type") == "account" }) "accounts" else "cards", noNumber.size))
+        // The same last 4 digits on two accounts or cards: one was probably saved from the wrong bank's message.
+        val sameNumber = (accounts + cards + debit).filter { it.s("last4").length == 4 }.groupBy { it.s("last4") }.filter { it.value.size > 1 }
+        sameNumber.forEach { (l4, list) ->
+            out.add(Issue(2, "Ending $l4 is on ${list.size} accounts or cards",
+                list.joinToString(" and ") { it.s("title") } + " share the same last 4 digits. If one was added by mistake, delete it; " +
+                    "otherwise entries ending $l4 may be linked to the wrong one.", if (list.any { it.s("type") == "account" }) "accounts" else "cards", list.size))
+        }
         for (a in accounts) {
             if (a.n("openingBalance") == null || a.l("openingDateMillis") == null)
                 out.add(Issue(1, "${a.s("title")}: no opening balance", "Every balance starts from it. Add the balance on a date you know.", "accounts"))

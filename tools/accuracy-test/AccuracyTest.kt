@@ -39,6 +39,7 @@ fun main() {
     check("missing last4 flagged", issues.any { it.title.contains("without their last 4 digits") && it.count == 1 })
     check("not linked flagged", issues.any { it.title.contains("not linked") })
     onlyAccountChecks()
+    openingChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
 }
 
@@ -54,4 +55,19 @@ fun onlyAccountChecks() {
     check("two accounts: no guess", Accuracy.onlyAccountFixes(two, tx, now).isEmpty())
     check("not applied by itself", Accuracy.autoLinkFixes(one, tx, now).isEmpty())
     check("offered under Fix automatically", Accuracy.autoFixes(tx, now, one).any { it.rec["id"] == "u1" })
+}
+
+fun openingChecks() {
+    val now = 1_800_000_000_000L; val d = 86_400_000L
+    val day = com.familyhub.app.money.Ledger.startOfDay(now - 10 * d)
+    val items = listOf(
+        mapOf("id" to "a1", "type" to "account", "title" to "HDFC", "last4" to "2855", "lastSeenBalance" to 85279.0, "lastSeenBalanceAt" to day + 15 * 3_600_000L),
+        mapOf("id" to "c1", "type" to "card", "title" to "HDFC card", "last4" to "2855"),
+        mapOf("id" to "a2", "type" to "account", "title" to "SBI", "last4" to "3270"))
+    val tx = listOf(mapOf("id" to "t1", "type" to "EXPENSE", "title" to "Lunch", "amountInr" to 279.0, "dateMillis" to day + 12 * 3_600_000L, "accountId" to "a1", "category" to "Food"))
+    val f = Accuracy.accountFixes(items, tx, now)
+    check("opening balance from the bank's figure", f.size == 1 && f[0].collection == "items" && f[0].fields["openingBalance"] == 85558.0)
+    val after = items.map { if (it["id"] == "a1") it + f[0].fields else it }
+    check("balance then equals the bank's", com.familyhub.app.money.Ledger.accountBalance(after[0], tx, emptyList(), day + 15 * 3_600_000L).balance == 85279.0)
+    check("same last 4 flagged", Accuracy.check(items, tx, now).any { it.title.contains("Ending 2855") })
 }
