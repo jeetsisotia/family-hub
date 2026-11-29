@@ -1010,3 +1010,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p130: bulk Paid from
 - Select several transactions (swipe left) and tag them all with a card, account or payment method at once.
+
+## p131: Not tagged filter
+- Transactions has a "Not tagged (N)" chip (no card or account, not cash); select them and tap Paid from to tag all at once.

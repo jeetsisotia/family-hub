@@ -551,7 +551,7 @@ fun BulkActionBar(
 /** Chips to tag an entry with the saved card or account it was paid from, or just the payment method. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPick: (Map<String, Any?>) -> Unit) {
+internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPick: (Map<String, Any?>) -> Unit) {
     val live = sources.filter { it["isDeleted"] != true }
     val cards = live.filter { it.str("type") == "card" || it.str("type") == "debit_card" }
     val accounts = live.filter { it.str("type") == "account" }

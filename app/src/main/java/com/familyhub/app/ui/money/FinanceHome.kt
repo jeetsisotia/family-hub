@@ -100,6 +100,9 @@ fun CategoryBadge(name: String, items: List<Rec>, size: Int = 34) {
 private val Green = Color(0xFF34C759)
 private val Red = Color(0xFFFF453A)
 
+/** Source filter value for entries with no card or account (cash is not counted as untagged). */
+private const val UNTAGGED = "\u0000untagged"
+
 private fun rupees(p: Long) = inr(Ledger.rupees(p))
 
 private fun monthTitle(r: FinanceMonth.Range) = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(r.from))
@@ -366,6 +369,7 @@ fun TransactionsScreen(env: AppEnv) {
     var source by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pickFor by remember { mutableStateOf(false) }
+    var pickPaid by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf<Pair<com.familyhub.app.money.Recategorize.Plan, String>?>(null) }
     var lastChange by remember { mutableStateOf<Long?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -378,9 +382,11 @@ fun TransactionsScreen(env: AppEnv) {
     val items = env.data["items"].orEmpty()
     val all = remember(expenses, kind, range) { FinanceMonth.list(expenses, kind, range.from, range.to) }
     val sources = remember(all) { com.familyhub.app.money.Recategorize.sources(all).take(8) }
+    val untagged = remember(all) { all.count { com.familyhub.app.money.Recategorize.sourceOf(it).isEmpty() && !it.str("paymentMethod").equals("Cash", true) } }
     val list = remember(expenses, kind, range, query, category, source) {
         FinanceMonth.list(expenses, kind, range.from, range.to, query, category)
-            .filter { source.isBlank() || com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true) }
+            .filter { source.isBlank() || (if (source == UNTAGGED) com.familyhub.app.money.Recategorize.sourceOf(it).isEmpty() && !it.str("paymentMethod").equals("Cash", true)
+                else com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true)) }
     }
     val breakdown = remember(all, kind) { FinanceMonth.breakdown(all, kind) }
     val days = remember(list) { FinanceMonth.byDay(list) }
@@ -392,6 +398,7 @@ fun TransactionsScreen(env: AppEnv) {
         if (selecting) {
             ScreenTopBar(title = "${selected.size} selected", onBack = { selected = emptySet() }, compact = true) {
                 TextButton(onClick = { selected = selected + list.map { it.str("id") } }) { Text("All") }
+                TextButton(onClick = { pickPaid = true }) { Text("Paid from") }
                 TextButton(onClick = { pickFor = true }) { Text("Category", fontWeight = FontWeight.SemiBold) }
             }
         } else ScreenTopBar(title = "Transactions", onBack = env.onBack, compact = true) {
@@ -442,10 +449,11 @@ fun TransactionsScreen(env: AppEnv) {
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (sources.size > 1 || source.isNotBlank()) item {
+            if (sources.size > 1 || source.isNotBlank() || (untagged > 0 && sources.isNotEmpty())) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item { GlassFilterChip(selected = source.isBlank(), onClick = { source = "" }, label = { Text("All accounts") }) }
                     items(sources) { a -> GlassFilterChip(selected = source.equals(a, true), onClick = { source = if (source.equals(a, true)) "" else a }, label = { Text(a, maxLines = 1) }) }
+                    if (untagged > 0) item { GlassFilterChip(selected = source == UNTAGGED, onClick = { source = if (source == UNTAGGED) "" else UNTAGGED }, label = { Text("Not tagged ($untagged)") }) }
                 }
             }
             lastChange?.let { at ->
@@ -549,6 +557,23 @@ fun TransactionsScreen(env: AppEnv) {
         ) {
             DateRangePicker(state = state, modifier = Modifier.weight(1f))
         }
+    }
+    if (pickPaid) {
+        val scopeP = rememberCoroutineScope()
+        GlassDialog(
+            onDismissRequest = { pickPaid = false },
+            title = { Text("Paid from, for ${selected.size} entries") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { PaidFromPicker(emptyMap(), env.data["items"].orEmpty(), indent = 0) { f ->
+                pickPaid = false
+                val stamp = f + mapOf("updatedAt" to System.currentTimeMillis())
+                val recs = expenses.filter { it.str("id") in selected && it.str("type") != "TRANSFER" }
+                scopeP.launch {
+                    try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", recs.map { it to stamp }); com.familyhub.app.core.theme.Haptics.success(ctx); selected = emptySet() }
+                    catch (e: Exception) { android.widget.Toast.makeText(ctx, "Couldn't change: ${e.message}", android.widget.Toast.LENGTH_LONG).show() }
+                }
+            } } },
+            confirmButton = { TextButton(onClick = { pickPaid = false }) { Text("Cancel") } }
+        )
     }
     if (pickFor) CategoryPickerDialog(env, kind, "Move ${selected.size} to…", { pickFor = false }) { cat ->
         pickFor = false
