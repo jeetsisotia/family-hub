@@ -618,7 +618,7 @@ private fun PageAgentSheet(env: AppEnv, tab: BrowserTab, close: () -> Unit) {
     var text by remember { mutableStateOf<String?>(null) }
     var fields by remember { mutableStateOf<List<PageField>?>(null) }
     var stop by remember { mutableStateOf<String?>(null) }
-    val mode = remember { AgentStore.mode(ctx) }
+    val mode = remember(env.uid) { AgentStore.mode(ctx, env.uid) }
     Text("Assistant on this page", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     Text("Mode: ${mode.label}. The assistant reads this page only when you tap Read, never reads or fills passwords, codes or card details, and never taps Submit, Pay, Book or Send.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -684,7 +684,7 @@ private fun PageAgentSheet(env: AppEnv, tab: BrowserTab, close: () -> Unit) {
                     AgentStore.upsert(ctx, AgentLogic.Task("t" + System.currentTimeMillis(), "Filled a form on ${BrowserStore.origin(tab.url).removePrefix("https://")}", "browser",
                         listOf(AgentLogic.Step(AgentLogic.StepKind.FILL_FORM, "Filled $n field(s) you approved", state = AgentLogic.StepState.DONE),
                             AgentLogic.Step(AgentLogic.StepKind.CONFIRM_RESULT, "You check the page and submit it yourself", state = AgentLogic.StepState.DONE)),
-                        AgentLogic.TaskState.DONE, System.currentTimeMillis(), System.currentTimeMillis(), "Filled $n field(s). Not submitted."))
+                        AgentLogic.TaskState.DONE, System.currentTimeMillis(), System.currentTimeMillis(), "Filled $n field(s). Not submitted."), env.uid)
                     Toast.makeText(ctx, "Filled $n field(s). Check them and submit on the page yourself.", Toast.LENGTH_LONG).show()
                     close()
                 }
