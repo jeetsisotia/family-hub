@@ -1250,3 +1250,11 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Added additional reminder-intent cases for utility bills, insurance premiums, subscription dues and explicit card-reminder wording.
 - Triggered an Android build from the latest main branch after the final SARA AI search, update-screen and release-title branding changes.
 - Existing APK asset filenames remain FamilyHub-2.1.N.apk for the established update mechanism; visible app and release title use SARA AI.
+
+
+## p172 — web account/family isolation and active-family race fix (30 Nov 2026)
+- On logout or Google-account change, the web app unsubscribes the prior account's profile/data listeners, closes browser call media and clears in-memory personal/family/AI state. The remembered family id is cleared so it is not reused across accounts.
+- Family switching clears old-family members, calls, group calls, messages, typing and read receipts before opening new listeners; personal records and AI history remain in the same account scope.
+- The active-family listener is seeded from the sign-in profile read and follows a phone-side switch that occurs before the first live snapshot.
+- Added pure Node tests for account reset, family reset and active-family switching; added checks to unit and Pages workflows. PWA cache bumped to sara-web-v28 and shell assets to v170.
+- No Firestore rules/schema, Firebase project, application id, signing key or backup format changed.
