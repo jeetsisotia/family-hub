@@ -7,6 +7,8 @@ The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 2
 
 - Enforced the selected zero-cost development constraint in the app router, not just the default price ordering: Gemini, Groq and OpenRouter are the only eligible providers; OpenAI and Anthropic are filtered even if connected or selected.
 - OpenRouter is pinned to `openrouter/free` so a previously saved paid model selection cannot bypass the free-only setting.
+- Gemini chat and API-key tests are restricted to the known free-tier Flash/Flash-Lite model list and do not fall back to arbitrary discovered models.
+- Model Lab and the provider settings UI are restricted to free-tier providers; paid-provider API calls are not exposed in these paths.
 - Added deterministic routing tests for Manual, Preferred and Auto free-only behaviour.
 - Free tiers have provider-specific quotas and terms; this does not guarantee unlimited service or prevent charges if a provider's account is configured for billing. Confirm the provider's current quota and billing settings.
 
