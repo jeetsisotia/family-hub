@@ -1,5 +1,5 @@
 """
-Makes every SARA AI icon from ONE master: the owner's approved reference artwork (glass circuit "S", 30 Nov 2026).
+Makes every SARAH AI icon from ONE master: the owner's approved reference artwork (glass circuit "S", 30 Nov 2026).
 Usage: python3 docs/brand/make_assets.py [reference.png]   (default: docs/brand/sara-ai-reference.jpg; the shipped
 assets were made from the original 1254 px PNG). Needs Pillow.
 
