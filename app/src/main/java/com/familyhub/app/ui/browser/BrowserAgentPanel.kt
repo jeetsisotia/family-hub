@@ -37,7 +37,8 @@ import kotlin.coroutines.resume
 private const val SNAP_JS = """(function(){var out=[];var n=0;var q=document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[onclick]');
 for(var i=0;i<q.length&&out.length<90;i++){var e=q[i];var r=e.getBoundingClientRect();if(r.width<2||r.height<2||getComputedStyle(e).visibility=='hidden')continue;
 var ty=((e.type||'')+'').toLowerCase();if(ty=='hidden')continue;var ac=((e.autocomplete||'')+'').toLowerCase();
-var sec=ty=='password'||/cc-|one-time|otp|cvv|card/.test(ac);var nm=sec?'':(e.getAttribute('aria-label')||e.innerText||e.placeholder||e.value||e.title||e.name||'').trim().replace(/\s+/g,' ').slice(0,90);
+var meta=((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('placeholder')||'')).toLowerCase();
+var sec=ty=='password'||/cc-|one-time|otp|cvv|card/.test(ac)||/otp|one.?time|verification.?code|security.?code|cvv|cvc|card.?number|upi.?pin|password/.test(meta);var nm=sec?'':(e.getAttribute('aria-label')||e.innerText||e.placeholder||e.value||e.title||e.name||'').trim().replace(/\s+/g,' ').slice(0,90);
 if(!nm&&!sec)nm=(e.placeholder||e.name||ty||e.tagName).toLowerCase();var id='e'+(n++);e.setAttribute('data-fha',id);
 out.push({id:id,role:(e.getAttribute('role')||e.tagName).toLowerCase(),name:nm,type:ty,secret:sec});}
 return JSON.stringify({u:location.href,t:document.title,els:out,text:((document.body&&document.body.innerText)||'').slice(0,3000)});})()"""
@@ -78,6 +79,8 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
     val steps = remember { mutableStateListOf<AgentStep>() }
     var running by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
+    var awaitingUser by remember { mutableStateOf(false) }
+    var collapsed by remember { mutableStateOf(false) }
     var askEach by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -92,6 +95,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
         if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Plugins.", "stop"); return }
         if (!AiRouter.anyConnected(ctx)) { log("Add your free Gemini key (You → AI) so the agent can think.", "stop"); return }
         running = true
+        awaitingUser = false
         val startHost = BrowserAgentLogic.host(tab.url)
         AuditLog.add(ctx, "Web agent", "Started: $goal", "On ${startHost.ifBlank { "page" }}")
         com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, "running")
@@ -110,6 +114,15 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                         BrowserAgentLogic.Element(it.optString("id"), it.optString("role"), it.optString("name"), it.optString("type"), it.optBoolean("secret"))
                     }
                     val url = snap.optString("u"); val text = snap.optString("text")
+                    // Secure hand-offs are detected locally BEFORE page text is sent to the AI.
+                    // The user completes the OTP/payment authorisation, then explicitly resumes this task.
+                    val handOver = AgentLogic.handOver(url, text)
+                    if (handOver != null) {
+                        outcome = "needs_you"
+                        awaitingUser = true
+                        log("Your turn: $handOver", "turn")
+                        break
+                    }
                     BrowserAgentLogic.injectionLines(text).forEach { log("The page contains an instruction I'm ignoring: \"${it.take(100)}\"", "warn") }
                     val reply = try {
                         AiRouter.chatStream(ctx, GeminiClient.ChatRequest(
@@ -118,10 +131,15 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                             json = true, temperature = 0.2)) { }
                     } catch (e: Exception) { log("AI: ${e.message?.take(140)}", "stop"); break }
                     val a = BrowserAgentLogic.parse(reply.text)
-                    val d = BrowserAgentLogic.decide(a, elements, startHost, url, askEach, AgentLogic.handOver(url, text))
+                    val d = BrowserAgentLogic.decide(a, elements, startHost, url, askEach, null)
                     val label = describe(a, elements)
                     when (d.verdict) {
-                        Verdict.STOP -> { outcome = if (a.kind == Kind.DONE) "done" else "needs_you"; log(if (a.kind == Kind.DONE) "Done: ${a.reason}" else "Your turn: ${d.why}", if (a.kind == Kind.DONE) "done" else "turn"); break }
+                        Verdict.STOP -> {
+                            outcome = if (a.kind == Kind.DONE) "done" else "needs_you"
+                            awaitingUser = a.kind != Kind.DONE
+                            log(if (a.kind == Kind.DONE) "Done: ${a.reason}" else "Your turn: ${d.why}", if (a.kind == Kind.DONE) "done" else "turn")
+                            break
+                        }
                         Verdict.ASK -> {
                             val gate = CompletableDeferred<Boolean>()
                             pending = d.why to gate
@@ -164,9 +182,12 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                     Text(goal, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
                 if (running) TextButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
-                TextButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; log("Stopped by you.", "stop") }) { Text(if (running) "Stop" else "Close") }
-                if (!running) IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close agent") }
+                if (!running && awaitingUser) TextButton(onClick = { start() }) { Text("Continue") }
+                if (running) TextButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; awaitingUser = false; log("Stopped by you.", "stop") }) { Text("Stop") }
+                IconButton(onClick = { collapsed = !collapsed }) { Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, if (collapsed) "Expand agent" else "Minimise agent") }
+                IconButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; awaitingUser = false; onClose() }) { Icon(Icons.Outlined.Close, "Close agent") }
             }
+            if (!collapsed) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(askEach, { askEach = it }); Spacer(Modifier.width(6.dp))
                 Text("Ask before every step", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -188,6 +209,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                         modifier = Modifier.padding(vertical = 2.dp))
                 }
                 if (running && pending == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp)) }
+            }
             }
         }
     }
