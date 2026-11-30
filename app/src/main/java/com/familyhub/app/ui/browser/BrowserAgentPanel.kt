@@ -113,7 +113,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                     BrowserAgentLogic.injectionLines(text).forEach { log("The page contains an instruction I'm ignoring: \"${it.take(100)}\"", "warn") }
                     val reply = try {
                         AiRouter.chatStream(ctx, GeminiClient.ChatRequest(
-                            "You are SARA AI's careful web agent. Answer with one JSON object only.",
+                            "You are SARAH AI's careful web agent. Answer with one JSON object only.",
                             listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = BrowserAgentLogic.prompt(goal, url, snap.optString("t"), elements, text, history))))),
                             json = true, temperature = 0.2)) { }
                     } catch (e: Exception) { log("AI: ${e.message?.take(140)}", "stop"); break }
