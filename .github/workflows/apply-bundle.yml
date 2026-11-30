@@ -2,7 +2,8 @@ name: Apply code bundle
 
 # Upload a file named fhbundle-<anything>.tgz to the repository root on main.
 # This workflow unpacks it over the repository, commits the result, removes the bundle
-# and starts the APK build. Workflow files cannot be changed this way.
+# and starts the APK build (skipped when only web/, docs/ or *.md changed), the web deploy (when web/ changed) and
+# the unit tests. Workflow files cannot be changed this way.
 # Optional .fhbundle/tag.txt: one restore tag per line, "<name>" (the version before this bundle)
 # or "<name> <commit>". Existing tags are never moved. If firebase/ changed, the rules tests run too.
 
@@ -86,16 +87,36 @@ jobs:
           git commit -q -m "$msg"
           git push
           for t in "${tags[@]}"; do git push origin "refs/tags/$t"; done
-          if git diff --name-only "$base" HEAD | grep '^firebase/' >/dev/null; then
+          changed="$(git diff --name-only "$base" HEAD)"
+          if printf '%s\n' "$changed" | grep '^firebase/' >/dev/null; then
             echo "rules=true" >> "$GITHUB_OUTPUT"
+          fi
+          # Only the web app, docs or notes changed: no new APK (one release per app change).
+          if printf '%s\n' "$changed" | grep -vE '^(web/|docs/|[^/]+\.md$)' | grep -q .; then
+            echo "apk=true" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$changed" | grep '^web/' >/dev/null; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
           fi
           echo "applied=true" >> "$GITHUB_OUTPUT"
 
       - name: Start the APK build
-        if: steps.unpack.outputs.applied == 'true'
+        if: steps.unpack.outputs.applied == 'true' && steps.unpack.outputs.apk == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run build-apk.yml --ref main --repo "$GITHUB_REPOSITORY"
+
+      - name: Deploy the web app
+        if: steps.unpack.outputs.web == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+
+      - name: Run the unit tests on the applied code
+        if: steps.unpack.outputs.applied == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run unit-tests.yml --ref main --repo "$GITHUB_REPOSITORY"
 
       - name: Start the Firestore rules tests
         if: steps.unpack.outputs.rules == 'true'
