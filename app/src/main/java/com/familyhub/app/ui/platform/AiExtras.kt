@@ -43,7 +43,6 @@ object AiMemory {
     private fun legacy(ctx: Context) = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
     private fun pausePrefs(ctx: Context, uid: String) =
         ctx.applicationContext.getSharedPreferences("fh_ai_memory_settings_" + uid.hashCode().toString(16), Context.MODE_PRIVATE)
-    private fun slot(uid: String) = "sarah_ai_memory:$uid"
 
     private fun encode(items: List<Item>): String {
         val a = JSONArray()
@@ -63,7 +62,7 @@ object AiMemory {
         if (uid.isBlank()) return emptyList()
         val oldPrefs = legacy(ctx)
         val oldPaused = oldPrefs.getBoolean("paused", false)
-        val stored = KeyVault.load(ctx, slot(uid))
+        val stored = KeyVault.loadBlob(ctx, "sarah_ai_memory", uid)
         if (stored != null) {
             if (oldPaused) setPaused(ctx, true, uid)
             oldPrefs.edit().remove("items").remove("paused").apply()
@@ -73,7 +72,7 @@ object AiMemory {
         val old = oldPrefs.getString("items", null)
         if (!old.isNullOrBlank() || oldPaused) {
             val migrated = decode(old.orEmpty())
-            if (migrated.isNotEmpty()) KeyVault.save(ctx, slot(uid), encode(migrated))
+            if (migrated.isNotEmpty()) KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(migrated))
             if (oldPaused) setPaused(ctx, true, uid)
             oldPrefs.edit().remove("items").remove("paused").apply()
             return migrated
@@ -83,7 +82,7 @@ object AiMemory {
 
     fun save(ctx: Context, l: List<Item>, uid: String = AiSession.uid) {
         if (uid.isBlank()) return
-        if (l.isEmpty()) KeyVault.clear(ctx, slot(uid)) else KeyVault.save(ctx, slot(uid), encode(l))
+        if (l.isEmpty()) KeyVault.clearBlob(ctx, "sarah_ai_memory", uid) else KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(l))
     }
 
     fun isPaused(ctx: Context, uid: String = AiSession.uid): Boolean =
