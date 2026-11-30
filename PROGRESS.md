@@ -7,7 +7,7 @@ The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 2
 
 - Replaced the device-wide plaintext agent task/job/mode/metadata store with an Android Keystore-encrypted blob per signed-in account, using a versioned schema.
 - Added separate per-account task flows so switching accounts cannot briefly display the previous account's tasks; agent centre, approvals, notifications and browser-form history now request the active account's flow.
-- Added a one-time legacy migration that assigns old global agent data only to the first account that claims it, stores a hashed migration-owner marker, and clears plaintext only after the encrypted copy is saved.
+- Added a one-time legacy migration that assigns old global agent data only to the first account that claims it, stores a hashed migration-owner marker durably, and clears plaintext only after the encrypted blob is synchronously committed.
 - Preserved backward-compatible task decoding, including the default `assistant` owner for older steps. Career profiles remain in their existing separate encrypted account slots.
 - Added deterministic tests for account-key separation, migration ownership and schema-version rejection. Real-device account-switch and legacy-migration verification remains a release gate.
 
