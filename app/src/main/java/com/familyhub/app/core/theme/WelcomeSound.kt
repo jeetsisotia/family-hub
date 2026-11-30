@@ -8,12 +8,12 @@ import android.speech.tts.Voice
 import java.util.Locale
 
 /**
- * The welcome voice: "Welcome to SARA AI" in a soft female voice from the phone's own text-to-speech (free, offline when the voice is
+ * The welcome voice: "Welcome to SARAH AI" in a soft female voice from the phone's own text-to-speech (free, offline when the voice is
  * installed). Plays with the opening animation; silent when the phone is on silent or vibrate, when media volume is 0,
  * or when turned off in App design. Nothing is sent anywhere.
  */
 object WelcomeSound {
-    const val PHRASE = "Welcome to SARA AI"
+    const val PHRASE = "Welcome to SARAH AI"
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pendingSpeak = false
