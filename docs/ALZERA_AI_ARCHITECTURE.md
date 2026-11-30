@@ -7,7 +7,7 @@ Updated 1 December 2026 against the current `main` implementation and the accoun
 - `AiProvider` is the common chat/model-list/key-test contract.
 - Gemini has its native adapter, including model discovery, free-model fallback, streaming and optional Google Search grounding.
 - OpenAI-compatible adapters support OpenAI, Groq and OpenRouter. Anthropic has its own adapter.
-- `AiRouter` supports Manual, Preferred with allowed-provider fallback, and Auto routing. The selected provider/model is shown; automatic routing must respect the user's provider choices and free-only preference.
+- `AiRouter` supports Manual, Preferred with allowed-provider fallback, and Auto routing. Free-only mode is enabled by default and hard-filters routing to Gemini, Groq and OpenRouter; OpenAI and Anthropic API providers are excluded until the user explicitly disables it. The selected provider/model is shown.
 - API keys are user-owned (BYOK), encrypted with Android Keystore through `KeyVault`, scoped to the signed-in account and never embedded in the APK or synced to Firestore.
 - Usage limits, token tracking and per-provider estimated costs are kept on-device. Estimates depend on editable model pricing and are not billing statements.
 
