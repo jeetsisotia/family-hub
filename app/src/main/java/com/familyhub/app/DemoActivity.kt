@@ -119,7 +119,7 @@ class DemoActivity : FragmentActivity() {
                                 )
                             )
                             route == "import" -> com.familyhub.app.ui.money.ImportScreen(env, demoTexts = DemoData.SAMPLE_SMS)
-                            // Text shared from a Messages app (Share → Family Hub), the way bank SMS now reach the app.
+                            // Text shared from a Messages app (Share → Save to SARA AI), the way bank SMS now reach the app.
                             route == "import_shared" -> {
                                 androidx.compose.runtime.LaunchedEffect(Unit) {
                                     com.familyhub.app.ui.money.SharedText.pending.value = DemoData.SAMPLE_SMS.take(2).joinToString("\n\n")
@@ -133,7 +133,7 @@ class DemoActivity : FragmentActivity() {
                             route == "update_available" || route == "update_current" -> {
                                 androidx.compose.runtime.LaunchedEffect(route) {
                                     val r = com.familyhub.app.update.UpdateChecker.Release(
-                                        tag = "build-999", name = "FamilyHub 2.1.999", notes = "Per-member section access\nUpdate checker",
+                                        tag = "build-999", name = "SARA AI 2.1.999", notes = "Per-member section access\nUpdate checker",
                                         publishedAt = "2026-11-28", apkName = "FamilyHub-2.1.999.apk",
                                         apkUrl = "https://github.com/jeetsisotia/family-hub/releases", apkBytes = 31_500_000, sha256 = "ab12cd34",
                                         pageUrl = com.familyhub.app.update.UpdateChecker.RELEASES_PAGE
