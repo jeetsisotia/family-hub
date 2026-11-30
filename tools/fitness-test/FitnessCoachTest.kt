@@ -20,7 +20,7 @@ fun main() {
     check(FitnessCoachLogic.build(base.copy(age = 16)).safetyNote.contains("under 18"), "adds age-appropriate safety guidance for minors")
     val mobility = FitnessCoachLogic.build(base.copy(goal = "Mobility & flexibility"))
     check(mobility.sessions.flattenExercises().all { it.move.focus == "Mobility" }, "mobility goal selects mobility-focused movements")
-    println("Fitness coach checks: 10 passed")
+    println("Fitness coach checks: 11 passed")
 }
 
 private fun FitnessSession.flattenExercises() = exercises
