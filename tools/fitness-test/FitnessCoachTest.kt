@@ -18,7 +18,9 @@ fun main() {
     check(runCatching { FitnessCoachLogic.build(base.copy(age = 12)) }.isFailure, "rejects invalid age")
     check(runCatching { FitnessCoachLogic.build(base.copy(daysPerWeek = 7)) }.isFailure, "rejects invalid training-day count")
     check(FitnessCoachLogic.build(base.copy(age = 16)).safetyNote.contains("under 18"), "adds age-appropriate safety guidance for minors")
-    println("Fitness coach checks: 9 passed")
+    val mobility = FitnessCoachLogic.build(base.copy(goal = "Mobility & flexibility"))
+    check(mobility.sessions.flattenExercises().all { it.move.focus == "Mobility" }, "mobility goal selects mobility-focused movements")
+    println("Fitness coach checks: 10 passed")
 }
 
 private fun FitnessSession.flattenExercises() = exercises
