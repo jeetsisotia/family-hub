@@ -1,23 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) icon for Android 13+. -->
+<!-- Themed (monochrome) icon for Android 13+: the SARA "S" and spark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M37,75 L54,36 L71,75"
+        android:pathData="M66.5,39.5 C63,33.5 48,32 44.5,40.5 C41,49 67,50.5 67,63 C67,74.5 48.5,77.5 41.5,69.5"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7"
+        android:strokeWidth="7.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
-    <group android:pivotX="54" android:pivotY="61" android:rotation="-16">
-        <path
-            android:pathData="M30,61 a24,8.5 0 1,0 48,0 a24,8.5 0 1,0 -48,0"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="3.6" />
-    </group>
     <path
-        android:pathData="M54,22.5 l1.9,3.9 4.2,0.6 -3.05,3 0.72,4.2 -3.77,-2 -3.77,2 0.72,-4.2 -3.05,-3 4.2,-0.6z"
+        android:pathData="M69.4,31 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0"
         android:fillColor="#FFFFFFFF" />
 </vector>

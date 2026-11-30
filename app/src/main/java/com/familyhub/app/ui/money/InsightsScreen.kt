@@ -497,7 +497,7 @@ fun exportCsv(context: Context, rows: List<Rec>, label: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Family Hub expenses – $label")
+            putExtra(Intent.EXTRA_SUBJECT, "SARA AI expenses – $label")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(send, "Export expenses").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

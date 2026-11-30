@@ -260,7 +260,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
         AlertDialog(
             onDismissRequest = { pendingDownload = null },
             title = { Text("Download this file?") },
-            text = { Text("$name\nfrom ${BrowserStore.origin(url)}\n\nIt is saved in Family Hub's downloads folder. Only open files from sites you trust.") },
+            text = { Text("$name\nfrom ${BrowserStore.origin(url)}\n\nIt is saved in SARA AI's downloads folder. Only open files from sites you trust.") },
             confirmButton = { TextButton(onClick = { pendingDownload = null; startDownload(ctx, url, name, mime, tab.private) }) { Text("Download") } },
             dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancel") } }
         )
@@ -282,7 +282,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
     external?.let { uri ->
         AlertDialog(
             onDismissRequest = { external = null },
-            title = { Text("Open outside Family Hub?") },
+            title = { Text("Open outside SARA AI?") },
             text = { Text(externalLabel(uri)) },
             confirmButton = {
                 TextButton(onClick = {
@@ -322,7 +322,7 @@ private fun displayUrl(u: String) = u.removePrefix("https://").removePrefix("htt
 private fun externalLabel(uri: Uri): String = when (uri.scheme) {
     "tel" -> "Call ${uri.schemeSpecificPart} with your phone app."
     "mailto" -> "Write an email to ${uri.schemeSpecificPart}."
-    "upi" -> "Open your UPI app. You check the amount and enter your PIN there; Family Hub never pays."
+    "upi" -> "Open your UPI app. You check the amount and enter your PIN there; SARA AI never pays."
     "intent" -> "Open the app this page links to."
     "whatsapp" -> "Open WhatsApp."
     else -> "Open ${uri.host ?: uri} in another app or browser."
@@ -387,7 +387,7 @@ private fun setup(
                 val perm = if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
                 ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
             }
-            if (!appHas) { request.deny(); Toast.makeText(ctx, "Allow Family Hub to use the ${kinds.joinToString(" and ")} in Android settings first.", Toast.LENGTH_LONG).show(); return }
+            if (!appHas) { request.deny(); Toast.makeText(ctx, "Allow SARA AI to use the ${kinds.joinToString(" and ")} in Android settings first.", Toast.LENGTH_LONG).show(); return }
             val saved = kinds.map { BrowserStore.sitePermission(ctx, origin, it) }
             when {
                 saved.all { it == "allow" } -> request.grant(wanted.toTypedArray())

@@ -73,9 +73,9 @@ import kotlin.math.roundToInt
 
 /** Plain-words limits shown wherever calling is offered. */
 const val CALL_BETA_NOTE =
-    "Beta. Calls ring only while Family Hub is open on the other phone. They use a free public server to find each phone " +
+    "Beta. Calls ring only while SARA AI is open on the other phone. They use a free public server to find each phone " +
         "(it sees both phones' internet addresses, nothing else) and no relay, so a call may fail on some networks, " +
-        "especially mobile data. Calls are not end-to-end encrypted by Family Hub; the audio and video go straight between the two phones, scrambled by WebRTC."
+        "especially mobile data. Calls are not end-to-end encrypted by SARA AI; the audio and video go straight between the two phones, scrambled by WebRTC."
 
 /** Asks for the microphone (and camera) and then runs [go]. */
 @Composable
@@ -251,7 +251,7 @@ fun CallOverlay(env: AppEnv?) {
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Family Hub call · Beta", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            Text("SARA AI call · Beta", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             Spacer(Modifier.height(if (showVideo && remote != null) 4.dp else 48.dp))
             if (!(showVideo && remote != null)) {
                 PersonAvatar(name = ui.peerName, photoData = env?.members?.firstOrNull { it.uid == ui.peerUid }?.photoData,

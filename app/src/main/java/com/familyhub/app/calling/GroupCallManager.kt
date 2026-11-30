@@ -76,7 +76,7 @@ object GroupCallManager {
                 val ctx = appContext ?: return@collect
                 if (u.phase == GroupPhase.RINGING && u.callId != ringingId) {
                     ringingId = u.callId
-                    com.familyhub.app.work.Notifier.ringing(ctx, "${u.hostName.ifBlank { "A family member" }} started a group call", if (u.video) "Video · open Family Hub to join" else "Voice · open Family Hub to join", slot = 1)
+                    com.familyhub.app.work.Notifier.ringing(ctx, "${u.hostName.ifBlank { "A family member" }} started a group call", if (u.video) "Video · open SARA AI to join" else "Voice · open SARA AI to join", slot = 1)
                 } else if (u.phase != GroupPhase.RINGING && ringingId.isNotEmpty()) {
                     ringingId = ""
                     com.familyhub.app.work.Notifier.stopRinging(ctx, slot = 1)

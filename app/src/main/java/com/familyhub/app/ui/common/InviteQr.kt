@@ -58,7 +58,7 @@ object InviteQr {
             GmsBarcodeScanning.getClient(context, options).startScan()
                 .addOnSuccessListener { b ->
                     val code = codeFrom(b.rawValue)
-                    if (code != null) onCode(code) else onError("That QR code is not a Family Hub invite.")
+                    if (code != null) onCode(code) else onError("That QR code is not a SARA AI invite.")
                 }
                 .addOnFailureListener { onError("The scanner could not start. Type the invite code instead.") }
         } catch (e: Exception) {

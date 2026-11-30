@@ -136,7 +136,7 @@ fun ConnectorsScreen(env: AppEnv) {
                     trailingContent = { TextButton(onClick = { confirm = Pending.Event(e.str("title"), s, e.lng("endTimeMillis")?.takeIf { it > s } ?: (s + 3_600_000L), e.str("description").ifBlank { e.str("notes") }) }) { Text("Add") } })
             }
             item { Text("Save to Google Drive", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            if (files.isEmpty()) item { Text("No Family Hub files yet (scans, voice notes, downloads).", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (files.isEmpty()) item { Text("No SARA AI files yet (scans, voice notes, downloads).", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(files, key = { "f" + it.path }) { f ->
                 val mime = when (f.extension.lowercase()) { "pdf" -> "application/pdf"; "m4a" -> "audio/mp4"; "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; else -> "application/octet-stream" }
                 ListItem(headlineContent = { Text(f.name) }, supportingContent = { Text("${f.length() / 1024} KB") },

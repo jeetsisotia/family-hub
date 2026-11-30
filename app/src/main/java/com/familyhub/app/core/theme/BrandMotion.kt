@@ -37,7 +37,7 @@ import com.familyhub.app.core.brand.Brand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** ALZÉRA brand colours (the icon's gradient). */
+/** SARA brand colours (the icon's gradient). */
 object BrandColors {
     // Midnight → aubergine → champagne gold.
     val Indigo = Color(0xFF141B33)
@@ -51,8 +51,8 @@ object BrandColors {
 }
 
 /**
- * The ALZÉRA mark drawn in code, so it can animate: [tile] scales the gradient tile, [draw] traces the "A",
- * [orbit] traces the ring around it and [star] pops the star in. All 0..1. Coordinates match the launcher icon.
+ * The SARA mark drawn in code, so it can animate: [tile] scales the gradient tile, [draw] traces the "S",
+ * [orbit] traces the spark's halo and [star] pops the spark in. All 0..1. Coordinates match the launcher icon.
  */
 @Composable
 fun AlzeraMark(size: Dp, tile: Float = 1f, draw: Float = 1f, orbit: Float = 1f, star: Float = 1f, modifier: Modifier = Modifier) {
@@ -64,24 +64,17 @@ fun AlzeraMark(size: Dp, tile: Float = 1f, draw: Float = 1f, orbit: Float = 1f, 
                 alpha = tile.coerceIn(0f, 1f))
         }
         if (tile < 0.2f) return@Canvas
-        val a = Path().apply { moveTo(37 * u, 75 * u); lineTo(54 * u, 36 * u); lineTo(71 * u, 75 * u) }
-        drawTrimmed(a, draw, Color(0xFFE3C27D), 7 * u)
-        val ring = Path().apply { addOval(androidx.compose.ui.geometry.Rect(30 * u, 52.5f * u, 78 * u, 69.5f * u)) }
-        rotate(-16f, pivot = Offset(54 * u, 61 * u)) { drawTrimmed(ring, orbit, Color(0xFFE3C27D).copy(alpha = 0.8f), 3.6f * u) }
-        if (star > 0f) {
-            val s = Path().apply {
-                moveTo(54f, 22.5f); relativeLineTo(1.9f, 3.9f); relativeLineTo(4.2f, 0.6f); relativeLineTo(-3.05f, 3f); relativeLineTo(0.72f, 4.2f)
-                relativeLineTo(-3.77f, -2f); relativeLineTo(-3.77f, 2f); relativeLineTo(0.72f, -4.2f); relativeLineTo(-3.05f, -3f); relativeLineTo(4.2f, -0.6f); close()
-            }
-            withScaled(u, star) { drawPath(s, Color(0xFFF4DFA8)) }
+        // The SARA "S": the same curve as the launcher icon, drawn in, then the spark and its halo.
+        val sPath = Path().apply {
+            moveTo(66.5f * u, 39.5f * u)
+            cubicTo(63f * u, 33.5f * u, 48f * u, 32f * u, 44.5f * u, 40.5f * u)
+            cubicTo(41f * u, 49f * u, 67f * u, 50.5f * u, 67f * u, 63f * u)
+            cubicTo(67f * u, 74.5f * u, 48.5f * u, 77.5f * u, 41.5f * u, 69.5f * u)
         }
-    }
-}
-
-private fun DrawScope.withScaled(u: Float, k: Float, block: DrawScope.() -> Unit) {
-    // Scale the 108-unit star path to the canvas, and pop it from its own centre.
-    scale(u, u, pivot = Offset(0f, 0f)) {
-        scale(k, k, pivot = Offset(54f, 28.5f)) { block() }
+        drawTrimmed(sPath, draw, Color(0xFFE3C27D), 7.5f * u)
+        val halo = Path().apply { addOval(androidx.compose.ui.geometry.Rect(66 * u, 24 * u, 80 * u, 38 * u)) }
+        drawTrimmed(halo, orbit, Color(0xFFF4DFA8).copy(alpha = 0.35f), 1.4f * u)
+        if (star > 0f) drawCircle(Color(0xFFF4DFA8), radius = 3.6f * u * star, center = Offset(73 * u, 31 * u))
     }
 }
 
@@ -94,7 +87,7 @@ private fun DrawScope.drawTrimmed(p: Path, t: Float, color: Color, width: Float)
 }
 
 /**
- * Opening animation (about 1.1 s): the tile blooms, the "A" draws itself, the orbit sweeps round, the star pops,
+ * Opening animation (about 1.1 s): the tile blooms, the "S" draws itself, the halo sweeps round, the spark pops,
  * then the name rises in letter by letter. Tap to skip. With "Remove animations" on, it shows briefly without motion.
  */
 @Composable

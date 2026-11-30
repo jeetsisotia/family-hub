@@ -679,7 +679,7 @@ val MedicinesModule = ModuleDef(
     ),
     dateKeys = listOf(DateKey("endMillis", "Course ends")), alertOverdue = false, alertDays = 3,
     privateByDefault = true, kind = "medicine",
-    emptyText = "Add medicines with their times. Family Hub reminds you at each time and you can mark them as taken."
+    emptyText = "Add medicines with their times. SARA AI reminds you at each time and you can mark them as taken."
 )
 
 val RemindersModule = ModuleDef(
@@ -721,7 +721,7 @@ val FoodModule = ModuleDef(
         val k = (m["kcal"] as? Number)?.toInt()
         m["kcalText"] = if (k != null && k > 0) "$k kcal" else ""
     },
-    emptyText = "Note what you eat, with calories if you know them. Only you see it unless you share it. Family Hub does not estimate calories or give diet advice."
+    emptyText = "Note what you eat, with calories if you know them. Only you see it unless you share it. SARA AI does not estimate calories or give diet advice."
 )
 
 val VITAL_KINDS = listOf(

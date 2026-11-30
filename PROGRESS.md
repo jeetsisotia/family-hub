@@ -1112,3 +1112,8 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Web Home shows the month-end estimate next to the budget.
 - Tests: accuracy-test + 16 forecast checks (month lengths, first/last day, half-imported months skipped, card payments, deleted entries, budget); ai-test still 28/28.
 - Fix: the chat reaction picker uses the emoji panel without stickers (the p150 build failed to compile because of it).
+
+## p152: SARA AI
+- New name everywhere people see it: **SARA AI** (Smart Assistant for Real-life Activities), "Your Life. One Intelligence." App label, launcher icon (a flowing gold "S" with a spark, new themed icon), opening animation, sign-in screen, widgets, share target ("Save to SARA AI"), notifications, assistant replies, web app title, PWA name and icons, README and web guide.
+- Not changed (on purpose): application id com.familyhub.app, signing key, Firebase project, database paths, backup format ("FamilyHub"), update file names (FamilyHub-2.1.N.apk) and preference keys, so it installs over the old app with all data.
+- Tests: all 19 unit suites pass locally (safety-test now expects "A SARA AI user").

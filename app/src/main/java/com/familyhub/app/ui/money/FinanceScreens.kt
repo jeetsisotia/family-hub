@@ -524,7 +524,7 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
             title = { Text("Match statement balance") },
             text = {
                 Column {
-                    Text("Family Hub shows ${inr(b.balance)}. Enter the balance on your bank statement or app; the difference is saved as an adjustment, not spending.")
+                    Text("SARA AI shows ${inr(b.balance)}. Enter the balance on your bank statement or app; the difference is saved as an adjustment, not spending.")
                     GlassInputField(stmt, { s -> stmt = s.filter { it.isDigit() || it == '.' || it == '-' } }, label = { Text("Statement balance (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
@@ -645,7 +645,7 @@ fun CreditCardsScreen(env: AppEnv) {
                     val bankBill = (cards[i]["bankBillAmount"] as? Number)?.toDouble()
                     val bankDue = (cards[i]["bankDueMillis"] as? Number)?.toLong()
                     if (bankBill != null && bankDue != null) Text("Bank bill ${inr(bankBill)}" + ((cards[i]["bankMinDue"] as? Number)?.toDouble()?.let { " (min ${inr(it)})" } ?: "") +
-                        " due ${formatDate(bankDue)}" + if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) " • ALZÉRA's bill is ${inr(c.statementAmount)}" else " • matches",
+                        " due ${formatDate(bankDue)}" + if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) " • SARA AI's bill is ${inr(c.statementAmount)}" else " • matches",
                         style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) Amber else Green)
                     // What the bank last reported (from card alerts: "Avl Lmt"), so a wrong outstanding is easy to spot.
                     val seenAvail = (cards[i]["lastSeenAvailable"] as? Number)?.toDouble()
@@ -654,7 +654,7 @@ fun CreditCardsScreen(env: AppEnv) {
                         val bankOut = Ledger.round2(lim - seenAvail)
                         val diff = Ledger.round2(bankOut - c.outstanding)
                         Text(if (kotlin.math.abs(diff) < 1) "Matches the bank: ${inr(bankOut)} used of ${inr(lim)}"
-                            else "Bank alert says ${inr(bankOut)} used; ALZÉRA has ${inr(c.outstanding)}. Import the statement or add missing entries.",
+                            else "Bank alert says ${inr(bankOut)} used; SARA AI has ${inr(c.outstanding)}. Import the statement or add missing entries.",
                             style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(diff) < 1) Green else Amber)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

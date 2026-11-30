@@ -1,4 +1,4 @@
-// ALZÉRA web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
+// SARA AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -201,7 +201,7 @@ onAuthStateChanged(auth, async (user) => {
   sel.innerHTML = S.families.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Family")}</option>`).join("");
   sel.classList.toggle("hidden", S.families.length < 2);
   if (!S.families.length) {
-    toast("No family found for this account. Create or join one in the ALZÉRA app first.");
+    toast("No family found for this account. Create or join one in the SARA AI app first.");
   }
   const want = localStorage.getItem("fh_family");
   S.familyId = S.families.some((f) => f.id === want) ? want : (S.profile.activeFamilyId && S.families.some((f) => f.id === S.profile.activeFamilyId) ? S.profile.activeFamilyId : (S.families[0]?.id || ""));
@@ -589,7 +589,7 @@ $("aiForm").addEventListener("submit", async (e) => {
   const key = localStorage.getItem("fh_gemini");
   if (!key) { aiAdd("ai", localAnswer(q) || "Add your free Gemini key in Settings for full answers."); return; }
   const out = aiAdd("ai", "…");
-  const body = { systemInstruction: { parts: [{ text: "You are ALZÉRA, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] },
+  const body = { systemInstruction: { parts: [{ text: "You are SARA AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] },
     contents: [{ role: "user", parts: [{ text: context() + "\n\nQuestion: " + q }] }] };
   for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
     try {

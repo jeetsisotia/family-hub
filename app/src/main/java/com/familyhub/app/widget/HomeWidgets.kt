@@ -75,7 +75,7 @@ object HomeWidgets {
     fun render(ctx: Context, m: AppWidgetManager, id: Int, shopping: Boolean) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val private = p.getBoolean("private", false)
-        val head = p.getString(if (shopping) "shopHead" else "overviewHead", null) ?: "Open Family Hub to set up"
+        val head = p.getString(if (shopping) "shopHead" else "overviewHead", null) ?: "Open SARA AI to set up"
         val body = if (private) "" else p.getString(if (shopping) "shop" else "overview", "").orEmpty()
         val v = RemoteViews(ctx.packageName, R.layout.widget_family)
         v.setTextViewText(R.id.widget_title, if (shopping) "Shopping" else com.familyhub.app.core.brand.Brand.NAME)

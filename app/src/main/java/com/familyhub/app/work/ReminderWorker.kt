@@ -118,7 +118,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val lines = alerts.take(6).joinToString("\n") { line(it) }
         val notification = NotificationCompat.Builder(ctx, Notifier.CH_GENERAL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Family Hub: ${alerts.size} reminder(s)")
+            .setContentTitle("SARA AI: ${alerts.size} reminder(s)")
             .setContentText(line(first))
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines))
             .setContentIntent(Notifier.openApp(ctx, "alerts", NOTIFICATION_ID))

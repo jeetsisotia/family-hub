@@ -56,7 +56,7 @@ val WishlistModule = ModuleDef(
         val p = (m["price"] as? Number)?.toDouble()
         m["priceText"] = if (p != null) "₹" + "%,.0f".format(p) else ""
     },
-    emptyText = "Keep products you are thinking of buying, with the price you saw. Family Hub does not track prices online."
+    emptyText = "Keep products you are thinking of buying, with the price you saw. SARA AI does not track prices online."
 )
 
 val OrdersModule = ModuleDef(
@@ -77,7 +77,7 @@ val OrdersModule = ModuleDef(
     ),
     dateKeys = listOf(DateKey("returnByMillis", "Return by"), DateKey("deliveryMillis", "Delivery")),
     alertDays = 3, privateByDefault = true, newestFirst = true,
-    emptyText = "Add orders by hand to keep delivery and return dates in one place. Family Hub does not read your shopping accounts."
+    emptyText = "Add orders by hand to keep delivery and return dates in one place. SARA AI does not read your shopping accounts."
 )
 
 val ProjectsModule = ModuleDef(
@@ -124,7 +124,7 @@ val KnowledgeModule = ModuleDef(
         FieldDef("tags", "Tags (comma separated)")
     ),
     alerts = false, privateByDefault = true, newestFirst = true, autoCreatedAt = true,
-    emptyText = "Save links, notes, research and things shared to ALZÉRA. Everything here is searchable."
+    emptyText = "Save links, notes, research and things shared to SARA AI. Everything here is searchable."
 )
 
 val SuperModules: List<ModuleDef> = listOf(MeetingNotesModule, PlacesModule, WishlistModule, OrdersModule, ProjectsModule, FlashcardsModule, KnowledgeModule)

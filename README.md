@@ -1,6 +1,8 @@
-# Family Hub
+# SARA AI
 
-Family Hub is a private Android app for one family. It covers:
+**Smart Assistant for Real-life Activities** · *Your Life. One Intelligence.*
+
+SARA AI (formerly Family Hub and ALZÉRA) is a private Android app and web app (PWA) for one family. Web: https://jeetsisotia.github.io/family-hub/ . The Android application id (`com.familyhub.app`), signing key, Firebase project and data stay the same, so updates install over the old app. It covers:
 
 - **Money:** accounts, credit and debit cards, loans and EMIs, a due calendar, expense splitting, savings challenges, and import from shared or pasted bank SMS, Gmail and statements
 - **Health:** activity rings, sleep, heart rate, weight and BMI through Health Connect, plus your own records

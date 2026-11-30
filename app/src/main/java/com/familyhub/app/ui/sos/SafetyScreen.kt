@@ -211,7 +211,7 @@ fun SafetyScreen(env: AppEnv) {
                                     SafetySms.bestLocation(context)
                                     permissionNote = null
                                     saveCloud()
-                                } else permissionNote = "Location permission was not allowed, so location features stay off. You can allow it in the phone's Settings → Apps → Family Hub → Permissions."
+                                } else permissionNote = "Location permission was not allowed, so location features stay off. You can allow it in the phone's Settings → Apps → SARA AI → Permissions."
                             }
                         } else {
                             LocationShareService.stop(context)
@@ -513,18 +513,18 @@ fun SafetyScreen(env: AppEnv) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "If Android says a permission is restricted (common for apps installed from an APK): open " +
-                                "Settings → Apps → Family Hub, tap ⋮ at the top right, choose \"Allow restricted settings\", then allow SMS.",
+                                "Settings → Apps → SARA AI, tap ⋮ at the top right, choose \"Allow restricted settings\", then allow SMS.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         OutlinedButton(onClick = { openSettings(context, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) }) { Text("Open app settings") }
                         Text(
-                            "So low-battery checks are not delayed, set Family Hub's battery use to Unrestricted (Settings → Apps → Family Hub → Battery).",
+                            "So low-battery checks are not delayed, set SARA AI's battery use to Unrestricted (Settings → Apps → SARA AI → Battery).",
                             style = MaterialTheme.typography.bodySmall
                         )
                         OutlinedButton(onClick = { openSettings(context, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, false) }) { Text("Battery optimisation") }
                         Text(
                             "Quick SOS: add the \"Family SOS\" tile to Quick Settings (swipe down twice, tap the pencil), or long-press " +
-                                "the Family Hub icon and choose SOS. Both open this app's SOS screen.",
+                                "the SARA AI icon and choose SOS. Both open this app's SOS screen.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

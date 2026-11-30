@@ -74,7 +74,7 @@ data class Backup(val familyName: String, val createdAt: Long, val data: Map<Str
 
 private fun parseBackup(text: String): Backup {
     val o = JSONObject(text)
-    require(o.optString("app") == "FamilyHub") { "This is not a Family Hub backup file." }
+    require(o.optString("app") == "FamilyHub") { "This is not a SARA AI backup file." }
     val cols = o.getJSONObject("collections")
     val data = COLLECTIONS.associateWith { c ->
         val arr = cols.optJSONArray(c) ?: JSONArray()

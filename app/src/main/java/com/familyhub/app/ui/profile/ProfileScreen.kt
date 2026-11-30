@@ -383,7 +383,7 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Lock Family Hub", fontWeight = FontWeight.SemiBold)
+                            Text("Lock SARA AI", fontWeight = FontWeight.SemiBold)
                             Text(
                                 "Ask for fingerprint or screen lock when the app opens",
                                 style = MaterialTheme.typography.bodySmall,

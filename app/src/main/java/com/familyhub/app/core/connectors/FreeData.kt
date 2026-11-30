@@ -15,7 +15,7 @@ import java.net.URLEncoder
 object FreeData {
     private fun get(url: String): String {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", "ALZERA-Android")
+            connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", "SARA-Android")
         }
         if (c.responseCode !in 200..299) throw IllegalStateException("Service unavailable (${c.responseCode})")
         return c.inputStream.bufferedReader().use { it.readText() }

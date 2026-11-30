@@ -1,7 +1,7 @@
 {
-  "name": "ALZÉRA",
-  "short_name": "ALZÉRA",
-  "description": "Your family's money, chat, reminders and assistant.",
+  "name": "SARA AI",
+  "short_name": "SARA AI",
+  "description": "Smart Assistant for Real-life Activities. Your Life. One Intelligence.",
   "id": "./",
   "start_url": "./#home",
   "scope": "./",

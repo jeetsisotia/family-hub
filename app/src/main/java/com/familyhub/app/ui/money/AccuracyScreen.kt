@@ -83,7 +83,7 @@ fun AccuracyScreen(env: AppEnv) {
                 }
             }
             item {
-                Text("Tip: connect Gmail or import bank and card statements regularly. Each import also records what the bank reported, so ALZÉRA can tell you when it differs.",
+                Text("Tip: connect Gmail or import bank and card statements regularly. Each import also records what the bank reported, so SARA AI can tell you when it differs.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
