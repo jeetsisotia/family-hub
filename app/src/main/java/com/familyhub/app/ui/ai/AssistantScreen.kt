@@ -95,7 +95,7 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
         if (q.isEmpty()) return
         // Hand explicit website/browser work to the existing in-app browser agent.
         // The chat remains the task composer; the browser agent handles page actions and safety hand-offs.
-        val browserIntent = Regex("(?i)\\b(browser|website|web page|linkedin|find jobs|search jobs|apply for jobs|job application|read this page|fill (in )?(the )?form|open (the )?site)\\b").containsMatchIn(q)
+        val browserIntent = Regex("(?i)\\b(browser|website|web page|linkedin|job search|find (me )?(a )?jobs?|search (for )?jobs?|look for jobs?|apply for (the )?jobs?|job application|read this page|fill (in )?(the )?form|open (the )?site)\\b").containsMatchIn(q)
         if (browserIntent) {
             messages.add(ChatMsg(true, q, aiText = null))
             messages.add(ChatMsg(false, "I’ll continue this in the browser agent. It can inspect pages, search and compare options, and fill ordinary fields with your approval. You’ll stay in control of sign-in, OTP/CAPTCHA, Apply, Submit and payments.", aiText = null))
