@@ -1094,3 +1094,4 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 
 ## p148: web cards and accounts
 - Web Money: a transaction belongs to a card or account by its saved id first, then by name (as on the phone), so renaming a card keeps its spending; cards with spending this month are listed first. Checked with real data: per-card totals add up to the month's spending.
+- Web: the app always checks for a newer version when online (no 10-minute browser cache delay after an update).
