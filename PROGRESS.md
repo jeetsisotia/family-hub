@@ -1091,3 +1091,6 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p147: web money totals match the phone; web link in Settings
 - Web app: spending and income now use the phone's money rules (money/Ledger.kt): EXPENSE plus paid BILL/EMI; transfers, card bill payments, adjustments and savings never count (shown as ⇄); refunds lower spending and are not income. Check: node tools/web-test/money-rules.mjs.
 - Android Settings: "On your computer": open ALZÉRA on the web, or send the link to yourself.
+
+## p148: web cards and accounts
+- Web Money: a transaction belongs to a card or account by its saved id first, then by name (as on the phone), so renaming a card keeps its spending; cards with spending this month are listed first. Checked with real data: per-card totals add up to the month's spending.

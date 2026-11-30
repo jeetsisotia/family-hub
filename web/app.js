@@ -271,6 +271,12 @@ function bars(el, pairs) {
   const max = Math.max(1, ...pairs.map((p) => p[1]));
   el.innerHTML = pairs.length ? pairs.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div><b>${inr(v)}</b></div>`).join("") : `<p class="muted">No spending this month yet.</p>`;
 }
+// Same matching as the phone (Ledger.touchesCard / touchesAccount): by saved id first, then by name.
+function touches(t, item) {
+  if (item.type === "account") return (t.accountId && t.accountId === item.id) || (!!item.title && t.account === item.title);
+  const ref = t.cardId || t.card;
+  return !!ref && ref !== "None" && (ref === item.id || ref === item.title);
+}
 function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
 
 function renderMoney(ex) {
@@ -292,10 +298,12 @@ function renderMoney(ex) {
   const income = incomeOf(rows);
   $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
   $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
-  const src = itemsOf(FIN_TYPES);
+  const mkNow = monthKey(Date.now());
+  const usedOf = (r) => ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === mkNow && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
+  const src = itemsOf(FIN_TYPES).sort((a, b) => usedOf(b) - usedOf(a) || String(a.title).localeCompare(String(b.title)));
   $("srcList").innerHTML = src.map((r) => {
     const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
-    const used = ex.filter((t) => sourceOf(t) === r.title && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
+    const used = ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
     return `<li><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
   }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
 }
