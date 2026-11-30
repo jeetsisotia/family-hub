@@ -17,7 +17,7 @@ object ReminderGateway {
     val KINDS = setOf("remove_reminders", "archive_reminders", "done_reminders")
 
     fun handle(text: String, env: AppEnv, now: Long = System.currentTimeMillis()): AppCommands.Result? {
-        val ask = ActionIntent.parse(text) ?: return null
+        val ask = ActionIntent.parse(text) ?: return ActionIntent.clarification(text)?.let { AppCommands.Result(it, emptyList()) }
         val recs = env.data["items"].orEmpty().filter { it.str("type") == "reminder" && it["isDeleted"] != true }
         val rems = recs.map { ActionIntent.Rem(it.str("id"), it.str("title"), it.str("category"), it.lng("dateMillis"), it["done"] == true) }
         val picked = ActionIntent.select(ask, rems, now).filter { ask.verb != ActionIntent.Verb.MARK_DONE || !it.done }
