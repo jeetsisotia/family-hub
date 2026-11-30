@@ -1,5 +1,6 @@
 // SARA AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
+import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -176,7 +177,7 @@ $("btnSignIn").addEventListener("click", async () => {
     else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("Could not sign in: " + (e.message || e.code));
   }
 });
-$("btnSignOut").addEventListener("click", async () => { stopListening(); await signOut(auth); });
+$("btnSignOut").addEventListener("click", async () => { await signOut(auth); });
 
 // Demo (?demo): sample data, no sign-in, nothing saved. Lets anyone (and CI) see every screen.
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -225,13 +226,34 @@ const demoGuard = (e) => { if (!DEMO) return false; e.preventDefault(); e.stopIm
 $("remList").addEventListener("change", (e) => { if (DEMO) { e.stopImmediatePropagation(); toast("Demo: nothing is saved"); } }, true);
 if (DEMO) setTimeout(startDemo, 0);
 
+let profileUnsub = null, lastActive = null, aiSynced = false;
+
+/** Tear down account-scoped listeners and media before clearing data on logout/account change. */
+function resetRealtimeSession() {
+  if (CALL.id) void endCall(true);
+  else ringTone(false);
+  if (GC.id || GC.ringing) void leaveGroup(true);
+  else endGroupLocal("");
+  stopListening();
+  if (profileUnsub) { profileUnsub(); profileUnsub = null; }
+  lastActive = null;
+  clearAccountState(S);
+  localStorage.removeItem("fh_family");
+  aiSynced = false;
+}
+
 onAuthStateChanged(auth, async (user) => {
   if (DEMO) return;
-  S.user = user;
+  const previousUid = S.user?.uid || null;
   if (!user) {
+    if (previousUid || profileUnsub || S.familyId) resetRealtimeSession();
+    else { stopListening(); clearAccountState(S); }
+    S.user = null;
     hideSplash(); $("app").classList.add("hidden"); $("signin").classList.remove("hidden");
     return;
   }
+  if (previousUid && previousUid !== user.uid) resetRealtimeSession();
+  S.user = user;
   $("signin").classList.add("hidden");
   splashGreet(user.displayName);
   try {
@@ -267,24 +289,42 @@ onAuthStateChanged(auth, async (user) => {
 // (users/{uid}.activeFamilyId, which the Android app already follows live).
 function switchFamily(id, fromOtherDevice) {
   if (!id || id === S.familyId || !S.families.some((f) => f.id === id)) return;
+  // A call belongs to the family that started it. Never carry a call or incoming ring into another family.
+  if (CALL.id && CALL.f !== id) void endCall(true);
+  if ((GC.id && GC.f !== id) || GC.ringing) void leaveGroup(true);
   S.familyId = id; localStorage.setItem("fh_family", id); $("family").value = id;
   S.aiPending = ""; listen(); render();
   if (fromOtherDevice) toast("Switched to " + (S.families.find((f) => f.id === id)?.name || "family") + " (changed on another device)");
   else if (!DEMO) updateDoc(doc(db, "users", S.user.uid), { activeFamilyId: id }).catch(() => {});
 }
 $("family").addEventListener("change", (e) => switchFamily(e.target.value, false));
-let profileUnsub = null, lastActive = null;
+
+async function followRemoteFamily(id, uid) {
+  if (!id || uid !== S.user?.uid) return;
+  if (!S.families.some((f) => f.id === id)) {
+    try {
+      const snap = await getDoc(doc(db, "families", id));
+      if (!snap.exists() || uid !== S.user?.uid || lastActive !== id) return;
+      S.families.push({ id, ...snap.data() });
+      $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join("");
+      $("family").classList.toggle("hidden", S.families.length < 2);
+    } catch (e) { return; }
+  }
+  if (uid === S.user?.uid && lastActive === id) switchFamily(id, true);
+}
+
 function watchProfile(uid) {
   if (profileUnsub) profileUnsub();
+  const initial = S.profile?.activeFamilyId || null;
+  lastActive = S.families.some((f) => f.id === initial) ? initial : null;
   profileUnsub = onSnapshot(doc(db, "users", uid), async (snap) => {
-    const p = snap.data() || {}; const a = p.activeFamilyId || null;
-    if (lastActive === null) { lastActive = a; return; }
-    if (a === lastActive) return; lastActive = a;
-    if (a && !S.families.some((f) => f.id === a)) {
-      try { const f = await getDoc(doc(db, "families", a)); if (f.exists()) { S.families.push({ id: a, ...f.data() });
-        $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join(""); $("family").classList.toggle("hidden", S.families.length < 2); } } catch (e) {}
-    }
-    switchFamily(a, true);
+    if (uid !== S.user?.uid) return;
+    const p = snap.data() || {}; const active = p.activeFamilyId || null;
+    // Seeded from the profile read during sign-in: if the active family changed between that read
+    // and this listener's first snapshot, follow it instead of silently accepting a stale selection.
+    if (!shouldFollowRemoteFamily(lastActive, active)) return;
+    lastActive = active;
+    if (active) await followRemoteFamily(active, uid);
   }, () => {});
 }
 
@@ -301,7 +341,9 @@ function watch(ref, onRows, tag) {
 }
 function listen() {
   stopListening();
-  S.shared = { expenses: [], items: [], events: [], tasks: [], trips: [] }; S.mine = { expenses: [], items: [], events: [], tasks: [] }; S.messages = [];
+  clearFamilyState(S);
+  S.errors.clear();
+  $("sync").classList.remove("pending"); $("sync").title = "Connecting…";
   const uid = S.user.uid, f = S.familyId;
   watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
   watch(collection(db, "users", uid, "items"), (r) => (S.mine.items = r), "my items");
@@ -962,7 +1004,6 @@ aiNote();
 // Conversations are shared with the Android app: users/{uid}/aiChats/{id}, owner only. Fields: t title, u updated
 // (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
 // ({me, x text, md model, l handled without AI, e error, s sources, ac action cards}). Start on one device, continue on the other.
-let aiSynced = false;
 S.aiChats = []; S.aiCur = null; // the open conversation: {id, t, u, p, ar, msgs}
 function aiParse(r) { let m = []; try { m = JSON.parse(r.m || "[]"); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
 function aiList() { return S.aiChats.filter((r) => !r.del).map(aiParse); }
