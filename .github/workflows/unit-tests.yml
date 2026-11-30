@@ -52,7 +52,7 @@ jobs:
           run "SMS and email alerts (import-test)" $W/txn.jar
           pushd tools/import-test >/dev/null; run "Statement import (import-test)" $W/stmt.jar; popd >/dev/null
 
-          (cd tools/chat-test && kotlinc $A/ui/chat/Mentions.kt $A/data/remote/ChatMedia.kt ChatTest.kt ChatMediaTest.kt -include-runtime -d $W/chat.jar 2>&1 | grep -v warning || true)
+          (cd tools/chat-test && kotlinc $A/ui/chat/Mentions.kt $A/data/remote/ChatMedia.kt $A/core/chat/Stickers.kt ChatTest.kt ChatMediaTest.kt StickersTest.kt -include-runtime -d $W/chat.jar 2>&1 | grep -v warning || true)
           run "Chat mentions and attachments (chat-test)" $W/chat.jar
 
           (cd tools/ai-test && python3 extract.py && kotlinc Regexes.kt AiTest.kt -include-runtime -d $W/ai.jar 2>&1 | grep -v warning || true)
@@ -97,8 +97,10 @@ jobs:
           (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
           run "ALZÉRA permission engine, gateway, automations and AI routing (platform-test)" $W/platform.jar
 
-          (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt AccuracyTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
-          run "Data accuracy: card/account linking (accuracy-test)" $W/accuracy.jar
+          (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Forecast.kt AccuracyTest.kt ForecastTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
+          run "Data accuracy and month-end forecast (accuracy-test)" $W/accuracy.jar
+
+          if node tools/web-test/money-rules.mjs; then echo "PASS Web app money rules (web-test)"; else echo "FAIL Web app money rules (web-test)"; fails=$((fails+1)); fi
 
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]
