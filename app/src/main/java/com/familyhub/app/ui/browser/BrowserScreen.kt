@@ -71,6 +71,11 @@ private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+object BrowserDraft {
+    @Volatile var pendingGoal: String? = null
+    fun takeGoal(): String? = pendingGoal.also { pendingGoal = null }
+}
+
 fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = null) {
     val ctx = LocalContext.current
     val engine = remember { with(BrowserStore) { ctx.searchEngine } }  // Google unless changed
@@ -89,7 +94,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
     var pendingPermission by remember { mutableStateOf<Pair<String, (Boolean, Boolean) -> Unit>?>(null) }
     var external by remember { mutableStateOf<Uri?>(null) }
     var bookmarked by remember(tab.url) { mutableStateOf(BrowserStore.isBookmarked(ctx, tab.url)) }
-    var agentGoal by remember { mutableStateOf(initialGoal) }
+    var agentGoal by remember { mutableStateOf(initialGoal ?: BrowserDraft.takeGoal()) }
     var askGoal by remember { mutableStateOf(false) }
 
     fun load(t: BrowserTab, typed: String) {
