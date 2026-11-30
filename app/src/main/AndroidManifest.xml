@@ -114,7 +114,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="SARA AI"
+        android:label="SARAHH AI"
         android:supportsRtl="true"
         android:theme="@style/Theme.FamilyHub">
 
@@ -130,7 +130,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Messages app → select bank SMS → Share → SARA AI: opens the import screen with that text. -->
+            <!-- Messages app → select bank SMS → Share → SARAHH AI: opens the import screen with that text. -->
             <intent-filter android:label="Import bank SMS">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -180,11 +180,11 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.FamilyHub" />
 
-        <!-- "Save to SARA AI" in the share sheet: text, links, pictures and PDFs wait in Captured until filed. -->
+        <!-- "Save to SARAHH AI" in the share sheet: text, links, pictures and PDFs wait in Captured until filed. -->
         <activity
             android:name=".CaptureActivity"
             android:exported="true"
-            android:label="Save to SARA AI"
+            android:label="Save to SARAHH AI"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
