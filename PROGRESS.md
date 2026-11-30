@@ -3,6 +3,15 @@
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
 
+## 1 Dec 2026: account-isolated AI agent progress
+
+- Replaced the device-wide plaintext agent task/job/mode/metadata store with an Android Keystore-encrypted blob per signed-in account, using a versioned schema.
+- Added separate per-account task flows so switching accounts cannot briefly display the previous account's tasks; agent centre, approvals, notifications and browser-form history now request the active account's flow.
+- Added a one-time legacy migration that assigns old global agent data only to the first account that claims it, stores a hashed migration-owner marker, and clears plaintext only after the encrypted copy is saved.
+- Preserved backward-compatible task decoding, including the default `assistant` owner for older steps. Career profiles remain in their existing separate encrypted account slots.
+- Added deterministic tests for account-key separation, migration ownership and schema-version rejection. Real-device account-switch and legacy-migration verification remains a release gate.
+
+
 ## 1 Dec 2026: free-only AI routing hardening
 
 - Enforced the selected zero-cost development constraint in the app router, not just the default price ordering: Gemini, Groq and OpenRouter are the only eligible providers; OpenAI and Anthropic are filtered even if connected or selected.
