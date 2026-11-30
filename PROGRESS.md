@@ -1182,3 +1182,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
   decline, busy, missed after 45 s, mute, camera off, hang up). Group calls stay on the phone for now.
 - **Android**: the family/group chat top bar now has a call button (voice or video group call). One-to-one chats
   keep their voice and video buttons; nothing was removed — group calls were only reachable from Chats → Calls before.
+
+## p162 — welcome voice only; change a transaction between Only me and Family on the web (30 Nov 2026)
+- Welcome music removed (owner's request); the "Welcome to Sarah AI" voice stays (Android and web).
+- Web: the transaction editor now has "Only me" for existing entries too (it was hidden when editing — the reason the
+  owner could not share an entry). Changing it moves the entry, keeping its id, like the phone. Select mode adds
+  "Share with family" / "Make Only me" for many entries at once (with confirmation).

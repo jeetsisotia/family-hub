@@ -3,14 +3,12 @@ package com.familyhub.app.core.theme
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import java.util.Locale
 
 /**
- * The welcome sound: soft music (res/raw/sarah_welcome_music, made for the app, no licence needed) and
- * "Welcome to Sarah AI" in a soft female voice from the phone's own text-to-speech (free, offline when the voice is
+ * The welcome voice: "Welcome to Sarah AI" in a soft female voice from the phone's own text-to-speech (free, offline when the voice is
  * installed). Plays with the opening animation; silent when the phone is on silent or vibrate, when media volume is 0,
  * or when turned off in App design. Nothing is sent anywhere.
  */
@@ -19,7 +17,6 @@ object WelcomeSound {
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pendingSpeak = false
-    private var player: MediaPlayer? = null
 
     private fun prefs(c: Context) = c.getSharedPreferences("family_hub_ui", Context.MODE_PRIVATE)
     fun enabled(c: Context) = prefs(c).getBoolean("welcome_sound", true)
@@ -32,20 +29,11 @@ object WelcomeSound {
         return am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
     }
 
-    /** Starts the music and gets the voice ready. Call when the welcome screen appears. */
+    /** Gets the voice ready. Call when the welcome screen appears. */
     fun start(c: Context, force: Boolean = false) {
         val ctx = c.applicationContext
         if (!force && !allowedNow(ctx)) return
         stop()
-        try {
-            player = MediaPlayer.create(ctx, com.familyhub.app.R.raw.sarah_welcome_music)?.apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                setVolume(0.55f, 0.55f)
-                setOnCompletionListener { it.release(); if (player === it) player = null }
-                start()
-            }
-        } catch (_: Exception) { }
         ready = false; pendingSpeak = false
         tts = TextToSpeech(ctx) { status ->
             val t = tts ?: return@TextToSpeech
@@ -81,8 +69,6 @@ object WelcomeSound {
     private fun release() { try { tts?.shutdown() } catch (_: Exception) { }; tts = null; ready = false }
 
     fun stop() {
-        try { player?.release() } catch (_: Exception) { }
-        player = null
         release()
     }
 

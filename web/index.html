@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=162">
+  <link rel="stylesheet" href="styles.css?v=163">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -97,7 +97,9 @@
         <div class="row wrap tools">
           <button class="btn" id="btnSelect" type="button">Select</button>
           <span id="bulkBar" class="row hidden"><span id="bulkCount" class="small muted">0 selected</span>
-            <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button></span>
+            <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button>
+            <button class="btn" id="btnBulkFamily" type="button" title="Share the selected entries with the family">Share with family</button>
+            <button class="btn" id="btnBulkPrivate" type="button" title="Make the selected entries Only me">Make Only me</button></span>
           <span class="grow"></span>
           <button class="btn" id="btnCsv" type="button" title="Download the shown transactions as CSV (Excel)">Export CSV</button>
           <button class="btn" id="btnJson" type="button" title="Download the shown transactions as JSON">Export JSON</button>
@@ -226,7 +228,7 @@
             <label class="check"><input type="radio" name="theme" value="light"> Light</label>
             <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
           </div>
-          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice and music when the app opens</label>
+          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to Sarah AI") when the app opens</label>
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
@@ -302,6 +304,6 @@
       <button class="round end" id="callEnd" title="End">✕</button></div></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=162"></script>
+  <script type="module" src="app.js?v=163"></script>
 </body>
 </html>

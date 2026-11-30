@@ -130,7 +130,7 @@ if (!splashFull) $("loading").classList.add("quick");
 sessionStorage.setItem("sara_welcome", "1");
 const splashUntil = performance.now() + (splashFull ? 3600 : 1100);
 let splashGreeted = false;
-// Welcome sound: soft music (welcome-music.mp3, made for the app) and "Welcome to Sarah AI" in a soft female voice
+// Welcome voice: "Welcome to Sarah AI" in a soft female voice
 // from the browser's own speech (free). Browsers allow sound only after the page has been used, so it may be silent.
 function femaleVoice() {
   const vs = (window.speechSynthesis?.getVoices() || []).filter((v) => /^en/i.test(v.lang));
@@ -140,7 +140,6 @@ function femaleVoice() {
 }
 function welcomeSound(force) {
   if (!force && localStorage.getItem("fh_welcome_sound") === "off") return;
-  try { const au = new Audio("welcome-music.mp3"); au.volume = 0.5; au.play().catch(() => {}); } catch (e) {}
   setTimeout(() => {
     try {
       if (!window.speechSynthesis) return;
@@ -148,7 +147,7 @@ function welcomeSound(force) {
       if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-IN";
       u.pitch = 1.1; u.rate = 0.9; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) {}
-  }, force ? 1200 : 1700);
+  }, force ? 0 : 1700);
 }
 try { speechSynthesis.getVoices(); } catch (e) {}
 if (splashFull) welcomeSound(false);
@@ -601,7 +600,9 @@ function openTx(rec) {
   const cats = new Set(CATEGORIES); if (rec && rec.category && !cats.has(rec.category)) $("txCategory").insertAdjacentHTML("beforeend", `<option>${esc(rec.category)}</option>`);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
-  $("txPrivateRow").classList.toggle("hidden", !!rec);
+  // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
+  $("txPrivateRow").classList.toggle("hidden", !S.familyId);
+  $("txPrivate").checked = rec ? !!rec._private : S.space === "personal";
   const t = rec ? T(rec) : "EXPENSE";
   $("txKindRow").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
@@ -664,7 +665,11 @@ $("txForm").addEventListener("submit", async (e) => {
   }
   $("txDialog").close(); vibrate();
   try {
-    if (editing) { await updateDoc(txRef(editing), data); toast("Saved"); return; }
+    if (editing) {
+      const wantPriv = $("txPrivate").checked || !S.familyId;
+      if (wantPriv !== !!editing._private) { await moveTx(editing, wantPriv, data); toast(wantPriv ? "Saved · now Only me" : "Saved · now shared with the family"); return; }
+      await updateDoc(txRef(editing), data); toast("Saved"); return;
+    }
     Object.assign(data, {
       isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
       createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now()
@@ -675,6 +680,20 @@ $("txForm").addEventListener("submit", async (e) => {
     toast("Saved");
   } catch (err) { toast("Could not save: " + err.code); }
 });
+
+// Moves a transaction between "Only me" (users/{uid}/expenses) and the family (families/{f}/expenses), keeping its id,
+// like the phone's saveScoped: the new copy is written first, then the old one is removed (or hidden, if only an
+// admin may delete it), so nothing is lost if a step fails.
+async function moveTx(rec, toPrivate, changes = {}) {
+  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const data = { ...rec, ...changes, updatedAt: Date.now() }; delete data.id; delete data._private;
+  data.familyId = S.familyId; data.isDeleted = false;
+  const dest = toPrivate ? doc(db, "users", S.user.uid, "expenses", rec.id) : doc(db, "families", S.familyId, "expenses", rec.id);
+  await setDoc(dest, data);
+  const src = txRef(rec);
+  try { await deleteDoc(src); }
+  catch (e) { await updateDoc(src, { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid, movedToPrivate: toPrivate }).catch(() => {}); }
+}
 
 // ---------- what a card or account is ----------
 let editingSrc = null;
@@ -701,6 +720,20 @@ $("srcForm").addEventListener("submit", async (e) => {
   try { await updateDoc(ref, upd); toast("Saved as " + $("srcType").selectedOptions[0].text.toLowerCase()); } catch (err) { toast("Could not change: " + err.code); }
 });
 
+
+async function bulkMove(toPrivate) {
+  if (!S.sel.size) { toast("Select some transactions first"); return; }
+  if (!S.familyId) { toast("Join a family first"); return; }
+  const recs = [...S.sel].map((k) => { const [id, p] = k.split("|"); return allExpenses().find((r) => r.id === id && String(!!r._private) === p); })
+    .filter((r) => r && !!r._private !== toPrivate);
+  if (!recs.length) { toast(toPrivate ? "They are already Only me" : "They are already shared"); return; }
+  if (!confirm(`${toPrivate ? "Make" : "Share"} ${recs.length} transaction(s) ${toPrivate ? "Only me (the family will no longer see them)" : "with the family (everyone in the family can see them)"}?`)) return;
+  let n = 0; toast("Moving…");
+  for (const r of recs) { try { await moveTx(r, toPrivate); n++; } catch (err) { console.warn(err); } }
+  toast(`${n} of ${recs.length} ${toPrivate ? "now Only me" : "now shared with the family"}`); S.sel.clear(); S.selecting = false; updateBulk(); render();
+}
+$("btnBulkFamily").addEventListener("click", () => bulkMove(false));
+$("btnBulkPrivate").addEventListener("click", () => bulkMove(true));
 
 // ---------- desktop tools: select and set category, export, print, shortcuts, reminder alerts ----------
 S.sel = new Set(); S.selecting = false;
