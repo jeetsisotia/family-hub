@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=160">
+  <link rel="stylesheet" href="styles.css?v=161">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -156,6 +156,13 @@
           <button class="btn primary" type="submit">Add</button>
         </form>
         <div class="card"><h3>Reminders</h3><ul id="remList" class="list"></ul></div>
+        <form id="evForm" class="card row wrap" aria-label="Add a calendar event">
+          <input id="evTitle" placeholder="Event (e.g. Parent-teacher meeting)" required aria-label="Event">
+          <input id="evDate" type="date" required aria-label="Date"><input id="evTime" type="time" value="18:00" aria-label="Start time">
+          <select id="evDur" aria-label="Length"><option value="30">30 min</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="1440">All day</option></select>
+          <label class="check"><input id="evPrivate" type="checkbox"> Only me</label>
+          <button class="btn primary" type="submit">Add event</button>
+        </form>
         <div class="card"><h3>Calendar events</h3><ul id="evList" class="list"></ul></div>
       </section>
 
@@ -271,6 +278,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=160"></script>
+  <script type="module" src="app.js?v=161"></script>
 </body>
 </html>

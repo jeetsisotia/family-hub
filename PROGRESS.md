@@ -1164,3 +1164,7 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
   (records shared with the selected family). Applies to money, reminders, documents, calendar, tasks and search.
 - New web sections **Tasks & shopping** (same `tasks` records as the phone: add, assign, due date, Only me, tick done)
   and **Travel** (trips from the phone, live). Personal events and tasks (`users/{uid}/events|tasks`) now load too.
+
+## p160 — web reminders grouped, calendar events from the web (30 Nov 2026)
+- Reminders on the web are grouped like the phone: Overdue · Due today · Upcoming · Snoozed · Done (archived hidden).
+- Add calendar events on the web (family or Only me); the phone shows them at once (same `events` records).

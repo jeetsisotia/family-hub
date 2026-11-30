@@ -198,3 +198,4 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 .check.grow { flex: 1; }
 .danger { color: #e5484d; }
 #space { max-width: 150px; }
+.list li.group-h { border: 0; padding-top: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }

@@ -442,11 +442,16 @@ $("chatForm").addEventListener("submit", async (e) => {
 
 function remindersList() { return itemsOf(["reminder"]).sort((a, b) => num(a.dateMillis) - num(b.dateMillis)); }
 function renderPlan(rems) {
-  const open = rems.filter((r) => !r.done), done = rems.filter((r) => r.done).slice(-10).reverse();
-  $("remList").innerHTML = [...open, ...done].map((r) => {
-    const late = !r.done && num(r.dateMillis) < Date.now() - DAY / 2;
-    return `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
-  }).join("") || `<li class="muted">No reminders.</li>`;
+  // Grouped like the phone: Overdue · Due today · Upcoming · Snoozed · Done (archived ones are hidden).
+  const now = Date.now(), t0 = new Date().setHours(0, 0, 0, 0), t1 = t0 + DAY;
+  const live = rems.filter((r) => !r.archived);
+  const snoozed = live.filter((r) => !r.done && num(r.snoozedUntil) > now);
+  const open = live.filter((r) => !r.done && !(num(r.snoozedUntil) > now));
+  const groups = [["Overdue", open.filter((r) => num(r.dateMillis) < t0)], ["Due today", open.filter((r) => num(r.dateMillis) >= t0 && num(r.dateMillis) < t1)],
+    ["Upcoming", open.filter((r) => num(r.dateMillis) >= t1)], ["Snoozed", snoozed], ["Done", live.filter((r) => r.done).slice(-10).reverse()]];
+  const li = (r, late) => `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r.category ? " · " + esc(r.category) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
+  $("remList").innerHTML = groups.filter(([, l]) => l.length).map(([h, l]) => `<li class="group-h small muted">${h} (${l.length})</li>` + l.map((r) => li(r, h === "Overdue")).join("")).join("")
+    || `<li class="muted">No reminders.</li>`;
   const evs = allEvents().filter((e) => num(e.startTimeMillis) > Date.now() - DAY).sort((a, b) => num(a.startTimeMillis) - num(b.startTimeMillis)).slice(0, 30);
   $("evList").innerHTML = evs.map((e) => `<li><div><b>${esc(e.title)}</b><div class="small muted">${esc(e.category || "")}</div></div><span class="small">${fmtDate(num(e.startTimeMillis))} ${fmtTime(num(e.startTimeMillis))}</span></li>`).join("") || `<li class="muted">No upcoming events.</li>`;
 }
@@ -512,11 +517,25 @@ function renderTrips() {
   if (!$("tripList")) return;
   const trips = (S.space === "personal" ? [] : (S.shared.trips || [])).filter((t) => !t.isDeleted).sort((a, b) => num(a.startDateMillis || a.startMillis) - num(b.startDateMillis || b.startMillis));
   $("tripList").innerHTML = trips.map((t) => { const st = num(t.startDateMillis || t.startMillis), en = num(t.endDateMillis || t.endMillis);
-    return `<li><div><b>${esc(t.title || t.destination || "Trip")}</b><div class="small muted">${[t.destination && t.destination !== t.title ? t.destination : "", st ? fmtDate(st) : "", en ? "to " + fmtDate(en) : "", num(t.estimatedBudgetInr || t.budget) ? "Budget " + inr(num(t.estimatedBudgetInr || t.budget)) : "", t.travellers || ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`; }).join("")
+    return `<li><div><b>${esc(t.title || t.destination || "Trip")}</b><div class="small muted">${[t.title && t.destination && t.destination !== t.title ? t.destination : "", st ? fmtDate(st) : "", en ? "to " + fmtDate(en) : "", num(t.estimatedBudgetInr || t.budget) ? "Budget " + inr(num(t.estimatedBudgetInr || t.budget)) : "", t.travellers || ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`; }).join("")
     || `<li class="muted small">${S.space === "personal" ? "Trips are family records. Switch to Everything or Family space." : "No trips yet."}</li>`;
 }
 $("space").value = S.space;
 $("space").addEventListener("change", (e) => { S.space = e.target.value; localStorage.setItem("fh_space", S.space); toast(S.space === "personal" ? "Personal space: only your Only-me records" : S.space === "family" ? "Family space: records shared with the family" : "Everything you can see"); render(); });
+
+$("evDate").value = todayStr();
+$("evForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); if (DEMO) return toast("Demo: nothing is saved");
+  const title = $("evTitle").value.trim(); if (!title) return;
+  const [y, m, d] = $("evDate").value.split("-").map(Number); const [hh, mm] = ($("evTime").value || "09:00").split(":").map(Number);
+  const mins = Number($("evDur").value); const start = mins >= 1440 ? new Date(y, m - 1, d, 0, 0).getTime() : new Date(y, m - 1, d, hh, mm).getTime();
+  const priv = $("evPrivate").checked || !S.familyId || S.space === "personal";
+  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: "NONE", isDeleted: false,
+    reminderMinutesBefore: 30, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
+  const id = newId(); const ref = priv ? doc(db, "users", S.user.uid, "events", id) : doc(db, "families", S.familyId, "events", id);
+  $("evTitle").value = "";
+  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); } catch (err) { toast("Could not add: " + err.code); }
+});
 
 function renderDocs() {
   const docs = itemsOf(["document", "vault", "policy", "vehicle"]).sort((a, b) => String(a.title).localeCompare(String(b.title)));
