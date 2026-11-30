@@ -281,8 +281,9 @@ object ProviderSettings {
 object AiRouter {
     fun provider(id: String): AiProvider = when (id) { "openai" -> OpenAiClient; "openrouter" -> OpenRouterClient; "groq" -> GroqClient; "anthropic" -> AnthropicClient; else -> GeminiClient }
 
+    /** SARAH AI is configured for zero-cost providers only; paid OpenAI/Anthropic routes are excluded. */
     fun order(ctx: Context): List<String> = AiRouting.order(ProviderSettings.mode(ctx), ProviderSettings.chosen(ctx), ProviderKeys.connected(ctx),
-        ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first })
+        ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first }, freeOnly = true)
 
     fun anyConnected(ctx: Context) = ProviderKeys.connected(ctx).isNotEmpty()
 
@@ -295,7 +296,15 @@ object AiRouter {
         var last: Exception? = null
         for ((n, id) in ids.withIndex()) {
             try {
-                val r2 = req.copy(webSearch = false, model = if (n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL) req.model else "")
+                val r2 = req.copy(
+                    webSearch = false,
+                    model = when {
+                        // Never let a saved custom OpenRouter model switch the zero-cost route to a paid model.
+                        id == "openrouter" -> "openrouter/free"
+                        n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL -> req.model
+                        else -> ""
+                    }
+                )
                 val r = when (id) {
                     "gemini" -> GeminiClient.chatStream(req, onText)
                     "openai" -> OpenAiClient.chatStream(r2, onText)
