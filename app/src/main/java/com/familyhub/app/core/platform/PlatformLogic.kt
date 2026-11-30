@@ -178,10 +178,26 @@ object AiRouting {
      * Providers to try, in order. Manual: only the chosen one. Preferred: the chosen one, then the others the person
      * allowed for fallback. Auto: allowed providers by lowest price. Only connected providers are ever used.
      */
-    fun order(mode: Mode, chosen: String, connected: Set<String>, fallbackAllowed: Set<String>, price: Map<String, Double>): List<String> = when (mode) {
-        Mode.MANUAL -> listOf(chosen).filter { it in connected }
-        Mode.PREFERRED -> (listOf(chosen) + fallbackAllowed.sortedBy { price[it] ?: Double.MAX_VALUE }).distinct().filter { it in connected }
-        Mode.AUTO -> (fallbackAllowed + chosen).distinct().filter { it in connected }.sortedBy { price[it] ?: Double.MAX_VALUE }
+    val FREE_TIER_PROVIDERS = setOf("gemini", "groq", "openrouter")
+
+    fun order(
+        mode: Mode,
+        chosen: String,
+        connected: Set<String>,
+        fallbackAllowed: Set<String>,
+        price: Map<String, Double>,
+        freeOnly: Boolean = false
+    ): List<String> {
+        val eligible = if (freeOnly) connected intersect FREE_TIER_PROVIDERS else connected
+        val selected = if (freeOnly) chosen.takeIf { it in FREE_TIER_PROVIDERS } else chosen
+        val fallbacks = if (freeOnly) fallbackAllowed intersect FREE_TIER_PROVIDERS else fallbackAllowed
+        return when (mode) {
+            Mode.MANUAL -> listOfNotNull(selected).filter { it in eligible }
+            Mode.PREFERRED -> (listOfNotNull(selected) + fallbacks.sortedBy { price[it] ?: Double.MAX_VALUE })
+                .distinct().filter { it in eligible }
+            Mode.AUTO -> (fallbacks + listOfNotNull(selected)).distinct().filter { it in eligible }
+                .sortedBy { price[it] ?: Double.MAX_VALUE }
+        }
     }
 
     /** Estimated cost in US dollars from per-million-token prices the person can edit (prices change). */

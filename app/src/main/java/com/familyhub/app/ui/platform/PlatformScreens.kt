@@ -432,6 +432,7 @@ fun AiProvidersScreen(env: AppEnv) {
     var chosen by remember { mutableStateOf(ProviderSettings.chosen(ctx)) }
     var fallback by remember { mutableStateOf(ProviderSettings.fallback(ctx)) }
     var consent by remember { mutableStateOf(ProviderSettings.consent(ctx)) }
+    var freeOnly by remember { mutableStateOf(ProviderSettings.freeOnly(ctx)) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("AI providers", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -447,6 +448,16 @@ fun AiProvidersScreen(env: AppEnv) {
                 style = MaterialTheme.typography.bodySmall)
             GlassCard { Column(Modifier.padding(16.dp)) {
                 Text("Who answers", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Free providers only", fontWeight = FontWeight.SemiBold)
+                        Text("Recommended: Gemini, Groq and OpenRouter. Paid OpenAI and Claude APIs are blocked while this is on.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = freeOnly, onCheckedChange = {
+                        freeOnly = it
+                        ProviderSettings.setFreeOnly(ctx, it)
+                    })
+                }
                 listOf(AiRouting.Mode.MANUAL to "Manual: only the provider you pick", AiRouting.Mode.PREFERRED to "Preferred: your pick, then the fallbacks you tick",
                     AiRouting.Mode.AUTO to "Auto: the cheapest of the providers you tick").forEach { (m, t) ->
                     Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == m, { mode = m; ProviderSettings.setMode(ctx, m) }); Text(t) }
