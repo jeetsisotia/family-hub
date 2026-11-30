@@ -1,4 +1,4 @@
-# SARAHH AI on the web, Windows and Linux
+# SARAH AI on the web, Windows and Linux
 
 **Address:** https://jeetsisotia.github.io/family-hub/
 
@@ -24,8 +24,8 @@ The web app uses the same Google sign-in and family data as Android through Fire
 ## Install on Windows, Linux or Chromebook
 
 1. Open https://jeetsisotia.github.io/family-hub/ in Chrome or Edge and sign in with Google.
-2. Use the install icon at the right of the address bar, or the browser menu → **Install SARAHH AI**. You can also use Settings → Install in the app.
-3. SARAHH AI opens in its own window from the Start menu, app launcher or taskbar.
+2. Use the install icon at the right of the address bar, or the browser menu → **Install SARAH AI**. You can also use Settings → Install in the app.
+3. SARAH AI opens in its own window from the Start menu, app launcher or taskbar.
 
 Uninstall: open the app menu (⋮) and choose Uninstall.
 
