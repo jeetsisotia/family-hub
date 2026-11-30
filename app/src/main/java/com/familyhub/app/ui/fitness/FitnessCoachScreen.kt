@@ -17,7 +17,7 @@ import com.familyhub.app.health.HealthConnectSync
 
 /** Health-sensitive profile stays on this device and is never sent to an AI provider. */
 @Composable
-fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit) {
+fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit, onReminders: () -> Unit) {
     val prefs = remember(ctx) { ctx.getSharedPreferences("fitness_coach_private", Context.MODE_PRIVATE) }
     var age by remember { mutableStateOf(prefs.getString("age", "30") ?: "30") }
     var height by remember { mutableStateOf(prefs.getString("height", "") ?: "") }
@@ -151,6 +151,7 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit) {
                     Text("Recovery"); Text(p.recoveryNote, style = MaterialTheme.typography.bodySmall)
                     Text("Nutrition"); Text(p.nutritionNote, style = MaterialTheme.typography.bodySmall)
                     Text("Safety"); Text(p.safetyNote, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onReminders, modifier = Modifier.fillMaxWidth()) { Text("Set workout reminders") }
                 } }
             }
         }
