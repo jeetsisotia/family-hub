@@ -1,4 +1,4 @@
-# SARAHH AI: one account, Android + web + desktop (sync architecture)
+# SARAH AI: one account, Android + web + desktop (sync architecture)
 
 Firestore (Spark plan) is the single shared source of truth. Android and the web are two views of the same records;
 there are no Android-only or web-only copies of shared data.
