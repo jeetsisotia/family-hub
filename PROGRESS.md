@@ -1265,3 +1265,14 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Leaving a group call now closes local media immediately, removes only the current person from the joined list, and ends the room only when explicitly requested or no other participant remains.
 - Account logout and family switching leave the group call instead of ending it for everyone; sign-out teardown is silent.
 - PWA cache bumped to sara-web-v29 and shell asset URLs to v171.
+
+
+## p174 — SARAH AI rename completion and personal fitness coach (30 Nov 2026)
+- The current user-approved product identity is **SARAH AI**. Standardized remaining current Android assistant/system copy, widgets, safety text, build smoke-test expectations, web assistant copy, generated-brand script comments and release titles. Historical progress entries and the archived feature inventory remain historical and were not rewritten.
+- Added an offline personal fitness coach to Android Gym & Fitness. It asks for age, optional height/weight, goal, experience, home/gym/outdoor setting, weekly schedule, session length, equipment and movement limitations; it creates a weekly plan with alternatives, sets/reps, cardio, recovery and general nutrition guidance.
+- Added mobility-specific routines and movement filtering for selected knee/back/shoulder/wrist/ankle limitations. This is general exercise guidance, not medical clearance.
+- Coach profile and injury selections remain in local device preferences and are not sent to Gemini or another AI provider. Android coach can display cached on-device Health Connect activity. Completed workout sessions are saved as private account records.
+- Added the same offline coach questionnaire and plan builder to the web/Windows PWA Health page. Completed browser sessions save to the user's private Firestore workout records and appear on signed-in Android devices. Browser coach profile remains local to that browser.
+- Added pure Kotlin and Node regression tests for schedule generation, equipment filtering, movement exclusions, cardio, mobility and age-appropriate safety guidance. Added both suites to GitHub Actions.
+- Bumped PWA asset versions and service-worker cache; added the fitness coach module to the offline shell.
+- CI results and the consolidated APK/emulator smoke test are pending. See docs/SARAH_AI_COMPLETION_PLAN.md for verified code work, release gates and external owner setup.
