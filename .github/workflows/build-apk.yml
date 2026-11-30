@@ -175,8 +175,22 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install ImageMagick
-        run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+      - name: Restore npm download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-firebase-tools-13.29.1
+          restore-keys: |
+            ${{ runner.os }}-firebase-tools-
+
+      - name: Install ImageMagick only when missing
+        run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y imagemagick
+          else
+            echo "ImageMagick is already available on the runner."
+          fi
 
       - name: Write test script
         run: |
