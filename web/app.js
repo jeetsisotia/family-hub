@@ -764,6 +764,19 @@ $("fitnessForm")?.addEventListener("submit", (e) => {
     (S.fitnessPlan.cardioMinutes?"<p>Cardio: "+S.fitnessPlan.cardioMinutes+" comfortable minutes on training days, using a pain-free option.</p>":"")+
     "<div class='card'><b>Recovery</b><p>"+esc(S.fitnessPlan.recovery)+"</p><b>Nutrition</b><p>"+esc(S.fitnessPlan.nutrition)+"</p><b>Safety</b><p>"+esc(S.fitnessPlan.safety)+"</p></div>";
 });
+$("fitAddReminder")?.addEventListener("click", async () => {
+  if (!S.user) return toast("Sign in before setting a workout reminder");
+  if (DEMO) return toast("Demo: nothing is saved");
+  const date = $("fitReminderDate").value || todayStr();
+  const time = $("fitReminderTime").value || "07:00";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return toast("Choose a valid workout date and time");
+  const id = newId();
+  const data = { type:"reminder", title:"Workout: " + ($("fitGoal").value || "Fitness"), dateMillis:noon(date), time:time,
+    repeat:"Weekly", done:false, memberName:S.profile?.name || S.user.displayName || "",
+    notes:"Created from SARAH AI Fitness Coach", createdAt:Date.now(), createdByUid:S.user.uid };
+  try { await setDoc(doc(db,"users",S.user.uid,"items",id),data); toast("Weekly workout reminder saved and synced to your phone."); }
+  catch (err) { toast("Could not save reminder: " + (err.code || err.message)); }
+});
 $("fitnessPlan")?.addEventListener("click", async (e) => {
   const b=e.target.closest("[data-fitness-log]"); if(!b||!S.user) return;
   if(DEMO) return toast("Demo: nothing is saved");
