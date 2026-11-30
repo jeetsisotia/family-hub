@@ -1188,3 +1188,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Web: the transaction editor now has "Only me" for existing entries too (it was hidden when editing — the reason the
   owner could not share an entry). Changing it moves the entry, keeping its id, like the phone. Select mode adds
   "Share with family" / "Make Only me" for many entries at once (with confirmation).
+
+## p163 — web: Family and Health pages (30 Nov 2026)
+- **Family**: members with relation and role (Super Admin, Family Admin, Child…), pending status, invite code with
+  Copy, monthly budget use, savings goals with progress. Admin changes stay in the app.
+- **Health**: medicines (dose, times, stock), latest readings per person, recent workouts (read only; steps/sleep come
+  from Health Connect on the phone).

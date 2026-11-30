@@ -1,6 +1,6 @@
 // Keeps the app shell available offline. Data comes from Firestore's own offline cache.
-const CACHE = "sara-web-v21";
-const SHELL = ["./", "index.html", "styles.css?v=163", "app.js?v=163", "manifest.webmanifest", "favicon-48.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const CACHE = "sara-web-v22";
+const SHELL = ["./", "index.html", "styles.css?v=164", "app.js?v=164", "manifest.webmanifest", "favicon-48.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

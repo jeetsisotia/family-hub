@@ -222,3 +222,6 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 .call-actions { position: relative; display: flex; gap: 22px; margin-bottom: 8vh; }
 .round { width: 64px; height: 64px; border-radius: 50%; border: 0; font-size: 1.5rem; background: rgba(255,255,255,.18); color: #fff; cursor: pointer; }
 .round.off { background: #fff; color: #000; } .round.end { background: #e5484d; } .round.accept { background: #34c759; }
+.big-code { font-size: 1.4rem; letter-spacing: .15em; padding: 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bar { height: 6px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 10%, transparent); margin-top: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); }

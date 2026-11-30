@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=163">
+  <link rel="stylesheet" href="styles.css?v=164">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -54,6 +54,8 @@
       <button data-tab="plan" class="nav"><span>⏰</span>Reminders</button>
       <button data-tab="tasks" class="nav"><span>✓</span>Tasks &amp; shopping</button>
       <button data-tab="trips" class="nav"><span>✈</span>Travel</button>
+      <button data-tab="family" class="nav"><span>♥</span>Family</button>
+      <button data-tab="health" class="nav"><span>✚</span>Health</button>
       <button data-tab="docs" class="nav"><span>▤</span>Documents</button>
       <button data-tab="ai" class="nav"><span>✦</span>Assistant</button>
       <button data-tab="search" class="nav"><span>⌕</span>Search</button>
@@ -149,6 +151,28 @@
           <div class="card"><h3>Tasks</h3><ul id="taskList" class="list"></ul></div>
           <div class="card"><h3>Shopping</h3><ul id="shopList" class="list"></ul></div>
         </div>
+      </section>
+
+      <!-- Family: members, roles, invite code, budget and savings goals -->
+      <section data-view="family" class="view hidden">
+        <div class="grid two">
+          <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
+            <p class="small muted">Approving new members, roles and section access are changed by a Family Admin in the app.</p></div>
+          <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in Sarah AI → Join a family.</p>
+            <div class="row"><code id="inviteCode" class="big-code">—</code><button class="btn" type="button" id="btnCopyInvite">Copy</button></div>
+            <h3>Budget</h3><p id="famBudget" class="small"></p>
+            <h3>Savings goals</h3><ul id="goalList" class="list"></ul></div>
+        </div>
+      </section>
+
+      <!-- Health: medicines, vitals, workouts (Only me unless shared); steps and Health Connect stay on the phone -->
+      <section data-view="health" class="view hidden">
+        <div class="grid two">
+          <div class="card"><h3>Medicines</h3><ul id="medList" class="list"></ul></div>
+          <div class="card"><h3>Latest readings</h3><ul id="vitalList" class="list"></ul></div>
+        </div>
+        <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
+          <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. Sarah AI never diagnoses; ask a doctor about readings.</p></div>
       </section>
 
       <!-- Travel (read here; plan trips in the phone app) -->
@@ -304,6 +328,6 @@
       <button class="round end" id="callEnd" title="End">✕</button></div></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=163"></script>
+  <script type="module" src="app.js?v=164"></script>
 </body>
 </html>
