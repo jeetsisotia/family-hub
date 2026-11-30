@@ -6,7 +6,7 @@ This document separates work that is implemented in the repository from steps th
 
 ## Implemented in the current codebase
 
-- Android app identity, Android AI prompts, widgets, notifications, share target, web/PWA title, assistant copy and current guides use **SARAH AI**. The app ID, signing identity, Firebase project, database paths, backup format and update filenames remain unchanged.
+- Android app identity, Android AI prompts, widgets, notifications, share target, web/PWA title, assistant copy and current guides use **SARAH AI**. The app ID, signing identity, Firebase project, database paths and backup format remain unchanged. New downloadable APK asset filenames use the SARAH-AI prefix; Android package identity and signing remain compatible with existing installs.
 - Android and web/Windows PWA share the same Firebase account and family records. Transaction records, personal/family scope, active-family selection, AI conversation history, reminders, events, tasks, shopping, chat and workout records have live listeners where documented in SYNC.md.
 - Web account/family switching clears the previous account's and family's listeners and in-memory data; direct-call and group-call media are closed locally when leaving or signing out.
 - A personal fitness coach is available in Android Gym & Fitness and the web Health page. It builds offline weekly routines from age, optional measurements, goals, experience, location, schedule, equipment and movement limitations. It provides alternatives, recovery and general nutrition guidance. Coach profiles stay in device/browser-local storage; completed workouts and user-selected weekly workout reminders are stored as owner-only records and sync to the other signed-in devices.
@@ -15,12 +15,13 @@ This document separates work that is implemented in the repository from steps th
 
 ## CI and release verification still required
 
-- [ ] Android unit suites, including the new offline fitness coach tests.
-- [ ] Web unit suites, including fitness plan generation, family/session isolation and money rules.
-- [ ] Web Pages deployment and PWA install/offline smoke check.
-- [ ] Android APK build with the existing CI signing key, standard and SMS-enabled editions.
-- [ ] APK permission/signature audit and Android emulator smoke test.
-- [ ] Android 9 compatibility check.
+- [x] Android/plain-Kotlin unit suites, including offline fitness coach tests (Unit Tests #362 passed on 30 Nov 2026).
+- [x] Web unit suites, including fitness plan generation, family/session isolation and money rules (Unit Tests #362 passed on 30 Nov 2026).
+- [x] Web Pages deployment (Deploy web app #64 passed on 30 Nov 2026). PWA install/offline behaviour still needs a real-browser/device check.
+- [x] Android APK compilation with the existing CI signing key, standard and SMS-enabled editions (Build APK #201 build job passed on 30 Nov 2026).
+- [x] APK permission/signature audit (Build APK #201 passed).
+- [ ] Android emulator smoke test and final screenshot review. Build APK #201 found a stale assertion: the Gym screen correctly opens on the Coach tab, while the test looked for a preset plan that appears on the Plans tab. The smoke-test workflow has been corrected to check both tabs; rerun and screenshot review are still required.
+- [x] Android 9 compatibility check (Build APK #201 passed).
 - [ ] Inspect final emulator screenshots and check for any failed or skipped test, not only a green compile.
 
 ## Owner-controlled setup and real-device gates
