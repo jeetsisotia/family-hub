@@ -1,6 +1,15 @@
-# Family Hub: progress log
+# SARAH AI: progress log
 
-The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
+This file records current product status and preserves dated development history. The app and web product are now branded SARAH AI; older names below describe the project at the time of those entries.
+
+## 30 Nov 2026: CI failure investigation and release status
+
+- Investigated failed Unit tests run [#46441033483](https://github.com/jeetsisotia/family-hub/actions/runs/46441033483) on commit `adb608c`. All fitness coach checks passed (12/12), but the suite printed `Fitness coach checks: 12 passed` while the workflow only accepted output beginning with `ALL PASSED`, so the test harness marked the successful suite as failed.
+- Fixed in commit [`2195229`](https://github.com/jeetsisotia/family-hub/commit/2195229b1e0871544cd746eaf0b414305725981a): the suite now prints `ALL PASSED (12 checks)`.
+- Latest Unit tests run [#46450599289](https://github.com/jeetsisotia/family-hub/actions/runs/46450599289) on `main` passed after the fix.
+- The web deployment workflow last reported success in run [#46440699478](https://github.com/jeetsisotia/family-hub/actions/runs/46440699478). It validates and deploys the static web/PWA; this audit did not exercise live account-to-account synchronization.
+- The APK and signed AAB workflows are manual (`workflow_dispatch`). No Android release build was run during this audit; signed artifact creation still depends on the repository's configured signing secrets and workflow execution.
+- The failed-build email was not attached, so the investigation used GitHub Actions history and logs.
 
 ## 29 Nov 2026: final prompt, autonomous mode, free only (bundle p101)
 
