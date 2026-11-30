@@ -2,7 +2,7 @@ name: Android PR build
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/browser-agent-job-workflows]
   workflow_dispatch:
 
 permissions:
