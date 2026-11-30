@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where
+  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
@@ -98,7 +98,7 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", money: "Money", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   if (tab === "more") tab = "settings";
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
@@ -107,6 +107,7 @@ function show(tab) {
   if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
   if (tab === "chat") setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30);
   if (tab === "search") $("q").focus();
+  if (tab === "insights") setTimeout(prefillDebts, 0);
   render();
 }
 document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => { vibrate(); show(b.dataset.tab); }));
@@ -117,7 +118,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -314,6 +315,7 @@ function listen() {
   watch(collection(db, "families", f, "tasks"), (r) => (S.shared.tasks = r), "tasks");
   watch(collection(db, "families", f, "members"), (r) => (S.members = r.map((m) => ({ ...m, uid: m.uid || m.id }))), "members");
   watch(query(collection(db, "families", f, "calls"), where("memberUids", "array-contains", uid), limit(30)), (r) => { S.calls = r; callsChanged(); }, "calls");
+  watch(query(collection(db, "families", f, "groupcalls"), where("memberUids", "array-contains", uid), limit(20)), (r) => { S.gcalls = r; gcChanged(); }, "group calls");
   watch(collection(db, "families", f, "trips"), (r) => (S.shared.trips = r), "trips");
   watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
     (r) => (S.messages = r.reverse()), "chat");
@@ -325,7 +327,7 @@ function render() { if (renderQueued) return; renderQueued = true; requestAnimat
 function doRender() {
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
-  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); } catch (e) { console.warn("tasks", e); }
+  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   const ex = allExpenses();
   const mk = monthKey(Date.now());
@@ -540,6 +542,104 @@ $("taskForm").addEventListener("submit", async (e) => {
   $("taskTitle").value = "";
   try { await setDoc(taskRef(newId(), priv), data); toast(shop ? "Added to shopping" : "Task added"); } catch (err) { toast("Could not add: " + err.code); }
 });
+// ---------- insights (same rules as the phone's Forecast.kt and FinHealth.kt, from transactions only) ----------
+const median = (xs) => { if (!xs.length) return 0; const s2 = [...xs].sort((a, b) => a - b); return s2.length % 2 ? s2[(s2.length - 1) / 2] : (s2[s2.length / 2 - 1] + s2[s2.length / 2]) / 2; };
+function completeMonths(ex, now = Date.now()) {
+  const d = new Date(now), ms = (y, m) => new Date(y, m, 1).getTime();
+  const first = Math.min(...ex.map((r) => num(r.dateMillis)).filter(Boolean));
+  return [1, 2, 3].map((k) => [ms(d.getFullYear(), d.getMonth() - k), ms(d.getFullYear(), d.getMonth() - k + 1) - 1])
+    .filter(([a]) => first <= a + 7 * DAY && ex.some((r) => num(r.dateMillis) >= a && num(r.dateMillis) < a + 40 * DAY));
+}
+function renderInsights() {
+  const ex = allExpenses(), now = Date.now(), mk = monthKey(now);
+  const inR = (a, b) => ex.filter((r) => num(r.dateMillis) >= a && num(r.dateMillis) <= b);
+  const months = completeMonths(ex, now);
+  const totals = months.map(([a, b]) => ({ spent: spentOf(inR(a, b)), income: incomeOf(inR(a, b)), rows: inR(a, b) }));
+  const usualSpend = median(totals.map((t) => t.spent)), usualIncome = median(totals.map((t) => t.income));
+  const thisM = ex.filter((r) => monthKey(num(r.dateMillis)) === mk), spent = spentOf(thisM), income = incomeOf(thisM);
+  const fc = forecast(ex, now); const fam = S.families.find((x) => x.id === S.familyId) || {}; const budget = num(fam.monthlyBudget);
+  const k = (v, l) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+  $("insKpis").innerHTML = k(inr(spent), "spent so far") + k(inr(fc.projected), "month-end forecast") + k(inr(income), "income so far") +
+    k(budget ? Math.round(spent / budget * 100) + "%" : "—", budget ? "of " + inr(budget) + " budget" : "no budget set") + k(inr(usualSpend), "usual month (spent)") + k(inr(usualIncome), "usual month (income)");
+  $("insNote").textContent = fc.hist ? `Forecast: what you have spent plus your usual daily spending for the ${fc.left} day(s) left (last ${fc.hist} complete month(s)). Transfers and card bill payments are not counted.` : "Forecast uses this month's pace until there is a complete month of history.";
+  const incomeIn3 = totals.reduce((a, t) => a + t.income, 0), saved3 = totals.reduce((a, t) => a + t.income - t.spent, 0);
+  const parts = [];
+  if (incomeIn3 > 0) { const rate = saved3 / incomeIn3; parts.push(["Savings rate", Math.round(Math.min(1, Math.max(0, rate / 0.2)) * 30), 30, `${Math.round(rate * 100)}% of income kept (last ${months.length} months)`]); }
+  else parts.push(["Savings rate", null, 30, "Not enough data: no income in the last complete months"]);
+  const last = totals[0];
+  if (budget > 0 && last) { const used = last.spent / budget; parts.push(["Budget", used <= 1 ? 15 : Math.max(0, Math.floor(15 - (used - 1) * 30)), 15, `Last month used ${Math.round(used * 100)}% of the budget`]); }
+  else parts.push(["Budget", null, 15, budget > 0 ? "Not enough data: no complete month yet" : "Not enough data: no monthly budget set"]);
+  $("insParts").innerHTML = parts.map(([n, p, m, d]) => `<div class="part"><div><b>${n}</b><div class="small muted">${esc(d)}</div></div><b>${p == null ? "—" : p + " / " + m}</b></div>`).join("");
+  const cur = new Map(byCategoryAll(thisM)), usual = new Map();
+  totals.forEach((t) => byCategoryAll(t.rows).forEach(([c, v]) => usual.set(c, (usual.get(c) || []).concat(v))));
+  const cats = [...new Set([...cur.keys(), ...usual.keys()])].map((c) => [c, cur.get(c) || 0, median((usual.get(c) || []).concat(Array(Math.max(0, months.length - (usual.get(c) || []).length)).fill(0)))])
+    .sort((a, b) => Math.max(b[1], b[2]) - Math.max(a[1], a[2])).slice(0, 10);
+  $("insCats").innerHTML = `<tr><th>Category</th><th>This month</th><th>Usual</th><th></th></tr>` + cats.map(([c, a, u]) => {
+    const d = u ? Math.round((a - u) / u * 100) : null;
+    return `<tr><td>${esc(c)}</td><td>${inr(a)}</td><td>${inr(u)}</td><td class="${d > 10 ? "up" : d < -10 ? "down" : "muted"}">${d == null ? "new" : (d > 0 ? "+" : "") + d + "%"}</td></tr>`; }).join("");
+  renderWhatIf(totals);
+}
+function byCategoryAll(rows) { const m = new Map(); rows.filter(isSpend).forEach((r) => m.set(r.category || "Other", (m.get(r.category || "Other") || 0) + spendAmt(r))); return [...m.entries()].sort((a, b) => b[1] - a[1]); }
+function renderWhatIf(totals) {
+  const pct = Number($("cutPct").value); $("cutVal").textContent = pct + "%";
+  const sum = new Map(); (totals || []).forEach((t) => byCategoryAll(t.rows).forEach(([c, v]) => sum.set(c, (sum.get(c) || 0) + v)));
+  const n = Math.max(1, (totals || []).length);
+  const rows = [...sum.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, v]) => [c, v / n * 12 * pct / 100]);
+  $("whatIf").innerHTML = rows.length ? `<tr><th>Category</th><th>Saved in a year</th></tr>` + rows.map(([c, v]) => `<tr><td>${esc(c)}</td><td>${inr(v)}</td></tr>`).join("") + `<tr><td><b>All of these</b></td><td><b>${inr(rows.reduce((a, r) => a + r[1], 0))}</b></td></tr>` : `<tr><td class="muted">Needs a complete month of transactions.</td></tr>`;
+}
+$("cutPct").addEventListener("input", () => renderInsights());
+function monthsToGoal(goal, monthly, rate) {
+  if (goal <= 0) return 0; if (monthly <= 0) return null; const r = rate / 1200;
+  return r === 0 ? Math.ceil(goal / monthly) : Math.ceil(Math.log(goal * r / monthly + 1) / Math.log(1 + r));
+}
+["goalAmt", "goalMonthly", "goalRate"].forEach((id) => $(id).addEventListener("input", () => {
+  const g = num($("goalAmt").value), m = num($("goalMonthly").value), r = num($("goalRate").value);
+  if (!g) { $("goalOut").textContent = ""; return; }
+  const n = monthsToGoal(g, m, r);
+  $("goalOut").textContent = n == null ? "Enter how much you can save a month." : `About ${n} month(s) (${(n / 12).toFixed(1)} years)` + (r ? ` with ${r}% yearly growth` : "") + `. To reach it in 12 months save ${inr(g / 12)} a month.`;
+}));
+// Debt payoff: same simulation as the phone (FinHealth.plan): minimums on every debt, the extra (plus minimums freed
+// by finished debts) on one debt at a time; stops at 600 months.
+function debtPlan(debts, extra, method) {
+  const bal = debts.map((d) => d.balance);
+  const order = method === "Avalanche" ? debts.map((_, i) => i).sort((a, b) => debts[b].rate - debts[a].rate || debts[a].balance - debts[b].balance)
+    : method === "Snowball" ? debts.map((_, i) => i).sort((a, b) => debts[a].balance - debts[b].balance || debts[b].rate - debts[a].rate) : debts.map((_, i) => i);
+  let interest = 0, month = 0; const paid = [];
+  while (bal.some((b) => b > 0.005) && month < 600) {
+    month++;
+    debts.forEach((d, i) => { if (bal[i] > 0) { const add = bal[i] * d.rate / 1200; interest += add; bal[i] += add; } });
+    let pool = method === "Minimums only" ? 0 : extra;
+    debts.forEach((d, i) => { if (bal[i] <= 0) { if (method !== "Minimums only") pool += d.min; return; }
+      const pay = Math.min(d.min, bal[i]); bal[i] -= pay; if (method !== "Minimums only") pool += d.min - pay; });
+    for (const i of order) { if (pool <= 0) break; if (bal[i] <= 0) continue; const pay = Math.min(pool, bal[i]); bal[i] -= pay; pool -= pay; }
+    debts.forEach((d, i) => { if (bal[i] <= 0.005 && !paid.includes(d.name)) { bal[i] = 0; paid.push(d.name); } });
+  }
+  return { months: month, interest, order: paid, finished: bal.every((b) => b <= 0.005) };
+}
+function debtRow(d = {}) { return `<tr><td><input class="dn" value="${esc(d.name || "")}" placeholder="Car loan"></td><td><input class="db" type="number" min="0" value="${d.balance || ""}"></td><td><input class="dr" type="number" min="0" step="0.1" value="${d.rate || ""}"></td><td><input class="dm" type="number" min="0" value="${d.min || ""}"></td><td><button type="button" class="btn dx" aria-label="Remove">✕</button></td></tr>`; }
+function renderDebts() {
+  const debts = [...document.querySelectorAll("#debtTable tbody tr")].map((tr, i) => ({ name: tr.querySelector(".dn").value.trim() || "Debt " + (i + 1),
+    balance: num(tr.querySelector(".db").value), rate: num(tr.querySelector(".dr").value), min: num(tr.querySelector(".dm").value) })).filter((d) => d.balance > 0);
+  if (!debts.length) { $("debtOut").innerHTML = `<p class="small muted">Add a debt with its balance to see the plans.</p>`; return; }
+  if (debts.some((d) => d.min <= 0)) { $("debtOut").innerHTML = `<p class="small warn">Enter a monthly minimum for every debt.</p>`; return; }
+  const extra = num($("debtExtra").value);
+  const plans = ["Avalanche", "Snowball", "Minimums only"].map((m) => [m, debtPlan(debts, extra, m)]);
+  const yr = (n) => n >= 12 ? `${Math.floor(n / 12)} y ${n % 12} m` : `${n} m`;
+  $("debtOut").innerHTML = `<table class="dt"><tr><th>Plan</th><th>Debt-free in</th><th>Interest paid</th><th>Order</th></tr>` + plans.map(([m, p]) =>
+    `<tr><td><b>${m}</b></td><td>${p.finished ? yr(p.months) : "Never (payments below the interest)"}</td><td>${inr(p.interest)}</td><td class="small">${esc(p.order.join(" → "))}</td></tr>`).join("") + `</table>`;
+}
+$("debtAdd").addEventListener("click", () => { $("debtTable").querySelector("tbody").insertAdjacentHTML("beforeend", debtRow()); renderDebts(); });
+$("debtTable").addEventListener("input", renderDebts); $("debtExtra").addEventListener("input", renderDebts);
+$("debtTable").addEventListener("click", (e) => { if (e.target.classList.contains("dx")) { e.target.closest("tr").remove(); renderDebts(); } });
+// Pre-fill from saved loans (outstanding and EMI if the app has them), else one empty row.
+function prefillDebts() {
+  const body = $("debtTable").querySelector("tbody"); if (body.children.length) return;
+  const loans = itemsOf(["loan"]).filter((l) => num(l.principal || l.amountInr) > 0);
+  body.innerHTML = (loans.length ? loans.map((l) => debtRow({ name: l.title, balance: Math.round(num(l.outstanding || l.principal || l.amountInr)), rate: num(l.rate || l.interestRate), min: Math.round(num(l.emiAmount || l.emi)) })) : [debtRow()]).join("");
+  renderDebts();
+}
+window.addEventListener("hashchange", () => { if (location.hash === "#insights") { prefillDebts(); renderInsights(); } });
+
 function renderFamily() {
   if (!$("memberList")) return;
   const fam = S.families.find((x) => x.id === S.familyId) || {};
@@ -555,7 +655,7 @@ function renderFamily() {
   const goals = itemsOf(["goal"]).filter((g) => !g.archived);
   $("goalList").innerHTML = goals.map((g) => { const t = num(g.amountInr), sv = num(g.savedInr), pc = t ? Math.min(100, Math.round(sv / t * 100)) : 0;
     return `<li><div class="grow"><b>${esc(g.title)}</b><div class="small muted">${inr(sv)} of ${inr(t)}${num(g.targetMillis) ? " · by " + fmtDate(num(g.targetMillis)) : ""}${g._private ? " · Only me" : ""}</div>
-      <div class="bar"><i style="width:${pc}%"></i></div></div><span class="small">${pc}%</span></li>`; }).join("") || `<li class="muted small">No savings goals yet.</li>`;
+      <div class="gbar"><i style="width:${pc}%"></i></div></div><span class="small">${pc}%</span></li>`; }).join("") || `<li class="muted small">No savings goals yet.</li>`;
 }
 $("btnCopyInvite").addEventListener("click", () => { const c = $("inviteCode").textContent; if (c && c !== "—") navigator.clipboard?.writeText(c).then(() => toast("Invite code copied")); });
 
@@ -1257,4 +1357,116 @@ function ringTone(on) {
       g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dt + 0.2); o.connect(g).connect(ac.destination); o.start(ac.currentTime + dt); o.stop(ac.currentTime + dt + 0.22); }); };
     beep(); CALL.ring = { ac, t: setInterval(beep, 2000) };
   } catch (e) {}
+}
+
+
+// ---------- group calls (up to 4, each pair connects directly; same signalling as the phone: GroupCallRepository.kt) ----------
+// families/{f}/groupcalls/{id} {hostUid, memberUids, names, joined, state}; signal/{from}__{to}__offer|answer with a nonce.
+// In each pair the person whose id sorts first sends the offer.
+const GC = { id: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
+S.gcalls = [];
+$("btnGroupCall").addEventListener("click", () => {
+  if (DEMO) return toast("Demo: calls need sign-in");
+  const people = (S.members || []).filter((m) => m.uid !== S.user.uid && (m.status || "ACTIVE") === "ACTIVE");
+  $("gcPeople").innerHTML = people.map((m) => `<label><input type="checkbox" value="${esc(m.uid)}" data-name="${esc(m.name || "Family member")}"> ${esc(m.name || "Family member")}</label>`).join("") || `<p class="muted">No other active family members.</p>`;
+  $("gcPick").classList.remove("hidden");
+});
+$("gcClose").addEventListener("click", () => $("gcPick").classList.add("hidden"));
+$("gcPeople").addEventListener("change", () => { const on = $("gcPeople").querySelectorAll("input:checked"); if (on.length > 3) { on[on.length - 1].checked = false; toast("Up to 3 people (4 with you)"); } });
+$("gcVoice").addEventListener("click", () => startGroup(false)); $("gcVideo").addEventListener("click", () => startGroup(true));
+async function startGroup(video) {
+  const picked = [...$("gcPeople").querySelectorAll("input:checked")].map((i) => [i.value, i.dataset.name]);
+  if (!picked.length) return toast("Choose at least one person");
+  if (GC.id || CALL.id) return toast("Already in a call");
+  $("gcPick").classList.add("hidden");
+  const uid = S.user.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
+  const names = Object.fromEntries([[uid, me], ...picked.map(([u, n]) => [u, n.slice(0, 80)])]);
+  try {
+    await setDoc(doc(db, "families", S.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
+      memberUids: [uid, ...picked.map((p) => p[0])], names, joined: [uid], state: "open", clientAt: Date.now() });
+    await enterGroup(id, video, uid, names);
+    setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (GC.id === id && c && !(c.joined || []).some((u) => u !== uid)) { leaveGroup(true); toast("No one answered."); } }, 60000);
+  } catch (err) { toast("Could not start the group call: " + (err.message || err.code)); leaveGroup(false); }
+}
+function gcChanged() {
+  const uid = S.user?.uid; if (!uid) return; const now = Date.now();
+  if (GC.id) { const c = S.gcalls.find((x) => x.id === GC.id); if (c) { if (c.state === "ended") { endGroupLocal("The call has ended."); return; } GC.names = { ...GC.names, ...(c.names || {}) }; syncPeers(c.joined || []); } return; }
+  const ring = S.gcalls.find((c) => c.hostUid !== uid && (c.memberUids || []).includes(uid) && !(c.joined || []).includes(uid) && c.state === "open" && now - num(c.clientAt) >= 0 && now - num(c.clientAt) < 60000 && !GC.dismissed.has(c.id));
+  if (ring && !CALL.id) {
+    GC.ringing = ring.id; $("gcView").classList.remove("hidden"); $("gcJoin").classList.remove("hidden");
+    $("gcTitle").textContent = `${ring.hostName || "Family"}: group ${ring.type === "video" ? "video" : "voice"} call`;
+    $("gcState").textContent = Object.values(ring.names || {}).join(", "); $("gcGrid").innerHTML = ""; ringTone(true);
+  }
+}
+$("gcJoin").addEventListener("click", async () => {
+  const c = S.gcalls.find((x) => x.id === GC.ringing); if (!c) return; ringTone(false); $("gcJoin").classList.add("hidden");
+  try { await updateDoc(doc(db, "families", S.familyId, "groupcalls", c.id), { joined: arrayUnion(S.user.uid) }); await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}); }
+  catch (err) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); }
+});
+async function enterGroup(id, video, host, names) {
+  Object.assign(GC, { id, f: S.familyId, video, host, names: { ...names } }); GC.ringing = null;
+  GC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+  $("gcView").classList.remove("hidden"); $("gcJoin").classList.add("hidden"); $("gcCam").classList.toggle("hidden", !video);
+  $("gcTitle").textContent = video ? "Group video call" : "Group voice call"; $("gcState").textContent = "Waiting for others…";
+  $("gcGrid").innerHTML = ""; tile(S.user.uid, "You", GC.stream, true);
+  const c = S.gcalls.find((x) => x.id === id); if (c) syncPeers(c.joined || []);
+}
+function tile(uid, name, stream, me) {
+  let t = $("gcGrid").querySelector(`[data-u="${uid}"]`);
+  if (!t) { t = document.createElement("div"); t.className = "gc-tile" + (me ? " me" : ""); t.dataset.u = uid;
+    t.innerHTML = `<span class="av">${esc((name || "?")[0])}</span><video autoplay playsinline ${me ? "muted" : ""}></video><span class="nm">${esc(name)}</span>`; $("gcGrid").appendChild(t); }
+  const v = t.querySelector("video"); if (stream && v.srcObject !== stream) v.srcObject = stream;
+  v.style.display = GC.video ? "" : "none"; return t;
+}
+function setPeerState(p, st) { const t = tile(p, GC.names[p] || "Family member"); t.querySelector(".nm").textContent = (GC.names[p] || "Family member") + (st === "connected" ? "" : " · " + st); const n = GC.peers.size; $("gcState").textContent = n ? `${n + 1} in the call` : "Waiting for others…"; }
+function listenDoc(ref, cb) {
+  // A signal that does not exist yet cannot be read under the rules, so keep trying until it appears.
+  let un = null, stop = false;
+  const go = () => { if (stop) return; un = onSnapshot(ref, (d) => d.exists() && cb(d.data()), () => setTimeout(go, 1500)); };
+  go(); return () => { stop = true; try { un && un(); } catch (e) {} };
+}
+function syncPeers(joined) {
+  if (!GC.id || !GC.stream) return; const me = S.user.uid, sig = (from, to, k) => doc(db, "families", GC.f, "groupcalls", GC.id, "signal", `${from}__${to}__${k}`);
+  for (const [p, peer] of GC.peers) if (!joined.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
+  for (const p of joined) {
+    if (p === me || GC.peers.has(p)) continue;
+    const pc = new RTCPeerConnection({ iceServers: STUN }); const peer = { pc, unsub: [], close() { this.unsub.forEach((u) => u()); try { pc.close(); } catch (e) {} } };
+    GC.peers.set(p, peer); GC.stream.getTracks().forEach((t) => pc.addTrack(t, GC.stream));
+    pc.ontrack = (ev) => { const st = ev.streams[0] || new MediaStream([ev.track]); tile(p, GC.names[p] || "Family member", st); };
+    pc.onconnectionstatechange = () => setPeerState(p, pc.connectionState === "connected" ? "connected" : pc.connectionState);
+    setPeerState(p, "connecting");
+    if (me < p) {
+      (async () => {
+        await pc.setLocalDescription(await pc.createOffer()); await gather(pc);
+        const nonce = Math.random().toString(36).slice(2, 10); peer.nonce = nonce;
+        await setDoc(sig(me, p, "offer"), { from: me, to: p, type: "offer", sdp: pc.localDescription.sdp, nonce, at: Date.now() });
+        peer.unsub.push(listenDoc(sig(p, me, "answer"), async (a) => { if (a.nonce === peer.nonce && !pc.remoteDescription) { peer.nonce = ""; try { await pc.setRemoteDescription({ type: "answer", sdp: a.sdp }); } catch (e) { setPeerState(p, "failed"); } } }));
+      })().catch(() => setPeerState(p, "failed"));
+    } else {
+      peer.unsub.push(listenDoc(sig(p, me, "offer"), async (o) => {
+        if (o.nonce === peer.answered) return; peer.answered = o.nonce;
+        try { await pc.setRemoteDescription({ type: "offer", sdp: o.sdp }); await pc.setLocalDescription(await pc.createAnswer()); await gather(pc);
+          await setDoc(sig(me, p, "answer"), { from: me, to: p, type: "answer", sdp: pc.localDescription.sdp, nonce: o.nonce, at: Date.now() }); }
+        catch (e) { setPeerState(p, "failed"); }
+      }));
+    }
+  }
+}
+$("gcMute").addEventListener("click", (e) => { const t = GC.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
+$("gcCam").addEventListener("click", (e) => { const t = GC.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
+$("gcLeave").addEventListener("click", () => { if (GC.ringing && !GC.id) { GC.dismissed.add(GC.ringing); GC.ringing = null; ringTone(false); $("gcView").classList.add("hidden"); return; } leaveGroup(false); });
+async function leaveGroup(endForAll) {
+  const id = GC.id, f = GC.f, me = S.user.uid; if (!id) { endGroupLocal(""); return; }
+  const c = S.gcalls.find((x) => x.id === id); const others = (c?.joined || []).filter((u) => u !== me);
+  try { await updateDoc(doc(db, "families", f, "groupcalls", id), { joined: arrayRemove(me) }); } catch (e) {}
+  if (endForAll || !others.length || (c && c.hostUid === me && endForAll)) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
+  // Remove the connection details I wrote.
+  (c?.memberUids || []).filter((u) => u !== me).forEach((o) => ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "groupcalls", id, "signal", `${me}__${o}__${k}`)).catch(() => {})));
+  endGroupLocal("You left the call.");
+}
+function endGroupLocal(msg) {
+  if (GC.id) GC.dismissed.add(GC.id);
+  for (const [, peer] of GC.peers) peer.close(); GC.peers.clear();
+  GC.stream?.getTracks().forEach((t) => t.stop()); ringTone(false);
+  Object.assign(GC, { id: null, stream: null, ringing: null }); $("gcView").classList.add("hidden"); $("gcGrid").innerHTML = ""; if (msg) toast(msg);
 }

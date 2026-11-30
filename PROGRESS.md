@@ -1194,3 +1194,12 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
   Copy, monthly budget use, savings goals with progress. Admin changes stay in the app.
 - **Health**: medicines (dose, times, stock), latest readings per person, recent workouts (read only; steps/sleep come
   from Health Connect on the phone).
+
+## p165 — web: Insights and group calls; Android group-call signalling fix (30 Nov 2026)
+- **Insights** (web): spent so far, month-end forecast, usual month (median of the last 3 complete months), budget use;
+  health check parts that transactions alone can measure (savings rate, budget; the rest needs balances → app);
+  categories this month vs usual; "what if I cut by N%"; savings-goal months (with growth); debt payoff planner
+  (Avalanche / Snowball / Minimums, same simulation as `FinHealth.plan`, pre-filled from saved loans, nothing saved).
+- **Group calls on the web** (up to 4, voice or video), interoperable with the phone (`groupcalls` + pair signals).
+- **Android fix**: a group-call signal listener started before the other side wrote its offer/answer was refused by
+  the rules and never retried; it now retries until the signal exists (could leave a person stuck "connecting").

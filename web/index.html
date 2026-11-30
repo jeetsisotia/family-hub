@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=165">
+  <link rel="stylesheet" href="styles.css?v=166">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -50,6 +50,7 @@
       <div class="brand"><img src="icon-192.png" alt=""><span>Sarah AI</span></div>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
+      <button data-tab="insights" class="nav"><span>◔</span>Insights</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
       <button data-tab="plan" class="nav"><span>⏰</span>Reminders</button>
       <button data-tab="tasks" class="nav"><span>✓</span>Tasks &amp; shopping</button>
@@ -121,7 +122,8 @@
         <div class="card chat">
           <div class="row chat-head"><span class="small muted grow">Family group</span>
             <button type="button" class="btn" id="btnCallVoice" title="Voice call">📞 Voice call</button>
-            <button type="button" class="btn" id="btnCallVideo" title="Video call">🎥 Video call</button></div>
+            <button type="button" class="btn" id="btnCallVideo" title="Video call">🎥 Video call</button>
+            <button type="button" class="btn" id="btnGroupCall" title="Group call (up to 4 people)">👥 Group call</button></div>
           <div id="msgs" class="msgs" aria-live="polite"></div>
           <div id="stickerPanel" class="stickers hidden" aria-label="Stickers"></div>
           <form id="chatForm" class="row">
@@ -151,6 +153,32 @@
           <div class="card"><h3>Tasks</h3><ul id="taskList" class="list"></ul></div>
           <div class="card"><h3>Shopping</h3><ul id="shopList" class="list"></ul></div>
         </div>
+      </section>
+
+      <!-- Insights: forecast, usual month, savings, category trends, what-if, debt payoff and goal planner -->
+      <section data-view="insights" class="view hidden">
+        <div class="card"><h3>This month</h3><div id="insKpis" class="kpis"></div><p class="small muted" id="insNote"></p></div>
+        <div class="grid two">
+          <div class="card"><h3>Health check</h3><div id="insParts"></div>
+            <p class="small muted">From your transactions only. Emergency fund, debt load and card use need bank balances, loans and card limits: see Financial health in the app.</p></div>
+          <div class="card"><h3>Categories: this month vs a usual month</h3><table class="dt" id="insCats"></table></div>
+        </div>
+        <div class="grid two">
+          <div class="card"><h3>What if I cut spending?</h3>
+            <label class="small">Cut by <input id="cutPct" type="range" min="5" max="50" step="5" value="10"> <b id="cutVal">10%</b></label>
+            <table class="dt" id="whatIf"></table></div>
+          <div class="card"><h3>Savings goal</h3>
+            <div class="row wrap"><input id="goalAmt" type="number" min="0" placeholder="Goal ₹" aria-label="Goal amount">
+              <input id="goalMonthly" type="number" min="0" placeholder="Save ₹ a month" aria-label="Monthly saving">
+              <input id="goalRate" type="number" min="0" max="20" step="0.5" placeholder="Growth % a year" aria-label="Yearly growth"></div>
+            <p id="goalOut" class="small"></p></div>
+        </div>
+        <div class="card"><h3>Debt payoff planner</h3>
+          <p class="small muted">Enter your loans and cards (nothing is saved). Avalanche pays the highest rate first (least interest); Snowball the smallest balance first.</p>
+          <table class="dt" id="debtTable"><thead><tr><th>Name</th><th>Balance ₹</th><th>Rate % a year</th><th>Monthly minimum ₹</th><th></th></tr></thead><tbody></tbody></table>
+          <div class="row wrap"><button class="btn" type="button" id="debtAdd">+ Add a debt</button>
+            <label class="small">Extra each month ₹ <input id="debtExtra" type="number" min="0" value="0"></label></div>
+          <div id="debtOut"></div></div>
       </section>
 
       <!-- Family: members, roles, invite code, budget and savings goals -->
@@ -326,8 +354,18 @@
       <button class="round" id="callMute" title="Mute">🎙️</button><button class="round" id="callCam" title="Camera">📷</button>
       <button class="round accept hidden" id="callAccept" title="Answer">✆</button>
       <button class="round end" id="callEnd" title="End">✕</button></div></div>
+  <div id="gcPick" class="overlay hidden" role="dialog" aria-label="Group call"><div class="card call-pick">
+    <h3>Group call</h3><p class="small muted">Choose up to 3 people (4 with you).</p><div id="gcPeople"></div>
+    <div class="row"><button class="btn primary" type="button" id="gcVoice">📞 Voice</button><button class="btn primary" type="button" id="gcVideo">🎥 Video</button>
+    <button class="btn" type="button" id="gcClose">Cancel</button></div></div></div>
+  <div id="gcView" class="overlay call hidden" role="dialog" aria-label="Group call">
+    <div id="gcTitle" class="call-name" style="margin-top:3vh"></div><div id="gcState" class="small"></div>
+    <div id="gcGrid" class="gc-grid"></div>
+    <div class="call-actions"><button class="round accept hidden" id="gcJoin" title="Join">✆</button>
+      <button class="round" id="gcMute" title="Mute">🎙️</button><button class="round" id="gcCam" title="Camera">📷</button>
+      <button class="round end" id="gcLeave" title="Leave">✕</button></div></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=165"></script>
+  <script type="module" src="app.js?v=166"></script>
 </body>
 </html>

@@ -90,13 +90,25 @@ class GroupCallRepository {
 
     data class Signal(val sdp: String, val nonce: String, val at: Long)
 
+    /**
+     * The other person's offer or answer. Under the rules a signal can be read only once it exists (the rule checks
+     * its from/to), so a listener started before it is written is refused; it is started again until it appears.
+     */
     fun observeSignal(fid: String, id: String, from: String, to: String, kind: String): Flow<Signal?> = callbackFlow {
-        val reg = calls(fid).document(id).collection("signal").document(GroupCallMath.signalId(from, to, kind))
-            .addSnapshotListener { snap, _ ->
+        val ref = calls(fid).document(id).collection("signal").document(GroupCallMath.signalId(from, to, kind))
+        var reg: com.google.firebase.firestore.ListenerRegistration? = null
+        var closed = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        fun listen() {
+            if (closed) return
+            reg = ref.addSnapshotListener { snap, e ->
+                if (e != null) { reg?.remove(); handler.postDelayed({ listen() }, 1500); return@addSnapshotListener }
                 val sdp = snap?.getString("sdp")
                 trySend(if (sdp.isNullOrBlank()) null else Signal(sdp, snap.getString("nonce").orEmpty(), snap.getLong("at") ?: 0L))
             }
-        awaitClose { reg.remove() }
+        }
+        listen()
+        awaitClose { closed = true; handler.removeCallbacksAndMessages(null); reg?.remove() }
     }
 
     /** Removes the connection details I wrote (when I leave). */
