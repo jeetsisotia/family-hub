@@ -101,3 +101,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .amt.move { color: var(--muted); font-weight: 500; }
+.btn.danger { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.grow { flex: 1; }
+#txList li, #srcList li { cursor: pointer; border-radius: 10px; }
+#txList li:hover, #srcList li:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }

@@ -170,15 +170,26 @@
   <!-- Add transaction -->
   <dialog id="txDialog">
     <form id="txForm" method="dialog" class="stack">
-      <h3>Add transaction</h3>
-      <div class="row"><label class="check"><input type="radio" name="kind" value="EXPENSE" checked> Expense</label><label class="check"><input type="radio" name="kind" value="INCOME"> Income</label></div>
+      <h3 id="txHead">Add transaction</h3>
+      <div class="row" id="txKindRow"><label class="check"><input type="radio" name="kind" value="EXPENSE" checked> Expense</label><label class="check"><input type="radio" name="kind" value="INCOME"> Income</label></div>
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
       <input id="txDate" type="date" required aria-label="Date">
       <select id="txCategory" aria-label="Category"></select>
       <select id="txPaid" aria-label="Paid from"></select>
-      <label class="check"><input id="txPrivate" type="checkbox"> Only me</label>
-      <div class="row end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="txSave" value="save">Save</button></div>
+      <label class="check" id="txPrivateRow"><input id="txPrivate" type="checkbox"> Only me</label>
+      <div class="row end"><button class="btn danger hidden" type="button" id="txDelete">Delete</button><span class="grow"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="txSave" value="save">Save</button></div>
+    </form>
+  </dialog>
+
+  <!-- Card or account type -->
+  <dialog id="srcDialog">
+    <form id="srcForm" method="dialog" class="stack">
+      <h3 id="srcHead">Card or account</h3>
+      <p class="small muted" id="srcInfo"></p>
+      <label class="small muted" for="srcType">What is it?</label>
+      <select id="srcType"><option value="card">Credit card</option><option value="debit_card">Debit card</option><option value="account">Bank account</option></select>
+      <div class="row end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></div>
     </form>
   </dialog>
 

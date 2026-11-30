@@ -5,7 +5,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
   collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -297,14 +297,14 @@ function renderMoney(ex) {
   const spent = spentOf(rows);
   const income = incomeOf(rows);
   $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
-  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
+  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}"><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
   const mkNow = monthKey(Date.now());
   const usedOf = (r) => ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === mkNow && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
   const src = itemsOf(FIN_TYPES).sort((a, b) => usedOf(b) - usedOf(a) || String(a.title).localeCompare(String(b.title)));
   $("srcList").innerHTML = src.map((r) => {
     const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
     const used = ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
-    return `<li><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
+    return `<li data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
   }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
 }
 ["txFilter", "txMonth", "txSource"].forEach((id) => $(id).addEventListener("input", render));
@@ -395,14 +395,58 @@ function renderSearch() {
 $("q").addEventListener("input", render);
 $("qList").addEventListener("click", (e) => { const li = e.target.closest("[data-go]"); if (li) show(li.dataset.go); });
 
-// ---------- add transaction ----------
+// ---------- add, edit and delete transactions ----------
 $("txCategory").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
-$("btnAddTx").addEventListener("click", () => {
-  const src = itemsOf(FIN_TYPES);
-  $("txPaid").innerHTML = `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option>` +
-    src.map((r) => `<option value="${r.type}|${esc(r.title)}">${esc(r.title)}${r.last4 ? " ••" + esc(r.last4) : ""}</option>`).join("");
-  $("txDate").value = todayStr(); $("txTitle").value = ""; $("txAmount").value = "";
+let editing = null; // the transaction being edited, or null when adding
+function paidOptions() {
+  return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
+    itemsOf(FIN_TYPES).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
+}
+function openTx(rec) {
+  editing = rec || null;
+  $("txPaid").innerHTML = paidOptions();
+  const cats = new Set(CATEGORIES); if (rec && rec.category && !cats.has(rec.category)) $("txCategory").insertAdjacentHTML("beforeend", `<option>${esc(rec.category)}</option>`);
+  $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
+  $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
+  $("txPrivateRow").classList.toggle("hidden", !!rec);
+  const t = rec ? T(rec) : "EXPENSE";
+  $("txKindRow").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
+  document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
+  $("txTitle").value = rec ? (rec.title || "") : "";
+  $("txAmount").value = rec ? num(rec.amountInr) : "";
+  const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
+  $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+  $("txCategory").value = rec ? (rec.category || "Other") : "Groceries";
+  let paid = "UPI|";
+  if (rec) {
+    const item = itemsOf(FIN_TYPES).find((it) => touches(rec, it));
+    if (item) paid = item.type + "|" + item.id;
+    else if (["Cash", "Wallet", "FASTag"].includes(rec.paymentMethod)) paid = rec.paymentMethod + "|";
+  }
+  $("txPaid").value = paid; if (!$("txPaid").value) $("txPaid").value = "UPI|";
+  $("txPaid").dataset.initial = $("txPaid").value;
+  // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
+  $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   $("txDialog").showModal(); $("txTitle").focus();
+}
+$("btnAddTx").addEventListener("click", () => openTx(null));
+$("txList").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-id]"); if (!li) return;
+  const rec = allExpenses().find((r) => r.id === li.dataset.id && String(!!r._private) === li.dataset.priv);
+  if (rec) openTx(rec);
+});
+const txRef = (rec) => rec._private ? doc(db, "users", S.user.uid, "expenses", rec.id) : doc(db, "families", S.familyId, "expenses", rec.id);
+$("txDelete").addEventListener("click", async () => {
+  const b = $("txDelete");
+  if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
+  const rec = editing; $("txDialog").close(); vibrate();
+  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  try {
+    // Same as the phone: "Only me" entries go at once; family entries are hidden (admins can restore them).
+    if (rec._private) await deleteDoc(txRef(rec));
+    else await updateDoc(txRef(rec), { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid });
+    toast("Deleted");
+  } catch (err) { toast("Could not delete: " + err.code); }
 });
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
@@ -410,23 +454,58 @@ $("txForm").addEventListener("submit", async (e) => {
   const amt = Number($("txAmount").value);
   if (!(amt > 0)) { toast("Enter an amount"); return; }
   const kind = document.querySelector('input[name="kind"]:checked').value;
-  const [ptype, pname] = $("txPaid").value.split("|");
+  const [ptype, pref] = $("txPaid").value.split("|");
+  const item = itemsOf(FIN_TYPES).find((r) => r.id === pref);
   const cat = $("txCategory").value;
   const data = {
-    type: kind, title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, dateMillis: noon($("txDate").value),
-    isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
-    createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now(), updatedAt: Date.now(),
-    account: "None", card: "None", paymentMethod: "UPI"
+    title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, dateMillis: noon($("txDate").value), updatedAt: Date.now(),
+    account: "None", card: "None", accountId: "", cardId: "", paymentMethod: "UPI"
   };
-  if (ptype === "card") { data.card = pname; data.paymentMethod = "Credit card"; }
-  else if (ptype === "debit_card") { data.card = pname; data.paymentMethod = "Debit card"; }
-  else if (ptype === "account") { data.account = pname; }
-  else if (ptype === "Cash") { data.paymentMethod = "Cash"; }
-  const priv = $("txPrivate").checked || !S.familyId;
-  const id = newId();
-  const ref = priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id);
+  if (!editing || T(editing) === "EXPENSE" || T(editing) === "INCOME") data.type = kind;
+  if (item && item.type === "card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Credit card"; }
+  else if (item && item.type === "debit_card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Debit card"; }
+  else if (item && item.type === "account") { data.account = item.title; data.accountId = item.id; data.paymentMethod = editing && editing.paymentMethod && !["Credit card", "Debit card", "Cash"].includes(editing.paymentMethod) ? editing.paymentMethod : "UPI"; }
+  else if (["Cash", "Wallet", "FASTag"].includes(ptype)) data.paymentMethod = ptype;
+  if (editing && ($("txPaid").value === $("txPaid").dataset.initial || $("txPaid").classList.contains("hidden"))) {
+    ["account", "card", "accountId", "cardId", "paymentMethod"].forEach((k) => delete data[k]);
+  }
   $("txDialog").close(); vibrate();
-  try { await setDoc(ref, data); toast("Saved"); } catch (err) { toast("Could not save: " + err.code); }
+  try {
+    if (editing) { await updateDoc(txRef(editing), data); toast("Saved"); return; }
+    Object.assign(data, {
+      isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
+      createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now()
+    });
+    const priv = $("txPrivate").checked || !S.familyId;
+    const id = newId();
+    await setDoc(priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), data);
+    toast("Saved");
+  } catch (err) { toast("Could not save: " + err.code); }
+});
+
+// ---------- what a card or account is ----------
+let editingSrc = null;
+$("srcList").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-id]"); if (!li) return;
+  editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id); if (!editingSrc) return;
+  $("srcHead").textContent = editingSrc.title;
+  const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && r.last4 && r.last4 === editingSrc.last4);
+  $("srcInfo").textContent = (editingSrc.bank ? editingSrc.bank + " · " : "") + (editingSrc.last4 ? "ending " + editingSrc.last4 : "") +
+    (same.length ? ` · also saved with the same last 4 digits: ${same.map((r) => r.title).join(", ")}` : "");
+  $("srcType").value = editingSrc.type;
+  $("srcDialog").showModal();
+});
+$("srcForm").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  const rec = editingSrc, type = $("srcType").value;
+  $("srcDialog").close();
+  if (!rec || type === rec.type) return;
+  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const upd = { type, updatedAt: Date.now() };
+  if (type === "account" && !rec.category) upd.category = "Savings";
+  const ref = rec._private ? doc(db, "users", S.user.uid, "items", rec.id) : doc(db, "families", S.familyId, "items", rec.id);
+  try { await updateDoc(ref, upd); toast("Saved as " + $("srcType").selectedOptions[0].text.toLowerCase()); } catch (err) { toast("Could not change: " + err.code); }
 });
 
 // ---------- assistant (the person's own free Gemini key, kept in this browser only) ----------
