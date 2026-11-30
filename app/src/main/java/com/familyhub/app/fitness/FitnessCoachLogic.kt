@@ -90,7 +90,7 @@ object FitnessCoachLogic {
             "mobility & flexibility" -> "30–45 sec, controlled"
             else -> "8–12, comfortable pace"
         }
-        val equipment = profile.equipment + BODY + if (profile.setting == "Outdoor") setOf("Outdoor") else emptySet()
+        val equipment = if (profile.age < 18) setOf(BODY) else profile.equipment + BODY + if (profile.setting == "Outdoor") setOf("Outdoor") else emptySet()
         val candidates = catalog.filter { move ->
             move.equipment.any { it in equipment } && move.avoid.none { it in profile.limitations }
         }.distinctBy { it.name }
