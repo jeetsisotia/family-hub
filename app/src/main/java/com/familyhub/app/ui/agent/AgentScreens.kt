@@ -133,6 +133,9 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
                     }, s.state.name.lowercase(), Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
+                        AgentLogic.AgentRegistry.get(s.agentId)?.let { agent ->
+                            Text(agent.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
                         Text(s.title, fontWeight = if (i == t.current) FontWeight.SemiBold else FontWeight.Normal)
                         if (s.detail.isNotBlank()) Text(s.detail, style = MaterialTheme.typography.bodySmall)
                         if (s.note.isNotBlank()) Text(s.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
