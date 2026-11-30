@@ -57,7 +57,7 @@ object Haptics {
     /** Needs you: an approval, a question or a problem. */
     fun attention(c: Context) = play(c, longArrayOf(0, 45, 80, 45, 80, 45), intArrayOf(0, 255, 0, 255, 0, 255))
 
-    // ---------- welcome animation (SARA AI opening) ----------
+    // ---------- welcome animation (SARAH AI opening) ----------
     // A separate switch (App design → Haptic feedback), on by default. Off when taps are off too, and the phone's own
     // "vibration and haptics" setting still applies (touch usage), so a silenced phone stays silent.
     fun welcomeEnabled(c: Context): Boolean = enabled(c) && prefs(c).getBoolean("welcome_haptics", true)
