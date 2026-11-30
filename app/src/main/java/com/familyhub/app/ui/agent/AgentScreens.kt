@@ -104,7 +104,7 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
     val ctx = LocalContext.current
     fun save(n: Task) = AgentStore.upsert(ctx, n, env.uid)
     // Steps that need no input run as soon as they are allowed to.
-    LaunchedEffect(t.id, t.current, t.currentStep?.state, t.state) {
+    LaunchedEffect(env.uid, t.id, t.current, t.currentStep?.state, t.state) {
         val s = t.currentStep ?: return@LaunchedEffect
         if (t.state == TaskState.RUNNING && s.state == StepState.WAITING) save(AgentLogic.advance(t, mode, System.currentTimeMillis()))
         if (t.state == TaskState.RUNNING && s.state == StepState.RUNNING && (s.kind == StepKind.PREPARE || s.kind == StepKind.OPEN_PAGE || s.kind == StepKind.SAVE_RECORD)) {
@@ -305,8 +305,8 @@ private fun markJob(ctx: Context, t: Task, status: String, uid: String) {
 private fun CoverNote(env: AppEnv, t: Task) {
     val ctx = LocalContext.current
     val key = t.title.removePrefix("Apply: ")
-    val job = remember { AgentStore.jobs(ctx, env.uid).firstOrNull { "${it.role} at ${it.company}" == key } }
-    val profile = remember { AgentStore.profile(ctx, env.uid) }
+    val job = remember(env.uid, t.id) { AgentStore.jobs(ctx, env.uid).firstOrNull { "${it.role} at ${it.company}" == key } }
+    val profile = remember(env.uid) { AgentStore.profile(ctx, env.uid) }
     var text by remember { mutableStateOf(job?.let { AgentLogic.coverNote(profile, it) } ?: "") }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp).padding(top = 6.dp), label = { Text("Cover note (edit freely)") })
     if (text.contains("[add")) Text("Fill in the [add …] parts with your real details. SARAH AI never invents them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -367,11 +367,11 @@ private fun pkgOf(k: String) = when (k) { "uber" -> "com.ubercab"; "ola" -> "com
 fun JobsAgentScreen(env: AppEnv) {
     val ctx = LocalContext.current
     var jobs by remember(env.uid) { mutableStateOf(AgentStore.jobs(ctx, env.uid)) }
-    var company by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var warn by remember { mutableStateOf("") }
-    val profile = remember { AgentStore.profile(ctx, env.uid) }
+    var company by remember(env.uid) { mutableStateOf("") }
+    var role by remember(env.uid) { mutableStateOf("") }
+    var url by remember(env.uid) { mutableStateOf("") }
+    var warn by remember(env.uid) { mutableStateOf("") }
+    val profile = remember(env.uid) { AgentStore.profile(ctx, env.uid) }
     val gaps = AgentLogic.profileGaps(profile)
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Job applications", env.onBack)
@@ -445,7 +445,7 @@ fun JobsAgentScreen(env: AppEnv) {
 @Composable
 fun CareerProfileScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    val values = remember { mutableStateMapOf<String, String>().also { it.putAll(AgentStore.profile(ctx, env.uid)) } }
+    val values = remember(env.uid) { mutableStateMapOf<String, String>().also { it.putAll(AgentStore.profile(ctx, env.uid)) } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Career profile", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
