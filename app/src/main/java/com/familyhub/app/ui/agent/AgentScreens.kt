@@ -6,6 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -442,17 +450,51 @@ fun JobsAgentScreen(env: AppEnv) {
 @Composable
 fun CareerProfileScreen(env: AppEnv) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val values = remember { mutableStateMapOf<String, String>().also { it.putAll(AgentStore.profile(ctx, env.uid)) } }
+    var importingResume by remember { mutableStateOf(false) }
+    val resumePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                importingResume = true
+                val parsed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        PDFBoxResourceLoader.init(ctx.applicationContext)
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            PDDocument.load(input).use { pdf -> PDFTextStripper().getText(pdf).take(18000) }
+                        }.orEmpty()
+                    }.getOrElse { "" }
+                }
+                importingResume = false
+                if (parsed.isBlank()) Toast.makeText(ctx, "Could not read this PDF. Try a text-based PDF.", Toast.LENGTH_LONG).show()
+                else {
+                    values["resumeText"] = parsed
+                    values["resumeName"] = uri.lastPathSegment?.substringAfterLast('/')?.take(100) ?: "Resume PDF"
+                    Toast.makeText(ctx, "Resume text extracted and ready to save", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Career profile", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Only what you write here is used. It is encrypted on this phone, never shared with your family, and never sent anywhere unless you copy it yourself.",
+            Text("Your career profile and resume are encrypted on this phone and never shared with your family. When you ask SARAH AI to help with jobs or forms, relevant saved details may be sent to your configured AI provider to complete that task.",
                 style = MaterialTheme.typography.bodySmall)
             AgentStore.PROFILE_FIELDS.forEach { (k, label) ->
                 OutlinedTextField(values[k] ?: "", { values[k] = it }, Modifier.fillMaxWidth(), label = { Text(label) },
                     singleLine = k !in setOf("experience", "skills", "education"), minLines = if (k == "experience") 3 else 1)
             }
-            Button(onClick = { AgentStore.saveProfile(ctx, env.uid, values.toMap()); Toast.makeText(ctx, "Saved on this phone", Toast.LENGTH_SHORT).show(); env.onBack() },
+            Text("Resume for SARAH AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(values["resumeName"]?.takeIf { it.isNotBlank() }?.let { "Selected: $it" } ?: "No resume saved yet", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { resumePicker.launch(arrayOf("application/pdf")) }, enabled = !importingResume, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.UploadFile, null); Spacer(Modifier.width(8.dp)); Text(if (importingResume) "Reading PDF…" else "Upload resume PDF")
+            }
+            if (importingResume) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (!values["resumeText"].isNullOrBlank()) {
+                Text("Resume text extracted (${values["resumeText"]?.length ?: 0} characters). It is encrypted with your career profile on this phone and used as context only when you start a relevant agent task.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { values.remove("resumeText"); values.remove("resumeName") }) { Text("Remove saved resume") }
+            }
+            Button(onClick = { AgentStore.saveProfile(ctx, env.uid, values.toMap()); Toast.makeText(ctx, "Career profile and resume saved securely on this phone", Toast.LENGTH_SHORT).show(); env.onBack() },
                 modifier = Modifier.fillMaxWidth()) { Text("Save") }
             TextButton(onClick = { AgentStore.saveProfile(ctx, env.uid, emptyMap()); values.clear() }) { Text("Delete my career profile") }
         }

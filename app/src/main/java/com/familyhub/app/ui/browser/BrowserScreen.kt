@@ -228,7 +228,13 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                 )
             }
             agentGoal?.let { g ->
-                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g) { agentGoal = null } } }
+                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g, env.uid) { agentGoal = null } } }
+            }
+            if (agentGoal == null && tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
+                !com.familyhub.app.core.platform.EmergencyStop.on.value) {
+                SmallFloatingActionButton(onClick = { askGoal = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    Icon(Icons.Outlined.SmartToy, "Ask SARAH AI agent to work on this page")
+                }
             }
             if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 Icon(Icons.Outlined.FullscreenExit, "Exit full screen")
@@ -244,11 +250,15 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
             onDismissRequest = { askGoal = false },
             title = { Text("What should the agent do?") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(goal, { goal = it }, Modifier.fillMaxWidth(), minLines = 2,
-                        placeholder = { Text("Find the cheapest Delhi to Goa flight next Friday") })
-                    Text("It works step by step on this page and stops before paying, booking, submitting, sending or signing in. It never types passwords or codes.",
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                        placeholder = { Text("Find suitable LinkedIn jobs and help me apply") })
+                    Text("Quick tasks", style = MaterialTheme.typography.labelLarge)
+                    AssistChip(onClick = { goal = "Read and summarise this page, including important details and links" }, label = { Text("Read this page") })
+                    AssistChip(onClick = { goal = "Review this page and fill the form using my saved profile and resume; ask me for missing details" }, label = { Text("Fill form from my profile") })
+                    AssistChip(onClick = { goal = "Find suitable jobs on this page, compare them with my saved profile and resume, recommend the best matches, and ask me which job to apply for" }, label = { Text("Find suitable jobs") })
+                    Text("SARAH can read pages, search and compare options, and fill ordinary form fields using your saved profile. It will ask you about missing details and stop before final Apply, Submit, Send, payment, sign-in or any password/OTP field.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
             },
             confirmButton = { TextButton(enabled = goal.isNotBlank(), onClick = { askGoal = false; agentGoal = goal.trim() }) { Text("Start") } },
