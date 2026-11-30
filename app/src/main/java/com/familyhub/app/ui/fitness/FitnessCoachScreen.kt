@@ -87,7 +87,10 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit, onReminders: () ->
                     equipmentOptions.take(2).forEach { v -> FilterChip(selected = v in equipment, onClick = { equipment = if (v in equipment) equipment - v else equipment + v; plan = null }, label = { Text(v) }) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    equipmentOptions.drop(2).forEach { v -> FilterChip(selected = v in equipment, onClick = { equipment = if (v in equipment) equipment - v else equipment + v; plan = null }, label = { Text(v) }) }
+                    equipmentOptions.drop(2).take(3).forEach { v -> FilterChip(selected = v in equipment, onClick = { equipment = if (v in equipment) equipment - v else equipment + v; plan = null }, label = { Text(v) }) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    equipmentOptions.drop(5).forEach { v -> FilterChip(selected = v in equipment, onClick = { equipment = if (v in equipment) equipment - v else equipment + v; plan = null }, label = { Text(v) }) }
                 }
             } }
         }
