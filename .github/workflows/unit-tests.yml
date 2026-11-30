@@ -3,6 +3,10 @@ name: Unit tests
 # The plain-Kotlin test suites in tools/ (money engine, imports, chat mentions, assistant questions, health,
 # reminders, safety). Each prints ALL PASSED or the number of failures; any failure fails this run.
 
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
