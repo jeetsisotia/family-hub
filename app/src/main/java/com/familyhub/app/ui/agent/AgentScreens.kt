@@ -478,7 +478,7 @@ fun CareerProfileScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Career profile", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Only what you write here is used. It is encrypted on this phone, never shared with your family, and never sent anywhere unless you copy it yourself.",
+            Text("Your career profile and resume are encrypted on this phone and never shared with your family. When you ask SARAH AI to help with jobs or forms, relevant saved details may be sent to your configured AI provider to complete that task.",
                 style = MaterialTheme.typography.bodySmall)
             AgentStore.PROFILE_FIELDS.forEach { (k, label) ->
                 OutlinedTextField(values[k] ?: "", { values[k] = it }, Modifier.fillMaxWidth(), label = { Text(label) },
