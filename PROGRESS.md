@@ -1139,3 +1139,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - The owner's reference artwork is now the single master (`docs/brand/sara-ai-reference.jpg`); every icon is cut from it by `docs/brand/make_assets.py`: in-app logo, Android adaptive icon (S inside the safe zone, glass blended to the edges) and themed icon, Play 512, web favicon, PWA any/maskable, Apple touch and desktop install icons. Earlier redrawn vector versions (with 0.76 / 0.86 / 0.90 scales) are removed, so the S is identical everywhere.
 - Welcome animation: the S's six tracks are traced in the master's own pixel space and draw exactly over the artwork's tracks; at the reveal the artwork itself (glass tile) fades in, so the final frame is the approved logo. Haptics and the name greeting unchanged. Same on the web splash.
 - Checked as rendered images: reference vs master, Android circle/squircle/rounded/themed, 48–1024 px, PWA maskable, animation frames.
+
+## p157 — adaptive icon polish (30 Nov 2026)
+- Android adaptive icon and PWA maskable icon: the glass around the S now blends in with a wide radial fade over a calmer,
+  darker bed, so no inner square edge shows on circle, squircle or rounded launcher masks. The S itself is unchanged
+  (same pixels from the approved reference). Visual QC: masks at 48/108/192 px rendered and inspected; reference vs
+  master mean abs difference 0.04/255 inside the tile.

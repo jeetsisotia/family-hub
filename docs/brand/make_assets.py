@@ -30,14 +30,18 @@ inner = src.crop((210, 193, 1038, 1021)).convert("RGBA")  # the glass inside the
 
 
 def bedded(img, px=432, frac=66 / 108):
-    """Full-bleed square: a blurred copy of the glass as the bed, the sharp glass + S centred at [frac], soft edges."""
-    bed = img.resize((px, px), Image.LANCZOS).filter(ImageFilter.GaussianBlur(px * 0.06))
-    bed = Image.alpha_composite(bed, Image.new("RGBA", (px, px), (10, 18, 60, 110)))
+    """Full-bleed square for launcher masks: the same glass, enlarged and softly blurred, as the bed; the sharp glass +
+    S centred at [frac] (the 66 dp safe zone) and blended in with a wide radial fade, so no inner panel edge shows."""
     s = int(px * frac)
+    big = img.resize((int(px * 1.35), int(px * 1.35)), Image.LANCZOS)
+    o = (big.width - px) // 2
+    bed = big.crop((o, o, o + px, o + px)).filter(ImageFilter.GaussianBlur(px * 0.07))
+    bed = Image.alpha_composite(bed, Image.new("RGBA", (px, px), (8, 14, 48, 135)))
     sharp = img.resize((s, s), Image.LANCZOS)
     f = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(f).rounded_rectangle([0, 0, s, s], radius=s * 0.34, fill=255)
-    f = f.filter(ImageFilter.GaussianBlur(s * 0.07))
+    k = s * 0.11
+    ImageDraw.Draw(f).ellipse([k * 0.55, k * 0.55, s - k * 0.55, s - k * 0.55], fill=255)
+    f = f.filter(ImageFilter.GaussianBlur(k))
     bed.paste(sharp, ((px - s) // 2, (px - s) // 2), f)
     return bed
 
