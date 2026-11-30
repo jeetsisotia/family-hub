@@ -19,7 +19,12 @@ const MOVES = [
   {n:"Stationary cycling",e:["bike","gym machines"],f:"Cardio",a:["knee"],alt:"Seated marching"},
   {n:"Treadmill walk",e:["treadmill","gym machines"],f:"Cardio",a:["knee","ankle"],alt:"Seated marching"},
   {n:"Dumbbell shoulder press",e:["dumbbells"],f:"Shoulders",a:["shoulder","back"],alt:"Skip overhead work"},
-  {n:"Barbell deadlift",e:["barbell"],f:"Posterior chain",a:["back","knee"],alt:"Supported hip hinge only if cleared"}
+  {n:"Barbell deadlift",e:["barbell"],f:"Posterior chain",a:["back","knee"],alt:"Supported hip hinge only if cleared"},
+  {n:"Seated cat-cow",e:["bodyweight"],f:"Mobility",a:["back"],alt:"Gentle seated breathing and posture reset"},
+  {n:"Standing hip flexor stretch",e:["bodyweight"],f:"Mobility",a:["knee"],alt:"Seated hip flexor stretch"},
+  {n:"Chest opener stretch",e:["bodyweight"],f:"Mobility",a:["shoulder"],alt:"Gentle shoulder blade squeezes"},
+  {n:"Seated hamstring stretch",e:["bodyweight"],f:"Mobility",a:["back"],alt:"Gentle seated leg extension"},
+  {n:"Ankle circles",e:["bodyweight"],f:"Mobility",a:["ankle"],alt:"Gentle toe movement while seated"}
 ];
 
 export function buildFitnessPlan(p) {
@@ -28,7 +33,8 @@ export function buildFitnessPlan(p) {
   const tags = new Set(String(p.limitations || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean).flatMap(x =>
     x.includes("knee") ? ["knee"] : x.includes("back") || x.includes("spine") ? ["back"] : x.includes("shoulder") ? ["shoulder"] : x.includes("wrist") ? ["wrist"] : x.includes("ankle") ? ["ankle"] : [x]));
   const usable = MOVES.filter(m => m.e.some(e => eq.has(e)) && !m.a.some(a => tags.has(a)));
-  const strength = usable.filter(m => m.f !== "Cardio"), cardio = usable.some(m => m.f === "Cardio");
+  const mobilityGoal = p.goal === "Mobility & flexibility";
+  const strength = usable.filter(m => m.f !== "Cardio" && (mobilityGoal ? m.f === "Mobility" : m.f !== "Mobility")), cardio = usable.some(m => m.f === "Cardio");
   const sets = p.level === "Beginner" ? 2 : p.level === "Advanced" ? 4 : 3;
   const reps = p.goal === "Strength" ? "5–8" : p.goal === "Mobility & flexibility" ? "30–45 sec, controlled" : "8–12, comfortable pace";
   const names = ["Workout A","Workout B","Workout C","Workout D","Workout E","Workout F"];
