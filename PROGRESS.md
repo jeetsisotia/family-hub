@@ -2,6 +2,15 @@
 
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
+
+## 1 Dec 2026: SARAH AI continuation
+
+- The current product identity is **SARAH AI**. Historical ALZÉRA and Family Hub entries below describe earlier work and are not the current brand or navigation specification. The current README and `docs/SARAH_AI_COMPLETION_PLAN.md` are the release references.
+- Current `main` at `cda43f32`: Build APK #202 passed, including emulator smoke test, Android 9 compatibility and release publication; Unit Tests #363 passed.
+- The existing super-app layer already includes multi-provider AI routing, AI memory, Model Lab, declarative plugins, agents, automations, research, knowledge vault and universal capture. Do not duplicate these modules.
+- Started branch `work/sarah-ai-memory-isolation`: AI memory is being moved from a device-wide plaintext preference to Android Keystore-encrypted storage scoped to the signed-in account. The pause setting is account-specific; Personal memory and active-family memory are filtered per account. A one-time migration preserves the old pause state and removes the legacy plaintext item field.
+- Next verification: inspect the branch diff, run Android build/emulator and unit tests, then verify account switching and legacy-memory migration on a real device before merging.
+
 ## 29 Nov 2026: final prompt, autonomous mode, free only (bundle p101)
 
 - New logo and animated opening (`BrandMotion.kt`).
