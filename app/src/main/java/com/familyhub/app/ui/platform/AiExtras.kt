@@ -41,8 +41,6 @@ object AiMemory {
 
     private const val LEGACY_PREFS = "fh_ai_memory"
     private fun legacy(ctx: Context) = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
-    private fun pausePrefs(ctx: Context, uid: String) =
-        ctx.applicationContext.getSharedPreferences("fh_ai_memory_settings_" + uid.hashCode().toString(16), Context.MODE_PRIVATE)
 
     private fun encode(items: List<Item>): String {
         val a = JSONArray()
@@ -64,17 +62,24 @@ object AiMemory {
         val oldPaused = oldPrefs.getBoolean("paused", false)
         val stored = KeyVault.loadBlob(ctx, "sarah_ai_memory", uid)
         if (stored != null) {
-            if (oldPaused) setPaused(ctx, true, uid)
-            oldPrefs.edit().remove("items").remove("paused").apply()
+            val pauseMigrated = !oldPaused || runCatching { setPaused(ctx, true, uid) }.isSuccess
+            val edit = oldPrefs.edit().remove("items")
+            if (pauseMigrated) edit.remove("paused")
+            edit.apply()
             return decode(stored)
         }
         // One-time migration of the earlier device-wide store to the account signed in during migration.
         val old = oldPrefs.getString("items", null)
         if (!old.isNullOrBlank() || oldPaused) {
             val migrated = decode(old.orEmpty())
-            if (migrated.isNotEmpty()) KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(migrated))
-            if (oldPaused) setPaused(ctx, true, uid)
-            oldPrefs.edit().remove("items").remove("paused").apply()
+            val memoryMigrated = migrated.isEmpty() || runCatching {
+                KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(migrated))
+            }.isSuccess
+            val pauseMigrated = !oldPaused || runCatching { setPaused(ctx, true, uid) }.isSuccess
+            val edit = oldPrefs.edit()
+            if (memoryMigrated) edit.remove("items")
+            if (pauseMigrated) edit.remove("paused")
+            edit.apply()
             return migrated
         }
         return emptyList()
@@ -86,10 +91,12 @@ object AiMemory {
     }
 
     fun isPaused(ctx: Context, uid: String = AiSession.uid): Boolean =
-        uid.isNotBlank() && pausePrefs(ctx, uid).getBoolean("paused", false)
+        uid.isNotBlank() && KeyVault.loadBlob(ctx, "sarah_ai_memory_settings", uid) == "true"
 
     fun setPaused(ctx: Context, paused: Boolean, uid: String = AiSession.uid) {
-        if (uid.isNotBlank()) pausePrefs(ctx, uid).edit().putBoolean("paused", paused).apply()
+        if (uid.isBlank()) return
+        if (paused) KeyVault.saveBlob(ctx, "sarah_ai_memory_settings", uid, "true")
+        else KeyVault.clearBlob(ctx, "sarah_ai_memory_settings", uid)
     }
 
     /** What goes to the AI: this account's Personal memories plus its current family, unless paused. */
