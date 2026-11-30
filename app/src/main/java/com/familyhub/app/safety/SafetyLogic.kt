@@ -185,25 +185,25 @@ object SafetyLogic {
         return "Medical: " + parts.joinToString("; ") + "."
     }
 
-    private fun who(name: String) = name.trim().ifEmpty { "A SARA AI user" }
+    private fun who(name: String) = name.trim().ifEmpty { "A SARAH AI user" }
 
     fun lowBatteryText(name: String, level: Int, now: Long, loc: SeenLocation?, zone: ZoneId): String =
         who(name) + "'s phone battery is at " + level + "% and not charging (" + timeText(now, zone) +
-            "). They may become unreachable. " + locationLine(loc, zone) + " - sent automatically by SARA AI"
+            "). They may become unreachable. " + locationLine(loc, zone) + " - sent automatically by SARAH AI"
 
     fun sosText(name: String, now: Long, loc: SeenLocation?, card: EmergencyCard?, zone: ZoneId): String =
         listOfNotNull(
             "SOS from " + who(name) + " (" + timeText(now, zone) + "): I need help. Please call me.",
             locationLine(loc, zone),
             cardLine(card),
-            "- SARA AI"
+            "- SARAH AI"
         ).joinToString(" ")
 
     fun arrivalText(name: String, destination: String, deadline: Long, loc: SeenLocation?, zone: ZoneId): String =
         who(name) + " set a safe-arrival timer" +
             (if (destination.isNotBlank()) " for " + destination.trim().take(60) else "") +
             " and has not confirmed arriving by " + timeText(deadline, zone) + ". Please check on them. " +
-            locationLine(loc, zone) + " - sent automatically by SARA AI"
+            locationLine(loc, zone) + " - sent automatically by SARAH AI"
 
     /** Distance in metres between two points (haversine). */
     fun distanceM(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
