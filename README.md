@@ -9,7 +9,7 @@ Brand, icon assets, welcome animation and haptics: [docs/brand/BRANDING.md](docs
 SARAH AI (formerly Family Hub and ALZÉRA) is a private Android app and web app (PWA) for one family. Web: https://jeetsisotia.github.io/family-hub/ . The Android application id (`com.familyhub.app`), signing key, Firebase project and data stay the same, so updates install over the old app. It covers:
 
 - **Money:** accounts, credit and debit cards, loans and EMIs, a due calendar, expense splitting, savings challenges, and import from shared or pasted bank SMS, Gmail and statements
-- **Health:** activity rings, sleep, heart rate, weight and BMI through Health Connect, plus your own records
+- **Health:** activity rings, sleep, heart rate, weight and BMI through Health Connect, your own records and a personal offline fitness coach
 - **Everyday life:** reminders, shopping, tasks, documents, events, trips, memories with photos, family chat and calls, home screen widgets
 - **An assistant** that works from your own data
 
@@ -19,6 +19,7 @@ Everyone signs in with Google. A family has a Super Admin, Family Admins and Mem
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | Download and install the APK, first start, permissions, and developer setup |
 | [docs/FEATURES.md](docs/FEATURES.md) | What is built, section by section |
+| [docs/SARAH_AI_COMPLETION_PLAN.md](docs/SARAH_AI_COMPLETION_PLAN.md) | Current implementation, remaining CI checks and owner-controlled release gates |
 | [docs/TESTING.md](docs/TESTING.md) | Test results and a checklist for your phone |
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Known limits, and the integrations that need Google's or a partner's approval |
 | [docs/PHONE_TEST_CHECKLIST.md](docs/PHONE_TEST_CHECKLIST.md) | One checklist for your phone |
