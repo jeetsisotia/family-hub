@@ -312,7 +312,7 @@ fun CaptureInboxScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Captured", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Share text, links, pictures or PDFs from any app to \"Save to SARA AI\". File them here.", style = MaterialTheme.typography.bodySmall) }
+            item { Text("Share text, links, pictures or PDFs from any app to \"Save to SARAH AI\". File them here.", style = MaterialTheme.typography.bodySmall) }
             if (items.isEmpty()) item { Text("Nothing captured.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(items, key = { it.id }) { c ->
                 var title by remember(c.id) { mutableStateOf(c.text.lines().firstOrNull().orEmpty().take(60).ifBlank { File(c.file).name.ifBlank { "Captured item" } }) }
@@ -349,7 +349,7 @@ fun PluginsScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Plugins", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Everything that reaches outside SARA AI or acts for you is a plugin with a declared list of what it may do. They are part of the signed app; no code is downloaded. Turn any off to stop it everywhere.",
+            item { Text("Everything that reaches outside SARAH AI or acts for you is a plugin with a declared list of what it may do. They are part of the signed app; no code is downloaded. Turn any off to stop it everywhere.",
                 style = MaterialTheme.typography.bodySmall) }
             Plugins.Kind.values().forEach { k ->
                 val list = Plugins.ALL.filter { it.kind == k }
