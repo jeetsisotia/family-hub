@@ -90,7 +90,7 @@ fun GymScreen(env: AppEnv) {
     var logging by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(if (logging) "Workout" else "Gym & fitness", { if (logging) logging = false else env.onBack() })
-        if (logging) { SessionLogger(env, plan) { logging = false; tab = 2 }; return@Column }
+        if (logging) { SessionLogger(env, plan) { logging = false; tab = 3 }; return@Column }
         TabRow(selectedTabIndex = tab) {
             listOf("Coach", "Plans", "Exercises", "History").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
