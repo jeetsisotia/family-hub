@@ -105,6 +105,9 @@ fun main() {
     // Action gateway: deletion requests are recognised, never answered as "show bills".
     val a1 = A.parse("Remove all bill reminders older than a week")
     check("gateway: delete old bill reminders understood", a1 != null && a1.verb == A.Verb.DELETE && a1.olderThanDays == 7 && "bill" in a1.keywords)
+    check("gateway: ambiguous old bill removal asks what to remove", A.parse("Remove due bills older than a week") == null && A.clarification("Remove due bills older than a week") != null)
+    check("gateway: explicit bill reminder deletion remains actionable", A.clarification("Remove all bill reminders older than a week") == null)
+    check("gateway: vague remove all asks for target", A.clarification("remove all") != null)
     check("gateway: questions are not actions", A.parse("Show my upcoming bills") == null && A.parse("which reminders are due today") == null)
     check("gateway: Hinglish delete", A.parse("purane reminders hatao 2 weeks old")?.let { it.verb == A.Verb.DELETE && it.olderThanDays == 14 } == true)
     check("gateway: archive and mark done", A.parse("archive overdue reminders")?.verb == A.Verb.ARCHIVE && A.parse("mark the card reminders as done")?.verb == A.Verb.MARK_DONE)
