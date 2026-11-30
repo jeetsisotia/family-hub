@@ -443,7 +443,7 @@ fun AiProvidersScreen(env: AppEnv) {
                 }
                 Icon(Icons.Outlined.ChevronRight, null)
             } }
-            Text("Also free: OpenRouter and Groq keys. OpenAI and Anthropic keys are optional; their API use is billed to you by them, not included in a ChatGPT or Claude subscription. Keys stay encrypted on this phone.",
+            Text("SARAH AI is configured for free-tier providers only: Gemini, Groq and OpenRouter. Paid OpenAI and Anthropic routes are disabled. Free tiers have quotas and availability limits; check each provider's current terms. Keys stay encrypted on this phone.",
                 style = MaterialTheme.typography.bodySmall)
             GlassCard { Column(Modifier.padding(16.dp)) {
                 Text("Who answers", fontWeight = FontWeight.Bold)
@@ -453,12 +453,12 @@ fun AiProvidersScreen(env: AppEnv) {
                 }
                 Text("Your pick", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ProviderKeys.ALL.forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
+                    AiRouting.FREE_TIER_PROVIDERS.sorted().forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
                         label = { Text(ProviderKeys.label(id).replace(" (free)", "").substringAfterLast(' ') + if (id in connected) "" else " (no key)") }) }
                 }
                 if (mode != AiRouting.Mode.MANUAL) {
                     Text("Allowed as fallback", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                    ProviderKeys.ALL.filter { it != chosen }.forEach { id ->
+                    AiRouting.FREE_TIER_PROVIDERS.filter { it != chosen }.forEach { id ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(id in fallback, { v -> fallback = if (v) fallback + id else fallback - id; ProviderSettings.setFallback(ctx, fallback) })
                             Text(ProviderKeys.label(id) + if (id in connected) "" else " (no key)")
@@ -467,8 +467,7 @@ fun AiProvidersScreen(env: AppEnv) {
                     Text("A fallback answer is labelled with its provider, and noted in the Privacy centre.", style = MaterialTheme.typography.bodySmall)
                 }
             } }
-            listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient,
-                "openai" to OpenAiClient, "anthropic" to AnthropicClient).forEach { (id, client) ->
+            listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient).forEach { (id, client) ->
                 var key by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("") }
                 var model by remember { mutableStateOf(ProviderSettings.model(ctx, id)) }
