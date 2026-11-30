@@ -46,7 +46,7 @@ object AgentStore {
     private val noAccountTasks = MutableStateFlow<List<Task>>(emptyList())
 
     private fun state(uid: String): AccountState? =
-        uid.takeIf { it.isNotBlank() }?.let { accounts.computeIfAbsent(it) { AccountState() } }
+        AgentLogic.AgentStorePolicy.accountKey(uid)?.let { key -> accounts.computeIfAbsent(key) { AccountState() } }
 
     /** A separate flow per UID prevents one signed-in account from briefly displaying another account's tasks. */
     fun tasks(uid: String = AiSession.uid): StateFlow<List<Task>> = state(uid)?.tasks ?: noAccountTasks
@@ -70,10 +70,11 @@ object AgentStore {
 
             val legacy = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
             val old = legacy.all
+            val accountKey = AgentLogic.AgentStorePolicy.accountKey(uid) ?: return
             if (old.isNotEmpty()) {
                 val owner = legacy.getString("migration_owner", null)
-                if (owner.isNullOrBlank() || owner == uid) {
-                    if (owner.isNullOrBlank()) legacy.edit().putString("migration_owner", uid).apply()
+                if (AgentLogic.AgentStorePolicy.canMigrateLegacy(accountKey, owner)) {
+                    if (owner.isNullOrBlank()) legacy.edit().putString("migration_owner", accountKey).apply()
                     apply(account, decodeLegacy(old))
                     // Clear the plaintext legacy values only after the encrypted copy was saved successfully.
                     persist(ctx, uid, account)
@@ -85,7 +86,10 @@ object AgentStore {
 
     private fun clearLegacyIfOwned(ctx: Context, uid: String) {
         val legacy = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
-        if (legacy.getString("migration_owner", null) == uid) legacy.edit().clear().apply()
+        val accountKey = AgentLogic.AgentStorePolicy.accountKey(uid) ?: return
+        if (AgentLogic.AgentStorePolicy.canClearLegacy(accountKey, legacy.getString("migration_owner", null))) {
+            legacy.edit().clear().apply()
+        }
     }
 
     private fun persist(
@@ -138,7 +142,7 @@ object AgentStore {
     private fun decode(raw: String): Snapshot {
         val root = JSONObject(raw)
         val version = root.optInt("schema", 0)
-        require(version in 0..SCHEMA_VERSION) { "Unsupported agent-store schema $version" }
+        require(AgentLogic.AgentStorePolicy.schemaSupported(version, SCHEMA_VERSION)) { "Unsupported agent-store schema $version" }
         val metaObject = root.optJSONObject("meta") ?: JSONObject()
         val meta = LinkedHashMap<String, Map<String, String>>()
         val keys = metaObject.keys()
