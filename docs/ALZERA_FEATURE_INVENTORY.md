@@ -1,6 +1,9 @@
-# ALZÉRA feature inventory (Phase A audit)
+# Historical ALZÉRA feature inventory (Phase A audit)
 
-Audited 28 Nov 2026 at commit `68eba7d` (release build-126). The code is 158 Kotlin files, about 40,000 lines. Statuses come from reading the code and from CI evidence; a screen existing is not counted as working.
+Audited 28 Nov 2026 at commit `68eba7d` (release build-126). This is an archived historical snapshot, not a current assessment of SARA AI. The code at that audit point was 158 Kotlin files, about 40,000 lines. Statuses came from reading the code and CI evidence; a screen existing was not counted as working.
+
+> **Archive notice (30 Nov 2026):** The statuses and missing-feature lists below describe the p126 codebase only. They are not current. Subsequent work has added, among other things, chat media and group calls, per-member access and child approvals, synced AI conversations, cross-device active-family selection, an action gateway with preview/confirm/Undo, monthly forecasting, financial-health and debt-planning tools, web Insights, Family and Health views, and web chat media/calls. Use [PROGRESS.md](../PROGRESS.md) for the dated implementation history and [WEB-AND-DESKTOP.md](WEB-AND-DESKTOP.md) for current web capability and platform boundaries.
+
 
 **Statuses**
 - **WORKING:** implemented and verified by automated tests or emulator checks. Where a phone is still needed, the row says so.
