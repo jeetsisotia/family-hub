@@ -83,6 +83,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
     var paused by remember { mutableStateOf(false) }
     var awaitingUser by remember { mutableStateOf(false) }
     var awaitingAnswer by remember { mutableStateOf(false) }
+    var awaitingSecureOtp by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf("") }
     val userAnswers = remember { mutableStateListOf<String>() }
     var collapsed by remember { mutableStateOf(false) }
@@ -103,6 +104,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
         paused = false
         awaitingUser = false
         awaitingAnswer = false
+        awaitingSecureOtp = false
         val startHost = BrowserAgentLogic.host(tab.url)
         AuditLog.add(ctx, "Web agent", "Started: $goal", "On ${startHost.ifBlank { "page" }}")
         com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, "running")
@@ -132,6 +134,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
                         outcome = "needs_you"
                         awaitingUser = true
                         awaitingAnswer = false
+                        awaitingSecureOtp = handOver.contains("asks for a code", ignoreCase = true)
                         log("Your turn: $handOver", "turn")
                         break
                     }
@@ -183,6 +186,22 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
     }
 
     LaunchedEffect(Unit) { start() }
+    LaunchedEffect(awaitingUser, awaitingSecureOtp) {
+        if (awaitingUser && awaitingSecureOtp) {
+            while (awaitingUser && awaitingSecureOtp) {
+                delay(1500)
+                val wv = tab.view ?: break
+                val snapshot = runCatching { JSONObject(wv.js(SNAP_JS)) }.getOrNull() ?: continue
+                val url = snapshot.optString("u")
+                if (url.startsWith("http") && tab.progress >= 100 && AgentLogic.handOver(url, snapshot.optString("text")) == null) {
+                    log("Verification completed. SARAH is continuing the task.", "turn")
+                    awaitingSecureOtp = false
+                    start()
+                    break
+                }
+            }
+        }
+    }
 
     Card(Modifier.fillMaxWidth().heightIn(max = 330.dp), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(8.dp)) {
@@ -195,7 +214,8 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
                     Text(goal, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
                 if (running) TextButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
-                if (!running && awaitingUser && !awaitingAnswer) TextButton(onClick = { start() }) { Text("Continue") }
+                if (!running && awaitingUser && !awaitingAnswer && !awaitingSecureOtp) TextButton(onClick = { start() }) { Text("Continue") }
+                if (!running && awaitingSecureOtp) Text("Waiting for you to complete verification…", style = MaterialTheme.typography.labelSmall)
                 if (running) TextButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; awaitingUser = false; log("Stopped by you.", "stop") }) { Text("Stop") }
                 IconButton(onClick = { collapsed = !collapsed }) { Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, if (collapsed) "Expand agent" else "Minimise agent") }
                 IconButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; awaitingUser = false; onClose() }) { Icon(Icons.Outlined.Close, "Close agent") }
@@ -218,7 +238,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
                             log("Please do not share passwords, OTPs, PINs or card security codes with SARAH.", "warn")
                         } else {
                             userAnswers.add("User answer: " + safe.take(1200))
-                            log("You answered: " + safe.take(180), "turn")
+                            log("You supplied the requested detail.", "turn")
                             answer = ""
                             start()
                         }
