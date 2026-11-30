@@ -84,16 +84,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(steps.size) { if (steps.isNotEmpty()) list.animateScrollToItem(steps.size - 1) }
 
-    fun log(s: String, k: String = "step") {
-        steps.add(AgentStep(s, k))
-        // Keep task history useful without copying extracted page text or values typed into forms.
-        val safe = when {
-            k == "result" -> "Read page content (not saved to task history)"
-            s.startsWith("Typing ") -> "Filled a form field"
-            else -> s.take(160)
-        }
-        com.familyhub.app.ui.platform.AgentTaskStore.appendStep(ctx, goal, safe)
-    }
+    fun log(s: String, k: String = "step") { steps.add(AgentStep(s, k)) }
 
     fun start() {
         val wv = tab.view ?: return
