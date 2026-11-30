@@ -282,15 +282,18 @@ object AgentLogic {
     }
 
     /** Each step names the agent that owns it, so the task centre shows who does what. */
-    fun tripSteps(t: Trip): List<Step> = listOf(
-        Step(StepKind.PREPARE, "Travel agent: plan ${t.destination}", "${t.people} traveller(s)", agentId = "travel"),
-        Step(StepKind.SAVE_RECORD, "Calendar agent: add the trip to the family calendar", "trip", agentId = "calendar"),
-        Step(StepKind.SAVE_RECORD, "Finance agent: set a reminder for the trip budget", if (t.budget != null) "budget" else "skip", agentId = "finance"),
-        Step(StepKind.SAVE_RECORD, "Document agent: add a packing and documents checklist", "checklist", agentId = "documents"),
-        Step(StepKind.OPEN_PAGE, "Travel agent: compare flights and trains", "flights", agentId = "travel"),
-        Step(StepKind.BOOK, "You compare prices and book on the site", "SARAH AI never books or pays", agentId = "travel"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what was booked", "Only then is the trip marked booked", agentId = "travel")
-    )
+    fun tripSteps(t: Trip): List<Step> = Orchestrator.toTask(
+        Orchestrator.Plan("Plan ${t.destination}", "trip", listOf(
+            Orchestrator.Node("research", "travel", "Travel agent: plan ${t.destination}", StepKind.PREPARE, "${t.people} traveller(s)"),
+            Orchestrator.Node("calendar", "calendar", "Calendar agent: add the trip to the family calendar", StepKind.SAVE_RECORD, "trip", setOf("research")),
+            Orchestrator.Node("budget", "finance", "Finance agent: set a reminder for the trip budget", StepKind.SAVE_RECORD, if (t.budget != null) "budget" else "skip", setOf("research")),
+            Orchestrator.Node("documents", "documents", "Document agent: add a packing and documents checklist", StepKind.SAVE_RECORD, "checklist", setOf("research")),
+            Orchestrator.Node("compare", "travel", "Travel agent: compare flights and trains", StepKind.OPEN_PAGE, "flights", setOf("research")),
+            Orchestrator.Node("book", "travel", "You compare prices and book on the site", StepKind.BOOK, "SARAH AI never books or pays", setOf("calendar", "budget", "documents", "compare")),
+            Orchestrator.Node("confirm", "travel", "Tell SARAH AI what was booked", StepKind.CONFIRM_RESULT, "Only then is the trip marked booked", setOf("book"))
+        )),
+        "trip-${t.startMillis}"
+    ).steps
 
     /** A checklist from the trip, without inventing anything about the person. */
     fun tripChecklist(t: Trip, international: Boolean): List<String> = buildList {
