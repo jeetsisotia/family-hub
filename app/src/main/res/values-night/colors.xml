@@ -5,4 +5,5 @@
     <color name="widget_edge">#33FFFFFF</color>
     <color name="widget_text">#FFF2F2F7</color>
     <color name="widget_text_soft">#FFAEAEB2</color>
+    <color name="sara_splash">#FF070B1A</color>
 </resources>

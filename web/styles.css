@@ -120,39 +120,49 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 }
 
 /* ---------- SARA AI welcome ---------- */
-.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: radial-gradient(60% 50% at 50% 42%, rgba(59,130,246,.20), rgba(124,58,237,.07) 55%, transparent 75%), linear-gradient(#0A1024, #05070F); transition: opacity .45s ease; }
+.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: radial-gradient(60% 50% at 50% 42%, rgba(37,99,235,.28), rgba(67,56,202,.10) 55%, transparent 75%), linear-gradient(#0E1E52, #050A22); transition: opacity .45s ease; }
 .splash.hide { opacity: 0; pointer-events: none; }
 .splash-in { position: relative; display: flex; flex-direction: column; align-items: center; animation: s-fade .45s ease both; }
-.sara-mark { width: 168px; height: 168px; overflow: visible; }
-.sara-mark .trk { fill: none; stroke: url(#sg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: s-draw 1.2s cubic-bezier(.4,0,.2,1) .45s forwards; }
-.sara-mark .trk.glow { stroke-width: 6.5; opacity: .22; filter: blur(1.5px); animation: s-draw 1.2s cubic-bezier(.4,0,.2,1) .45s forwards, s-pulse .6s ease 1.65s; }
-.sara-mark .t0, .sara-mark .t2 { animation-delay: .6s; }
-.sara-mark .trk.glow.t0, .sara-mark .trk.glow.t2 { animation-delay: .6s, 1.65s; }
-.sara-mark .node { fill: #070B1A; stroke: url(#sg); stroke-width: 1.5; opacity: 0; animation: s-on .2s ease forwards; }
-.sara-mark .n0, .sara-mark .n2, .sara-mark .n4 { animation-delay: .5s; }
-.sara-mark .n1, .sara-mark .n3, .sara-mark .n5 { animation-delay: 1.6s; }
-.sara-mark .via { fill: #E0F2FE; opacity: 0; animation: s-on .2s ease forwards; }
-.sara-mark .v0 { animation-delay: .9s; } .sara-mark .v1 { animation-delay: 1.25s; }
-.ring { position: absolute; top: -26px; width: 220px; height: 220px; border-radius: 50%; border: 2px solid rgba(34,211,238,.5); opacity: 0; transform: scale(.62); animation: s-ring .7s ease 1.65s; }
+.sara-mark { width: 200px; height: 200px; overflow: visible; }
+.sara-mark .trk { fill: none; stroke: url(#sg); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: s-draw 1.25s cubic-bezier(.4,0,.2,1) .45s forwards; }
+.sara-mark .trk.glow { stroke-width: 3.6; opacity: .35; filter: blur(1.4px); animation: s-draw 1.25s cubic-bezier(.4,0,.2,1) .45s forwards, s-pulse .6s ease 1.7s; }
+.sara-mark .d1 { animation-delay: .53s; } .sara-mark .d2 { animation-delay: .61s; }
+.sara-mark .trk.glow.d1 { animation-delay: .53s, 1.7s; } .sara-mark .trk.glow.d2 { animation-delay: .61s, 1.7s; }
+.sara-mark .node { fill: #0A1540; stroke: url(#sg); stroke-width: 1.15; opacity: 0; animation: s-on .2s ease forwards; }
+.sara-mark .node.top { animation-delay: .5s; } .sara-mark .node.bot { animation-delay: 1.68s; }
+.sara-mark .v0 { animation-delay: .78s; } .sara-mark .v1 { animation-delay: 1s; } .sara-mark .v2 { animation-delay: 1.05s; } .sara-mark .v3 { animation-delay: 1.08s; } .sara-mark .v4 { animation-delay: 1.45s; } .sara-mark .v5 { animation-delay: 1.55s; }
+.sara-mark .spark { opacity: 0; transform-box: fill-box; transform-origin: center; animation: s-spark .5s ease 1.75s forwards; }
+.sara-mark .k1 { animation-delay: 1.85s; }
+.ring { position: absolute; top: -20px; width: 240px; height: 240px; border-radius: 50%; border: 2px solid rgba(139,92,246,.55); opacity: 0; transform: scale(.6); animation: s-ring .75s ease 1.7s; }
 .wordmark, .wordmark-h { font-weight: 600; letter-spacing: .12em; }
-.wordmark { font-size: 34px; margin-top: 10px; opacity: 0; transform: translateY(14px); animation: s-rise .52s ease 1.85s forwards; }
+.wordmark { font-size: 36px; margin-top: 6px; opacity: 0; transform: translateY(14px); animation: s-rise .52s ease 1.95s forwards; }
 .w-sara { color: #E5E7EB; }
-.w-ai { background: linear-gradient(90deg, #22D3EE, #3B82F6, #A855F7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.w-ai { background: linear-gradient(90deg, #22D3EE, #8B5CF6, #EC4899); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .wordmark-h .w-sara { color: var(--fg); }
-.tagline { color: rgba(229,231,235,.7); margin-top: 8px; letter-spacing: .03em; opacity: 0; animation: s-fade .42s ease 2.35s forwards; }
+.tagline { color: rgba(229,231,235,.72); margin-top: 8px; letter-spacing: .03em; opacity: 0; animation: s-fade .4s ease 2.45s forwards; }
+.hello { color: #E5E7EB; font-size: 20px; font-weight: 500; margin-top: 26px; min-height: 26px; opacity: 0; transform: translateY(10px); }
+.hello.show { animation: s-rise .45s ease 2.8s forwards; }
+.splash.quick .hello.show { animation: s-rise .3s ease .2s forwards; }
 .splash.quick * { animation-duration: .01s !important; animation-delay: 0s !important; }
 @keyframes s-draw { to { stroke-dashoffset: 0; } }
 @keyframes s-on { to { opacity: 1; } }
-@keyframes s-pulse { 50% { opacity: .5; } }
-@keyframes s-ring { 0% { opacity: .55; transform: scale(.62); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes s-pulse { 50% { opacity: .6; } }
+@keyframes s-spark { 0% { opacity: 0; transform: scale(.2); } 60% { opacity: 1; transform: scale(1.25); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes s-ring { 0% { opacity: .6; transform: scale(.6); } 100% { opacity: 0; transform: scale(1); } }
 @keyframes s-rise { to { opacity: 1; transform: none; } }
 @keyframes s-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .splash * { animation-duration: .01s !important; animation-delay: 0s !important; } }
-/* Reduced motion: the finished logo at once, no drawing or pulsing. */
 @media (prefers-reduced-motion: reduce) {
+  .splash * { animation-duration: .01s !important; animation-delay: 0s !important; }
   .sara-mark .trk { stroke-dashoffset: 0; }
-  .sara-mark .node, .sara-mark .via, .wordmark, .tagline { opacity: 1; transform: none; }
+  .sara-mark .node, .sara-mark .spark, .wordmark, .tagline, .hello.show { opacity: 1; transform: none; }
   .ring { display: none; }
 }
 .splash.quick .sara-mark .trk { stroke-dashoffset: 0; }
-.splash.quick .sara-mark .node, .splash.quick .sara-mark .via, .splash.quick .wordmark, .splash.quick .tagline { opacity: 1; transform: none; }
+.splash.quick .sara-mark .node, .splash.quick .sara-mark .spark, .splash.quick .wordmark, .splash.quick .tagline { opacity: 1; transform: none; }
+
+/* Light mode welcome: titanium white with the navy/blue S. */
+[data-theme="light"] .splash { background: radial-gradient(60% 50% at 50% 42%, rgba(37,99,235,.12), rgba(124,58,237,.05) 55%, transparent 75%), linear-gradient(#F8FAFC, #E6EBF5); }
+[data-theme="light"] .sara-mark .trk, [data-theme="light"] .sara-mark .node { stroke: url(#sgl); }
+[data-theme="light"] .sara-mark .node { fill: #fff; }
+[data-theme="light"] .splash .w-sara, [data-theme="light"] .hello { color: #0F172A; }
+[data-theme="light"] .tagline { color: rgba(15,23,42,.7); }

@@ -124,7 +124,14 @@ const splashFull = !sessionStorage.getItem("sara_welcome") && !DEMO_QUICK();
 function DEMO_QUICK() { return new URLSearchParams(location.search).has("nowelcome"); }
 if (!splashFull) $("loading").classList.add("quick");
 sessionStorage.setItem("sara_welcome", "1");
-const splashUntil = performance.now() + (splashFull ? 3000 : 250);
+const splashUntil = performance.now() + (splashFull ? 3600 : 1100);
+let splashGreeted = false;
+function splashGreet(name) {
+  const n = String(name || "").trim().split(/\s+/)[0]; if (!n || splashGreeted) return; splashGreeted = true;
+  const h = new Date().getHours();
+  $("splashHello").textContent = (h >= 5 && h < 12 ? "Good morning" : h < 17 && h >= 12 ? "Good afternoon" : h >= 17 && h < 22 ? "Good evening" : "Welcome back") + ", " + n;
+  $("splashHello").classList.add("show");
+}
 function hideSplash() {
   const el = $("loading"); if (!el || el.classList.contains("hide")) return;
   setTimeout(() => { el.classList.add("hide"); setTimeout(() => el.classList.add("hidden"), 480); }, Math.max(0, splashUntil - performance.now()));
@@ -193,6 +200,7 @@ onAuthStateChanged(auth, async (user) => {
     return;
   }
   $("signin").classList.add("hidden");
+  splashGreet(user.displayName);
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
     S.profile = snap.exists() ? snap.data() : {};

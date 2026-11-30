@@ -1129,3 +1129,8 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Android: Android 12+ launch screen on navy, then a 6-stage opening animation (navy + particles, tracks draw and nodes light, glow + ring, "SARA" silver + "AI" gradient, tagline, hand-over to Home); ~3.6 s the first time, ~1.9 s afterwards, tap to skip, once per app start, static with "Remove animations".
 - Haptics synced to the animation: long rising pulse when the circuit starts, strong pulse when the S completes, light tick for the name; amplitude-controlled with a one-shot fallback; respects the phone's haptic setting; new switch "Vibrate with the opening animation" (App design).
 - Web/PWA: new favicon, PWA and maskable icons, navy theme colour, SARA AI accent colours, and a CSS/SVG welcome (draws once per session, instant with reduced motion). The sign-in title uses the gradient wordmark.
+
+## p155: final iPhone-style circuit "S" and greeting
+- Logo redrawn to the owner's chosen design: a hexagonal S of five parallel circuit tracks with nodes and vias, ice-cyan → indigo → pink, two warm flares, on an iPhone-style glass navy tile (sheen, wave, gradient rim). New adaptive, themed and Play icons (1024 px tile too); web favicon, PWA and maskable icons; in-app mark and animation use the same geometry.
+- Tracks thicker and further apart (readable at 48 px); light mode: titanium-white welcome with the navy/blue S (icon and tile unchanged), launch screen follows the theme.
+- Welcome animation (Android and web) now greets you by first name after the tagline ("Good morning, Jeet"), sparkles pop when the S completes; haptics unchanged (long rising pulse, strong reveal pulse, light tick).

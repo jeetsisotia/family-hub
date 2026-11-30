@@ -2,22 +2,24 @@
 
 **SARA AI** — Smart Assistant for Real-life Activities · *Your Life. One Intelligence.*
 
-## Logo
-A capital **S** built from three parallel circuit-board tracks (orthogonal runs with 45° turns), six end nodes and two
-vias, in electric cyan → blue → violet on midnight navy, with a soft blue-violet light behind it. Original design.
-No text inside the icon. Geometry: `docs/brand/gen.py` (108-unit icon box; centre line of the S offset by ±4.6 for the
-tracks); Android vectors: `docs/brand/android.py`.
+## Logo (final, 30 Nov 2026: the owner's iPhone-style circuit S)
+A hexagonal capital **S** built from five parallel circuit-board tracks (1.75 units wide, 3.4 apart, rounded joins, so it stays readable at 48 px) (pointed top and bottom, 120° turns), ten end
+nodes and six vias, ice-cyan → cyan → indigo → pink, with two warm light flares, on an iPhone-style glass navy tile
+(blue light behind the mark, soft sheen top left, cyan-violet wave at the bottom, gradient rim on the in-app and web
+tiles). Original drawing; no text in the icon. Geometry and SVGs: `docs/brand/gen4.py`; Android vectors:
+`docs/brand/android4.py`.
 
 | Colour | Hex | Use |
 |---|---|---|
-| Midnight navy | `#070B1A` (gradient `#0A1024` → `#05070F`) | background, launch screen |
-| Electric cyan | `#22D3EE` | start of the track gradient, dark-mode web accent |
-| Blue | `#3B82F6` | middle of the gradient, glow |
-| Violet | `#7C3AED` | glow, light-mode web accent 2 |
-| Purple | `#A855F7` | end of the gradient |
+| Glass navy | `#0A1540` (tile `#14307A` → `#0A1540` → `#2B1466`) | background |
+| Ice cyan / cyan | `#5EEAFF` / `#22D3EE` | top of the tracks, dark-mode web accent |
+| Indigo | `#818CF8` | middle of the gradient |
+| Pink | `#E879F9` | bottom of the tracks |
+| Blue light | `#2563EB` | glow behind the mark |
+| Warm flare | `#FDBA74` / `#FFEDD5` | the two light flares |
 | Silver-white | `#E5E7EB` | "SARA" in the wordmark |
 
-Wordmark: "SARA" silver-white + "AI" cyan → blue → purple gradient, semibold, wide letter spacing.
+Wordmark: "SARA" silver-white + "AI" cyan → violet → pink gradient, semibold, wide letter spacing.
 
 ## Assets
 | Asset | Where |
@@ -25,9 +27,9 @@ Wordmark: "SARA" silver-white + "AI" cyan → blue → purple gradient, semibold
 | Adaptive icon foreground (tracks, glow strokes, nodes; scaled to 82% for the 66 dp safe zone) | `app/src/main/res/drawable/ic_launcher_foreground.xml` |
 | Adaptive icon background (navy + radial light + 3 particles) | `app/src/main/res/drawable/ic_launcher_background.xml` |
 | Themed (monochrome) icon, Android 13+ | `app/src/main/res/drawable/ic_launcher_monochrome.xml` |
-| Launcher and round launcher (adaptive, all densities from vectors) | `app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml` (minSdk 26, so no legacy PNGs are needed) |
+| Launcher and round launcher (adaptive, every density from vectors) | `app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml`. The app needs Android 8 (minSdk 26), which always uses adaptive icons, so separate legacy PNGs would never be shown and are not shipped |
 | Play Store icon 512 × 512 | `docs/brand/sara-ai-play-512.png` |
-| Master icon SVG | `docs/brand/sara-ai-icon.svg` |
+| Master icon SVG (full-bleed) and 1024 px tile | `docs/brand/sara-ai-icon.svg`, `docs/brand/sara-ai-icon-1024.png` |
 | Web favicon / PWA icons (192, 512 maskable full-bleed) | `web/icon.svg`, `web/icon-192.png`, `web/icon-512.png` |
 | In-app mark and animation (same geometry) | `app/src/main/java/com/familyhub/app/core/theme/SaraBrand.kt` |
 
@@ -38,16 +40,15 @@ Android 12+ shows its own static launch screen (the icon on navy, `values-v31/th
 
 | Stage | First launch | Later launches (×0.52) | Haptic |
 |---|---|---|---|
-| 1. Navy fades in, 14 slow particles, ambient light | 0–0.45 s | 0–0.23 s | — |
-| 2. Tracks draw (middle first), nodes and vias light as reached | 0.45–1.65 s | 0.23–0.86 s | long rising pulse (~0.36 s) at the start |
-| 3. S complete: glow pulse + energy ring | 1.65–2.25 s | 0.86–1.17 s | strong pulse (120 ms + tail) |
+| 1. Navy fades in, 18 slow particles, ambient light | 0–0.45 s | 0–0.23 s | — |
+| 2. Five tracks draw (middle first), end nodes and vias light as reached | 0.45–1.65 s | 0.23–0.86 s | long rising pulse (~0.36 s) at the start |
+| 3. S complete: glow pulse, energy ring, warm flares pop | 1.65–2.25 s | 0.86–1.17 s | strong pulse (120 ms + tail) |
 | 4. "SARA AI" rises in | 1.79–2.31 s | 0.93–1.20 s | light tick |
-| 5. Tagline fades in | 2.31–2.73 s | 1.20–1.42 s | — |
+| 5. Tagline, then "Good morning, <first name>" (signed in) | 2.31–2.73 s | 1.20–1.42 s | — |
 | 6. Hold, then fades over Home | 2.73–3.2 s (+0.45 s fade) | 1.42–1.67 s | — |
 
 Tap to skip. Runs once per app start (`rememberSaveable` in `MainActivity`, not on navigation). With Android's
-"Remove animations" on, the finished logo shows for 0.7 s with one pulse. The animation screen is always navy (brand), in
-light and dark mode.
+"Remove animations" on, the finished logo shows for 0.7 s with one pulse. In light mode the animation uses titanium white with the navy/blue S (the launcher icon and in-app tile stay the navy glass version); the Android 12+ launch screen follows the theme too.
 
 ## Haptics
 `core/theme/Haptics.kt`: `welcomeActivation`, `welcomeReveal`, `welcomeWordmark` use `VibrationEffect.createWaveform`
