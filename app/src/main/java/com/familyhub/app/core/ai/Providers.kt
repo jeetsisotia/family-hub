@@ -285,14 +285,14 @@ object AiRouter {
     fun order(ctx: Context): List<String> = AiRouting.order(ProviderSettings.mode(ctx), ProviderSettings.chosen(ctx), ProviderKeys.connected(ctx),
         ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first }, freeOnly = true)
 
-    fun anyConnected(ctx: Context) = ProviderKeys.connected(ctx).isNotEmpty()
+    fun anyConnected(ctx: Context) = order(ctx).isNotEmpty()
 
     /** Streams with every provider (Gemini, OpenAI and Claude). Web search only with Gemini. */
     suspend fun chatStream(ctx: Context, req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply {
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
-            if (ProviderKeys.connected(ctx).isEmpty()) "Add your own AI key (Gemini, OpenAI or Claude) in AI settings to use the assistant."
-            else "Your chosen AI provider isn't connected. Add its key or pick another in AI settings → Providers.")
+            if (ProviderKeys.connected(ctx).isEmpty()) "Connect a free-tier Gemini, Groq or OpenRouter key in AI settings → Providers."
+            else "SARAH AI is in free-only mode. Choose Gemini, Groq or OpenRouter; paid OpenAI and Anthropic routes are disabled.")
         var last: Exception? = null
         for ((n, id) in ids.withIndex()) {
             try {
