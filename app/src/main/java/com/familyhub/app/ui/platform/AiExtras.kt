@@ -177,7 +177,7 @@ private data class LabResult(val provider: String, val text: String, val model: 
 fun ModelLabScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val connected = remember { ProviderKeys.connected(ctx) }
+    val connected = remember { ProviderKeys.connected(ctx).intersect(AiRouting.FREE_TIER_PROVIDERS) }
     var chosen by remember { mutableStateOf(connected) }
     var q by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
@@ -217,7 +217,7 @@ fun ModelLabScreen(env: AppEnv) {
                 for (id in chosen) {
                     val t0 = System.currentTimeMillis()
                     val r = try {
-                        val rep = AiRouter.provider(id).chat(GeminiClient.ChatRequest("You are a careful assistant. Say when you are unsure.", listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = q))))))
+                        val rep = AiRouter.provider(id).chat(GeminiClient.ChatRequest("You are a careful assistant. Say when you are unsure.", listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = q)))), model = if (id == "openrouter") "openrouter/free" else ""))
                         val (pi, po) = ProviderSettings.price(ctx, id)
                         LabResult(id, rep.text, rep.model, System.currentTimeMillis() - t0, rep.tokens, AiRouting.cost(rep.tokens / 2, rep.tokens / 2, pi, po), false)
                     } catch (e: Exception) { LabResult(id, e.message ?: "Failed", "", System.currentTimeMillis() - t0, 0, 0.0, true) }
