@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.agent.AgentLogic
+import com.familyhub.app.core.agent.AgentStore
 import com.familyhub.app.core.agent.BrowserAgentLogic
 import com.familyhub.app.core.agent.BrowserAgentLogic.Kind
 import com.familyhub.app.core.agent.BrowserAgentLogic.Verdict
@@ -73,13 +74,16 @@ data class AgentStep(val text: String, val kind: String = "step")
  * page text as data. Uses your AI (Gemini's free tier works).
  */
 @Composable
-fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
+fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val steps = remember { mutableStateListOf<AgentStep>() }
     var running by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var awaitingUser by remember { mutableStateOf(false) }
+    var awaitingAnswer by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf("") }
+    val userAnswers = remember { mutableStateListOf<String>() }
     var collapsed by remember { mutableStateOf(false) }
     var askEach by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
@@ -97,12 +101,17 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
         running = true
         paused = false
         awaitingUser = false
+        awaitingAnswer = false
         val startHost = BrowserAgentLogic.host(tab.url)
         AuditLog.add(ctx, "Web agent", "Started: $goal", "On ${startHost.ifBlank { "page" }}")
         com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, "running")
         var outcome = "stopped"
         job = scope.launch {
-            val history = ArrayList<String>()
+            val history = ArrayList<String>().also { h ->
+                h.addAll(steps.takeLast(8).map { it.text })
+                h.addAll(userAnswers.takeLast(6))
+            }
+            val careerProfile = AgentStore.profile(ctx, uid)
             var fails = 0
             try {
                 for (n in 1..BrowserAgentLogic.MAX_STEPS) {
@@ -121,6 +130,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                     if (handOver != null) {
                         outcome = "needs_you"
                         awaitingUser = true
+                        awaitingAnswer = false
                         log("Your turn: $handOver", "turn")
                         break
                     }
@@ -128,7 +138,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                     val reply = try {
                         AiRouter.chatStream(ctx, GeminiClient.ChatRequest(
                             "You are SARAH AI's careful web agent. Answer with one JSON object only.",
-                            listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = BrowserAgentLogic.prompt(goal, url, snap.optString("t"), elements, text, history))))),
+                            listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = BrowserAgentLogic.prompt(goal, url, snap.optString("t"), elements, text, history, careerProfile))))),
                             json = true, temperature = 0.2)) { }
                     } catch (e: Exception) { log("AI: ${e.message?.take(140)}", "stop"); break }
                     val a = BrowserAgentLogic.parse(reply.text)
@@ -138,6 +148,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                         Verdict.STOP -> {
                             outcome = if (a.kind == Kind.DONE) "done" else "needs_you"
                             awaitingUser = a.kind != Kind.DONE
+                            awaitingAnswer = a.kind == Kind.ASK_USER
                             log(if (a.kind == Kind.DONE) "Done: ${a.reason}" else "Your turn: ${d.why}", if (a.kind == Kind.DONE) "done" else "turn")
                             break
                         }
@@ -183,7 +194,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                     Text(goal, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
                 if (running) TextButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
-                if (!running && awaitingUser) TextButton(onClick = { start() }) { Text("Continue") }
+                if (!running && awaitingUser && !awaitingAnswer) TextButton(onClick = { start() }) { Text("Continue") }
                 if (running) TextButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; awaitingUser = false; log("Stopped by you.", "stop") }) { Text("Stop") }
                 IconButton(onClick = { collapsed = !collapsed }) { Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, if (collapsed) "Expand agent" else "Minimise agent") }
                 IconButton(onClick = { job?.cancel(); pending?.second?.complete(false); running = false; awaitingUser = false; onClose() }) { Icon(Icons.Outlined.Close, "Close agent") }
@@ -193,6 +204,25 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                 Switch(askEach, { askEach = it }); Spacer(Modifier.width(6.dp))
                 Text("Ask before every step", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 if (running) TextButton(onClick = { job?.cancel(); running = false; log("You took over.", "turn") }) { Text("Take over") }
+            }
+            if (!running && awaitingAnswer) {
+                Text(steps.lastOrNull()?.text.orEmpty().removePrefix("Your turn: "), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth(), label = { Text("Your answer") }, minLines = 1, maxLines = 3,
+                    placeholder = { Text("Answer using details you are comfortable sharing") })
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { awaitingAnswer = false; awaitingUser = false; answer = ""; log("Question skipped by you.", "turn") }) { Text("Skip") }
+                    Button(enabled = answer.isNotBlank(), onClick = {
+                        val safe = answer.trim()
+                        if (Regex("(?i)(otp|one.?time.?password|verification code|password|passcode|upi pin|cvv|cvc)").containsMatchIn(safe)) {
+                            log("Please do not share passwords, OTPs, PINs or card security codes with SARAH.", "warn")
+                        } else {
+                            userAnswers.add("User answer: " + safe.take(1200))
+                            log("You answered: " + safe.take(180), "turn")
+                            answer = ""
+                            start()
+                        }
+                    }) { Text("Send answer & continue") }
+                }
             }
             pending?.let { (q, gate) ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
