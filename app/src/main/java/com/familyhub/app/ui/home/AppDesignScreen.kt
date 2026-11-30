@@ -91,7 +91,7 @@ fun AppDesignScreen(env: AppEnv) {
                         welcome = it; Haptics.setWelcomeEnabled(ctx, it); if (it && hap) Haptics.welcomeReveal(ctx)
                     }
                     var sound by remember { mutableStateOf(com.familyhub.app.core.theme.WelcomeSound.enabled(ctx)) }
-                    SwitchLine("Welcome voice", "\"Welcome to Sarah AI\" in a soft female voice when the app opens (silent when the phone is on silent)", sound) {
+                    SwitchLine("Welcome voice", "\"Welcome to SARA AI\" in a soft female voice when the app opens (silent when the phone is on silent)", sound) {
                         sound = it; com.familyhub.app.core.theme.WelcomeSound.setEnabled(ctx, it)
                         if (it) { com.familyhub.app.core.theme.WelcomeSound.start(ctx, force = true); com.familyhub.app.core.theme.WelcomeSound.speak() }
                     }
