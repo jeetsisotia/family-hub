@@ -46,7 +46,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The SARAHH AI identity. The master is the owner's approved artwork (a glass tile with a circuit "S", 30 Nov 2026):
+ * The SARAH AI identity. The master is the owner's approved artwork (a glass tile with a circuit "S", 30 Nov 2026):
  * the in-app logo and every icon are cut from that one image (docs/brand/make_assets.py), so they always match.
  * For the opening animation the S is also traced as vectors in the master's own pixel space (1024 x 1024,
  * docs/brand/sara-ai-trace.json): the tracks draw over exactly where the artwork's tracks are, then the artwork
@@ -176,7 +176,7 @@ object SaraBrand {
     }
 }
 
-/** The SARAHH AI logo (the approved glass tile artwork), for the sign-in screen, Settings and anywhere a logo is shown. */
+/** The SARAH AI logo (the approved glass tile artwork), for the sign-in screen, Settings and anywhere a logo is shown. */
 @Composable
 fun SaraMark(size: Dp, modifier: Modifier = Modifier) {
     androidx.compose.foundation.Image(
