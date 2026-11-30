@@ -67,7 +67,12 @@ object FitnessCoachLogic {
         FitnessMove("Stationary cycling", setOf("Bike", "Gym machines"), "Cardio", setOf("Knee"), "Easy flat walk if pain-free"),
         FitnessMove("Treadmill walk", setOf("Treadmill", "Gym machines"), "Cardio", setOf("Knee", "Ankle"), "Seated marching"),
         FitnessMove("Dumbbell shoulder press", setOf("Dumbbells"), "Shoulders", setOf("Shoulder", "Back"), "Skip overhead work; choose a pain-free chest exercise"),
-        FitnessMove("Barbell deadlift", setOf("Barbell"), "Posterior chain", setOf("Back", "Knee"), "Supported hip hinge only if cleared")
+        FitnessMove("Barbell deadlift", setOf("Barbell"), "Posterior chain", setOf("Back", "Knee"), "Supported hip hinge only if cleared"),
+        FitnessMove("Seated cat-cow", setOf(BODY), "Mobility", setOf("Back"), "Gentle seated breathing and posture reset"),
+        FitnessMove("Standing hip flexor stretch", setOf(BODY), "Mobility", setOf("Knee"), "Seated hip flexor stretch"),
+        FitnessMove("Chest opener stretch", setOf(BODY), "Mobility", setOf("Shoulder"), "Gentle shoulder blade squeezes"),
+        FitnessMove("Seated hamstring stretch", setOf(BODY), "Mobility", setOf("Back"), "Gentle seated leg extension"),
+        FitnessMove("Ankle circles", setOf(BODY), "Mobility", setOf("Ankle"), "Gentle toe movement while seated")
     )
 
     fun build(profile: FitnessProfile): FitnessPlan {
@@ -89,7 +94,8 @@ object FitnessCoachLogic {
         val candidates = catalog.filter { move ->
             move.equipment.any { it in equipment } && move.avoid.none { it in profile.limitations }
         }.distinctBy { it.name }
-        val strength = candidates.filter { it.focus != "Cardio" }
+        val mobilityGoal = profile.goal == "Mobility & flexibility"
+        val strength = candidates.filter { it.focus != "Cardio" && (if (mobilityGoal) it.focus == "Mobility" else it.focus != "Mobility") }
         val cardio = candidates.filter { it.focus == "Cardio" }
         val focusOrder = listOf("Legs", "Chest", "Back", "Glutes", "Posterior chain", "Shoulders", "Core")
         val chosen = strength.sortedBy { focusOrder.indexOf(it.focus).let { i -> if (i < 0) 99 else i } }
