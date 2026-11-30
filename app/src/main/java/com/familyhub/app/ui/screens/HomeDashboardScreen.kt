@@ -130,7 +130,7 @@ fun HomeDashboardScreen(
             com.familyhub.app.core.theme.GlassSearchBar(
                 value = "",
                 onValueChange = {},
-                placeholder = "Search SARA AI",
+                placeholder = "Search SARAH AI",
                 modifier = Modifier.riseIn(1),
                 onClickWhenIdle = { onQuickNavigate("search") }
             )
