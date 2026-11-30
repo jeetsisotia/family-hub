@@ -238,9 +238,9 @@ function closeFamilyUi() {
 }
 
 function resetRealtimeSession() {
-  if (CALL.id) void endCall(true);
+  if (CALL.id) void endCall(true, true);
   else ringTone(false);
-  if (GC.id || GC.ringing) void leaveGroup(true);
+  if (GC.id || GC.ringing) void leaveGroup(false, "");
   else endGroupLocal("");
   closeFamilyUi();
   stopListening();
@@ -300,7 +300,7 @@ function switchFamily(id, fromOtherDevice) {
   if (!id || id === S.familyId || !S.families.some((f) => f.id === id)) return;
   // A call belongs to the family that started it. Never carry a call or incoming ring into another family.
   if (CALL.id && CALL.f !== id) void endCall(true);
-  if ((GC.id && GC.f !== id) || GC.ringing) void leaveGroup(true);
+  if ((GC.id && GC.f !== id) || GC.ringing) void leaveGroup(false);
   S.familyId = id; localStorage.setItem("fh_family", id); $("family").value = id;
   S.aiPending = ""; listen(); render();
   if (fromOtherDevice) toast("Switched to " + (S.families.find((f) => f.id === id)?.name || "family") + " (changed on another device)");
@@ -1413,14 +1413,16 @@ $("callAccept").addEventListener("click", async () => {
 $("callEnd").addEventListener("click", () => endCall(true));
 $("callMute").addEventListener("click", (e) => { const t = CALL.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("callCam").addEventListener("click", (e) => { const t = CALL.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
-async function endCall(write) {
+async function endCall(write, silent = false) {
   const id = CALL.id, f = CALL.f; if (!id) return;
   const c = S.calls.find((x) => x.id === id); const st = c?.state || "ringing";
   let next = null;
   if (st === "accepted") next = "ended";
   else if (st === "ringing") next = CALL.role === "caller" ? "cancelled" : "declined";
+  // Stop the local microphone, camera and peer connection immediately. A Firestore write may wait
+  // for connectivity, but it must never keep local media active after hang-up or account/family exit.
+  finishCall(silent || next === "declined" ? "" : "Call ended");
   if (write && next) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
-  finishCall(next === "declined" ? "" : "Call ended");
 }
 function finishCall(msg) {
   const id = CALL.id, f = CALL.f; if (!id) return;
@@ -1540,14 +1542,15 @@ function syncPeers(joined) {
 $("gcMute").addEventListener("click", (e) => { const t = GC.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("gcCam").addEventListener("click", (e) => { const t = GC.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("gcLeave").addEventListener("click", () => { if (GC.ringing && !GC.id) { GC.dismissed.add(GC.ringing); GC.ringing = null; ringTone(false); $("gcView").classList.add("hidden"); return; } leaveGroup(false); });
-async function leaveGroup(endForAll) {
-  const id = GC.id, f = GC.f, me = S.user.uid; if (!id) { endGroupLocal(""); return; }
+async function leaveGroup(endForAll, message = "You left the call.") {
+  const id = GC.id, f = GC.f, me = S.user.uid; if (!id) { endGroupLocal(message); return; }
   const c = S.gcalls.find((x) => x.id === id); const others = (c?.joined || []).filter((u) => u !== me);
+  // Stop local camera/microphone and peer connections immediately; Firestore writes can queue offline.
+  endGroupLocal(message);
   try { await updateDoc(doc(db, "families", f, "groupcalls", id), { joined: arrayRemove(me) }); } catch (e) {}
-  if (endForAll || !others.length || (c && c.hostUid === me && endForAll)) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
+  if (endForAll || !others.length) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
   // Remove the connection details I wrote.
   (c?.memberUids || []).filter((u) => u !== me).forEach((o) => ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "groupcalls", id, "signal", `${me}__${o}__${k}`)).catch(() => {})));
-  endGroupLocal("You left the call.");
 }
 function endGroupLocal(msg) {
   if (GC.id) GC.dismissed.add(GC.id);
