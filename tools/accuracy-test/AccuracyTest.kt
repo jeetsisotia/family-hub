@@ -6,6 +6,7 @@ fun check(name: String, ok: Boolean) { if (!ok) { fails++; println("FAIL $name")
 
 fun main() {
     forecastChecks(::check)
+    finHealthChecks(::check)
     val now = 1_800_000_000_000L
     val items = listOf(
         mapOf("id" to "c1", "type" to "card", "title" to "HDFC Regalia", "bank" to "HDFC Bank", "last4" to "4321"),

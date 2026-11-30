@@ -1117,3 +1117,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - New name everywhere people see it: **SARA AI** (Smart Assistant for Real-life Activities), "Your Life. One Intelligence." App label, launcher icon (a flowing gold "S" with a spark, new themed icon), opening animation, sign-in screen, widgets, share target ("Save to SARA AI"), notifications, assistant replies, web app title, PWA name and icons, README and web guide.
 - Not changed (on purpose): application id com.familyhub.app, signing key, Firebase project, database paths, backup format ("FamilyHub"), update file names (FamilyHub-2.1.N.apk) and preference keys, so it installs over the old app with all data.
 - Tests: all 19 unit suites pass locally (safety-test now expects "A SARA AI user").
+
+## p153: financial health, chat to task, web desktop tools
+- Money → Financial health: a 0–100 score from savings rate, emergency fund, debt load, budget and card use (parts without enough data are left out, never guessed); net worth; emergency fund target (6 usual months) with the monthly amount to reach it in a year; subscriptions per month and active ones with no payment in two cycles; debt payoff planner (minimums only vs avalanche vs snowball, with your extra amount); "what if" yearly savings from 10/20/30% less in your top categories. Assistant: "What is my financial health?", "net worth", "emergency fund".
+- Chat: long-press a message → "Add as family task" or "Remind me tomorrow" (9:00; change it in Reminders).
+- Web: select transactions and set their category in one go; export the shown transactions as CSV (Excel, formula-safe) or JSON; print / save as PDF; keyboard shortcuts (/, n, g then h/m/c/r/d/a/s); reminder notifications in the browser while a SARA AI tab or window is open.
+- Tests: accuracy-test + 23 financial-health, debt and goal checks; all 19 suites pass locally.

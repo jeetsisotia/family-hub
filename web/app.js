@@ -328,7 +328,8 @@ function renderMoney(ex) {
   const spent = spentOf(rows);
   const income = incomeOf(rows);
   $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
-  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}"><div><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
+  S.shownTx = rows;
+  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}">${S.selecting ? `<input type="checkbox" class="sel" aria-label="Select" ${S.sel.has(r.id + "|" + !!r._private) ? "checked" : ""}>` : ""}<div class="grow"><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
   const mkNow = monthKey(Date.now());
   const usedOf = (r) => ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === mkNow && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
   const src = itemsOf(FIN_TYPES).sort((a, b) => usedOf(b) - usedOf(a) || String(a.title).localeCompare(String(b.title)));
@@ -547,6 +548,80 @@ $("srcForm").addEventListener("submit", async (e) => {
   const ref = rec._private ? doc(db, "users", S.user.uid, "items", rec.id) : doc(db, "families", S.familyId, "items", rec.id);
   try { await updateDoc(ref, upd); toast("Saved as " + $("srcType").selectedOptions[0].text.toLowerCase()); } catch (err) { toast("Could not change: " + err.code); }
 });
+
+
+// ---------- desktop tools: select and set category, export, print, shortcuts, reminder alerts ----------
+S.sel = new Set(); S.selecting = false;
+$("bulkCat").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
+function updateBulk() { $("bulkBar").classList.toggle("hidden", !S.selecting); $("bulkCount").textContent = `${S.sel.size} selected`; $("btnSelect").textContent = S.selecting ? "Done" : "Select"; }
+$("btnSelect").addEventListener("click", () => { S.selecting = !S.selecting; S.sel.clear(); updateBulk(); render(); });
+$("txList").addEventListener("click", (e) => {
+  if (!S.selecting) return;
+  const li = e.target.closest("li[data-id]"); if (!li) return;
+  e.stopImmediatePropagation();
+  const k = li.dataset.id + "|" + (li.dataset.priv === "true");
+  if (S.sel.has(k)) S.sel.delete(k); else S.sel.add(k);
+  const cb = li.querySelector(".sel"); if (cb) cb.checked = S.sel.has(k);
+  updateBulk();
+}, true);
+$("btnBulkApply").addEventListener("click", async () => {
+  if (!S.sel.size) { toast("Select some transactions first"); return; }
+  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const cat = $("bulkCat").value; let n = 0;
+  const b = writeBatch(db);
+  for (const k of S.sel) {
+    const [id, p] = k.split("|");
+    b.update(p === "true" ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), { category: cat, updatedAt: Date.now() }); n++;
+    if (n >= 450) break; // a batch holds 500 writes
+  }
+  try { await b.commit(); toast(`${n} set to ${cat}`); S.sel.clear(); S.selecting = false; updateBulk(); render(); } catch (err) { toast("Could not change: " + err.code); }
+});
+function download(name, text, type) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const csvCell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t; };
+function exportRows() { return (S.shownTx || []).map((r) => ({ date: new Date(num(r.dateMillis)).toISOString().slice(0, 10), type: T(r), title: r.title || "", category: r.category || "",
+  amount: num(r.amountInr), paidFrom: sourceOf(r), paymentMethod: r.paymentMethod || "", onlyMe: !!r._private, notes: r.notes || "" })); }
+$("btnCsv").addEventListener("click", () => {
+  const rows = exportRows(); if (!rows.length) { toast("Nothing to export"); return; }
+  const head = Object.keys(rows[0]);
+  download(`sara-ai-transactions-${todayStr()}.csv`, "﻿" + [head.join(","), ...rows.map((r) => head.map((k) => csvCell(r[k])).join(","))].join("\n"), "text/csv");
+});
+$("btnJson").addEventListener("click", () => {
+  const rows = exportRows(); if (!rows.length) { toast("Nothing to export"); return; }
+  download(`sara-ai-transactions-${todayStr()}.json`, JSON.stringify({ app: "SARA AI", exportedAt: new Date().toISOString(), transactions: rows }, null, 2), "application/json");
+});
+$("btnPrint").addEventListener("click", () => window.print());
+let gPending = 0;
+document.addEventListener("keydown", (e) => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (e.key === "Escape") { const sh = $("moreSheet"); if (sh) sh.remove(); return; }
+  if (tag === "input" || tag === "textarea" || tag === "select" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") || !S.user) return;
+  const go = { h: "home", m: "money", c: "chat", r: "plan", d: "docs", a: "ai", s: "settings" };
+  if (gPending && go[e.key]) { e.preventDefault(); gPending = 0; show(go[e.key]); return; }
+  gPending = 0;
+  if (e.key === "g") { gPending = 1; setTimeout(() => (gPending = 0), 1200); }
+  else if (e.key === "/") { e.preventDefault(); show("search"); }
+  else if (e.key === "n") { e.preventDefault(); show("money"); $("btnAddTx").click(); }
+  else if (e.key === "?") toast("/ search · n new · g h Home, g m Money, g c Chat, g r Reminders");
+});
+const notified = new Set();
+function notifyState() { $("notifyState").textContent = !("Notification" in window) ? "Not supported in this browser" : Notification.permission === "granted" ? "On" : Notification.permission === "denied" ? "Blocked in browser settings" : "Off"; }
+notifyState();
+$("btnNotify").addEventListener("click", async () => { if ("Notification" in window) { await Notification.requestPermission(); notifyState(); } });
+function reminderAt(r) {
+  const d = new Date(num(r.dateMillis)); const [h, m] = String(r.time || "").split(":").map(Number);
+  return Number.isFinite(h) ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m || 0).getTime() : null;
+}
+setInterval(() => {
+  if (!S.user || !("Notification" in window) || Notification.permission !== "granted") return;
+  const now = Date.now();
+  for (const r of remindersList()) {
+    const at = reminderAt(r); if (r.done || at == null || notified.has(r.id + at)) continue;
+    if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("SARA AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }
+  }
+}, 30000);
 
 // ---------- assistant (the person's own free Gemini key, kept in this browser only) ----------
 $("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";

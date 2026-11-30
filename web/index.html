@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=152">
+  <link rel="stylesheet" href="styles.css?v=153">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -73,6 +73,15 @@
           <input id="txFilter" type="search" placeholder="Search transactions" aria-label="Search transactions">
           <select id="txMonth" aria-label="Month"></select>
           <select id="txSource" aria-label="Card or account"><option value="">All cards and accounts</option></select>
+        </div>
+        <div class="row wrap tools">
+          <button class="btn" id="btnSelect" type="button">Select</button>
+          <span id="bulkBar" class="row hidden"><span id="bulkCount" class="small muted">0 selected</span>
+            <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button></span>
+          <span class="grow"></span>
+          <button class="btn" id="btnCsv" type="button" title="Download the shown transactions as CSV (Excel)">Export CSV</button>
+          <button class="btn" id="btnJson" type="button" title="Download the shown transactions as JSON">Export JSON</button>
+          <button class="btn" id="btnPrint" type="button" title="Print or save as PDF">Print</button>
         </div>
         <div class="grid">
           <div class="card stat"><div class="label">Spent</div><div class="big" id="mSpent">₹0</div></div>
@@ -153,6 +162,15 @@
           <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key"><button class="btn" id="btnSaveKey">Save</button></div>
         </div>
         <div class="card">
+          <h3>Reminder alerts in this browser</h3>
+          <p class="small muted">Shows a notification when a reminder is due, while a SARA AI tab or the installed app window is open. Browsers cannot alert when SARA AI is closed; your phone app does that.</p>
+          <button class="btn" id="btnNotify" type="button">Turn on</button> <span id="notifyState" class="small muted"></span>
+        </div>
+        <div class="card">
+          <h3>Keyboard shortcuts</h3>
+          <p class="small muted"><b>/</b> search · <b>n</b> new transaction · <b>g</b> then <b>h</b> Home, <b>m</b> Money, <b>c</b> Chat, <b>r</b> Reminders, <b>d</b> Documents, <b>a</b> Assistant, <b>s</b> Settings · <b>Esc</b> close</p>
+        </div>
+        <div class="card">
           <h3>Install as an app</h3>
           <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install SARA AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
           <button class="btn" id="btnInstall" disabled>Install</button>
@@ -197,6 +215,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=152"></script>
+  <script type="module" src="app.js?v=153"></script>
 </body>
 </html>

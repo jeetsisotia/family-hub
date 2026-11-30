@@ -45,6 +45,8 @@ object MoneyAnswers {
     private val ADD_CAT = Regex("^\\s*(please\\s+)?(add|create|new)\\s+(a\\s+)?(spending |money )?(category|sub-?category)\\s+(?:called\\s+|named\\s+)?\"?([\\p{L}0-9 &'-]{2,30}?)\"?(?:\\s+(?:under|inside|in)\\s+\"?([\\p{L}0-9 &'-]{2,30})\"?)?\\s*$")
     private val THEME = Regex("\\b(?:switch|change|set|use|turn on|make)\\b.{0,25}?\\b(dark|light|night|day|system)\\s+(?:mode|theme)\\b|\\b(?:theme|appearance)\\b.{0,12}?\\b(dark|light|system)\\b")
     private val PALETTE = Regex("\\b(?:switch|change|set|use|apply|make|try)\\b.{0,12}?(?:\\bto\\s+)?([\\p{L} ]{3,26}?)\\s+(?:theme|colou?rs?)\\b")
+    /** "What is my financial health?", "net worth", "emergency fund" */
+    private val Q_HEALTH = Regex("\\b(financial|money) (health|score)\\b|\\bnet ?worth\\b|\\bemergency fund\\b|\\bhow (healthy|good) (are|is) (my|our) (finances|money)")
     /** "How much will I spend this month?", "month end forecast", "will I stay within budget?" */
     private val Q_FORECAST = Regex("\\b(forecast|projection|project(ed)?)\\b|\\bwill (i|we)\\b.{0,30}\\b(spend|save|stay|go over|exceed|have left)|\\b(by|at|till|until) (the )?(month[- ]end|end of (the )?month)\\b")
     private val SET_BUDGET = Regex("\\b(set|change|make)\\b.{0,20}\\b(monthly |family )?budget\\b.{0,15}?(?:to\\s+)?(?:rs\\.?|₹|inr)?\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(k|thousand|lakh|l)?\\b")
@@ -96,6 +98,16 @@ object MoneyAnswers {
         }
         // Requests to add or log something go to the assistant, not to these answers.
         if (ADDING.containsMatchIn(s)) return null
+        if (Q_HEALTH.containsMatchIn(s.lowercase())) {
+            val h = com.familyhub.app.money.FinHealth.compute(env.data, System.currentTimeMillis(), env.family.monthlyBudget)
+            return AppCommands.Result(
+                (h.score?.let { "Your financial health score is $it out of 100. " } ?: "There is not enough data for a score yet. ") +
+                    "Net worth ${inr(h.netWorth)} (${inr(h.assets)} in bank, cash and goals, ${inr(h.debts)} owed). " +
+                    (if (h.usualSpend > 0) "The bank covers about ${"%.1f".format(h.emergencyMonths)} months of usual spending (6 is the aim). " else "") +
+                    h.tips.take(2).joinToString(" ") + " Details: Money → Financial health.",
+                emptyList()
+            )
+        }
         if (Q_FORECAST.containsMatchIn(s.lowercase())) {
             val f = com.familyhub.app.money.Forecast.compute(env.data, System.currentTimeMillis(), env.family.monthlyBudget)
             val r = { p: Long -> inr(com.familyhub.app.money.Ledger.rupees(p)) }

@@ -866,6 +866,25 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             "Suggest a short reply, and if it asks for something, offer to add a task or reminder.")
                         env.navigate("ai_tab")
                     }
+                    // Turn a message into a family task or your own reminder (tomorrow 9:00, change it in Reminders).
+                    val plain = com.familyhub.app.core.chat.Stickers.parse(m.text) == null && m.pollOptions.isEmpty()
+                    if (m.text.isNotBlank() && plain) SheetItem(close, Icons.Outlined.TaskAlt, "Add as family task") {
+                        scope.launch {
+                            try {
+                                com.familyhub.app.ui.ai.applyAction(env, context, com.familyhub.app.ui.ai.AiAction(kind = "task", title = m.text.trim().take(200), private = false))
+                                Toast.makeText(context, "Added to Tasks", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) { Toast.makeText(context, "Could not add: ${e.message}", Toast.LENGTH_LONG).show() }
+                        }
+                    }
+                    if (m.text.isNotBlank() && plain) SheetItem(close, Icons.Outlined.Alarm, "Remind me tomorrow") {
+                        scope.launch {
+                            try {
+                                val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 12); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+                                com.familyhub.app.ui.ai.applyAction(env, context, com.familyhub.app.ui.ai.AiAction(kind = "reminder", title = m.text.trim().take(200), dateMillis = c.timeInMillis, time = "09:00"))
+                                Toast.makeText(context, "Reminder set for tomorrow 9:00 (change it in Reminders)", Toast.LENGTH_LONG).show()
+                            } catch (e: Exception) { Toast.makeText(context, "Could not add: ${e.message}", Toast.LENGTH_LONG).show() }
+                        }
+                    }
                     SheetItem(close, if (m.id in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (m.id in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, m.id); tick++ }
                     SheetItem(close, Icons.Outlined.PushPin, if (chat?.pinnedMessageId == m.id) "Unpin" else "Pin in this chat") {
                         scope.launch { try { ChatRepository.pin(env.familyId, chatId, if (chat?.pinnedMessageId == m.id) null else m.id) } catch (e: Exception) { } }

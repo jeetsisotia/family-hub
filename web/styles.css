@@ -110,3 +110,11 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 .msg.sticker-msg .when { color: var(--muted); }
 .stickers { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 2px; }
 .stk { background: none; border: 0; padding: 0; cursor: pointer; }
+.tools { margin: 10px 0 14px; }
+.sel { margin-right: 10px; width: 18px; height: 18px; }
+@media print {
+  #side, #bottom, .top-right, .tools, #btnAddTx, #txFilter, #txMonth, #txSource, #aurora, #toast { display: none !important; }
+  #app { display: block; } #main { padding: 0; max-width: none; }
+  .card { box-shadow: none; backdrop-filter: none; border: 1px solid #ccc; break-inside: avoid; }
+  body { background: #fff; color: #000; }
+}
