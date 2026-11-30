@@ -1258,3 +1258,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - The active-family listener is seeded from the sign-in profile read and follows a phone-side switch that occurs before the first live snapshot.
 - Added pure Node tests for account reset, family reset and active-family switching; added checks to unit and Pages workflows. PWA cache bumped to sara-web-v28 and shell assets to v170.
 - No Firestore rules/schema, Firebase project, application id, signing key or backup format changed.
+
+
+## p173 — immediate browser call teardown (30 Nov 2026)
+- Direct-call hang-up now closes the local peer connection, camera and microphone before awaiting the Firestore call-state write; offline or slow writes cannot keep local media active.
+- Leaving a group call now closes local media immediately, removes only the current person from the joined list, and ends the room only when explicitly requested or no other participant remains.
+- Account logout and family switching leave the group call instead of ending it for everyone; sign-out teardown is silent.
+- PWA cache bumped to sara-web-v29 and shell asset URLs to v171.
