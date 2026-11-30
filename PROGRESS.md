@@ -1224,3 +1224,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Preserved the circuit-S artwork, welcome animation and haptics. No application ID, signing, Firebase project,
   Firestore paths, user/family IDs, backup format or update filename was changed.
 - Changes are on branch `fix/restore-sara-ai-brand`; Android and web CI must pass before merging.
+
+
+## p168 — Android reminder-intent regression coverage (30 Nov 2026)
+- Expanded platform tests for ambiguous removal of credit-card bills, insurance dues and subscription dues.
+- Confirmed ordinary bill enquiries are not treated as destructive requests and explicit reminder requests retain the existing preview/confirmation path.
+- Included these checks in the Android build-triggering code bundle so the release-candidate build tests the latest main branch.
