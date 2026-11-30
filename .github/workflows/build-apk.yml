@@ -101,14 +101,14 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: family-hub-apk
+          name: sarah-ai-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload SMS edition APK
         uses: actions/upload-artifact@v4
         with:
-          name: family-hub-apk-sms
+          name: sarah-ai-apk-sms
           path: app/build/outputs/apk/smsDebug/app-smsDebug.apk
           if-no-files-found: error
 
@@ -124,7 +124,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v4
         with:
-          name: family-hub-apk
+          name: sarah-ai-apk
           path: apk
 
       - name: Enable KVM
@@ -654,7 +654,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v4
         with:
-          name: family-hub-apk
+          name: sarah-ai-apk
           path: apk
       - name: Enable KVM
         run: |
@@ -718,12 +718,12 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v4
         with:
-          name: family-hub-apk
+          name: sarah-ai-apk
           path: apk
       - name: Download SMS edition APK
         uses: actions/download-artifact@v4
         with:
-          name: family-hub-apk-sms
+          name: sarah-ai-apk-sms
           path: apk-sms
       - name: Download emulator check results
         uses: actions/download-artifact@v4
@@ -743,8 +743,8 @@ jobs:
           N: ${{ github.run_number }}
         run: |
           set -e
-          cp apk/app-debug.apk "FamilyHub-2.1.$N.apk"
-          cp apk-sms/app-smsDebug.apk "FamilyHub-2.1.$N-sms.apk"
+          cp apk/app-debug.apk "SARAH-AI-2.1.$N.apk"
+          cp apk-sms/app-smsDebug.apk "SARAH-AI-2.1.$N-sms.apk"
           {
             echo "SARAH AI 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
@@ -752,10 +752,10 @@ jobs:
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."
-            echo "The opt-in SMS edition (asset: FamilyHub-2.1.$N-sms.apk) is the same SARAH AI app with bank SMS reading; Play Protect may warn about it."
+            echo "The opt-in SMS edition (asset: SARAH-AI-2.1.$N-sms.apk) is the same SARAH AI app with bank SMS reading; Play Protect may warn about it."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
           # The tag is made by GitHub with the release (a git push of a tag is refused after workflow changes).
-          gh release create "build-$N" "FamilyHub-2.1.$N.apk" "FamilyHub-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "build-$N" "SARAH-AI-2.1.$N.apk" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "SARAH AI 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"
