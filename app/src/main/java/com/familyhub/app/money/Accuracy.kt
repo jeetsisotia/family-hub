@@ -174,7 +174,7 @@ object Accuracy {
                 val app = Ledger.accountBalance(a, tx, debit, Ledger.endOfDay(at)).balance
                 val off = Ledger.round2(seen - app)
                 if (kotlin.math.abs(off) >= 1) out.add(Issue(1, "${a.s("title")}: differs from the bank by ${inr(off)}",
-                    "The bank said ${inr(seen)}; SARA AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + a.s("id")))
+                    "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + a.s("id")))
             }
         }
         for (c in cards) {
@@ -184,7 +184,7 @@ object Accuracy {
             if (avail != null && lim != null && lim > 0) {
                 val diff = Ledger.round2((lim - avail) - st.outstanding)
                 if (kotlin.math.abs(diff) >= 1) out.add(Issue(1, "${c.s("title")}: differs from the bank by ${inr(diff)}",
-                    "Bank alert: ${inr(lim - avail)} used; SARA AI: ${inr(st.outstanding)}. Import the card statement to fill the gap.", "statement_import"))
+                    "Bank alert: ${inr(lim - avail)} used; SARAH AI: ${inr(st.outstanding)}. Import the card statement to fill the gap.", "statement_import"))
             }
         }
         val spendNoSource = if (accounts.isEmpty() && cards.isEmpty()) emptyList() else
