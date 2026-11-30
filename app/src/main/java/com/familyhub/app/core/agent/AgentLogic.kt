@@ -127,9 +127,8 @@ object AgentLogic {
      */
     object AgentStorePolicy {
         fun accountKey(uid: String): String? {
-            val normalized = uid.trim()
-            if (normalized.isBlank()) return null
-            val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
+            if (uid.isBlank()) return null
+            val digest = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
             return digest.joinToString("") { "%02x".format(it) }
         }
 
