@@ -316,11 +316,11 @@ fun GlassTabBar(
 
 /** The ALZÉRA mark as a rounded tile (same drawing as the launcher icon). */
 @Composable
-fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) = AlzeraMark(size, modifier = modifier)
+fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) = SaraMark(size, modifier = modifier)
 
-/** Opening animation: the ALZÉRA mark draws itself in (see BrandMotion.kt). */
+/** Opening animation: the SARA AI circuit "S" draws itself in (see SaraBrand.kt). */
 @Composable
-fun EntryIntro(onFinished: () -> Unit) = AlzeraIntro(onFinished)
+fun EntryIntro(onFinished: () -> Unit) = SaraIntro(onFinished)
 
 /** Fades and lifts an element into place the first time it appears; later items wait a little longer. */
 fun Modifier.riseIn(index: Int = 0): Modifier = composed {

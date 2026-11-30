@@ -86,6 +86,10 @@ fun AppDesignScreen(env: AppEnv) {
                     SwitchLine("Vibrate on taps", "A short tick on every tap, a double tap when something finishes, a firmer buzz when the app needs you", hap) {
                         hap = it; Haptics.setEnabled(ctx, it); if (it) Haptics.success(ctx)
                     }
+                    var welcome by remember { mutableStateOf(ctx.getSharedPreferences("family_hub_ui", android.content.Context.MODE_PRIVATE).getBoolean("welcome_haptics", true)) }
+                    SwitchLine("Vibrate with the opening animation", "A long pulse as the circuit lights and a strong one when the S appears, once when the app starts", welcome && hap) {
+                        welcome = it; Haptics.setWelcomeEnabled(ctx, it); if (it && hap) Haptics.welcomeReveal(ctx)
+                    }
                 }
             }
             item {

@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) icon for Android 13+: the SARA "S" and spark. -->
+<!-- Themed (monochrome) icon for Android 13+: the SARA AI circuit "S". -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:pathData="M66.5,39.5 C63,33.5 48,32 44.5,40.5 C41,49 67,50.5 67,63 C67,74.5 48.5,77.5 41.5,69.5"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M69.4,31 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0"
-        android:fillColor="#FFFFFFFF" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Scaled to stay inside the 66 dp safe zone of every launcher mask (circle, squircle, rounded square). -->
+    <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M68.00,32.60 L47.91,32.60 L40.60,39.91 L40.60,42.09 L47.91,49.40 L63.91,49.40 L76.60,62.09 L76.60,71.91 L63.91,84.60 L34.00,84.60" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M72.00,28.00 L46.00,28.00 L36.00,38.00 L36.00,44.00 L46.00,54.00 L62.00,54.00 L72.00,64.00 L72.00,70.00 L62.00,80.00 L38.00,80.00" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M64.00,23.40 L44.09,23.40 L31.40,36.09 L31.40,45.91 L44.09,58.60 L60.09,58.60 L67.40,65.91 L67.40,68.09 L60.09,75.40 L42.00,75.40" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M65.70,32.60 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+        <path android:pathData="M31.70,84.60 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+        <path android:pathData="M69.70,28.00 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+        <path android:pathData="M35.70,80.00 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+        <path android:pathData="M61.70,23.40 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+        <path android:pathData="M39.70,75.40 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+        <path android:pathData="M39.60,49.00 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M65.60,59.00 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" android:fillColor="#FFFFFFFF" />
+    </group>
 </vector>

@@ -83,7 +83,7 @@ const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 function applyTheme(v) {
   const dark = v === "dark" || (v === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#0e0d0b" : "#f6f2ea";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#070B1A" : "#f4f6fb";
 }
 const savedTheme = localStorage.getItem("fh_theme") || "auto";
 applyTheme(savedTheme);
@@ -118,6 +118,17 @@ more.addEventListener("click", (e) => {
     document.body.appendChild(sheet);
   } else sheet.remove();
 }, true);
+
+// ---------- welcome (once per browser session) ----------
+const splashFull = !sessionStorage.getItem("sara_welcome") && !DEMO_QUICK();
+function DEMO_QUICK() { return new URLSearchParams(location.search).has("nowelcome"); }
+if (!splashFull) $("loading").classList.add("quick");
+sessionStorage.setItem("sara_welcome", "1");
+const splashUntil = performance.now() + (splashFull ? 3000 : 250);
+function hideSplash() {
+  const el = $("loading"); if (!el || el.classList.contains("hide")) return;
+  setTimeout(() => { el.classList.add("hide"); setTimeout(() => el.classList.add("hidden"), 480); }, Math.max(0, splashUntil - performance.now()));
+}
 
 // ---------- sign in ----------
 $("btnSignIn").addEventListener("click", async () => {
@@ -163,7 +174,7 @@ function startDemo() {
     { id: "m2", senderUid: "demo", senderName: "Demo User", text: "Thanks! I'll pay the card bill tomorrow.", clientAt: now - 1800e3 },
     { id: "m3", senderUid: "x", senderName: "Priya", text: "[sticker:love]", clientAt: now - 1700e3 }
   ];
-  $("loading").classList.add("hidden"); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
+  hideSplash(); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
   $("greet").textContent = "Demo · nothing is saved"; $("who").textContent = "Demo mode";
   $("family").innerHTML = `<option value="demo">Demo family</option>`; $("family").classList.add("hidden");
   show((location.hash || "#home").slice(1) in TITLES ? location.hash.slice(1) : "home");
@@ -178,7 +189,7 @@ onAuthStateChanged(auth, async (user) => {
   if (DEMO) return;
   S.user = user;
   if (!user) {
-    $("loading").classList.add("hidden"); $("app").classList.add("hidden"); $("signin").classList.remove("hidden");
+    hideSplash(); $("app").classList.add("hidden"); $("signin").classList.remove("hidden");
     return;
   }
   $("signin").classList.add("hidden");
@@ -192,7 +203,7 @@ onAuthStateChanged(auth, async (user) => {
     try { const f = await getDoc(doc(db, "families", id)); if (f.exists()) S.families.push({ id, ...f.data() }); }
     catch (e) { /* a family this person is no longer in */ }
   }
-  $("loading").classList.add("hidden"); $("app").classList.remove("hidden");
+  hideSplash(); $("app").classList.remove("hidden");
   const name = (S.profile.name || user.displayName || "").split(" ")[0];
   const h = new Date().getHours();
   $("greet").textContent = (h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening") + (name ? ", " + name : "");

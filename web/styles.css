@@ -1,12 +1,12 @@
 :root {
-  --bg: #f6f2ea; --fg: #1b1915; --muted: #6f6a60; --card: rgba(255,255,255,.72); --line: rgba(0,0,0,.08);
-  --accent: #b08a3e; --accent2: #7a5c22; --on-accent: #fff; --good: #2f8a57; --warn: #c0452f;
-  --radius: 20px; --shadow: 0 10px 30px rgba(40,30,10,.08);
+  --bg: #f4f6fb; --fg: #0f172a; --muted: #5b6478; --card: rgba(255,255,255,.72); --line: rgba(0,0,0,.08);
+  --accent: #2563EB; --accent2: #7C3AED; --on-accent: #fff; --good: #2f8a57; --warn: #c0452f;
+  --radius: 20px; --shadow: 0 10px 30px rgba(15,23,42,.08);
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
 }
 [data-theme="dark"] {
-  --bg: #0e0d0b; --fg: #f3eee4; --muted: #a39d90; --card: rgba(28,26,22,.72); --line: rgba(255,255,255,.08);
-  --accent: #d4af63; --accent2: #f0d595; --on-accent: #17140e; --shadow: 0 10px 30px rgba(0,0,0,.35);
+  --bg: #070B1A; --fg: #E5E7EB; --muted: #94a3b8; --card: rgba(17,24,48,.72); --line: rgba(255,255,255,.08);
+  --accent: #22D3EE; --accent2: #A855F7; --on-accent: #05070F; --shadow: 0 10px 30px rgba(0,0,0,.35);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg); }
@@ -118,3 +118,41 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
   .card { box-shadow: none; backdrop-filter: none; border: 1px solid #ccc; break-inside: avoid; }
   body { background: #fff; color: #000; }
 }
+
+/* ---------- SARA AI welcome ---------- */
+.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: radial-gradient(60% 50% at 50% 42%, rgba(59,130,246,.20), rgba(124,58,237,.07) 55%, transparent 75%), linear-gradient(#0A1024, #05070F); transition: opacity .45s ease; }
+.splash.hide { opacity: 0; pointer-events: none; }
+.splash-in { position: relative; display: flex; flex-direction: column; align-items: center; animation: s-fade .45s ease both; }
+.sara-mark { width: 168px; height: 168px; overflow: visible; }
+.sara-mark .trk { fill: none; stroke: url(#sg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: s-draw 1.2s cubic-bezier(.4,0,.2,1) .45s forwards; }
+.sara-mark .trk.glow { stroke-width: 6.5; opacity: .22; filter: blur(1.5px); animation: s-draw 1.2s cubic-bezier(.4,0,.2,1) .45s forwards, s-pulse .6s ease 1.65s; }
+.sara-mark .t0, .sara-mark .t2 { animation-delay: .6s; }
+.sara-mark .trk.glow.t0, .sara-mark .trk.glow.t2 { animation-delay: .6s, 1.65s; }
+.sara-mark .node { fill: #070B1A; stroke: url(#sg); stroke-width: 1.5; opacity: 0; animation: s-on .2s ease forwards; }
+.sara-mark .n0, .sara-mark .n2, .sara-mark .n4 { animation-delay: .5s; }
+.sara-mark .n1, .sara-mark .n3, .sara-mark .n5 { animation-delay: 1.6s; }
+.sara-mark .via { fill: #E0F2FE; opacity: 0; animation: s-on .2s ease forwards; }
+.sara-mark .v0 { animation-delay: .9s; } .sara-mark .v1 { animation-delay: 1.25s; }
+.ring { position: absolute; top: -26px; width: 220px; height: 220px; border-radius: 50%; border: 2px solid rgba(34,211,238,.5); opacity: 0; transform: scale(.62); animation: s-ring .7s ease 1.65s; }
+.wordmark, .wordmark-h { font-weight: 600; letter-spacing: .12em; }
+.wordmark { font-size: 34px; margin-top: 10px; opacity: 0; transform: translateY(14px); animation: s-rise .52s ease 1.85s forwards; }
+.w-sara { color: #E5E7EB; }
+.w-ai { background: linear-gradient(90deg, #22D3EE, #3B82F6, #A855F7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.wordmark-h .w-sara { color: var(--fg); }
+.tagline { color: rgba(229,231,235,.7); margin-top: 8px; letter-spacing: .03em; opacity: 0; animation: s-fade .42s ease 2.35s forwards; }
+.splash.quick * { animation-duration: .01s !important; animation-delay: 0s !important; }
+@keyframes s-draw { to { stroke-dashoffset: 0; } }
+@keyframes s-on { to { opacity: 1; } }
+@keyframes s-pulse { 50% { opacity: .5; } }
+@keyframes s-ring { 0% { opacity: .55; transform: scale(.62); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes s-rise { to { opacity: 1; transform: none; } }
+@keyframes s-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .splash * { animation-duration: .01s !important; animation-delay: 0s !important; } }
+/* Reduced motion: the finished logo at once, no drawing or pulsing. */
+@media (prefers-reduced-motion: reduce) {
+  .sara-mark .trk { stroke-dashoffset: 0; }
+  .sara-mark .node, .sara-mark .via, .wordmark, .tagline { opacity: 1; transform: none; }
+  .ring { display: none; }
+}
+.splash.quick .sara-mark .trk { stroke-dashoffset: 0; }
+.splash.quick .sara-mark .node, .splash.quick .sara-mark .via, .splash.quick .wordmark, .splash.quick .tagline { opacity: 1; transform: none; }

@@ -56,6 +56,33 @@ object Haptics {
     fun success(c: Context) = play(c, longArrayOf(0, 22, 70, 22), intArrayOf(0, 170, 0, 170))
     /** Needs you: an approval, a question or a problem. */
     fun attention(c: Context) = play(c, longArrayOf(0, 45, 80, 45, 80, 45), intArrayOf(0, 255, 0, 255, 0, 255))
+
+    // ---------- welcome animation (SARA AI opening) ----------
+    // A separate switch (App design → Haptic feedback), on by default. Off when taps are off too, and the phone's own
+    // "vibration and haptics" setting still applies (touch usage), so a silenced phone stays silent.
+    fun welcomeEnabled(c: Context): Boolean = enabled(c) && prefs(c).getBoolean("welcome_haptics", true)
+    fun setWelcomeEnabled(c: Context, on: Boolean) { prefs(c).edit().putBoolean("welcome_haptics", on).apply() }
+
+    private fun playWelcome(c: Context, timings: LongArray, amplitudes: IntArray, fallbackMs: Long) {
+        if (!welcomeEnabled(c)) return
+        val v = vib(c) ?: return
+        if (!v.hasVibrator()) return
+        runCatching {
+            // Phones without strength control get one plain pulse of about the same length instead of a ramp.
+            val effect = if (v.hasAmplitudeControl()) VibrationEffect.createWaveform(timings, amplitudes, -1)
+            else VibrationEffect.createOneShot(fallbackMs, VibrationEffect.DEFAULT_AMPLITUDE)
+            if (Build.VERSION.SDK_INT >= 33) v.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+            else v.vibrate(effect)
+        }
+    }
+    /** The circuit starts to light: a long, rising pulse (about 0.36 s), clearly longer than a tap. */
+    fun welcomeActivation(c: Context) =
+        playWelcome(c, longArrayOf(0, 60, 60, 60, 60, 60, 60), intArrayOf(0, 40, 70, 100, 130, 160, 120), 220)
+    /** The "S" is complete: one strong, satisfying pulse with a soft tail. */
+    fun welcomeReveal(c: Context) =
+        playWelcome(c, longArrayOf(0, 120, 50, 70), intArrayOf(0, 255, 0, 120), 140)
+    /** The name appears: a light tick. */
+    fun welcomeWordmark(c: Context) = playWelcome(c, longArrayOf(0, 18), intArrayOf(0, 90), 18)
 }
 
 /**

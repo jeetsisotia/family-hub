@@ -1123,3 +1123,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Chat: long-press a message → "Add as family task" or "Remind me tomorrow" (9:00; change it in Reminders).
 - Web: select transactions and set their category in one go; export the shown transactions as CSV (Excel, formula-safe) or JSON; print / save as PDF; keyboard shortcuts (/, n, g then h/m/c/r/d/a/s); reminder notifications in the browser while a SARA AI tab or window is open.
 - Tests: accuracy-test + 23 financial-health, debt and goal checks; all 19 suites pass locally.
+
+## p154: circuit "S" identity, welcome animation and welcome haptics
+- New SARA AI mark: a capital S of three parallel circuit tracks with nodes (cyan → blue → violet on midnight navy). Adaptive, round and themed (monochrome) launcher icons, scaled into the safe zone (checked with circle, squircle and rounded masks and at 48 px); Play Store 512 PNG; master SVG. Details: docs/brand/BRANDING.md.
+- Android: Android 12+ launch screen on navy, then a 6-stage opening animation (navy + particles, tracks draw and nodes light, glow + ring, "SARA" silver + "AI" gradient, tagline, hand-over to Home); ~3.6 s the first time, ~1.9 s afterwards, tap to skip, once per app start, static with "Remove animations".
+- Haptics synced to the animation: long rising pulse when the circuit starts, strong pulse when the S completes, light tick for the name; amplitude-controlled with a one-shot fallback; respects the phone's haptic setting; new switch "Vibrate with the opening animation" (App design).
+- Web/PWA: new favicon, PWA and maskable icons, navy theme colour, SARA AI accent colours, and a CSS/SVG welcome (draws once per session, instant with reduced motion). The sign-in title uses the gradient wordmark.

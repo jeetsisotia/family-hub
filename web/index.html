@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SARA AI</title>
   <meta name="description" content="SARA AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
-  <meta name="theme-color" content="#0e0d0b">
+  <meta name="theme-color" content="#070B1A">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=153">
+  <link rel="stylesheet" href="styles.css?v=154">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -17,16 +18,29 @@
   <!-- Signed out -->
   <section id="signin" class="center hidden">
     <div class="card hero">
-      <img src="icon.svg" alt="" class="logo">
-      <h1>SARA AI</h1>
+      <img src="icon.svg" alt="" class="logo" width="88" height="88">
+      <h1 class="wordmark-h"><span class="w-sara">SARA</span> <span class="w-ai">AI</span></h1>
       <p class="muted">Your Life. One Intelligence.</p>
       <button id="btnSignIn" class="btn primary">Continue with Google</button>
       <p class="small muted">Sign in with the same Google account you use in the SARA AI app. Your family's data stays in your own Firebase project.</p>
     </div>
   </section>
 
-  <!-- Loading -->
-  <section id="loading" class="center"><div class="spinner" aria-label="Loading"></div></section>
+  <!-- Welcome: the circuit "S" draws itself, then SARA AI and the tagline (shown once per browser session) -->
+  <section id="loading" class="splash" role="img" aria-label="SARA AI, Your Life. One Intelligence.">
+    <div class="splash-in">
+      <div class="ring"></div>
+      <svg class="sara-mark" viewBox="0 0 108 108" aria-hidden="true"><defs><linearGradient id="sg" x1="78" y1="26" x2="30" y2="84" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#22D3EE"/><stop offset=".45" stop-color="#3B82F6"/><stop offset="1" stop-color="#A855F7"/></linearGradient></defs>
+<g transform="translate(54 54) scale(.82) translate(-54 -54)">
+<path class="trk glow t0" pathLength="1" d="M68.00,32.60 L47.91,32.60 L40.60,39.91 L40.60,42.09 L47.91,49.40 L63.91,49.40 L76.60,62.09 L76.60,71.91 L63.91,84.60 L34.00,84.60"/><path class="trk glow t1" pathLength="1" d="M72.00,28.00 L46.00,28.00 L36.00,38.00 L36.00,44.00 L46.00,54.00 L62.00,54.00 L72.00,64.00 L72.00,70.00 L62.00,80.00 L38.00,80.00"/><path class="trk glow t2" pathLength="1" d="M64.00,23.40 L44.09,23.40 L31.40,36.09 L31.40,45.91 L44.09,58.60 L60.09,58.60 L67.40,65.91 L67.40,68.09 L60.09,75.40 L42.00,75.40"/>
+<path class="trk t0" pathLength="1" d="M68.00,32.60 L47.91,32.60 L40.60,39.91 L40.60,42.09 L47.91,49.40 L63.91,49.40 L76.60,62.09 L76.60,71.91 L63.91,84.60 L34.00,84.60"/><path class="trk t1" pathLength="1" d="M72.00,28.00 L46.00,28.00 L36.00,38.00 L36.00,44.00 L46.00,54.00 L62.00,54.00 L72.00,64.00 L72.00,70.00 L62.00,80.00 L38.00,80.00"/><path class="trk t2" pathLength="1" d="M64.00,23.40 L44.09,23.40 L31.40,36.09 L31.40,45.91 L44.09,58.60 L60.09,58.60 L67.40,65.91 L67.40,68.09 L60.09,75.40 L42.00,75.40"/>
+<circle class="node n0" cx="68.0" cy="32.6" r="2.3"/><circle class="node n1" cx="34.0" cy="84.6" r="2.3"/><circle class="node n2" cx="72.0" cy="28.0" r="2.3"/><circle class="node n3" cx="38.0" cy="80.0" r="2.3"/><circle class="node n4" cx="64.0" cy="23.4" r="2.3"/><circle class="node n5" cx="42.0" cy="75.4" r="2.3"/>
+<circle class="via v0" cx="41.0" cy="49.0" r="1.4"/><circle class="via v1" cx="67.0" cy="59.0" r="1.4"/>
+</g></svg>
+      <div class="wordmark"><span class="w-sara">SARA</span> <span class="w-ai">AI</span></div>
+      <div class="tagline">Your Life. One Intelligence.</div>
+    </div>
+  </section>
 
   <!-- Signed in -->
   <div id="app" class="hidden">
@@ -215,6 +229,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=153"></script>
+  <script type="module" src="app.js?v=154"></script>
 </body>
 </html>
