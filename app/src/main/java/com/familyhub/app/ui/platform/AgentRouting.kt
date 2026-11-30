@@ -131,7 +131,7 @@ object AgentTaskStore {
     }.getOrDefault(emptyList())
 
     private fun save(c: Context, list: List<Task>) {
-        val a = JSONArray(); list.take(60).forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at).put("p", JSONArray().also { p -> it.steps.takeLast(30).forEach(p::put) })) }
+        val a = JSONArray(); list.take(60).forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at).put("p", JSONArray().also { p -> it.steps.takeLast(30).forEach { event -> p.put(event) } })) }
         prefs(c).edit().putString("t", a.toString()).apply(); version.value++
     }
 
