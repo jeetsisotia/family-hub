@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>SARAHH AI</title>
-  <meta name="description" content="SARAHH AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
+  <title>SARAH AI</title>
+  <meta name="description" content="SARAH AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
   <meta name="theme-color" content="#070B1A">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
@@ -22,12 +22,12 @@
       <h1 class="wordmark-h"><span class="w-sara">SARAH</span> <span class="w-ai">AI</span></h1>
       <p class="muted">Your Life. One Intelligence.</p>
       <button id="btnSignIn" class="btn primary">Continue with Google</button>
-      <p class="small muted">Sign in with the same Google account you use in the SARAHH AI app. Your family's data stays in your own Firebase project.</p>
+      <p class="small muted">Sign in with the same Google account you use in the SARAH AI app. Your family's data stays in your own Firebase project.</p>
     </div>
   </section>
 
-  <!-- Welcome: the circuit "S" draws itself, then SARAHH AI and the tagline (shown once per browser session) -->
-  <section id="loading" class="splash" role="img" aria-label="SARAHH AI, Your Life. One Intelligence.">
+  <!-- Welcome: the circuit "S" draws itself, then SARAH AI and the tagline (shown once per browser session) -->
+  <section id="loading" class="splash" role="img" aria-label="SARAH AI, Your Life. One Intelligence.">
     <div class="splash-in">
       <div class="ring"></div>
       <div class="mark-wrap"><svg class="sara-mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="sg" x1="380" y1="120" x2="700" y2="900" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5EEAFF"/><stop offset=".3" stop-color="#22D3EE"/><stop offset=".55" stop-color="#3B82F6"/><stop offset=".8" stop-color="#8B5CF6"/><stop offset="1" stop-color="#E879F9"/></linearGradient>
@@ -47,7 +47,7 @@
   <!-- Signed in -->
   <div id="app" class="hidden">
     <nav id="side" aria-label="Main">
-      <div class="brand"><img src="icon-192.png" alt=""><span>SARAHH AI</span></div>
+      <div class="brand"><img src="icon-192.png" alt=""><span>SARAH AI</span></div>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="insights" class="nav"><span>◔</span>Insights</button>
@@ -194,7 +194,7 @@
         <div class="grid two">
           <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
             <p class="small muted">Approving new members, roles and section access are changed by a Family Admin in the app.</p></div>
-          <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in SARAHH AI → Join a family.</p>
+          <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in SARAH AI → Join a family.</p>
             <div class="row"><code id="inviteCode" class="big-code">—</code><button class="btn" type="button" id="btnCopyInvite">Copy</button></div>
             <h3>Budget</h3><p id="famBudget" class="small"></p>
             <h3>Savings goals</h3><ul id="goalList" class="list"></ul></div>
@@ -208,12 +208,12 @@
           <div class="card"><h3>Latest readings</h3><ul id="vitalList" class="list"></ul></div>
         </div>
         <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
-          <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARAHH AI never diagnoses; ask a doctor about readings.</p></div>
+          <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARAH AI never diagnoses; ask a doctor about readings.</p></div>
       </section>
 
       <!-- Travel (read here; plan trips in the phone app) -->
       <section data-view="trips" class="view hidden">
-        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the SARAHH AI app; changes show here at once.</p></div>
+        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the SARAH AI app; changes show here at once.</p></div>
       </section>
 
       <!-- Reminders -->
@@ -289,7 +289,7 @@
             <label class="check"><input type="radio" name="theme" value="light"> Light</label>
             <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
           </div>
-          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to SARAHH AI") when the app opens</label>
+          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to SARAH AI") when the app opens</label>
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
@@ -300,7 +300,7 @@
         </div>
         <div class="card">
           <h3>Reminder alerts in this browser</h3>
-          <p class="small muted">Shows a notification when a reminder is due, while a SARAHH AI tab or the installed app window is open. Browsers cannot alert when SARAHH AI is closed; your phone app does that.</p>
+          <p class="small muted">Shows a notification when a reminder is due, while a SARAH AI tab or the installed app window is open. Browsers cannot alert when SARAH AI is closed; your phone app does that.</p>
           <button class="btn" id="btnNotify" type="button">Turn on</button> <span id="notifyState" class="small muted"></span>
         </div>
         <div class="card">
@@ -309,7 +309,7 @@
         </div>
         <div class="card">
           <h3>Install as an app</h3>
-          <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install SARAHH AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
+          <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install SARAH AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
           <button class="btn" id="btnInstall" disabled>Install</button>
           <button class="btn" type="button" id="btnBackup" title="Everything you can see, as one JSON file">Download a backup of my data</button>
         </div>
@@ -361,7 +361,7 @@
   <!-- Calls (same signalling as the phone app) -->
   <div id="callPick" class="overlay hidden" role="dialog" aria-label="Choose who to call"><div class="card call-pick">
     <h3 id="callPickTitle">Call</h3><ul id="callPeople" class="list"></ul>
-    <p class="small muted">Tap Call next to a name. It rings in SARAHH AI on their phone or browser (the app should be open or in the background).</p>
+    <p class="small muted">Tap Call next to a name. It rings in SARAH AI on their phone or browser (the app should be open or in the background).</p>
     <button class="btn" type="button" id="callPickClose">Cancel</button></div></div>
   <div id="callView" class="overlay call hidden" role="dialog" aria-label="Call">
     <video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay playsinline muted></video>
