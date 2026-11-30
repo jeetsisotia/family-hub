@@ -92,10 +92,11 @@ fun GymScreen(env: AppEnv) {
         ScreenTopBar(if (logging) "Workout" else "Gym & fitness", { if (logging) logging = false else env.onBack() })
         if (logging) { SessionLogger(env, plan) { logging = false; tab = 2 }; return@Column }
         TabRow(selectedTabIndex = tab) {
-            listOf("Plans", "Exercises", "History").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+            listOf("Coach", "Plans", "Exercises", "History").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
         when (tab) {
-            0 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            0 -> FitnessCoachScreen(LocalContext.current) { selected -> plan = selected; logging = true }
+            1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
                 }
@@ -114,7 +115,7 @@ fun GymScreen(env: AppEnv) {
                     OutlinedButton(onClick = { env.navigate("workouts") }, modifier = Modifier.fillMaxWidth()) { Text("Walks, runs, yoga and sports") }
                 }
             }
-            1 -> ExerciseLibrary()
+            2 -> ExerciseLibrary()
             else -> GymHistory(env)
         }
     }
