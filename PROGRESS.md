@@ -1105,3 +1105,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Firestore rules published (30 Nov, ~7:50 AM IST, with your approval) after the 49 rules tests passed on the same file; live text verified identical (SHA-256) to firebase/firestore.rules. Previous live rules = firestore.rules.backup-2026-11-28-before-attachments (also in the console's rules history, "Nov 27, 2026 • 1:38 AM"). This switches on chat attachments, typing, group calls, memories, per-member access, children's approvals and Personal→Family sharing.
 - Family chat stickers: 16 stickers made in the app (large emoji on a gradient badge, no text in the pictures, nothing downloaded), in the emoji panel's "Stickers" tab; sent as "[sticker:id]" (no new database fields or rules); shown large in the chat, as "❤️ Sticker" in the chat list and notifications. Web chat shows and sends them too.
 - Tests: chat-test + 23 sticker checks; CI now also runs the web money-rules test.
+
+## p151: month-end forecast
+- Money → Month-end forecast: likely spending by month end (your usual daily spending of the last 3 complete months for the days left; this month's own pace with no history), pace vs a usual month, budget check, income still expected, what is left or short, and every payment still due this month (card bills, EMIs, bills, subscriptions, insurance). Card bill payments and transfers are never counted as spending. Works offline; no AI.
+- Assistant: "How much will I spend this month?", "month end forecast", "will I stay within budget?" answer from the same forecast, on the phone.
+- Web Home shows the month-end estimate next to the budget.
+- Tests: accuracy-test + 16 forecast checks (month lengths, first/last day, half-imported months skipped, card payments, deleted entries, budget); ai-test still 28/28.
+- Fix: the chat reaction picker uses the emoji panel without stickers (the p150 build failed to compile because of it).

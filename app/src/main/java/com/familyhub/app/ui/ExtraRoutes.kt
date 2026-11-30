@@ -151,6 +151,7 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "shopping" -> com.familyhub.app.ui.family.ShoppingListsScreen(env)
         "budget_planner" -> com.familyhub.app.ui.family.BudgetPlannerScreen(env)
         "money_intel" -> com.familyhub.app.ui.family.MoneyIntelScreen(env)
+        "forecast" -> com.familyhub.app.ui.money.ForecastScreen(env)
         "reports" -> com.familyhub.app.ui.family.ReportsScreen(env)
         "weekly_brief" -> com.familyhub.app.ui.family.WeeklyBriefScreen(env)
         "calls" -> com.familyhub.app.ui.calls.CallsScreen(env)

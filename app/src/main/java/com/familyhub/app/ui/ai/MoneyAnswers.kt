@@ -45,6 +45,8 @@ object MoneyAnswers {
     private val ADD_CAT = Regex("^\\s*(please\\s+)?(add|create|new)\\s+(a\\s+)?(spending |money )?(category|sub-?category)\\s+(?:called\\s+|named\\s+)?\"?([\\p{L}0-9 &'-]{2,30}?)\"?(?:\\s+(?:under|inside|in)\\s+\"?([\\p{L}0-9 &'-]{2,30})\"?)?\\s*$")
     private val THEME = Regex("\\b(?:switch|change|set|use|turn on|make)\\b.{0,25}?\\b(dark|light|night|day|system)\\s+(?:mode|theme)\\b|\\b(?:theme|appearance)\\b.{0,12}?\\b(dark|light|system)\\b")
     private val PALETTE = Regex("\\b(?:switch|change|set|use|apply|make|try)\\b.{0,12}?(?:\\bto\\s+)?([\\p{L} ]{3,26}?)\\s+(?:theme|colou?rs?)\\b")
+    /** "How much will I spend this month?", "month end forecast", "will I stay within budget?" */
+    private val Q_FORECAST = Regex("\\b(forecast|projection|project(ed)?)\\b|\\bwill (i|we)\\b.{0,30}\\b(spend|save|stay|go over|exceed|have left)|\\b(by|at|till|until) (the )?(month[- ]end|end of (the )?month)\\b")
     private val SET_BUDGET = Regex("\\b(set|change|make)\\b.{0,20}\\b(monthly |family )?budget\\b.{0,15}?(?:to\\s+)?(?:rs\\.?|₹|inr)?\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(k|thousand|lakh|l)?\\b")
 
     /** True when this is a money question answered on the phone (no AI key, no network). */
@@ -94,6 +96,20 @@ object MoneyAnswers {
         }
         // Requests to add or log something go to the assistant, not to these answers.
         if (ADDING.containsMatchIn(s)) return null
+        if (Q_FORECAST.containsMatchIn(s.lowercase())) {
+            val f = com.familyhub.app.money.Forecast.compute(env.data, System.currentTimeMillis(), env.family.monthlyBudget)
+            val r = { p: Long -> inr(com.familyhub.app.money.Ledger.rupees(p)) }
+            val kept = f.projectedKept
+            return AppCommands.Result(
+                "By month end you will probably have spent ${r(f.projectedSpend)} (${r(f.spentSoFar)} so far, about ${r(f.spendToCome)} in the next ${f.daysLeft} days). " +
+                    f.pace + ". " +
+                    (if (f.budget > 0) (if (f.overBudget > 0) "That is ${r(f.overBudget)} over your ${r(f.budget)} budget. " else "That is within your ${r(f.budget)} budget. ") else "") +
+                    (if (f.projectedIncome > 0) (if (kept >= 0) "With income of about ${r(f.projectedIncome)}, about ${r(kept)} is left. " else "With income of about ${r(f.projectedIncome)}, you are short by about ${r(-kept)}. ") else "") +
+                    (if (f.duesTotal > 0) "${f.dues.size} payment${if (f.dues.size > 1) "s" else ""} worth ${r(f.duesTotal)} still due this month. " else "") +
+                    "Details: Money → Month-end forecast.",
+                emptyList()
+            )
+        }
         val mine = Regex("\\b(i|my|me|mine|maine|mera|meri|mere|mujhe)\\b").containsMatchIn(s) && !Regex("\\b(we|our|us|family|humne|hamara|humara|hum|ghar)\\b").containsMatchIn(s)
         val view = homeViewFilter(!mine, env.uid, env.profile.name)
         val data = env.data.mapValues { (_, l) -> l.filter(view) }

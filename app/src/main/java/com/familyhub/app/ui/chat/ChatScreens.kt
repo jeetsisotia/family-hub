@@ -1041,16 +1041,17 @@ fun StickerView(st: com.familyhub.app.core.chat.Stickers.Sticker, size: androidx
 
 /** The emoji keyboard: recent emojis first, then AndroidX's emoji picker (free, Apache 2.0) with every emoji; and stickers. */
 @Composable
-private fun EmojiPanel(onPick: (String) -> Unit, onSticker: (com.familyhub.app.core.chat.Stickers.Sticker) -> Unit) {
+private fun EmojiPanel(onPick: (String) -> Unit, onSticker: ((com.familyhub.app.core.chat.Stickers.Sticker) -> Unit)? = null) {
     val context = LocalContext.current
     val recent = remember { ChatPrefs.recentEmojis(context) }
     var stickers by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().height(300.dp)) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Reactions are emojis only; the Stickers tab is for sending.
+        if (onSticker != null) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !stickers, onClick = { stickers = false }, label = { Text("Emoji") })
             FilterChip(selected = stickers, onClick = { stickers = true }, label = { Text("Stickers") })
         }
-        if (stickers) {
+        if (stickers && onSticker != null) {
             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                 columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(76.dp),
                 modifier = Modifier.fillMaxSize().padding(8.dp),
@@ -1059,7 +1060,7 @@ private fun EmojiPanel(onPick: (String) -> Unit, onSticker: (com.familyhub.app.c
             ) {
                 items(com.familyhub.app.core.chat.Stickers.ALL.size) { i ->
                     val st = com.familyhub.app.core.chat.Stickers.ALL[i]
-                    Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker?.invoke(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
                 }
             }
             return@Column

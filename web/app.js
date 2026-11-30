@@ -256,7 +256,9 @@ function doRender() {
     $("hIncome").textContent = inr(income);
     $("hDue").textContent = String(due);
     const budget = num(fam.monthlyBudget);
-    $("hBudget").textContent = budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget` : "";
+    const fc = forecast(ex);
+    $("hBudget").textContent = (budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget · ` : "") +
+      `Month end: about ${inr(fc.projected)}` + (budget && fc.projected > budget ? ` (${inr(fc.projected - budget)} over)` : "");
     const last = S.messages[S.messages.length - 1];
     $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : previewText(last.text)}` : "No messages yet";
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
@@ -275,6 +277,23 @@ function doRender() {
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
 }
+// Month-end forecast, same method as the phone (money/Forecast.kt): usual daily spending of the last 3 complete
+// months for the days left (this month's own pace with no history).
+function forecast(ex, now = Date.now()) {
+  const d = new Date(now), ms = (y, m) => new Date(y, m, 1).getTime();
+  const start = ms(d.getFullYear(), d.getMonth()), end = ms(d.getFullYear(), d.getMonth() + 1) - 1;
+  const days = Math.round((end + 1 - start) / DAY), today = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - start) / DAY) + 1;
+  const left = Math.max(0, days - today);
+  const inRange = (a, b) => ex.filter((r) => num(r.dateMillis) >= a && num(r.dateMillis) <= b);
+  const first = Math.min(...ex.map((r) => num(r.dateMillis)).filter(Boolean));
+  const hist = [1, 2, 3].map((k) => [ms(d.getFullYear(), d.getMonth() - k), ms(d.getFullYear(), d.getMonth() - k + 1) - 1])
+    .filter(([a]) => first <= a + 7 * DAY && ex.some((r) => num(r.dateMillis) >= a && num(r.dateMillis) < a + 40 * DAY));
+  const med = (xs) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  const so = spentOf(inRange(start, now)), usual = med(hist.map(([a, b]) => spentOf(inRange(a, b))));
+  const toCome = hist.length ? usual / days * left : (today ? so / today * left : 0);
+  return { projected: so + toCome, usual, hist: hist.length, left };
+}
+
 function byCategory(rows) {
   const m = new Map(); rows.forEach((r) => m.set(r.category || "Other", (m.get(r.category || "Other") || 0) + spendAmt(r)));
   return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);

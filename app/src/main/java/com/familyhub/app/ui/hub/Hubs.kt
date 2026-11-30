@@ -78,6 +78,7 @@ object Hubs {
             HubItem("settle", "Settle up", Icons.Outlined.Groups),
             HubItem("insights", "Insights", Icons.Outlined.PieChart),
             HubItem("money_intel", "Compare months", Icons.Outlined.Lightbulb),
+            HubItem("forecast", "Month-end forecast", Icons.Outlined.ShowChart),
             HubItem("budget_planner", "Budgets", Icons.Outlined.AccountBalanceWallet),
             HubItem("reports", "Reports (PDF, CSV)", Icons.Outlined.Description),
             HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
