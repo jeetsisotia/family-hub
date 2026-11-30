@@ -40,6 +40,7 @@ object AgentStore {
         var meta: Map<String, Map<String, String>> = emptyMap()
         var loaded = false
         var writable = true
+        var migrationPending = false
     }
 
     private val accounts = ConcurrentHashMap<String, AccountState>()
@@ -74,9 +75,14 @@ object AgentStore {
             if (old.isNotEmpty()) {
                 val owner = legacy.getString("migration_owner", null)
                 if (AgentLogic.AgentStorePolicy.canMigrateLegacy(accountKey, owner)) {
-                    if (owner.isNullOrBlank()) legacy.edit().putString("migration_owner", accountKey).apply()
+                    if (owner.isNullOrBlank() && !legacy.edit().putString("migration_owner", accountKey).commit()) {
+                        // Do not copy or clear legacy data unless its migration owner is durable too.
+                        account.loaded = false
+                        return
+                    }
                     apply(account, decodeLegacy(old))
-                    // Clear the plaintext legacy values only after the encrypted copy was saved successfully.
+                    account.migrationPending = true
+                    // Migration uses a synchronous encrypted commit before the plaintext source is cleared.
                     persist(ctx, uid, account)
                 }
             }
@@ -103,7 +109,15 @@ object AgentStore {
     ): Boolean {
         if (!account.writable || uid.isBlank()) return false
         return try {
-            KeyVault.saveBlob(ctx, BLOB_NAMESPACE, uid, encode(tasks, mode, jobs, meta))
+            val payload = encode(tasks, mode, jobs, meta)
+            val saved = if (account.migrationPending) {
+                KeyVault.saveBlobDurable(ctx, BLOB_NAMESPACE, uid, payload)
+            } else {
+                KeyVault.saveBlob(ctx, BLOB_NAMESPACE, uid, payload)
+                true
+            }
+            if (!saved) return false
+            account.migrationPending = false
             clearLegacyIfOwned(ctx, uid)
             true
         } catch (_: Exception) {
