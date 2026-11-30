@@ -771,8 +771,12 @@ $("fitAddReminder")?.addEventListener("click", async () => {
   const time = $("fitReminderTime").value || "07:00";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return toast("Choose a valid workout date and time");
   if (noon(date) < noon(todayStr())) return toast("Choose today or a future workout date");
+  const title = "Workout: " + ($("fitGoal").value || "Fitness");
+  const dateMillis = noon(date);
+  const duplicate = itemsOf(["reminder"]).some(r => r.createdByUid === S.user.uid && r.title === title && num(r.dateMillis) === dateMillis && r.time === time && r.repeat === "Weekly" && !r.done);
+  if (duplicate) return toast("That weekly workout reminder already exists");
   const id = newId();
-  const data = { type:"reminder", title:"Workout: " + ($("fitGoal").value || "Fitness"), dateMillis:noon(date), time:time,
+  const data = { type:"reminder", title:title, dateMillis:dateMillis, time:time,
     repeat:"Weekly", done:false, memberName:S.profile?.name || S.user.displayName || "",
     notes:"Created from SARAH AI Fitness Coach", createdAt:Date.now(), createdByUid:S.user.uid };
   try { await setDoc(doc(db,"users",S.user.uid,"items",id),data); toast("Weekly workout reminder saved and synced to your phone."); }
