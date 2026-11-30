@@ -2,6 +2,9 @@ package com.familyhub.app.ui.chat
 
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
@@ -389,7 +392,7 @@ private fun ChatRow(env: AppEnv, c: Chat, pinned: Boolean, muted: Boolean, onCli
                     (if (ChatPrefs.timer(LocalContext.current, c.id).let { t -> t > 0 && System.currentTimeMillis() - c.lastAt >= t } &&
                         !com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Message disappeared"
                     else if (com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Disappearing messages: " + c.lastText.removePrefix(com.familyhub.app.core.chat.Disappearing.PREFIX)
-                    else (prefix + c.lastText).ifBlank { "No messages yet" }), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    else (prefix + com.familyhub.app.core.chat.Stickers.preview(c.lastText)).ifBlank { "No messages yet" }), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (unread > 0) 0.9f else 0.65f)
@@ -738,7 +741,21 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 names.forEach { n -> AssistChip(onClick = { text = Mentions.complete(text, n) }, label = { Text("@" + Mentions.handle(n)) }) }
             }
         }
-        if (showEmoji) EmojiPanel(onPick = { e -> text += e; ChatPrefs.useEmoji(context, e) })
+        if (showEmoji) EmojiPanel(onPick = { e -> text += e; ChatPrefs.useEmoji(context, e) }, onSticker = { st ->
+            val reply = replyTo
+            val body = com.familyhub.app.core.chat.Stickers.code(st)
+            val sentAt = System.currentTimeMillis()
+            try {
+                ChatRepository.send(env.familyId, chatId, env.uid, myName, body, reply) { id ->
+                    failed[id] = Message(id, env.uid, myName, body, sentAt, true, null, false, reply?.id.orEmpty(), reply?.text.orEmpty(), reply?.senderName.orEmpty(), false, emptyMap())
+                }
+                replyTo = null
+                showEmoji = false
+                scope.launch { listState.animateScrollToItem(0) }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Could not send: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        })
         if (sendingFile) LinearProgressIndicator(Modifier.fillMaxWidth())
         val chatAccess by com.familyhub.app.family.AccessState.flow.collectAsState()
         if (!chatAccess.canEdit("chat")) {
@@ -926,7 +943,8 @@ private fun Bubble(
     onOpenPhoto: (ChatRepository.Attachment) -> Unit = {}
 ) {
     var drag by remember { mutableFloatStateOf(0f) }
-    val emojiOnly = !m.deletedForAll && m.pollOptions.isEmpty() && isEmojiOnly(m.text)
+    val sticker = if (!m.deletedForAll && m.pollOptions.isEmpty() && m.attachment == null) com.familyhub.app.core.chat.Stickers.parse(m.text) else null
+    val emojiOnly = sticker != null || (!m.deletedForAll && m.pollOptions.isEmpty() && isEmojiOnly(m.text))
     val bg = when {
         emojiOnly -> Color.Transparent
         mine -> MaterialTheme.colorScheme.primary
@@ -970,6 +988,7 @@ private fun Bubble(
                 }
                 when {
                     m.deletedForAll -> Text("This message was deleted", color = fg.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
+                    sticker != null -> StickerView(sticker, 120.dp)
                     emojiOnly -> Text(m.text, fontSize = 44.sp, lineHeight = 52.sp)
                     m.pollOptions.size >= 2 -> PollBody(m, fg, myUid, onVote)
                     m.attachment != null -> AttachmentView(familyId, chatId, m.attachment, fg, onOpenPhoto)
@@ -1003,12 +1022,48 @@ private fun Bubble(
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.combinedClickableCompat(onLong: () -> Unit): Modifier = this.combinedClickable(onClick = {}, onLongClick = onLong)
 
-/** The emoji keyboard: recent emojis first, then AndroidX's emoji picker (free, Apache 2.0) with every emoji. */
+/** A sticker: a large emoji on a soft gradient badge with a white edge (drawn in the app, no text in it). */
 @Composable
-private fun EmojiPanel(onPick: (String) -> Unit) {
+fun StickerView(st: com.familyhub.app.core.chat.Stickers.Sticker, size: androidx.compose.ui.unit.Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .semantics { contentDescription = "Sticker: " + st.label }
+            .shadow(6.dp, RoundedCornerShape(size / 3))
+            .clip(RoundedCornerShape(size / 3))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(st.from), Color(st.to))))
+            .border(3.dp, Color.White, RoundedCornerShape(size / 3)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(st.emoji, fontSize = (size.value * 0.5f).sp, lineHeight = (size.value * 0.6f).sp)
+    }
+}
+
+/** The emoji keyboard: recent emojis first, then AndroidX's emoji picker (free, Apache 2.0) with every emoji; and stickers. */
+@Composable
+private fun EmojiPanel(onPick: (String) -> Unit, onSticker: (com.familyhub.app.core.chat.Stickers.Sticker) -> Unit) {
     val context = LocalContext.current
     val recent = remember { ChatPrefs.recentEmojis(context) }
+    var stickers by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().height(300.dp)) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !stickers, onClick = { stickers = false }, label = { Text("Emoji") })
+            FilterChip(selected = stickers, onClick = { stickers = true }, label = { Text("Stickers") })
+        }
+        if (stickers) {
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(76.dp),
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(com.familyhub.app.core.chat.Stickers.ALL.size) { i ->
+                    val st = com.familyhub.app.core.chat.Stickers.ALL[i]
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
+                }
+            }
+            return@Column
+        }
         if (recent.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             recent.take(8).forEach { e -> Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { onPick(e) }.padding(4.dp)) }
         }

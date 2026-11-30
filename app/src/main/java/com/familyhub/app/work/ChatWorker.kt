@@ -89,7 +89,7 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                 val n = NotificationCompat.Builder(ctx, CHANNEL)
                     .setSmallIcon(android.R.drawable.sym_action_chat)
                     .setContentTitle(title)
-                    .setContentText(d.getString("lastText").orEmpty().take(120))
+                    .setContentText(com.familyhub.app.core.chat.Stickers.preview(d.getString("lastText").orEmpty()).take(120))
                     .setAutoCancel(true)
                     .setContentIntent(Notifier.openApp(ctx, "chats", d.id.hashCode()))
                     .build()

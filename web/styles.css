@@ -105,3 +105,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 .grow { flex: 1; }
 #txList li, #srcList li { cursor: pointer; border-radius: 10px; }
 #txList li:hover, #srcList li:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.sticker { display: grid; place-items: center; border-radius: 32%; border: 3px solid #fff; box-shadow: 0 6px 16px rgba(0,0,0,.18); line-height: 1; }
+.msg.sticker-msg { background: none !important; padding: 0; }
+.msg.sticker-msg .when { color: var(--muted); }
+.stickers { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 2px; }
+.stk { background: none; border: 0; padding: 0; cursor: pointer; }

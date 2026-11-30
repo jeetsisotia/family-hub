@@ -1100,3 +1100,8 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Web Money: tap a transaction to edit its title, amount, date, category, income/expense and "Paid from" (cards and accounts saved by id, like the phone), or delete it ("Only me" entries are removed; family entries are hidden, as on the phone). Card bill payments and transfers keep where the money went.
 - Web Money: tap a card or account to say what it is (credit card, debit card or bank account); it also shows any other item saved with the same last 4 digits.
 - Web: script and style links carry the release number, so a new version is never mixed with an old cached file.
+
+## p150: stickers; new security rules live
+- Firestore rules published (30 Nov, ~7:50 AM IST, with your approval) after the 49 rules tests passed on the same file; live text verified identical (SHA-256) to firebase/firestore.rules. Previous live rules = firestore.rules.backup-2026-11-28-before-attachments (also in the console's rules history, "Nov 27, 2026 • 1:38 AM"). This switches on chat attachments, typing, group calls, memories, per-member access, children's approvals and Personal→Family sharing.
+- Family chat stickers: 16 stickers made in the app (large emoji on a gradient badge, no text in the pictures, nothing downloaded), in the emoji panel's "Stickers" tab; sent as "[sticker:id]" (no new database fields or rules); shown large in the chat, as "❤️ Sticker" in the chat list and notifications. Web chat shows and sends them too.
+- Tests: chat-test + 23 sticker checks; CI now also runs the web money-rules test.

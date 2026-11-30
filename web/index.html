@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=149">
+  <link rel="stylesheet" href="styles.css?v=150">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -87,7 +87,9 @@
       <section data-view="chat" class="view hidden">
         <div class="card chat">
           <div id="msgs" class="msgs" aria-live="polite"></div>
+          <div id="stickerPanel" class="stickers hidden" aria-label="Stickers"></div>
           <form id="chatForm" class="row">
+            <button type="button" class="btn" id="btnStickers" aria-label="Stickers">☺</button>
             <input id="chatText" autocomplete="off" placeholder="Message the family" aria-label="Message">
             <button class="btn primary" type="submit">Send</button>
           </form>
@@ -195,6 +197,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=149"></script>
+  <script type="module" src="app.js?v=150"></script>
 </body>
 </html>

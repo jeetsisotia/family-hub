@@ -57,6 +57,17 @@ const isMove = (r) => ["TRANSFER", "CARD_PAYMENT", "ADJUSTMENT", "SAVING"].inclu
 const CATEGORIES = ["Groceries", "Dining", "Fuel", "Shopping", "Utilities", "Rent", "Health", "Education", "Entertainment", "Transport", "Travel", "Bills", "EMI", "Investment", "Salary", "Gift", "Other"];
 const FIN_TYPES = ["account", "card", "debit_card"];
 
+// Chat stickers: same list and codes as the phone (core/chat/Stickers.kt).
+const STICKERS = { love: ["❤️", "#FF8FA3", "#FF4D6D", "Love"], thanks: ["🙏", "#FFE29F", "#FFA99F", "Thank you"], ok: ["👍", "#9BE15D", "#00C9A7", "OK"],
+  lol: ["😂", "#FFF59D", "#FFCA28", "Laughing"], party: ["🎉", "#E0C3FC", "#8EC5FC", "Celebrate"], birthday: ["🎂", "#FBC2EB", "#A6C1EE", "Happy birthday"],
+  hug: ["🤗", "#FFD3A5", "#FD6585", "Hug"], chai: ["☕", "#D7B98E", "#8D6E63", "Chai time"], food: ["🍽️", "#FFE0B2", "#FF8A65", "Food is ready"],
+  onmyway: ["🚗", "#89F7FE", "#66A6FF", "On my way"], home: ["🏠", "#C2E9FB", "#A1C4FD", "Reached home"], strong: ["💪", "#FFCC80", "#FF7043", "You can do it"],
+  sad: ["😢", "#B3E5FC", "#4FC3F7", "Sad"], morning: ["🌞", "#FFF176", "#FFB74D", "Good morning"], night: ["🌙", "#5C6BC0", "#1A237E", "Good night"],
+  sleep: ["😴", "#D1C4E9", "#9575CD", "Sleepy"] };
+const stickerOf = (t) => { const m = /^\[sticker:([a-z]+)]$/.exec(String(t || "").trim()); return m && STICKERS[m[1]] ? m[1] : null; };
+const stickerHtml = (id, px = 110) => { const [e, a, b, label] = STICKERS[id]; return `<div class="sticker" role="img" aria-label="Sticker: ${label}" style="width:${px}px;height:${px}px;font-size:${px / 2}px;background:linear-gradient(135deg,${a},${b})">${e}</div>`; };
+const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] + " Sticker" : t; };
+
 // ---------- state ----------
 const S = {
   user: null, profile: null, families: [], familyId: "",
@@ -149,7 +160,8 @@ function startDemo() {
   S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d }];
   S.messages = [
     { id: "m1", senderUid: "x", senderName: "Priya", text: "Groceries done, ₹2,450 at DMart", clientAt: now - 3600e3 },
-    { id: "m2", senderUid: "demo", senderName: "Demo User", text: "Thanks! I'll pay the card bill tomorrow.", clientAt: now - 1800e3 }
+    { id: "m2", senderUid: "demo", senderName: "Demo User", text: "Thanks! I'll pay the card bill tomorrow.", clientAt: now - 1800e3 },
+    { id: "m3", senderUid: "x", senderName: "Priya", text: "[sticker:love]", clientAt: now - 1700e3 }
   ];
   $("loading").classList.add("hidden"); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
   $("greet").textContent = "Demo · nothing is saved"; $("who").textContent = "Demo mode";
@@ -246,7 +258,7 @@ function doRender() {
     const budget = num(fam.monthlyBudget);
     $("hBudget").textContent = budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget` : "";
     const last = S.messages[S.messages.length - 1];
-    $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : last.text}` : "No messages yet";
+    $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : previewText(last.text)}` : "No messages yet";
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
       ...rems.filter((r) => !r.done).map((r) => ({ at: num(r.dateMillis), t: r.title, k: "Reminder" + (r.time ? " · " + r.time : "") })),
@@ -317,10 +329,19 @@ function renderChat() {
     const mine = m.senderUid === uid;
     const body = m.deletedForAll ? "<i>Message deleted</i>" : esc(m.text) + (m.attachment ? `<div class="small muted">📎 ${esc(m.attachment.name || m.attachment.kind)} (open in the app)</div>` : "") +
       (m.pollOptions ? `<div class="small muted">Poll: ${m.pollOptions.map(esc).join(" · ")}</div>` : "");
+    const st = !m.deletedForAll && !m.attachment && stickerOf(m.text);
+    if (st) return `<div class="msg sticker-msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${stickerHtml(st)}<div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
     return `<div class="msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div>${body}</div><div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
   }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
+$("btnStickers").addEventListener("click", () => $("stickerPanel").classList.toggle("hidden"));
+$("stickerPanel").innerHTML = Object.keys(STICKERS).map((id) => `<button type="button" class="stk" data-st="${id}" title="${STICKERS[id][3]}">${stickerHtml(id, 56)}</button>`).join("");
+$("stickerPanel").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-st]"); if (!b) return;
+  $("stickerPanel").classList.add("hidden");
+  $("chatText").value = `[sticker:${b.dataset.st}]`; $("chatForm").requestSubmit();
+});
 $("chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = $("chatText").value.trim().slice(0, 4000);
