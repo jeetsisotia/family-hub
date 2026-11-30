@@ -236,7 +236,7 @@ object AlarmScheduler {
                         code = (path + o.slot + if (o.early) "early" else "").hashCode(),
                         at = o.at,
                         title = if (o.early) ReminderRules.earlyText(early) + ": " + r.str("title") else r.str("title"),
-                        text = r.str("notes").ifBlank { if (o.early) "Due at $whenText." else "Reminder from Sarah AI" },
+                        text = r.str("notes").ifBlank { if (o.early) "Due at $whenText." else "Reminder from SARA AI" },
                         kind = if (o.early) "reminder_early" else "reminder",
                         path = path,
                         slot = o.slot,
