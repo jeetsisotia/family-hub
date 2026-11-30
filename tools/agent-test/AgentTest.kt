@@ -96,6 +96,7 @@ fun main() {
 
     tripChecks()
     orchestratorChecks()
+    storePolicyChecks()
     browserAgentChecks()
     intentChecks()
     suggesterChecks()
@@ -148,6 +149,20 @@ fun orchestratorChecks() {
     check("orchestrator rejects unregistered agents", O.validate(unknown).any { it.contains("Unknown agent") })
     val missing = O.Plan("Missing dependency", "bad", listOf(O.Node("a", "travel", "A", StepKind.PREPARE, dependsOn = setOf("absent"))))
     check("orchestrator rejects missing dependencies", O.validate(missing).any { it.contains("Missing dependency") })
+}
+
+
+fun storePolicyChecks() {
+    val policy = AgentLogic.AgentStorePolicy
+    val accountA = policy.accountKey("user-a")!!
+    val accountB = policy.accountKey("user-b")!!
+    check("agent store refuses blank account ids", policy.accountKey(" ") == null && !policy.canMigrateLegacy("", null))
+    check("first signed-in account may claim legacy agent data", policy.canMigrateLegacy(accountA, null))
+    check("legacy agent data remains with its migration owner", policy.canMigrateLegacy(accountA, accountA) && !policy.canMigrateLegacy(accountB, accountA))
+    check("only the migration owner may clear legacy data", policy.canClearLegacy(accountA, accountA) && !policy.canClearLegacy(accountB, accountA))
+    check("agent account keys are distinct", accountA != accountB)
+    check("agent store reads legacy and current schemas", policy.schemaSupported(0, 1) && policy.schemaSupported(1, 1))
+    check("agent store rejects future and negative schemas", !policy.schemaSupported(2, 1) && !policy.schemaSupported(-1, 1))
 }
 
 fun browserAgentChecks() {
