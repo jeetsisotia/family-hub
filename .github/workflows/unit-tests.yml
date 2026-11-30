@@ -105,6 +105,7 @@ jobs:
 
           if node tools/web-test/money-rules.mjs; then echo "PASS Web app money rules (web-test)"; else echo "FAIL Web app money rules (web-test)"; fails=$((fails+1)); fi
           if node tools/web-test/sync-state.mjs; then echo "PASS Web app family/session isolation (sync-state)"; else echo "FAIL Web app family/session isolation (sync-state)"; fails=$((fails+1)); fi
+          if node tools/web-test/fitness-coach.mjs; then echo "PASS Web fitness coach (fitness-coach)"; else echo "FAIL Web fitness coach (fitness-coach)"; fails=$((fails+1)); fi
 
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]
