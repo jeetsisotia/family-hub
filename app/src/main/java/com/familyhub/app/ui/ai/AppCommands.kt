@@ -43,6 +43,8 @@ object AppCommands {
 
     fun handle(text: String, env: AppEnv, page: String? = null): Result? {
         val s = text.lowercase(Locale.ROOT)
+        // Remove / archive / mark done reminders: the deterministic action gateway, before any answer.
+        ReminderGateway.handle(text, env)?.let { return it }
         // "Change the category of … to …": the real entries are found on the phone (works without the AI and web search).
         FinanceActions.handle(text, env)?.let { return it }
         // Planner and expense questions (schedule, bills, week summary, reminders to set…), answered on the phone.

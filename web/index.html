@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=158">
+  <link rel="stylesheet" href="styles.css?v=159">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -141,13 +141,28 @@
 
       <!-- Assistant -->
       <section data-view="ai" class="view hidden">
+        <div class="ai-wrap">
+        <aside class="card ai-side" aria-label="Conversations">
+          <div class="row"><button class="btn primary" id="aiNew" type="button">New conversation</button></div>
+          <input id="aiFind" type="search" class="wide" placeholder="Search conversations" aria-label="Search conversations">
+          <ul id="aiConvs" class="list ai-convs"></ul>
+          <label class="check small"><input id="aiArchived" type="checkbox"> Show archived</label>
+          <p class="small muted" id="aiSync"></p>
+        </aside>
         <div class="card chat">
+          <div class="row ai-head"><strong id="aiTitle">New conversation</strong><span class="grow"></span>
+            <button class="btn" id="aiMore" type="button" aria-haspopup="menu" title="Conversation options">⋯</button></div>
+          <div id="aiMenu" class="menu hidden" role="menu">
+            <button type="button" data-act="pin" role="menuitem">Pin</button><button type="button" data-act="rename" role="menuitem">Rename</button>
+            <button type="button" data-act="archive" role="menuitem">Archive</button><button type="button" data-act="export" role="menuitem">Export</button>
+            <button type="button" data-act="delete" role="menuitem" class="danger">Delete</button></div>
           <div id="aiLog" class="msgs"></div>
           <form id="aiForm" class="row">
             <input id="aiText" autocomplete="off" placeholder="Ask about your money, reminders or anything" aria-label="Ask the assistant">
             <button class="btn primary" type="submit">Ask</button>
           </form>
           <p class="small muted" id="aiNote"></p>
+        </div>
         </div>
       </section>
 
@@ -231,6 +246,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=158"></script>
+  <script type="module" src="app.js?v=159"></script>
 </body>
 </html>

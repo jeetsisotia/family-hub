@@ -78,7 +78,7 @@ fun actionSection(a: AiAction): String? = when {
     a.kind in MONEY_KINDS || (a.kind == "delete_dups" && a.collection == "expenses") -> "finance"
     a.kind == "shopping" || a.kind == "task" -> "tasks"
     a.kind == "event" -> "calendar"
-    a.kind == "reminder" || a.kind == "note" -> "tasks"
+    a.kind == "reminder" || a.kind == "note" || a.kind in ReminderGateway.KINDS -> "tasks"
     a.collection.isNotBlank() -> com.familyhub.app.family.Permissions.sectionOf(a.collection, null)
     else -> null
 }

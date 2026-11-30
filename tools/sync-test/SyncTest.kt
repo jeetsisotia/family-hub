@@ -1,5 +1,6 @@
 // Offline sync status, edit conflicts and restore checks (run by the Unit tests workflow).
 import com.familyhub.app.data.remote.SyncMath as S
+import com.familyhub.app.data.remote.ChatSyncMath as C
 
 var failures = 0
 fun check(name: String, cond: Boolean, detail: Any? = null) { if (cond) println("PASS $name") else { failures++; println("FAIL $name ${detail ?: ""}") } }
@@ -20,6 +21,18 @@ fun main() {
     check("status: offline with waiting changes", S.text(false, 1).startsWith("Offline · 1 change will sync") && S.level(false, 1) == S.Level.OFFLINE_PENDING)
     check("status: offline", S.level(false, 0) == S.Level.OFFLINE)
     check("restore check finds what the server lacks", S.missingAfterRestore(mapOf("items" to setOf("a", "b"), "tasks" to setOf("t")), mapOf("items" to setOf("a"), "tasks" to setOf("t"))) == mapOf("items" to setOf("b")))
+    // AI conversations: same conversation on Android and the web.
+    fun st(id: String, u: Long, d: Boolean = false) = C.Stamp(id, u, d)
+    val p = C.plan(listOf(st("a", 100), st("b", 300), st("c", 100), st("d", 50)), listOf(st("a", 200), st("b", 250), st("c", 150, true), st("e", 10), st("f", 20, true)))
+    check("chat sync: newer cloud copy is taken", "a" in p.takeRemote && "e" in p.takeRemote)
+    check("chat sync: newer local copy is sent", "b" in p.push && "d" in p.push)
+    check("chat sync: deleted elsewhere is removed here", p.dropLocal == listOf("c"))
+    check("chat sync: a tombstone never creates a conversation", "f" !in p.takeRemote)
+    check("chat sync: equal times do nothing", C.plan(listOf(st("x", 5)), listOf(st("x", 5))).let { it.takeRemote.isEmpty() && it.push.isEmpty() && it.dropLocal.isEmpty() })
+    check("chat sync: edited after the delete on this device is kept and sent", C.plan(listOf(st("x", 9)), listOf(st("x", 5, true))).push == listOf("x"))
+    check("chat sync: messages only in the older copy are kept", C.extraFromOlder(listOf("me:hi", "ai:hello", "me:q2", "ai:a2"), listOf("me:hi", "ai:hello", "me:q3")) == listOf(2))
+    check("chat sync: repeated messages counted, not merged away", C.extraFromOlder(listOf("me:ok"), listOf("me:ok", "me:ok")) == listOf(1))
+    check("chat sync: trims oldest to fit", C.trimToBytes(listOf(400_000, 300_000, 300_000)) == 1 && C.trimToBytes(listOf(10, 10)) == 0)
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

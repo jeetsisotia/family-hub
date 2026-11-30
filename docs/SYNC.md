@@ -1,0 +1,38 @@
+# SARA AI: one account, Android + web + desktop (sync architecture)
+
+Firestore (Spark plan) is the single shared source of truth. Android and the web are two views of the same records;
+there are no Android-only or web-only copies of shared data.
+
+| Data | Path (scope) | Android | Web / Windows PWA |
+|---|---|---|---|
+| Transactions, income, transfers, bills | `families/{f}/expenses` (family) · `users/{uid}/expenses` (Only me) | live listener, Firestore offline cache | live listener, persistent IndexedDB cache |
+| Reminders, accounts, cards, categories, documents (metadata), medicines… | `families/{f}/items` · `users/{uid}/items` | live | live |
+| Calendar events | `families/{f}/events` | live | live |
+| Family chat | `families/{f}/chats/family/messages` | live | live (last 150) |
+| **AI conversations** (p158) | `users/{uid}/aiChats/{id}` (owner only) | local file + live listener | live listener |
+| Active family | `users/{uid}.activeFamilyId` | follows live | follows live, and switching here switches the phone (p158) |
+
+Every synced record has a stable id, an owner/scope (family path or `users/{uid}` for "Only me"), and `updatedAt`.
+
+## Offline, conflicts and duplicates
+- Both platforms use Firestore's offline cache: writes made offline are queued and sent on reconnect; the UI shows
+  "Saving…" / "Offline copy" until the server acknowledges (web `#sync` dot; Android sync status, `SyncMath.text`).
+- Edits to shared records use `SyncMath.conflict/merge` on Android (another person's newer save is shown, field by field,
+  never silently overwritten).
+- Imports are de-duplicated by `Duplicates` (same amount, date window, reference) before writing.
+- AI conversations: `ChatSyncMath.plan` (newer copy wins per conversation; tombstones delete everywhere;
+  messages only in the older copy are appended, never lost). Unit tested in `tools/sync-test`.
+
+## Family switching
+Changing the family on either device writes `users/{uid}.activeFamilyId`; the other device follows within seconds.
+The web stops every family listener and clears its family state before listening to the new family, so records from
+the previous family cannot appear. Personal ("Only me") records live under `users/{uid}` and never under a family.
+
+## Firestore rules
+No rule change was needed: `users/{userId}/{document=**}` is already owner-only (published rules, 30 Nov 2026).
+
+## Cross-platform test matrix (status in PROGRESS.md / TESTING.md)
+1 Android txn → web · 2 web edit → Android · 3 AI chat Android → web · 4 web AI message → Android · 5 web reminder →
+Android · 6 Android category → web · 7 family switch → web follows · 8 personal never in family · 9 simultaneous edits ·
+10 offline then reconnect · 11 no duplicate txns · 12 chat not lost · 13 attachments for authorised users ·
+14 notifications not duplicated after reconnect.

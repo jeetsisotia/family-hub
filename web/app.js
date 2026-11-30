@@ -225,10 +225,35 @@ onAuthStateChanged(auth, async (user) => {
   const want = localStorage.getItem("fh_family");
   S.familyId = S.families.some((f) => f.id === want) ? want : (S.profile.activeFamilyId && S.families.some((f) => f.id === S.profile.activeFamilyId) ? S.profile.activeFamilyId : (S.families[0]?.id || ""));
   sel.value = S.familyId;
-  listen();
+  // Follow the phone's active family if this browser had a different one remembered.
+  if (S.profile.activeFamilyId && S.profile.activeFamilyId !== S.familyId && S.families.some((f) => f.id === S.profile.activeFamilyId)) { S.familyId = S.profile.activeFamilyId; sel.value = S.familyId; }
+  listen(); watchProfile(user.uid);
   show((location.hash || "#home").slice(1) in TITLES ? location.hash.slice(1) : "home");
 });
-$("family").addEventListener("change", (e) => { S.familyId = e.target.value; localStorage.setItem("fh_family", S.familyId); listen(); render(); });
+// One active family for the account: switching here switches the phone app too, and the other way round
+// (users/{uid}.activeFamilyId, which the Android app already follows live).
+function switchFamily(id, fromOtherDevice) {
+  if (!id || id === S.familyId || !S.families.some((f) => f.id === id)) return;
+  S.familyId = id; localStorage.setItem("fh_family", id); $("family").value = id;
+  S.aiPending = ""; listen(); render();
+  if (fromOtherDevice) toast("Switched to " + (S.families.find((f) => f.id === id)?.name || "family") + " (changed on another device)");
+  else if (!DEMO) updateDoc(doc(db, "users", S.user.uid), { activeFamilyId: id }).catch(() => {});
+}
+$("family").addEventListener("change", (e) => switchFamily(e.target.value, false));
+let profileUnsub = null, lastActive = null;
+function watchProfile(uid) {
+  if (profileUnsub) profileUnsub();
+  profileUnsub = onSnapshot(doc(db, "users", uid), async (snap) => {
+    const p = snap.data() || {}; const a = p.activeFamilyId || null;
+    if (lastActive === null) { lastActive = a; return; }
+    if (a === lastActive) return; lastActive = a;
+    if (a && !S.families.some((f) => f.id === a)) {
+      try { const f = await getDoc(doc(db, "families", a)); if (f.exists()) { S.families.push({ id: a, ...f.data() });
+        $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join(""); $("family").classList.toggle("hidden", S.families.length < 2); } } catch (e) {}
+    }
+    switchFamily(a, true);
+  }, () => {});
+}
 
 // ---------- live data ----------
 function stopListening() { S.unsub.forEach((u) => { try { u(); } catch (e) {} }); S.unsub = []; }
@@ -247,6 +272,7 @@ function listen() {
   const uid = S.user.uid, f = S.familyId;
   watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
   watch(collection(db, "users", uid, "items"), (r) => (S.mine.items = r), "my items");
+  watch(collection(db, "users", uid, "aiChats"), (r) => { S.aiChats = r; aiSynced = true; }, "AI conversations");
   if (!f) return;
   watch(collection(db, "families", f, "expenses"), (r) => (S.shared.expenses = r), "expenses");
   watch(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
@@ -260,6 +286,7 @@ let renderQueued = false;
 function render() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; doRender(); }); }
 function doRender() {
   if (!S.user) return;
+  try { renderAi(); } catch (e) { console.warn("ai", e); }
   const tab = (location.hash || "#home").slice(1);
   const ex = allExpenses();
   const mk = monthKey(Date.now());
@@ -653,7 +680,66 @@ $("btnSaveKey").addEventListener("click", () => {
 });
 function aiNote() { $("aiNote").textContent = localStorage.getItem("fh_gemini") ? "Answers use your own Gemini key. Only a short summary of your data is sent." : "Add your free Gemini key in Settings to ask anything. Money questions below are answered here without AI."; }
 aiNote();
-function aiAdd(who, text) { const d = document.createElement("div"); d.className = "msg " + (who === "me" ? "me" : ""); d.textContent = text; $("aiLog").appendChild(d); $("aiLog").scrollTop = 1e9; return d; }
+// Conversations are shared with the Android app: users/{uid}/aiChats/{id}, owner only. Fields: t title, u updated
+// (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
+// ({me, x text, md model, l handled without AI, e error, s sources, ac action cards}). Start on one device, continue on the other.
+let aiSynced = false;
+S.aiChats = []; S.aiCur = null; // the open conversation: {id, t, u, p, ar, msgs}
+function aiParse(r) { let m = []; try { m = JSON.parse(r.m || "[]"); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
+function aiList() { return S.aiChats.filter((r) => !r.del).map(aiParse); }
+function aiSave(c) {
+  c.u = Date.now();
+  if (!c.t) c.t = (c.msgs.find((m) => m.me)?.x || "Conversation").slice(0, 48);
+  const msgs = c.msgs.slice(-200);
+  const rec = { id: c.id, t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length, m: JSON.stringify(msgs), dev: "web" };
+  if (DEMO) { S.aiChats = [rec, ...S.aiChats.filter((r) => r.id !== c.id)]; render(); return Promise.resolve(); }
+  return setDoc(doc(db, "users", S.user.uid, "aiChats", c.id), { t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length,
+    m: JSON.stringify(msgs), dev: "web", at: serverTimestamp() }).catch((e) => toast("Not saved: " + e.code));
+}
+function aiDelete(id) {
+  if (DEMO) { S.aiChats = S.aiChats.filter((r) => r.id !== id); render(); return Promise.resolve(); }
+  return setDoc(doc(db, "users", S.user.uid, "aiChats", id), { t: "", u: Date.now(), p: false, ar: false, del: true, n: 0, m: "[]", dev: "web", at: serverTimestamp() });
+}
+function aiMsgEl(m) {
+  const d = document.createElement("div"); d.className = "msg " + (m.me ? "me" : ""); d.textContent = m.x || "";
+  if (!m.me && m.s?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Sources: " + m.s.map((x) => x.t || x.u).join(" · "); d.appendChild(s); }
+  if (!m.me && m.ac?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Action card: open on the phone to run or undo."; d.appendChild(s); }
+  return d;
+}
+function renderAi() {
+  if (!$("aiConvs")) return;
+  const all = aiList(); const showAr = $("aiArchived").checked; const f = $("aiFind").value.trim().toLowerCase();
+  if (S.aiCur) { const live = all.find((c) => c.id === S.aiCur.id); if (live && live.u > S.aiCur.u && !S.aiBusy) S.aiCur = live;
+    if (!live && S.aiChats.some((r) => r.id === S.aiCur.id && r.del)) S.aiCur = null; }
+  const list = all.filter((c) => c.ar === showAr).filter((c) => !f || c.t.toLowerCase().includes(f) || c.msgs.some((m) => (m.x || "").toLowerCase().includes(f)))
+    .sort((a, b) => (b.p - a.p) || (b.u - a.u));
+  $("aiConvs").innerHTML = list.map((c) => `<li data-id="${esc(c.id)}" class="${S.aiCur?.id === c.id ? "on" : ""}" tabindex="0">${c.p ? "📌 " : ""}<span class="t">${esc(c.t || "Conversation")}</span><span class="d">${fmtDate(c.u)}</span></li>`).join("")
+    || `<li class="muted small">${showAr ? "No archived conversations." : "No conversations yet."}</li>`;
+  $("aiSync").textContent = aiSynced ? "Synced with your account: the same conversations as the SARA AI app." : "Connecting…";
+  $("aiTitle").textContent = S.aiCur?.t || "New conversation";
+  const log = $("aiLog"); const key = JSON.stringify(S.aiCur?.msgs || []) + (S.aiPending || "");
+  if (log.dataset.key === key) return; log.dataset.key = key; log.innerHTML = "";
+  (S.aiCur?.msgs || []).forEach((m) => log.appendChild(aiMsgEl(m)));
+  if (S.aiPending) log.appendChild(aiMsgEl({ me: false, x: S.aiPending }));
+  log.scrollTop = 1e9;
+}
+$("aiConvs").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return; S.aiCur = aiList().find((c) => c.id === li.dataset.id) || null; renderAi(); });
+$("aiConvs").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.click(); });
+$("aiFind").addEventListener("input", renderAi); $("aiArchived").addEventListener("change", renderAi);
+$("aiNew").addEventListener("click", () => { S.aiCur = null; renderAi(); $("aiText").focus(); });
+$("aiMore").addEventListener("click", () => { if (!S.aiCur) return toast("Open a conversation first"); const m = $("aiMenu");
+  m.querySelector('[data-act="pin"]').textContent = S.aiCur.p ? "Unpin" : "Pin"; m.querySelector('[data-act="archive"]').textContent = S.aiCur.ar ? "Restore" : "Archive"; m.classList.toggle("hidden"); });
+document.addEventListener("click", (e) => { if (!e.target.closest("#aiMenu, #aiMore")) $("aiMenu").classList.add("hidden"); });
+$("aiMenu").addEventListener("click", async (e) => {
+  const act = e.target.dataset.act; const c = S.aiCur; $("aiMenu").classList.add("hidden"); if (!act || !c) return;
+  if (act === "pin") { c.p = !c.p; await aiSave(c); }
+  if (act === "archive") { c.ar = !c.ar; await aiSave(c); S.aiCur = null; }
+  if (act === "rename") { const t = prompt("Conversation title", c.t); if (t != null && t.trim()) { c.t = t.trim().slice(0, 80); await aiSave(c); } }
+  if (act === "export") { const text = c.msgs.map((m) => (m.me ? "You: " : "SARA AI: ") + m.x).join("\n\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = (c.t || "conversation").replace(/[^\w -]/g, "") + ".txt"; a.click(); }
+  if (act === "delete") { if (!confirm("Delete this conversation on all your devices?")) return; await aiDelete(c.id); S.aiCur = null; toast("Conversation deleted"); }
+  renderAi();
+});
 function context() {
   const ex = allExpenses(); const mk = monthKey(Date.now());
   const m = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
@@ -676,27 +762,86 @@ function localAnswer(q) {
   }
   return "";
 }
+// Action gateway (same rules as the Android app's ActionIntent): "remove/delete/archive … reminders older than …"
+// is an action with a preview and confirmation, never a list of bills. Only reminders change; Undo is offered.
+function gatewayParse(text) {
+  const s = " " + text.toLowerCase().replace(/\s+/g, " ").trim() + " ";
+  if (!/\b(reminders?|alerts?|alarms?|nudges?)\b/.test(s)) return null;
+  const verb = /\b(remove|delete|clear|erase|get rid of|clean ?up|hata(o|do)?|mita(o|do)?)\b/.test(s) ? "delete"
+    : /\barchive\b/.test(s) ? "archive" : /\b(mark|set)\b.{0,40}\b(done|complete|completed|paid)\b/.test(s) ? "done" : null;
+  if (!verb) return null;
+  const N = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 }, U = { day: 1, week: 7, month: 30, year: 365 };
+  const m = s.match(/\b(older than|more than|over|before)\s+(a|an|one|two|three|four|\d+)\s*(day|week|month|year)s?\b/) || s.match(/\b()(a|an|one|two|three|four|\d+)\s*(day|week|month|year)s?\s+(old|ago)\b/);
+  const older = m ? (N[m[2]] || parseInt(m[2]) || 1) * U[m[3]] : null;
+  const overdue = /\b(overdue|past|old|expired|missed|previous)\b/.test(s) || older != null;
+  const kw = []; for (const k of ["credit card", "card", "bill", "emi", "loan", "insurance", "premium", "rent", "electricity", "recharge", "subscription", "medicine", "birthday", "tax", "fee", "school"])
+    if (new RegExp("\\b" + k + "s?\\b").test(s) && !kw.some((x) => x.includes(k))) kw.push(k);
+  return { verb, older, overdue, kw, all: /\b(all|every|each)\b/.test(s) };
+}
+function gatewaySelect(a, rems, now) {
+  return rems.filter((r) => {
+    const d = r.dateMillis == null ? null : num(r.dateMillis);
+    const dateOk = a.older != null ? d != null && d < now - a.older * DAY : a.overdue ? d != null && d < now : a.all;
+    const t = ((r.title || "") + " " + (r.category || "")).toLowerCase();
+    return dateOk && (!a.kw.length || a.kw.some((k) => t.includes(k) || (k === "bill" && /\b(emi|card|electricity|recharge|rent|premium|insurance|due)\b/.test(t))));
+  });
+}
+async function gatewayRun(q) {
+  const a = gatewayParse(q); if (!a) return null;
+  if (a.older == null && !a.overdue && !a.all) return "Which reminders? Say for example \"older than a week\", \"overdue\" or \"all card reminders\". Nothing has been changed.";
+  const picked = gatewaySelect(a, remindersList().filter((r) => a.verb !== "done" || !r.done), Date.now());
+  const what = (a.kw.length ? a.kw.join(" / ") + " " : "") + "reminders" + (a.older != null ? ` dated more than ${a.older} day(s) ago` : a.overdue ? " whose date has passed" : "");
+  if (!picked.length) return `I found no ${what}. Nothing was changed.`;
+  const list = picked.slice(0, 12).map((r) => `• ${r.title || "Reminder"} (${fmtDate(num(r.dateMillis))})`).join("\n") + (picked.length > 12 ? `\n…and ${picked.length - 12} more.` : "");
+  const word = a.verb === "delete" ? "Remove" : a.verb === "archive" ? "Archive" : "Mark done";
+  if (!confirm(`${word} ${picked.length} ${what}?\n\n${list}\n\nOnly these reminders change. Bills, payments and transactions are not touched.`))
+    return `I found ${picked.length} ${what}:\n${list}\n\nNot changed (you cancelled).`;
+  if (DEMO) return `Demo: would ${word.toLowerCase()} ${picked.length} reminders. Nothing is saved.`;
+  const now = Date.now(); const f = a.verb === "delete" ? { isDeleted: true, deletedAt: now, updatedAt: now } : a.verb === "archive" ? { archived: true, done: true, updatedAt: now } : { done: true, updatedAt: now };
+  const undoF = a.verb === "delete" ? { isDeleted: false, updatedAt: now } : a.verb === "archive" ? { archived: false, done: false, updatedAt: now } : { done: false, updatedAt: now };
+  const ref = (r) => r._private ? doc(db, "users", S.user.uid, "items", r.id) : doc(db, "families", S.familyId, "items", r.id);
+  const b = writeBatch(db); picked.forEach((r) => b.update(ref(r), f)); await b.commit();
+  S.lastGateway = () => { const u = writeBatch(db); picked.forEach((r) => u.update(ref(r), undoF)); return u.commit(); };
+  toast(`${word}: ${picked.length} reminders. Type "undo" to restore.`);
+  return `${word === "Remove" ? "Removed" : word === "Archive" ? "Archived" : "Marked done"} ${picked.length} ${what}:\n${list}\n\nType "undo" to restore them.`;
+}
 $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const q = $("aiText").value.trim(); if (!q) return;
-  $("aiText").value = ""; aiAdd("me", q);
+  const q = $("aiText").value.trim(); if (!q || S.aiBusy) return;
+  $("aiText").value = "";
+  const c = S.aiCur || { id: crypto.randomUUID(), t: "", u: 0, p: false, ar: false, msgs: [] };
+  S.aiCur = c;
+  if (/^undo\b/i.test(q) && S.lastGateway) { const u = S.lastGateway; S.lastGateway = null; await u().catch(() => {});
+    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true }); await aiSave(c); renderAi(); return; }
+  const g = await gatewayRun(q).catch((err) => "Could not change reminders: " + (err.code || err.message));
+  if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c); renderAi(); return; }
   const key = localStorage.getItem("fh_gemini");
-  if (!key) { aiAdd("ai", localAnswer(q) || "Add your free Gemini key in Settings for full answers."); return; }
-  const out = aiAdd("ai", "…");
-  const body = { systemInstruction: { parts: [{ text: "You are SARA AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] },
-    contents: [{ role: "user", parts: [{ text: context() + "\n\nQuestion: " + q }] }] };
-  for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
+  const local = localAnswer(q);
+  if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
+    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Add your free Gemini key in Settings for full answers.", l: true });
+    await aiSave(c); renderAi(); return;
+  }
+  c.msgs.push({ me: true, x: q }); aiSave(c);
+  S.aiBusy = true; S.aiPending = "…"; renderAi();
+  // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
+  const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
+  const contents = turns.map((m, i) => ({ role: m.me ? "user" : "model", parts: [{ text: i === turns.length - 1 ? context() + "\n\nQuestion: " + m.x : m.x }] }));
+  const body = { systemInstruction: { parts: [{ text: "You are SARA AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
+  let answer = null, model = "", err = "";
+  for (const m of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body)
       });
       const j = await r.json();
-      if (!r.ok) { if (r.status === 429 || r.status === 404 || r.status >= 500) continue; out.textContent = "Gemini: " + (j.error?.message || r.status); return; }
-      out.textContent = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer.";
-      return;
-    } catch (err) { out.textContent = "Could not reach Gemini: " + err.message; }
+      if (!r.ok) { err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break; }
+      answer = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer."; model = m; break;
+    } catch (ex) { err = "Could not reach Gemini: " + ex.message; }
   }
-  if (out.textContent === "…") out.textContent = (localAnswer(q) || "Gemini is busy right now. Try again in a minute.");
+  S.aiBusy = false; S.aiPending = "";
+  if (answer) c.msgs.push({ me: false, x: answer, md: model });
+  else c.msgs.push({ me: false, x: local || err || "Gemini is busy right now. Try again in a minute.", e: !local, l: !!local });
+  await aiSave(c); renderAi();
 });
 
 // ---------- install as an app ----------

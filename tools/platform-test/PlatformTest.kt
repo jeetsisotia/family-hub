@@ -8,6 +8,7 @@ import com.familyhub.app.core.platform.PermissionEngine.Approver
 import com.familyhub.app.core.platform.Gateway
 import com.familyhub.app.core.platform.Automations
 import com.familyhub.app.core.platform.AiRouting
+import com.familyhub.app.core.platform.ActionIntent as A
 
 var fails = 0
 fun check(name: String, ok: Boolean) { println("CHECK $name: " + if (ok) "PASS" else "FAIL"); if (!ok) fails++ }
@@ -101,6 +102,18 @@ fun main() {
     check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
 
     learningChecks()
+    // Action gateway: deletion requests are recognised, never answered as "show bills".
+    val a1 = A.parse("Remove all bill reminders older than a week")
+    check("gateway: delete old bill reminders understood", a1 != null && a1.verb == A.Verb.DELETE && a1.olderThanDays == 7 && "bill" in a1.keywords)
+    check("gateway: questions are not actions", A.parse("Show my upcoming bills") == null && A.parse("which reminders are due today") == null)
+    check("gateway: Hinglish delete", A.parse("purane reminders hatao 2 weeks old")?.let { it.verb == A.Verb.DELETE && it.olderThanDays == 14 } == true)
+    check("gateway: archive and mark done", A.parse("archive overdue reminders")?.verb == A.Verb.ARCHIVE && A.parse("mark the card reminders as done")?.verb == A.Verb.MARK_DONE)
+    val gd = 86_400_000L; val gn = 100 * gd
+    val rems = listOf(A.Rem("1", "HDFC card bill", "", gn - 10 * gd, false), A.Rem("2", "Electricity", "Bills", gn - 3 * gd, false),
+        A.Rem("3", "Call mom", "", gn - 20 * gd, false), A.Rem("4", "Card bill", "", gn + 2 * gd, false))
+    check("gateway: only bill reminders older than a week", A.select(a1!!, rems, gn).map { it.id } == listOf("1"))
+    check("gateway: never selects upcoming without a date limit", A.select(A.parse("delete reminders")!!, rems, gn).isEmpty())
+    check("gateway: overdue reminders", A.select(A.parse("delete overdue reminders")!!, rems, gn).map { it.id } == listOf("1", "2", "3"))
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }

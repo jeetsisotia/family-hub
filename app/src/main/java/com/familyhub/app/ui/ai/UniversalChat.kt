@@ -60,7 +60,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-// ---------- conversations, kept on this phone only ----------
+// ---------- conversations: on this phone, synced to the person's own account ----------
 
 data class ChatSource(val title: String, val url: String)
 private val CANT = Regex("(?i)\\b(I can'?t|I cannot|I'?m (not able|unable)|I am (not able|unable)|I don'?t have the ability|as an AI|the agent can)\\b")
@@ -78,11 +78,14 @@ data class UMsg(
     /** Action cards (confirm, result, Undo); saved with the conversation (see AiActionStore). */
     val actions: List<AiAction> = emptyList()
 )
-data class Conversation(val id: String, val title: String, val updatedAt: Long, val messages: List<UMsg>)
+data class Conversation(val id: String, val title: String, val updatedAt: Long, val messages: List<UMsg>,
+    val pinned: Boolean = false, val archived: Boolean = false)
 
 /**
- * AI conversations are saved in this app's private storage, per signed-in person (never in Firestore, never in
- * backups: see backup_rules.xml). They can be deleted one by one or all at once, or not saved at all.
+ * AI conversations are saved in this app's private storage, per signed-in person (not in device backups: see
+ * backup_rules.xml), and, unless turned off, synced to the person's own account (users/{uid}/aiChats, readable only
+ * by them) so they continue on the web and desktop (see ChatCloud). They can be deleted one by one or all at once,
+ * or not saved at all.
  */
 object ChatStore {
     private fun file(ctx: Context, uid: String): File =
@@ -90,34 +93,42 @@ object ChatStore {
 
     fun load(ctx: Context, uid: String): List<Conversation> = try {
         val arr = JSONArray(file(ctx, uid).takeIf { it.exists() }?.readText() ?: "[]")
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            val ms = o.getJSONArray("m")
-            Conversation(o.getString("id"), o.optString("t"), o.optLong("u"), (0 until ms.length()).map { j ->
-                val m = ms.getJSONObject(j)
-                val src = m.optJSONArray("s") ?: JSONArray()
-                UMsg(m.optBoolean("me"), m.optString("x"), m.optString("a"),
-                    (0 until src.length()).map { k -> src.getJSONObject(k).let { ChatSource(it.optString("t"), it.optString("u")) } },
-                    m.optBoolean("w"), m.optString("md"), m.optBoolean("e"), m.optBoolean("l"),
-                    // Action cards: what was done keeps its Undo; offers not acted on come back as expired.
-                    (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } })
-            })
-        }.sortedByDescending { it.updatedAt }
+        (0 until arr.length()).map { i -> fromJson(arr.getJSONObject(i)) }.sortedByDescending { it.updatedAt }
     } catch (e: Exception) { emptyList() }
+
+    /** One conversation in the format shared by this phone's file, the cloud copy and the web app. */
+    fun fromJson(o: JSONObject): Conversation {
+        val ms = o.optJSONArray("m") ?: JSONArray()
+        return Conversation(o.getString("id"), o.optString("t"), o.optLong("u"), messagesFrom(ms), o.optBoolean("p"), o.optBoolean("ar"))
+    }
+
+    fun messagesFrom(ms: JSONArray): List<UMsg> = (0 until ms.length()).map { j ->
+        val m = ms.getJSONObject(j)
+        val src = m.optJSONArray("s") ?: JSONArray()
+        UMsg(m.optBoolean("me"), m.optString("x"), m.optString("a"),
+            (0 until src.length()).map { k -> src.getJSONObject(k).let { ChatSource(it.optString("t"), it.optString("u")) } },
+            m.optBoolean("w"), m.optString("md"), m.optBoolean("e"), m.optBoolean("l"),
+            // Action cards: what was done keeps its Undo; offers not acted on come back as expired.
+            (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } })
+    }
+
+    fun messageJson(m: UMsg): JSONObject {
+        val src = JSONArray()
+        m.sources.forEach { src.put(JSONObject().put("t", it.title).put("u", it.url)) }
+        return JSONObject().put("me", m.fromUser).put("x", m.text).put("a", m.attachment).put("s", src)
+            .put("w", m.searched).put("md", m.model).put("e", m.error).put("l", m.local)
+            .put("ac", JSONArray().also { ac -> m.actions.forEach { ac.put(AiActionStore.toJson(it)) } })
+    }
+
+    fun toJson(c: Conversation): JSONObject {
+        val ms = JSONArray()
+        c.messages.takeLast(200).forEach { ms.put(messageJson(it)) }
+        return JSONObject().put("id", c.id).put("t", c.title).put("u", c.updatedAt).put("p", c.pinned).put("ar", c.archived).put("m", ms)
+    }
 
     fun save(ctx: Context, uid: String, all: List<Conversation>) {
         val arr = JSONArray()
-        all.sortedByDescending { it.updatedAt }.take(50).forEach { c ->
-            val ms = JSONArray()
-            c.messages.takeLast(200).forEach { m ->
-                val src = JSONArray()
-                m.sources.forEach { src.put(JSONObject().put("t", it.title).put("u", it.url)) }
-                ms.put(JSONObject().put("me", m.fromUser).put("x", m.text).put("a", m.attachment).put("s", src)
-                    .put("w", m.searched).put("md", m.model).put("e", m.error).put("l", m.local)
-                    .put("ac", JSONArray().also { ac -> m.actions.forEach { ac.put(AiActionStore.toJson(it)) } }))
-            }
-            arr.put(JSONObject().put("id", c.id).put("t", c.title).put("u", c.updatedAt).put("m", ms))
-        }
+        all.sortedByDescending { it.updatedAt }.take(100).forEach { arr.put(toJson(it)) }
         try { file(ctx, uid).writeText(arr.toString()) } catch (_: Exception) { }
     }
 
@@ -128,6 +139,9 @@ object ChatStore {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ai_chat_prefs", Context.MODE_PRIVATE)
     fun keepHistory(ctx: Context, uid: String) = prefs(ctx).getBoolean("keep_" + uid.hashCode(), true)
     fun setKeepHistory(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("keep_" + uid.hashCode(), on).apply()
+    /** Sync with the account (Android, web and desktop): on by default, owner-only in Firestore. */
+    fun syncOn(ctx: Context, uid: String) = keepHistory(ctx, uid) && prefs(ctx).getBoolean("sync_" + uid.hashCode(), true)
+    fun setSync(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("sync_" + uid.hashCode(), on).apply()
 }
 
 // ---------- markdown ----------
@@ -262,6 +276,10 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf(ChatStore.load(context, env.uid)) }
     var current by remember { mutableStateOf<Conversation?>(null) }
+    var syncOn by remember { mutableStateOf(ChatStore.syncOn(context, env.uid)) }
+    // Deleted on this device in this session: keeps a late cloud copy from bringing them back.
+    val deletedHere = remember { mutableStateMapOf<String, Long>() }
+    var cloudState by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -349,6 +367,28 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         current = c
         conversations = listOf(c) + conversations.filter { it.id != c.id }
         if (ChatStore.keepHistory(context, env.uid)) ChatStore.save(context, env.uid, conversations)
+        if (syncOn) try { ChatCloud.push(env.uid, c) } catch (_: Exception) { }
+    }
+    fun forget(ids: List<String>) {
+        val now = System.currentTimeMillis()
+        conversations = conversations.filter { it.id !in ids }
+        if (current?.id in ids) current = null
+        ChatStore.save(context, env.uid, conversations)
+        if (syncOn) ids.forEach { deletedHere[it] = now; try { ChatCloud.delete(env.uid, it, now) } catch (_: Exception) { } }
+    }
+    // Live sync with the person's account: conversations from the web or another phone appear here, and continue.
+    DisposableEffect(env.uid, syncOn) {
+        val reg = if (!syncOn || env.uid.isBlank()) null else try {
+            ChatCloud.listen(env.uid) { remote ->
+                val merged = ChatCloud.merge(env.uid, conversations, remote, deletedHere)
+                conversations = merged
+                // The open conversation follows a newer copy from another device, unless an answer is on its way.
+                current?.let { cur -> if (!busy) current = merged.firstOrNull { it.id == cur.id } ?: if (deletedHere.containsKey(cur.id)) null else cur }
+                ChatStore.save(context, env.uid, merged)
+                cloudState = "Synced with your account"
+            }
+        } catch (e: Exception) { cloudState = "Sync unavailable"; null }
+        onDispose { reg?.remove() }
     }
 
     fun ask(regenerate: Boolean = false) {
@@ -376,6 +416,13 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         val asked = msgs.lastOrNull()?.takeIf { it.fromUser && !regenerate && sendAttachment == null }?.text.orEmpty()
         // Tasks go to the agents ("book cab to office", "plan a trip to Goa", "find the cheapest flight…"),
         // instead of the AI saying it can't. Every agent still stops before booking, paying or submitting.
+        // The action gateway first: "remove/delete/archive/mark done … reminders" is an action (previewed, confirmed,
+        // undoable), never an answer that lists bills.
+        if (asked.isNotBlank()) ReminderGateway.handle(asked, env)?.let { g ->
+            val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
+            persist(conv.copy(messages = mine + UMsg(false, g.reply, local = true, actions = g.actions), updatedAt = System.currentTimeMillis()))
+            return
+        }
         if (asked.isNotBlank()) com.familyhub.app.ui.platform.AgentRouting.routeFor(env, asked, context)?.let { (route, what) ->
             val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
             persist(conv.copy(messages = mine + UMsg(false, what, local = true), updatedAt = System.currentTimeMillis()))
@@ -730,28 +777,65 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Conversations", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Save conversations on this phone", modifier = Modifier.weight(1f))
+                    Text("Save conversations", modifier = Modifier.weight(1f))
                     Switch(checked = keep, onCheckedChange = {
                         keep = it
                         ChatStore.setKeepHistory(context, env.uid, it)
                         if (!it) ChatStore.clear(context, env.uid) else ChatStore.save(context, env.uid, conversations)
+                        syncOn = ChatStore.syncOn(context, env.uid)
                     })
                 }
-                if (conversations.isEmpty()) Text("No saved conversations.")
-                conversations.forEach { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sync with web and other devices")
+                        if (syncOn && cloudState.isNotBlank()) Text(cloudState, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = syncOn, enabled = keep, onCheckedChange = {
+                        ChatStore.setSync(context, env.uid, it); syncOn = ChatStore.syncOn(context, env.uid)
+                        if (it) conversations.forEach { c -> try { ChatCloud.push(env.uid, c) } catch (_: Exception) { } }
+                    })
+                }
+                var find by remember { mutableStateOf("") }
+                var showArchived by remember { mutableStateOf(false) }
+                if (conversations.size > 4) GlassInputField(value = find, onValueChange = { find = it }, label = { Text("Search conversations") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                val shown = conversations.filter { it.archived == showArchived }
+                    .filter { find.isBlank() || it.title.contains(find, true) || it.messages.any { m -> m.text.contains(find, true) } }
+                    .sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
+                if (shown.isEmpty()) Text(if (showArchived) "No archived conversations." else "No saved conversations.")
+                var renaming by remember { mutableStateOf<Conversation?>(null) }
+                shown.forEach { c ->
+                    var menu by remember { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { current = c; showHistory = false }) {
-                        Text(c.title.ifBlank { "Conversation" }, modifier = Modifier.weight(1f).padding(vertical = 10.dp), maxLines = 1)
-                        IconButton(onClick = {
-                            conversations = conversations.filter { it.id != c.id }
-                            if (current?.id == c.id) current = null
-                            ChatStore.save(context, env.uid, conversations)
-                        }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete conversation") }
+                        if (c.pinned) Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", modifier = Modifier.size(16.dp))
+                        Text(c.title.ifBlank { "Conversation" }, modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 10.dp), maxLines = 1)
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Conversation options") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text(if (c.pinned) "Unpin" else "Pin") }, onClick = { menu = false
+                                    persist(c.copy(pinned = !c.pinned, updatedAt = System.currentTimeMillis())); current = null })
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = c })
+                                DropdownMenuItem(text = { Text(if (c.archived) "Restore" else "Archive") }, onClick = { menu = false
+                                    persist(c.copy(archived = !c.archived, updatedAt = System.currentTimeMillis())); current = null })
+                                DropdownMenuItem(text = { Text("Share / export") }, onClick = { menu = false
+                                    val text = c.messages.joinToString("\n\n") { (if (it.fromUser) "You: " else "SARA AI: ") + it.text }
+                                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT, c.title.ifBlank { "SARA AI conversation" }).putExtra(Intent.EXTRA_TEXT, text), "Export conversation")) })
+                                DropdownMenuItem(text = { Text("Delete", color = Color(0xFFFF453A)) }, onClick = { menu = false; forget(listOf(c.id)) })
+                            }
+                        }
                     }
                 }
-                if (conversations.isNotEmpty()) TextButton(onClick = {
-                    conversations = emptyList(); current = null; ChatStore.clear(context, env.uid)
-                }) { Text("Delete all conversations", color = Color(0xFFFF453A)) }
-                Text("Kept only on this phone, never in Firestore or backups. Sent to Google only when you ask a question.",
+                renaming?.let { r ->
+                    var name by remember(r.id) { mutableStateOf(r.title) }
+                    AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Rename conversation") },
+                        text = { GlassInputField(value = name, onValueChange = { name = it.take(80) }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+                        confirmButton = { TextButton(onClick = { persist(r.copy(title = name.trim(), updatedAt = System.currentTimeMillis())); current = null; renaming = null }) { Text("Save") } },
+                        dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+                }
+                TextButton(onClick = { showArchived = !showArchived }) { Text(if (showArchived) "Show conversations" else "Show archived") }
+                if (conversations.isNotEmpty()) TextButton(onClick = { forget(conversations.map { it.id }) }) { Text("Delete all conversations", color = Color(0xFFFF453A)) }
+                Text(if (syncOn) "Saved on this phone and in your own account (only you can read it), so you can continue on the web or desktop. Not in device backups. Sent to your AI provider only when you ask a question."
+                    else "Kept only on this phone, not in your account or backups. Sent to your AI provider only when you ask a question.",
                     style = MaterialTheme.typography.bodySmall)
             }
         }

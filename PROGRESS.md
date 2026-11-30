@@ -1145,3 +1145,16 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
   darker bed, so no inner square edge shows on circle, squircle or rounded launcher masks. The S itself is unchanged
   (same pixels from the approved reference). Visual QC: masks at 48/108/192 px rendered and inspected; reference vs
   master mean abs difference 0.04/255 inside the tile.
+
+## p158 — cross-platform sync gates: AI conversations, active family, action gateway (30 Nov 2026)
+- **AI conversations sync Android ↔ web/desktop** (`users/{uid}/aiChats`, owner only; no rule change). Android keeps
+  its local file and listens live; new/rename/pin/archive/restore/delete/export/search on both. Deleting leaves a
+  tombstone so it disappears everywhere. Conflict rule in `ChatSyncMath` (tested, 9 checks). Setting: "Sync with web
+  and other devices" (on by default; off = phone only).
+- **Web assistant** now has a conversation list and continues any conversation (follow-ups keep context: last 12 turns).
+- **Active family follows across devices**: switching on the web updates `activeFamilyId` (the phone follows live);
+  switching on the phone makes the open web app switch too.
+- **Action gateway** (fixes "Remove all bill reminders older than a week" showing upcoming bills): runs before every
+  answer path on Android (universal chat + FamilyHub actions) and on the web. Preview → confirm → apply → Undo → audit.
+  Only reminder records change; bills, payments and transactions are never deleted. `ActionIntent` tested (7 checks).
+- Docs: `docs/SYNC.md` (architecture + 14-scenario matrix).

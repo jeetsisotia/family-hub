@@ -207,6 +207,9 @@ fun actionLabel(a: AiAction): String {
         "merge_refund" -> "Merge refund"
         "not_expense" -> "Not an expense"
         "task_done" -> "Mark done"
+        "remove_reminders" -> "Remove reminders"
+        "archive_reminders" -> "Archive reminders"
+        "done_reminders" -> "Mark reminders done"
         "emergency" -> "Emergency contact ${a.count ?: 1}"
         "category" -> if (a.value.isNotBlank()) "New subcategory in ${a.value}" else "New money category"
         "budget" -> "Family monthly budget"
@@ -276,13 +279,16 @@ fun actionIcon(kind: String): ImageVector = when (kind) {
     "merge_refund" -> Icons.Outlined.CallMerge
     "not_expense" -> Icons.Outlined.RemoveCircleOutline
     "task_done" -> Icons.Outlined.TaskAlt
+    "remove_reminders" -> Icons.Outlined.DeleteOutline
+    "archive_reminders" -> Icons.Outlined.Archive
+    "done_reminders" -> Icons.Outlined.TaskAlt
     "emergency" -> Icons.Outlined.Phone
     FinanceActions.KIND -> Icons.Outlined.Category
     else -> Icons.Outlined.StickyNote2
 }
 
 /** Actions that change records already saved, made on the phone. */
-val TIDY_KINDS = setOf("delete_dups", "merge_refund", "not_expense", "task_done")
+val TIDY_KINDS = setOf("delete_dups", "merge_refund", "not_expense", "task_done", "remove_reminders", "archive_reminders", "done_reminders")
 
 /** The button on an action card. */
 fun actionButton(kind: String): String = when (kind) {
@@ -291,6 +297,9 @@ fun actionButton(kind: String): String = when (kind) {
     "merge_refund" -> "Merge"
     "not_expense" -> "Mark"
     "task_done" -> "Mark done"
+    "remove_reminders" -> "Remove"
+    "archive_reminders" -> "Archive"
+    "done_reminders" -> "Mark done"
     "emergency" -> "Save"
     "budget" -> "Set"
     "theme", "palette" -> "Apply"
@@ -305,6 +314,9 @@ fun actionDone(kind: String): String = when (kind) {
     "merge_refund" -> "Merged ✓"
     "not_expense" -> "Marked ✓"
     "task_done" -> "Done ✓"
+    "remove_reminders" -> "Removed ✓ (Undo below)"
+    "archive_reminders" -> "Archived ✓"
+    "done_reminders" -> "Marked done ✓"
     "emergency" -> "Saved to My Profile ✓"
     FinanceActions.KIND -> "Changed ✓"
     else -> "Added ✓"
@@ -481,6 +493,16 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
         "not_expense" -> a.refs.forEach { r ->
             repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, mapOf("notExpense" to true, "updatedAt" to now))
         }
+        // From the action gateway: reminders only (never bills, payments or transactions), confirmed on the card.
+        "remove_reminders", "archive_reminders", "done_reminders" -> {
+            val fields: Map<String, Any?> = when (a.kind) {
+                "remove_reminders" -> mapOf("isDeleted" to true, "deletedAt" to now, "updatedAt" to now)
+                "archive_reminders" -> mapOf("archived" to true, "done" to true, "updatedAt" to now)
+                else -> mapOf("done" to true, "updatedAt" to now)
+            }
+            a.refs.forEach { r -> repo.setFieldsScoped(env.familyId, env.uid, "items", r, fields) }
+            a.undoAt = now
+        }
         "task_done" -> a.refs.forEach { r ->
             repo.setFieldScoped(env.familyId, env.uid, a.collection, r, if (a.collection == "items") "done" else "isCompleted", true)
         }
@@ -553,6 +575,8 @@ fun canUndo(a: AiAction) = a.created != null || a.undoAt != null
 suspend fun undoAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = try {
     if (a.kind == FinanceActions.KIND) {
         FinanceActions.undo(env, context, a)
+    } else if (a.kind in ReminderGateway.KINDS) {
+        ReminderGateway.undo(env, a)
     } else {
         val c = a.created ?: throw IllegalStateException("Nothing to undo.")
         env.repo.deleteScoped(env.familyId, env.uid, c.collection, mapOf("id" to c.id, PRIVATE_FLAG to c.private))

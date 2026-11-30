@@ -55,3 +55,66 @@ object SyncMath {
     fun missingAfterRestore(restored: Map<String, Set<String>>, onServer: Map<String, Set<String>>): Map<String, Set<String>> =
         restored.mapValues { (c, ids) -> ids - onServer[c].orEmpty() }.filterValues { it.isNotEmpty() }
 }
+
+/**
+ * How AI conversations are merged between this device and the account's cloud copy (users/{uid}/aiChats/{id}),
+ * so the same conversation can be continued on Android and on the web. Pure logic, unit tested (tools/sync-test, ChatSyncMath in SyncMath.kt).
+ *
+ * Each conversation has a stable id and an updatedAt time (ms). A deleted conversation leaves a tombstone
+ * (deleted = true, with the time it was deleted) so the other devices remove it too.
+ */
+object ChatSyncMath {
+    data class Stamp(val id: String, val updatedAt: Long, val deleted: Boolean = false)
+
+    data class Plan(
+        /** Take the cloud copy (newer, or only in the cloud). */
+        val takeRemote: List<String>,
+        /** Send this device's copy (newer, or not in the cloud yet). */
+        val push: List<String>,
+        /** Remove here: deleted on another device after this copy last changed. */
+        val dropLocal: List<String>
+    )
+
+    fun plan(local: List<Stamp>, remote: List<Stamp>): Plan {
+        val r = remote.associateBy { it.id }
+        val l = local.associateBy { it.id }
+        val take = ArrayList<String>(); val push = ArrayList<String>(); val drop = ArrayList<String>()
+        for (x in local) {
+            val c = r[x.id]
+            when {
+                c == null -> if (!x.deleted) push.add(x.id)
+                c.deleted && c.updatedAt >= x.updatedAt -> drop.add(x.id)
+                c.updatedAt > x.updatedAt -> take.add(x.id)
+                x.updatedAt > c.updatedAt -> push.add(x.id)
+            }
+        }
+        for (c in remote) if (c.id !in l && !c.deleted) take.add(c.id)
+        return Plan(take, push, drop)
+    }
+
+    /**
+     * Messages of two copies of one conversation that were both changed (for example one offline). The newer copy
+     * wins; messages only in the older copy are kept, added after the newer copy's messages, so nothing is lost.
+     * Messages are compared by a key (who + text). Returns the indices of [older] to append.
+     */
+    fun extraFromOlder(newer: List<String>, older: List<String>): List<Int> {
+        val left = HashMap<String, Int>()
+        newer.forEach { left[it] = (left[it] ?: 0) + 1 }
+        val out = ArrayList<Int>()
+        older.forEachIndexed { i, k ->
+            val n = left[k] ?: 0
+            if (n > 0) left[k] = n - 1 else out.add(i)
+        }
+        return out
+    }
+
+    /** Keeps the newest messages so one conversation stays well under Firestore's 1 MiB document limit. */
+    fun trimToBytes(sizes: List<Int>, maxBytes: Int = 700_000): Int {
+        var total = 0
+        for (i in sizes.indices.reversed()) {
+            total += sizes[i]
+            if (total > maxBytes) return i + 1
+        }
+        return 0
+    }
+}

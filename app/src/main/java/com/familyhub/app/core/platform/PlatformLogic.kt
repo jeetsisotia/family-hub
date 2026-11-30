@@ -219,3 +219,70 @@ object Decisions {
 
     fun parseOptions(text: String): List<String> = text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
 }
+
+/**
+ * The deterministic action gateway's first step: tells "remove / delete / clear old reminders" apart from questions
+ * ("show my bills"), before any AI or answer code sees the text. Destructive requests are always previewed and
+ * confirmed by the caller; this only says what was asked. Pure, unit tested (tools/platform-test).
+ */
+object ActionIntent {
+    enum class Verb { DELETE, ARCHIVE, MARK_DONE }
+    enum class Target { REMINDERS }
+    data class Ask(
+        val verb: Verb, val target: Target,
+        /** Only records dated before now − this many days (null: any date, see [overdueOnly]). */
+        val olderThanDays: Int?,
+        /** Only records whose date has passed. */
+        val overdueOnly: Boolean,
+        /** Narrowing words, e.g. "bill", "credit card"; empty: all reminders. */
+        val keywords: List<String>,
+        val all: Boolean
+    )
+
+    private val DEL = Regex("\\b(remove|delete|clear|erase|get rid of|clean ?up|hata(o|do)?|mita(o|do)?)\\b")
+    private val ARCH = Regex("\\barchive\\b")
+    private val DONE = Regex("\\b(mark|set)\\b.{0,40}\\b(done|complete|completed|paid)\\b")
+    private val REM = Regex("\\b(reminders?|alerts?|alarms?|nudges?)\\b")
+    private val OLDER = Regex("\\b(older than|more than|over|before)\\s+(a|an|one|two|three|four|\\d+)\\s*(day|week|month|year)s?\\b")
+    private val AGO = Regex("\\b(a|an|one|two|three|four|\\d+)\\s*(day|week|month|year)s?\\s+(old|ago)\\b")
+    private val NUM = mapOf("a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4)
+    private val KINDS = listOf("credit card", "card", "bill", "emi", "loan", "insurance", "premium", "rent", "electricity",
+        "recharge", "subscription", "medicine", "birthday", "tax", "fee", "school")
+
+    private fun days(n: String, unit: String): Int {
+        val k = NUM[n] ?: n.toIntOrNull() ?: 1
+        return k * when (unit) { "week" -> 7; "month" -> 30; "year" -> 365; else -> 1 }
+    }
+
+    fun parse(text: String): Ask? {
+        val s = " " + text.lowercase().replace(Regex("\\s+"), " ").trim() + " "
+        if (!REM.containsMatchIn(s)) return null
+        val verb = when {
+            DEL.containsMatchIn(s) -> Verb.DELETE
+            ARCH.containsMatchIn(s) -> Verb.ARCHIVE
+            DONE.containsMatchIn(s) -> Verb.MARK_DONE
+            else -> return null
+        }
+        val older = OLDER.find(s)?.let { days(it.groupValues[2], it.groupValues[3]) }
+            ?: AGO.find(s)?.let { days(it.groupValues[1], it.groupValues[2]) }
+        val overdue = Regex("\\b(overdue|past|old|expired|missed|previous)\\b").containsMatchIn(s) || older != null
+        val kw = ArrayList<String>()
+        for (k in KINDS) if (Regex("\\b" + k + "s?\\b").containsMatchIn(s) && kw.none { it.contains(k) }) kw.add(k)
+        return Ask(verb, Target.REMINDERS, older, overdue, kw, Regex("\\b(all|every|each)\\b").containsMatchIn(s))
+    }
+
+    data class Rem(val id: String, val title: String, val category: String, val dateMillis: Long?, val done: Boolean)
+
+    /** The reminders the request covers. Without a date limit or "all", nothing upcoming is ever selected. */
+    fun select(ask: Ask, rems: List<Rem>, now: Long): List<Rem> = rems.filter { r ->
+        val d = r.dateMillis
+        val dateOk = when {
+            ask.olderThanDays != null -> d != null && d < now - ask.olderThanDays * 86_400_000L
+            ask.overdueOnly -> d != null && d < now
+            ask.all -> true
+            else -> false
+        }
+        val text = (r.title + " " + r.category).lowercase()
+        dateOk && (ask.keywords.isEmpty() || ask.keywords.any { k -> text.contains(k) || (k == "bill" && Regex("\\b(emi|card|electricity|recharge|rent|premium|insurance|due)\\b").containsMatchIn(text)) })
+    }
+}
