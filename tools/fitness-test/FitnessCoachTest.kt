@@ -22,7 +22,7 @@ fun main() {
     check(minor.sessions.flattenExercises().none { "Dumbbells" in it.move.equipment || "Gym machines" in it.move.equipment }, "limits under-18 plans to bodyweight movements")
     val mobility = FitnessCoachLogic.build(base.copy(goal = "Mobility & flexibility"))
     check(mobility.sessions.flattenExercises().all { it.move.focus == "Mobility" }, "mobility goal selects mobility-focused movements")
-    println("Fitness coach checks: 12 passed")
+    println("ALL PASSED (12 checks)")
 }
 
 private fun FitnessSession.flattenExercises() = exercises
