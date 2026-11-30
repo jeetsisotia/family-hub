@@ -1166,7 +1166,7 @@ function openCallPick(video) {
   if (DEMO) return toast("Demo: calls need sign-in");
   const people = (S.members || []).filter((m) => m.uid !== S.user.uid && (m.status || "ACTIVE") === "ACTIVE");
   $("callPickTitle").textContent = video ? "Video call" : "Voice call";
-  $("callPeople").innerHTML = people.map((m) => `<li data-uid="${esc(m.uid)}" data-name="${esc(m.name || m.displayName || "Family member")}"><b>${esc(m.name || m.displayName || "Family member")}</b><span class="small muted">${video ? "🎥" : "📞"}</span></li>`).join("") || `<li class="muted">No other active family members.</li>`;
+  $("callPeople").innerHTML = people.map((m) => `<li data-uid="${esc(m.uid)}" data-name="${esc(m.name || m.displayName || "Family member")}"><b class="grow">${esc(m.name || m.displayName || "Family member")}</b><button type="button" class="btn primary">${video ? "🎥 Video call" : "📞 Call"}</button></li>`).join("") || `<li class="muted">No other active family members.</li>`;
   $("callPick").dataset.video = video ? "1" : ""; $("callPick").classList.remove("hidden");
 }
 $("btnCallVoice").addEventListener("click", () => openCallPick(false));
