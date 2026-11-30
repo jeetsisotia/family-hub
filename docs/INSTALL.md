@@ -1,4 +1,4 @@
-# Installing and setting up Family Hub
+# Installing and setting up SARAH AI
 
 ## 1. Get the APK
 
@@ -6,7 +6,7 @@ Every change to `main` builds a new APK on GitHub.
 
 1. Open **Actions → Build APK**: https://github.com/jeetsisotia/family-hub/actions/workflows/build-apk.yml
 2. Open the newest run that has a green tick.
-3. Under **Artifacts**, download **family-hub-apk**. It is a zip file; inside it is `app-debug.apk`.
+3. Under **Artifacts**, download **sarah-ai-apk**. It is a zip file; inside it is `app-debug.apk`.
 
 You need to be signed in to GitHub to download artifacts. GitHub keeps them for 90 days. Every build is signed with the same key, so a newer APK installs over an older one and keeps everything on the phone.
 
@@ -41,9 +41,9 @@ The app asks for each permission only when you use the feature that needs it.
 | Location | Only when you share your location from the SOS screen | The SOS message is sent without a location |
 | Phone | Only when the SOS button calls your emergency contact after its countdown | SOS opens the dialer instead |
 
-Family Hub cannot read your SMS inbox. To add bank SMS, open your Messages app, select the bank messages, tap **Share → Family Hub**, or copy them and use **Finance → Import bank alerts → Paste SMS**. (From 2.1.117 the SMS-reading permission was removed: Google Play Protect blocks downloaded apps that ask for it. See `docs/PLAY_PROTECT_INVESTIGATION.md`.)
+SARAH AI cannot read your SMS inbox. To add bank SMS, open your Messages app, select the bank messages, tap **Share → SARAH AI**, or copy them and use **Finance → Import bank alerts → Paste SMS**. (From 2.1.117 the SMS-reading permission was removed: Google Play Protect blocks downloaded apps that ask for it. See `docs/PLAY_PROTECT_INVESTIGATION.md`.)
 
-If Android greys out the SMS switch for the safety texts, open **Settings → Apps → Family Hub → ⋮ → Allow restricted settings** and try again.
+If Android greys out the SMS switch for the safety texts, open **Settings → Apps → SARAH AI → ⋮ → Allow restricted settings** and try again.
 
 ## 5. For the developer: building and changing the app
 
