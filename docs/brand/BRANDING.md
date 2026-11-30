@@ -1,6 +1,6 @@
-# SARAHH AI brand
+# SARAH AI brand
 
-**SARAHH AI** — Smart Assistant for Real-life Activities · *Your Life. One Intelligence.*
+**SARAH AI** — Smart Assistant for Real-life Activities · *Your Life. One Intelligence.*
 
 ## Logo — one master
 The approved logo is the owner's reference artwork (30 Nov 2026): a glass, rounded-square tile with a hexagonal
@@ -36,7 +36,7 @@ Android 12+ shows its own static launch screen (the icon on navy, `values-v31/th
 | 1. Navy fades in, 18 slow particles, ambient light | 0–0.45 s | 0–0.23 s | — |
 | 2. The S's six tracks (traced from the master, `docs/brand/sara-ai-trace.json`, in its own pixel space) draw where the artwork's tracks are, middle first; nodes, vias and the arm cuts light as reached | 0.45–1.65 s | 0.23–0.86 s | long rising pulse (~0.36 s) at the start |
 | 3. S complete: glow pulse, energy ring, warm flares, and the master artwork (glass tile) fades in over the drawing, so the last frame is the approved logo itself | 1.65–2.25 s | 0.86–1.17 s | strong pulse (120 ms + tail) |
-| 4. "SARAHH AI" rises in | 1.79–2.31 s | 0.93–1.20 s | light tick |
+| 4. "SARAH AI" rises in | 1.79–2.31 s | 0.93–1.20 s | light tick |
 | 5. Tagline, then "Good morning, <first name>" (signed in) | 2.31–2.73 s | 1.20–1.42 s | — |
 | 6. Hold, then fades over Home | 2.73–3.2 s (+0.45 s fade) | 1.42–1.67 s | — |
 
@@ -51,7 +51,7 @@ feedback → "Vibrate on taps" (all haptics) and "Vibrate with the opening anima
 
 ## Web
 `web/index.html` + `styles.css`: an SVG copy of the mark draws itself with CSS (`stroke-dashoffset`), nodes light, ring,
-"SARAHH AI" and the tagline; about 3 s once per browser session, instant afterwards (`sessionStorage`) and with
+"SARAH AI" and the tagline; about 3 s once per browser session, instant afterwards (`sessionStorage`) and with
 `prefers-reduced-motion`. No animation library. Web accent colours follow the palette above.
 
 ## Not changed
