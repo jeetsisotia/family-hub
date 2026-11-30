@@ -66,7 +66,7 @@ object AiMemory {
         val stored = KeyVault.load(ctx, slot(uid))
         if (stored != null) {
             if (oldPaused) setPaused(ctx, true, uid)
-            if (oldPaused) oldPrefs.edit().remove("paused").apply()
+            oldPrefs.edit().remove("items").remove("paused").apply()
             return decode(stored)
         }
         // One-time migration of the earlier device-wide store to the account signed in during migration.
