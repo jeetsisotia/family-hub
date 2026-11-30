@@ -87,7 +87,7 @@ val TOOLS: List<ToolDef> = listOf(
     ToolDef("weather", "Weather", Icons.Outlined.WbSunny, "Forecast on the web"),
     ToolDef("device", "Device info", Icons.Outlined.PhoneAndroid, "Battery, storage, hardware"),
     ToolDef("network", "Network info", Icons.Outlined.Wifi, "Connection details"),
-    ToolDef("files", "Sarah AI files", Icons.Outlined.Folder, "Recordings, scans, downloads"),
+    ToolDef("files", "SARAH AI files", Icons.Outlined.Folder, "Recordings, scans, downloads"),
     ToolDef("smart_home", "Smart home & remote", Icons.Outlined.Home, "What this phone supports")
 )
 
@@ -221,7 +221,7 @@ private fun Converter() {
             Text("$value $code = ₹" + ToolMath.format(Math.round(ToolMath.currency(v, r) * 100) / 100.0), style = MaterialTheme.typography.headlineSmall)
             Text("₹$value = " + ToolMath.format(Math.round(v / r * 10000) / 10000.0) + " $code", style = MaterialTheme.typography.titleMedium)
         }
-        Text("Sarah AI has no live exchange-rate feed. Check today's rate with your bank or a search.", style = MaterialTheme.typography.bodySmall)
+        Text("SARAH AI has no live exchange-rate feed. Check today's rate with your bank or a search.", style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + URLEncoder.encode("$code to INR", "UTF-8"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Look up today's rate") }
         return
     }
@@ -286,7 +286,7 @@ private fun AlarmTool(env: AppEnv) {
     var h by remember { mutableStateOf("7") }
     var m by remember { mutableStateOf("00") }
     var label by remember { mutableStateOf("") }
-    Text("Alarms are set in your phone's clock app, so they ring even if Sarah AI is closed.")
+    Text("Alarms are set in your phone's clock app, so they ring even if SARAH AI is closed.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(h, { h = it.take(2) }, Modifier.weight(1f), label = { Text("Hour (0–23)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         OutlinedTextField(m, { m = it.take(2) }, Modifier.weight(1f), label = { Text("Minute") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -294,10 +294,10 @@ private fun AlarmTool(env: AppEnv) {
     OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text("Label") }, singleLine = true)
     Button(enabled = (h.toIntOrNull() ?: -1) in 0..23 && (m.toIntOrNull() ?: -1) in 0..59, onClick = {
         try { ctx.startActivity(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h.toInt()).putExtra(AlarmClock.EXTRA_MINUTES, m.toInt())
-            .putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Sarah AI" }).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "SARAH AI" }).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         catch (e: Exception) { Toast.makeText(ctx, "No clock app found", Toast.LENGTH_SHORT).show() }
     }, modifier = Modifier.fillMaxWidth()) { Text("Set alarm") }
-    OutlinedButton(onClick = { env.navigate("reminders") }, modifier = Modifier.fillMaxWidth()) { Text("Sarah AI reminders instead") }
+    OutlinedButton(onClick = { env.navigate("reminders") }, modifier = Modifier.fillMaxWidth()) { Text("SARAH AI reminders instead") }
 }
 
 private val ZONES = listOf("Asia/Kolkata" to "India", "Asia/Dubai" to "Dubai", "Europe/London" to "London", "Europe/Berlin" to "Berlin", "America/New_York" to "New York",
@@ -446,7 +446,7 @@ private fun DocScanner() {
             }.onFailure { Toast.makeText(ctx, "Could not make the PDF: ${it.message}", Toast.LENGTH_LONG).show() }
         }, Modifier.fillMaxWidth()) { Text("Save PDF and share") }
     }
-    Text("Saved scans are in Tools → Sarah AI files. To keep one with your records, add it in Documents.", style = MaterialTheme.typography.bodySmall)
+    Text("Saved scans are in Tools → SARAH AI files. To keep one with your records, add it in Documents.", style = MaterialTheme.typography.bodySmall)
 }
 
 // ---------- Voice notes ----------
@@ -516,7 +516,7 @@ private fun Translator(env: AppEnv) {
 @Composable
 private fun Weather(env: AppEnv) {
     var city by remember { mutableStateOf("") }
-    Text("Sarah AI has no weather service of its own, so this opens the forecast on the web.")
+    Text("SARAH AI has no weather service of its own, so this opens the forecast on the web.")
     OutlinedTextField(city, { city = it }, Modifier.fillMaxWidth(), label = { Text("City (blank = where you are)") }, singleLine = true)
     Button(onClick = { env.navigate("browser:https://www.google.com/search?q=" + URLEncoder.encode("weather " + city, "UTF-8")) }, modifier = Modifier.fillMaxWidth()) { Text("Show forecast") }
 }
@@ -590,7 +590,7 @@ private fun FilesTool() {
     fun all(): List<File> = (listOf(File(ctx.filesDir, "tools")) + listOfNotNull(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)))
         .flatMap { d -> d.walkTopDown().filter { it.isFile && !it.path.contains("/pages/") }.toList() }.sortedByDescending { it.lastModified() }
     var files by remember { mutableStateOf(all()) }
-    Text("Files Sarah AI made or downloaded. Sarah AI can't browse the rest of your phone's storage.", style = MaterialTheme.typography.bodySmall)
+    Text("Files SARAH AI made or downloaded. SARAH AI can't browse the rest of your phone's storage.", style = MaterialTheme.typography.bodySmall)
     if (files.isEmpty()) Text("No files yet.")
     files.forEach { f ->
         val mime = when (f.extension.lowercase()) { "pdf" -> "application/pdf"; "m4a" -> "audio/mp4"; "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; else -> "*/*" }
@@ -614,12 +614,12 @@ private fun SmartHome(env: AppEnv) {
     val ir = remember { (ctx.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager)?.hasIrEmitter() == true }
     GlassCard { Column(Modifier.padding(16.dp)) {
         Text("TV and AC remote (infrared)", fontWeight = FontWeight.Bold)
-        Text(if (ir) "This phone has an infrared blaster. Sarah AI doesn't include remote codes for TVs and ACs yet, so use your phone maker's remote app for now."
+        Text(if (ir) "This phone has an infrared blaster. SARAH AI doesn't include remote codes for TVs and ACs yet, so use your phone maker's remote app for now."
              else "This phone has no infrared blaster, so it can't work as a TV or AC remote.")
     } }
     GlassCard { Column(Modifier.padding(16.dp)) {
         Text("Smart devices", fontWeight = FontWeight.Bold)
-        Text("No smart-home hub is connected to Sarah AI. Lights, plugs and cameras are controlled in their own apps. Open one here:")
+        Text("No smart-home hub is connected to SARAH AI. Lights, plugs and cameras are controlled in their own apps. Open one here:")
         HOME_APPS.forEach { (n, p) ->
             val has = remember(p) { ctx.packageManager.getLaunchIntentForPackage(p) != null }
             ListItem(headlineContent = { Text(n) }, supportingContent = { Text(if (has) "Installed" else "Not installed") },
