@@ -25,4 +25,4 @@ const minorGym = buildFitnessPlan({ ...base, age: 16, setting: "Gym", equipment:
 assert.ok(minorGym.sessions.flatMap(s => s.moves).every(m => !["Dumbbell row", "Dumbbell floor press", "Goblet squat", "Lat pulldown", "Seated cable row", "Leg press", "Dumbbell shoulder press", "Barbell deadlift"].includes(m.name)));
 const mobility = buildFitnessPlan({ ...base, goal: "Mobility & flexibility" });
 assert.ok(mobility.sessions.flatMap(s => s.moves).every(m => ["Seated cat-cow", "Standing hip flexor stretch", "Chest opener stretch", "Seated hamstring stretch", "Ankle circles"].includes(m.name)));
-console.log("Web fitness coach checks: 7 passed");
+console.log("Web fitness coach checks: 10 passed");
