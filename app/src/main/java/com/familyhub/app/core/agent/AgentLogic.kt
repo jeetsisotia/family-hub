@@ -1,5 +1,7 @@
 package com.familyhub.app.core.agent
 
+import java.security.MessageDigest
+
 /**
  * Plain rules for the assistant's agent: which steps need the person's approval, how a task moves from step to
  * step, and how job applications are tracked without duplicates. No Android code, so tools/agent-test runs it.
@@ -117,6 +119,29 @@ object AgentLogic {
     fun claimsSuccess(text: String): Boolean =
         Regex("(?i)\\b(booked|confirmed|applied|submitted|order placed|paid|ride (is )?on the way)\\b").containsMatchIn(text)
 
+
+
+    /**
+     * Pure account/migration policy shared by the encrypted agent store and its regression tests.
+     * The returned key is a one-way identifier; raw account IDs are not used as in-memory map keys or migration markers.
+     */
+    object AgentStorePolicy {
+        fun accountKey(uid: String): String? {
+            val normalized = uid.trim()
+            if (normalized.isBlank()) return null
+            val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
+        fun canMigrateLegacy(accountKey: String, ownerKey: String?): Boolean =
+            accountKey.isNotBlank() && (ownerKey.isNullOrBlank() || ownerKey == accountKey)
+
+        fun canClearLegacy(accountKey: String, ownerKey: String?): Boolean =
+            accountKey.isNotBlank() && ownerKey == accountKey
+
+        fun schemaSupported(version: Int, currentVersion: Int): Boolean =
+            version in 0..currentVersion
+    }
 
     // ---------- Agent registry and dependency-aware orchestration ----------
 
