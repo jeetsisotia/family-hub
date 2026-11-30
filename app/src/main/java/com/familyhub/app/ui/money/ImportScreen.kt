@@ -399,9 +399,9 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Sarah AI finds the amounts and places in bank and card alerts and lets you choose which to add. " +
+                            "SARAH AI finds the amounts and places in bank and card alerts and lets you choose which to add. " +
                                 (if (com.familyhub.app.BuildConfig.SMS_READER) "Turn on Read bank SMS below to read them from this phone, or "
-                                else "This edition doesn't read your SMS inbox: ") + "share bank SMS from your Messages app (select them → Share → Sarah AI) " +
+                                else "This edition doesn't read your SMS inbox: ") + "share bank SMS from your Messages app (select them → Share → SARAH AI) " +
                                 "or paste them. Gmail alerts can be scanned after you connect Gmail.",
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -543,7 +543,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                             Text("Paste bank SMS", fontWeight = FontWeight.SemiBold)
                             Text(
                                 "Copy one or more bank or card messages and paste them here (leave a blank line between messages). " +
-                                    "Or, in your Messages app, select them and tap Share → Sarah AI.",
+                                    "Or, in your Messages app, select them and tap Share → SARAH AI.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             com.familyhub.app.core.theme.GlassInputField(
@@ -560,8 +560,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             if (gmailToken == null) {
                 item {
                     Text(
-                        "Gmail: Google will show a warning that this app is not verified, because Sarah AI is a private family app. " +
-                            "Tap Advanced, then Go to Sarah AI, to allow read-only access. Only alert emails are read.",
+                        "Gmail: Google will show a warning that this app is not verified, because SARAH AI is a private family app. " +
+                            "Tap Advanced, then Go to SARAH AI, to allow read-only access. Only alert emails are read.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
