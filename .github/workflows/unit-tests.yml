@@ -101,6 +101,7 @@ jobs:
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
           if node tools/web-test/money-rules.mjs; then echo "PASS Web app money rules (web-test)"; else echo "FAIL Web app money rules (web-test)"; fails=$((fails+1)); fi
+          if node tools/web-test/sync-state.mjs; then echo "PASS Web app family/session isolation (sync-state)"; else echo "FAIL Web app family/session isolation (sync-state)"; fails=$((fails+1)); fi
 
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]

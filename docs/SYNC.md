@@ -36,3 +36,10 @@ No rule change was needed: `users/{userId}/{document=**}` is already owner-only 
 Android · 6 Android category → web · 7 family switch → web follows · 8 personal never in family · 9 simultaneous edits ·
 10 offline then reconnect · 11 no duplicate txns · 12 chat not lost · 13 attachments for authorised users ·
 14 notifications not duplicated after reconnect.
+
+
+## Session and family isolation (p172)
+- Signing out or switching Google accounts unsubscribes the prior account's profile and data listeners, ends any active browser call, stops local call media, and clears private/family records from in-memory state.
+- Switching families clears the previous family's members, calls, group calls, chat, typing and read receipts before new listeners attach. The account's personal ("Only me") records and owner-only AI conversations remain attached to the same account.
+- The browser seeds its active-family listener from the profile read at sign-in. If the phone switches family between that read and the first live snapshot, the browser follows the new family instead of accepting a stale initial snapshot.
+- Pure state-reset and active-family decision logic is tested in `tools/web-test/sync-state.mjs`.
