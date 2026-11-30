@@ -228,7 +228,13 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                 )
             }
             agentGoal?.let { g ->
-                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g) { agentGoal = null } } }
+                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g, env.uid) { agentGoal = null } } }
+            }
+            if (agentGoal == null && tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
+                !com.familyhub.app.core.platform.EmergencyStop.on.value) {
+                SmallFloatingActionButton(onClick = { askGoal = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    Icon(Icons.Outlined.SmartToy, "Ask SARAH AI agent to work on this page")
+                }
             }
             if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 Icon(Icons.Outlined.FullscreenExit, "Exit full screen")
@@ -247,7 +253,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                 Column {
                     OutlinedTextField(goal, { goal = it }, Modifier.fillMaxWidth(), minLines = 2,
                         placeholder = { Text("Find the cheapest Delhi to Goa flight next Friday") })
-                    Text("It works step by step on this page and stops before paying, booking, submitting, sending or signing in. It never types passwords or codes.",
+                    Text("SARAH can read pages, search and compare options, and fill ordinary form fields using your saved profile. It will ask you about missing details and stop before final Apply, Submit, Send, payment, sign-in or any password/OTP field.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 }
             },
