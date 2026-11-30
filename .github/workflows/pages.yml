@@ -27,9 +27,10 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/sw.js
+          node --check web/sync-state.mjs
           python3 -c "import json; json.load(open('web/manifest.webmanifest'))"
           # The service worker caches every shell file; each must exist.
-          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png; do test -f "web/$f"; done
+          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png sync-state.mjs; do test -f "web/$f"; done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
