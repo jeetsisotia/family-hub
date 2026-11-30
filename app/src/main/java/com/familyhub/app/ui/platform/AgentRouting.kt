@@ -121,17 +121,17 @@ object AgentRouting {
 
 /** Your agent tasks on this phone: what ran, what is waiting for you and what finished. */
 object AgentTaskStore {
-    data class Task(val id: Long, val goal: String, val route: String, val status: String, val note: String, val at: Long, val steps: List<String> = emptyList())
+    data class Task(val id: Long, val goal: String, val route: String, val status: String, val note: String, val at: Long)
     private fun prefs(c: Context) = c.getSharedPreferences("fh_agent_tasks", Context.MODE_PRIVATE)
     val version = mutableStateOf(0)
 
     fun all(c: Context): List<Task> = runCatching {
         val a = JSONArray(prefs(c).getString("t", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Task(it.getLong("i"), it.getString("g"), it.optString("r"), it.optString("s"), it.optString("n"), it.optLong("a"), (it.optJSONArray("p") ?: JSONArray()).let { p -> (0 until p.length()).map { ix -> p.optString(ix) } }) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Task(it.getLong("i"), it.getString("g"), it.optString("r"), it.optString("s"), it.optString("n"), it.optLong("a")) }
     }.getOrDefault(emptyList())
 
     private fun save(c: Context, list: List<Task>) {
-        val a = JSONArray(); list.take(60).forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at).put("p", JSONArray().also { p -> it.steps.takeLast(30).forEach { event -> p.put(event) } })) }
+        val a = JSONArray(); list.take(60).forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at)) }
         prefs(c).edit().putString("t", a.toString()).apply(); version.value++
     }
 
@@ -148,21 +148,6 @@ object AgentTaskStore {
         else list[i] = list[i].copy(status = status, note = note.ifBlank { list[i].note }, at = System.currentTimeMillis())
         save(c, list)
         when (status) { "needs_you" -> com.familyhub.app.core.theme.Haptics.attention(c); "done" -> com.familyhub.app.core.theme.Haptics.success(c) }
-    }
-
-    /** Persist a safe, user-visible progress event for a browser task. Page extracts and typed values are never stored here. */
-    fun appendStep(c: Context, goal: String, step: String) {
-        if (step.isBlank()) return
-        val list = all(c).toMutableList()
-        val i = list.indexOfFirst { it.goal == goal || it.route == "webagent:$goal" }
-        val now = System.currentTimeMillis()
-        if (i < 0) {
-            list.add(0, Task(now, goal, "webagent:$goal", "running", step.take(160), now, listOf(step.take(160))))
-        } else {
-            val old = list[i]
-            list[i] = old.copy(note = step.take(160), at = now, steps = (old.steps + step.take(160)).takeLast(30))
-        }
-        save(c, list)
     }
 
     fun remove(c: Context, id: Long) = save(c, all(c).filter { it.id != id })
@@ -284,12 +269,6 @@ private fun TaskRow(t: AgentTaskStore.Task, repeat: Int, onOpen: () -> Unit, onR
             Column(Modifier.weight(1f)) {
                 Text(t.goal, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (t.steps.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    t.steps.takeLast(3).forEach { event ->
-                        Text("• " + event, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.Repeat, if (repeat == 0) "Repeat this task" else "Repeats every ${if (repeat == 1) "day" else "week"}",
