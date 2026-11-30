@@ -1099,3 +1099,4 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p149: edit and delete on the web; fix what a card is
 - Web Money: tap a transaction to edit its title, amount, date, category, income/expense and "Paid from" (cards and accounts saved by id, like the phone), or delete it ("Only me" entries are removed; family entries are hidden, as on the phone). Card bill payments and transfers keep where the money went.
 - Web Money: tap a card or account to say what it is (credit card, debit card or bank account); it also shows any other item saved with the same last 4 digits.
+- Web: script and style links carry the release number, so a new version is never mixed with an old cached file.
