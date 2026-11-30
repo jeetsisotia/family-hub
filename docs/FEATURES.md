@@ -158,3 +158,11 @@ More → **Apps & Tools**:
 - **Daily planner**, **Meeting notes**, **Saved places**, **Saved products**, **Orders & returns**.
 - **Utilities**: calculator (scientific), converter, stopwatch, timer, alarm, world clock, compass, torch, QR scan and make, document scanner (PDF), voice notes, translator, weather, device info, network info, Family Hub files, smart home and IR status.
 - **Health & Fitness → Gym & workout plans**: exercise library, plans, set logger with rest timer, personal bests and history.
+
+
+## SARAH AI Fitness Coach (30 Nov 2026)
+
+- **Android → Gym & fitness → Coach:** guided profile for age, optional height/weight, fitness goal, experience, home/gym/outdoor setting, weekly schedule, session length, equipment and movement limitations.
+- Builds a weekly routine offline with sets/reps, exercise alternatives, optional cardio, recovery and general nutrition guidance. Generated sessions can be started in the existing set logger and saved as personal workout records.
+- Profile and injury selections stay in private device preferences; they are not sent to Gemini or another AI provider. The plan is a general fitness aid, not medical advice or injury clearance.
+- **Web / Windows PWA → Health → Personal fitness coach:** the same onboarding categories and an offline plan builder; completed sessions are saved to the user's private workout records and sync to Android. The browser keeps the coach profile locally.
