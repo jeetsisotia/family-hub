@@ -123,21 +123,21 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit) {
                     Text("$days days · $minutes minutes · $level", style = MaterialTheme.typography.bodySmall)
                     p.sessions.forEachIndexed { index, session ->
                         Divider()
-                        Text("\u0024{index + 1}. \u0024{session.title}")
+                        Text((index + 1).toString() + ". " + session.title)
                         Text(session.focus, style = MaterialTheme.typography.bodySmall)
                         if (session.exercises.isEmpty()) {
                             Text("No suitable exercises matched your selections. Adjust equipment or limitations, or ask a qualified physiotherapist for safe options.", color = MaterialTheme.colorScheme.error)
                         } else {
                             session.exercises.forEach { ex ->
-                                Text("• \u0024{ex.move.name} — \u0024{ex.sets} sets × \u0024{ex.reps}")
-                                Text("Alternative: \u0024{ex.move.alternative}", style = MaterialTheme.typography.bodySmall)
+                                Text("• " + ex.move.name + " — " + ex.sets + " sets × " + ex.reps)
+                                Text("Alternative: " + ex.move.alternative, style = MaterialTheme.typography.bodySmall)
                             }
                             OutlinedButton(onClick = {
-                                onStart(Plan(session.title, session.focus, session.exercises.map { it.move.name to "\u0024{it.sets}×\u0024{it.reps}" }))
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Start \u0024{session.title}") }
+                                onStart(Plan(session.title, session.focus, session.exercises.map { it.move.name to (it.sets.toString() + "×" + it.reps) }))
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Start " + session.title) }
                         }
                     }
-                    if (p.cardioMinutes > 0) Text("Cardio: \u0024{p.cardioMinutes} comfortable minutes on training days, using a pain-free option.")
+                    if (p.cardioMinutes > 0) Text("Cardio: " + p.cardioMinutes + " comfortable minutes on training days, using a pain-free option.")
                     Divider()
                     Text("Recovery"); Text(p.recoveryNote, style = MaterialTheme.typography.bodySmall)
                     Text("Nutrition"); Text(p.nutritionNote, style = MaterialTheme.typography.bodySmall)
