@@ -1158,3 +1158,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
   answer path on Android (universal chat + FamilyHub actions) and on the web. Preview → confirm → apply → Undo → audit.
   Only reminder records change; bills, payments and transactions are never deleted. `ActionIntent` tested (7 checks).
 - Docs: `docs/SYNC.md` (architecture + 14-scenario matrix).
+
+## p159 — web: Personal / Family space, tasks and shopping, travel (30 Nov 2026)
+- Header **Space** selector on the web: Everything · Personal space (only your "Only me" records) · Family space
+  (records shared with the selected family). Applies to money, reminders, documents, calendar, tasks and search.
+- New web sections **Tasks & shopping** (same `tasks` records as the phone: add, assign, due date, Only me, tick done)
+  and **Travel** (trips from the phone, live). Personal events and tasks (`users/{uid}/events|tasks`) now load too.

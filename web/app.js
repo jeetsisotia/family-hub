@@ -71,12 +71,16 @@ const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] +
 // ---------- state ----------
 const S = {
   user: null, profile: null, families: [], familyId: "",
-  shared: { expenses: [], items: [], events: [] }, mine: { expenses: [], items: [] },
+  shared: { expenses: [], items: [], events: [], tasks: [], trips: [] }, mine: { expenses: [], items: [], events: [], tasks: [] },
+  // Personal space = only my "Only me" records; Family space = records shared with the selected family.
+  space: localStorage.getItem("fh_space") || "all",
   messages: [], unsub: [], errors: new Set()
 };
-const allExpenses = () => [...S.shared.expenses, ...S.mine.expenses.map((r) => ({ ...r, _private: true }))]
-  .filter((r) => !r.isDeleted).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
-const allItems = () => [...S.shared.items, ...S.mine.items.map((r) => ({ ...r, _private: true }))].filter((r) => !r.isDeleted);
+const inSpace = (r) => S.space === "all" || (S.space === "personal") === !!r._private;
+const merged = (k) => [...(S.shared[k] || []), ...(S.mine[k] || []).map((r) => ({ ...r, _private: true }))].filter((r) => !r.isDeleted && inSpace(r));
+const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
+const allItems = () => merged("items");
+const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 
 // ---------- theme ----------
@@ -94,7 +98,7 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", money: "Money", chat: "Family chat", plan: "Reminders", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", money: "Money", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   if (tab === "more") tab = "settings";
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
@@ -113,7 +117,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["plan", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["plan", "tasks", "trips", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -176,6 +180,10 @@ function startDemo() {
     { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryMillis: now + 900 * d }
   ];
   S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d }];
+  S.shared.tasks = [{ id: "t1", type: "TASK", title: "Book car service", assignedToName: "Ravi", dueDateMillis: now + d, isCompleted: false },
+    { id: "t2", type: "SHOPPING", title: "Milk", listName: "Groceries", isCompleted: false }, { id: "t3", type: "SHOPPING", title: "Atta 5 kg", isCompleted: true }];
+  S.mine.tasks = [{ id: "t4", type: "TASK", title: "Renew passport", dueDateMillis: now - d, isCompleted: false }];
+  S.shared.trips = [{ id: "tr1", destination: "Jaipur", startDateMillis: now + 20 * d, endDateMillis: now + 23 * d, estimatedBudgetInr: 40000, travellers: "Asha, Ravi" }];
   S.messages = [
     { id: "m1", senderUid: "x", senderName: "Priya", text: "Groceries done, ₹2,450 at DMart", clientAt: now - 3600e3 },
     { id: "m2", senderUid: "demo", senderName: "Demo User", text: "Thanks! I'll pay the card bill tomorrow.", clientAt: now - 1800e3 },
@@ -268,15 +276,19 @@ function watch(ref, onRows, tag) {
 }
 function listen() {
   stopListening();
-  S.shared = { expenses: [], items: [], events: [] }; S.mine = { expenses: [], items: [] }; S.messages = [];
+  S.shared = { expenses: [], items: [], events: [], tasks: [], trips: [] }; S.mine = { expenses: [], items: [], events: [], tasks: [] }; S.messages = [];
   const uid = S.user.uid, f = S.familyId;
   watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
   watch(collection(db, "users", uid, "items"), (r) => (S.mine.items = r), "my items");
+  watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
+  watch(collection(db, "users", uid, "tasks"), (r) => (S.mine.tasks = r), "my tasks");
   watch(collection(db, "users", uid, "aiChats"), (r) => { S.aiChats = r; aiSynced = true; }, "AI conversations");
   if (!f) return;
   watch(collection(db, "families", f, "expenses"), (r) => (S.shared.expenses = r), "expenses");
   watch(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
   watch(collection(db, "families", f, "events"), (r) => (S.shared.events = r), "events");
+  watch(collection(db, "families", f, "tasks"), (r) => (S.shared.tasks = r), "tasks");
+  watch(collection(db, "families", f, "trips"), (r) => (S.shared.trips = r), "trips");
   watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
     (r) => (S.messages = r.reverse()), "chat");
 }
@@ -287,6 +299,7 @@ function render() { if (renderQueued) return; renderQueued = true; requestAnimat
 function doRender() {
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
+  try { renderTasks(); renderTrips(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   const ex = allExpenses();
   const mk = monthKey(Date.now());
@@ -310,7 +323,7 @@ function doRender() {
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
       ...rems.filter((r) => !r.done).map((r) => ({ at: num(r.dateMillis), t: r.title, k: "Reminder" + (r.time ? " · " + r.time : "") })),
-      ...S.shared.events.filter((e) => !e.isDeleted).map((e) => ({ at: num(e.startTimeMillis), t: e.title, k: e.category || "Event" }))
+      ...allEvents().map((e) => ({ at: num(e.startTimeMillis), t: e.title, k: e.category || "Event" }))
     ].filter((x) => x.at > Date.now() - DAY).sort((a, b) => a.at - b.at).slice(0, 8);
     $("hUpcoming").innerHTML = upcoming.length ? upcoming.map((x) => `<li><div><b>${esc(x.t)}</b><div class="small muted">${esc(x.k)}</div></div><span class="small">${fmtDate(x.at)}</span></li>`).join("") : `<li class="muted">Nothing coming up.</li>`;
   }
@@ -434,7 +447,7 @@ function renderPlan(rems) {
     const late = !r.done && num(r.dateMillis) < Date.now() - DAY / 2;
     return `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
   }).join("") || `<li class="muted">No reminders.</li>`;
-  const evs = S.shared.events.filter((e) => !e.isDeleted && num(e.startTimeMillis) > Date.now() - DAY).sort((a, b) => num(a.startTimeMillis) - num(b.startTimeMillis)).slice(0, 30);
+  const evs = allEvents().filter((e) => num(e.startTimeMillis) > Date.now() - DAY).sort((a, b) => num(a.startTimeMillis) - num(b.startTimeMillis)).slice(0, 30);
   $("evList").innerHTML = evs.map((e) => `<li><div><b>${esc(e.title)}</b><div class="small muted">${esc(e.category || "")}</div></div><span class="small">${fmtDate(num(e.startTimeMillis))} ${fmtTime(num(e.startTimeMillis))}</span></li>`).join("") || `<li class="muted">No upcoming events.</li>`;
 }
 $("remDate").value = todayStr();
@@ -459,6 +472,52 @@ $("remForm").addEventListener("submit", async (e) => {
   try { await setDoc(ref, data); toast("Reminder added. Your phone app will ring at that time."); } catch (err) { toast("Could not add: " + err.code); }
 });
 
+// ---------- tasks and shopping ----------
+const allTasks = () => merged("tasks");
+const done = (t) => t.isCompleted === true || /^(done|completed)$/i.test(t.status || "");
+function taskLi(t) {
+  const due = num(t.dueDateMillis); const late = due && !done(t) && due < Date.now() - DAY / 2;
+  return `<li data-id="${esc(t.id)}" data-p="${t._private ? 1 : 0}"><label class="check grow"><input type="checkbox" ${done(t) ? "checked" : ""} aria-label="Done">
+    <span class="${done(t) ? "muted strike" : ""}">${esc(t.title || "")}</span></label>
+    <span class="small ${late ? "danger" : "muted"}">${[t.assignedToName, due ? fmtDate(due) : "", t.listName && t.listName !== "Groceries" ? t.listName : "", t._private ? "Only me" : ""].filter(Boolean).map(esc).join(" · ")}</span></li>`;
+}
+function renderTasks() {
+  if (!$("taskList")) return;
+  const all = allTasks().sort((a, b) => (done(a) - done(b)) || (num(a.dueDateMillis) || 9e15) - (num(b.dueDateMillis) || 9e15));
+  const tasks = all.filter((t) => String(t.type || "TASK").toUpperCase() !== "SHOPPING"), shop = all.filter((t) => String(t.type).toUpperCase() === "SHOPPING");
+  const lim = (l) => [...l.filter((t) => !done(t)), ...l.filter(done).slice(0, 15)];
+  $("taskList").innerHTML = lim(tasks).map(taskLi).join("") || `<li class="muted small">No tasks.</li>`;
+  $("shopList").innerHTML = lim(shop).map(taskLi).join("") || `<li class="muted small">Shopping list is empty.</li>`;
+}
+const taskRef = (id, priv) => priv ? doc(db, "users", S.user.uid, "tasks", id) : doc(db, "families", S.familyId, "tasks", id);
+["taskList", "shopList"].forEach((id) => $(id).addEventListener("change", async (e) => {
+  const li = e.target.closest("li[data-id]"); if (!li || DEMO) return;
+  const on = e.target.checked;
+  try { await updateDoc(taskRef(li.dataset.id, li.dataset.p === "1"), { isCompleted: on, status: on ? "Done" : "Pending", updatedAt: Date.now() }); vibrate(); }
+  catch (err) { toast("Not saved: " + err.code); e.target.checked = !on; }
+}));
+$("taskForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); if (DEMO) return toast("Demo: nothing is saved");
+  const title = $("taskTitle").value.trim(); if (!title) return;
+  const priv = $("taskPrivate").checked || !S.familyId || S.space === "personal";
+  const shop = $("taskType").value === "SHOPPING";
+  const data = { type: shop ? "SHOPPING" : "TASK", title, isCompleted: false, status: "Pending", createdAt: Date.now(), updatedAt: Date.now(),
+    createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", assignedToName: $("taskWho").value.trim(), isDeleted: false };
+  if (shop) data.listName = "Groceries";
+  if ($("taskDue").value) data.dueDateMillis = noon($("taskDue").value);
+  $("taskTitle").value = "";
+  try { await setDoc(taskRef(newId(), priv), data); toast(shop ? "Added to shopping" : "Task added"); } catch (err) { toast("Could not add: " + err.code); }
+});
+function renderTrips() {
+  if (!$("tripList")) return;
+  const trips = (S.space === "personal" ? [] : (S.shared.trips || [])).filter((t) => !t.isDeleted).sort((a, b) => num(a.startDateMillis || a.startMillis) - num(b.startDateMillis || b.startMillis));
+  $("tripList").innerHTML = trips.map((t) => { const st = num(t.startDateMillis || t.startMillis), en = num(t.endDateMillis || t.endMillis);
+    return `<li><div><b>${esc(t.title || t.destination || "Trip")}</b><div class="small muted">${[t.destination && t.destination !== t.title ? t.destination : "", st ? fmtDate(st) : "", en ? "to " + fmtDate(en) : "", num(t.estimatedBudgetInr || t.budget) ? "Budget " + inr(num(t.estimatedBudgetInr || t.budget)) : "", t.travellers || ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`; }).join("")
+    || `<li class="muted small">${S.space === "personal" ? "Trips are family records. Switch to Everything or Family space." : "No trips yet."}</li>`;
+}
+$("space").value = S.space;
+$("space").addEventListener("change", (e) => { S.space = e.target.value; localStorage.setItem("fh_space", S.space); toast(S.space === "personal" ? "Personal space: only your Only-me records" : S.space === "family" ? "Family space: records shared with the family" : "Everything you can see"); render(); });
+
 function renderDocs() {
   const docs = itemsOf(["document", "vault", "policy", "vehicle"]).sort((a, b) => String(a.title).localeCompare(String(b.title)));
   $("docList").innerHTML = docs.map((r) => {
@@ -476,7 +535,7 @@ function renderSearch() {
   allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
   S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
   allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
-  S.shared.events.filter((e) => !e.isDeleted && hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
+  allEvents().filter((e) => hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
   $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
 }
 $("q").addEventListener("input", render);

@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=159">
+  <link rel="stylesheet" href="styles.css?v=160">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -52,6 +52,8 @@
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
       <button data-tab="plan" class="nav"><span>⏰</span>Reminders</button>
+      <button data-tab="tasks" class="nav"><span>✓</span>Tasks &amp; shopping</button>
+      <button data-tab="trips" class="nav"><span>✈</span>Travel</button>
       <button data-tab="docs" class="nav"><span>▤</span>Documents</button>
       <button data-tab="ai" class="nav"><span>✦</span>Assistant</button>
       <button data-tab="search" class="nav"><span>⌕</span>Search</button>
@@ -65,6 +67,8 @@
           <h2 id="title">Home</h2>
         </div>
         <div class="top-right">
+          <select id="space" aria-label="Space" title="Personal Space or Family Space">
+            <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select>
           <select id="family" aria-label="Family"></select>
           <span id="sync" class="pill" title="Sync status">●</span>
         </div>
@@ -119,6 +123,27 @@
             <button class="btn primary" type="submit">Send</button>
           </form>
         </div>
+      </section>
+
+      <!-- Tasks and shopping (same records as the phone: families/{f}/tasks and users/{uid}/tasks) -->
+      <section data-view="tasks" class="view hidden">
+        <form id="taskForm" class="card row wrap">
+          <select id="taskType" aria-label="Kind"><option value="TASK">Task</option><option value="SHOPPING">Shopping item</option></select>
+          <input id="taskTitle" placeholder="What needs doing or buying" required aria-label="Title">
+          <input id="taskDue" type="date" aria-label="Due date">
+          <input id="taskWho" placeholder="For (name)" aria-label="Assigned to">
+          <label class="check"><input id="taskPrivate" type="checkbox"> Only me</label>
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+        <div class="grid two">
+          <div class="card"><h3>Tasks</h3><ul id="taskList" class="list"></ul></div>
+          <div class="card"><h3>Shopping</h3><ul id="shopList" class="list"></ul></div>
+        </div>
+      </section>
+
+      <!-- Travel (read here; plan trips in the phone app) -->
+      <section data-view="trips" class="view hidden">
+        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the SARA AI app; changes show here at once.</p></div>
       </section>
 
       <!-- Reminders -->
@@ -246,6 +271,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=159"></script>
+  <script type="module" src="app.js?v=160"></script>
 </body>
 </html>
