@@ -106,7 +106,7 @@ private fun highlight(text: String, ranges: List<IntRange>, color: androidx.comp
     if (at < text.length) append(text.substring(at))
 }
 
-/** Universal search across every SARA AI section this person may see. */
+/** Universal search across every SARAH AI section this person may see. */
 @Composable
 fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
     val ctx = LocalContext.current
@@ -132,7 +132,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
     }
 
     // Voice search, where the phone has speech recognition.
-    val speech = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, "Search SARA AI") }
+    val speech = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, "Search SARAH AI") }
     val canSpeak = remember { speech.resolveActivity(ctx.packageManager) != null }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -201,7 +201,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
             when {
                 query.isBlank() -> {
                     if (recent.isEmpty()) {
-                        item { EmptyState(icon = Icons.Outlined.History, title = "Search all of SARA AI", message = "Find bills, payments, documents, events, people, shopping items and more. Searches stay on this phone.") }
+                        item { EmptyState(icon = Icons.Outlined.History, title = "Search all of SARAH AI", message = "Find bills, payments, documents, events, people, shopping items and more. Searches stay on this phone.") }
                     } else {
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
