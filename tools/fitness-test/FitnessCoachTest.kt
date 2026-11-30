@@ -17,10 +17,12 @@ fun main() {
     check(advanced.sessions.size == 5 && advanced.sessions.first().exercises.all { it.sets == 4 }, "adapts schedule and set volume to advanced profile")
     check(runCatching { FitnessCoachLogic.build(base.copy(age = 12)) }.isFailure, "rejects invalid age")
     check(runCatching { FitnessCoachLogic.build(base.copy(daysPerWeek = 7)) }.isFailure, "rejects invalid training-day count")
-    check(FitnessCoachLogic.build(base.copy(age = 16)).safetyNote.contains("under 18"), "adds age-appropriate safety guidance for minors")
+    val minor = FitnessCoachLogic.build(base.copy(age = 16, setting = "Gym", equipment = setOf("Dumbbells", "Gym machines")))
+    check(minor.safetyNote.contains("under 18"), "adds age-appropriate safety guidance for minors")
+    check(minor.sessions.flattenExercises().none { "Dumbbells" in it.move.equipment || "Gym machines" in it.move.equipment }, "limits under-18 plans to bodyweight movements")
     val mobility = FitnessCoachLogic.build(base.copy(goal = "Mobility & flexibility"))
     check(mobility.sessions.flattenExercises().all { it.move.focus == "Mobility" }, "mobility goal selects mobility-focused movements")
-    println("Fitness coach checks: 11 passed")
+    println("Fitness coach checks: 12 passed")
 }
 
 private fun FitnessSession.flattenExercises() = exercises
