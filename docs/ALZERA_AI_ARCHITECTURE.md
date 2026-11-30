@@ -23,7 +23,7 @@ Updated 1 December 2026 against the current `main` implementation and the accoun
 
 - AI memory is explicit: the user adds, edits, pauses, exports or deletes each item. No automatic extraction or background remembering.
 - Memory is separated into Personal and a selected family space, and is only included when relevant to the active chat.
-- **Account isolation:** memory payloads are encrypted with the existing Android Keystore-backed `KeyVault` in an account-specific slot using a SHA-256-derived namespaced identifier (without changing existing API-key slot compatibility). The pause preference is also account-specific. Personal memory belonging to another signed-in account is not included.
+- **Account isolation:** memory payloads are encrypted with the existing Android Keystore-backed `KeyVault` in an account-specific slot using a SHA-256-derived namespaced identifier (without changing existing API-key slot compatibility). The pause preference is also encrypted in its own account-specific blob. Personal memory belonging to another signed-in account is not included.
 - A one-time migration moves the legacy device-wide memory into the account signed in during migration, then removes the legacy plaintext preference entry. The legacy pause state is preserved.
 - Memory remains local to the device and is not synced to Firestore or included in device backups. Export is an explicit user action.
 
