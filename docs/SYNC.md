@@ -43,3 +43,8 @@ Android · 6 Android category → web · 7 family switch → web follows · 8 pe
 - Switching families clears the previous family's members, calls, group calls, chat, typing and read receipts before new listeners attach. The account's personal ("Only me") records and owner-only AI conversations remain attached to the same account.
 - The browser seeds its active-family listener from the profile read at sign-in. If the phone switches family between that read and the first live snapshot, the browser follows the new family instead of accepting a stale initial snapshot.
 - Pure state-reset and active-family decision logic is tested in `tools/web-test/sync-state.mjs`.
+
+
+## Browser call teardown (p173)
+- Local media/peer connections close before awaiting the network write for a direct-call hang-up or group-call leave. Firestore updates may queue offline without leaving the browser microphone/camera active.
+- Account/family transitions leave the current participant from a group call; they do not end the room for everyone. The room is ended only when explicitly requested or no other participants remain.
