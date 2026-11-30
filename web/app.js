@@ -381,7 +381,7 @@ function render() { if (renderQueued) return; renderQueued = true; requestAnimat
 function doRender() {
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
-  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
+  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); loadFitnessProfile(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   const ex = allExpenses();
   const mk = monthKey(Date.now());
@@ -731,6 +731,93 @@ function renderHealth() {
   const wo = itemsOf(["workout"]).sort((a, b) => num(b.dateMillis) - num(a.dateMillis)).slice(0, 15);
   $("workoutList").innerHTML = wo.map((w) => `<li><div><b>${esc(w.activity || w.title || "Workout")}</b><div class="small muted">${[w.minutesText || (num(w.minutes) ? num(w.minutes) + " min" : ""), w.memberName, fmtDate(num(w.dateMillis))].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No workouts logged.</li>`;
 }
+
+
+function fitnessProfileKey() { return "sarah_fitness_profile_" + (S.user ? S.user.uid : ""); }
+function loadFitnessProfile() {
+  if (!S.user || S._fitnessLoadedUid === S.user.uid || !$("fitnessForm")) return;
+  S._fitnessLoadedUid = S.user.uid;
+  try {
+    const p = JSON.parse(localStorage.getItem(fitnessProfileKey()) || "null");
+    if (!p) return;
+    $("fitAge").value = p.age || 30; $("fitHeight").value = p.height || ""; $("fitWeight").value = p.weight || "";
+    $("fitGoal").value = p.goal || "Improve fitness"; $("fitLevel").value = p.level || "Beginner";
+    $("fitSetting").value = p.setting || "Home"; $("fitDays").value = p.days || 3; $("fitMinutes").value = p.minutes || 30;
+    $("fitEquipment").value = p.equipment || "Bodyweight"; $("fitLimitations").value = p.limitations || "";
+  } catch (_) {}
+}
+const FITNESS_MOVES = [
+  {n:"Chair squat",e:["bodyweight"],f:"Legs",a:["knee"],alt:"Glute bridge or supported sit-to-stand"},
+  {n:"Glute bridge",e:["bodyweight"],f:"Glutes",a:["back"],alt:"Standing hip extension with support"},
+  {n:"Wall push-up",e:["bodyweight"],f:"Chest",a:["shoulder","wrist"],alt:"Skip pressing if it causes discomfort"},
+  {n:"Bird dog",e:["bodyweight"],f:"Core",a:["back","wrist"],alt:"Seated abdominal brace"},
+  {n:"Dead bug",e:["bodyweight"],f:"Core",a:["back"],alt:"Seated abdominal brace"},
+  {n:"Standing calf raise",e:["bodyweight"],f:"Calves",a:["ankle"],alt:"Seated calf raise if comfortable"},
+  {n:"Supported hip hinge",e:["bodyweight"],f:"Posterior chain",a:["back"],alt:"Glute bridge if comfortable"},
+  {n:"March in place",e:["bodyweight"],f:"Cardio",a:["knee","ankle"],alt:"Seated marching"},
+  {n:"Brisk walk",e:["bodyweight","outdoor","treadmill"],f:"Cardio",a:["knee","ankle"],alt:"Easy flat walk only if pain-free"},
+  {n:"Resistance-band row",e:["resistance bands"],f:"Back",a:["shoulder"],alt:"Very light band movement only if cleared"},
+  {n:"Dumbbell row",e:["dumbbells"],f:"Back",a:["back","shoulder"],alt:"Light resistance-band row"},
+  {n:"Dumbbell floor press",e:["dumbbells"],f:"Chest",a:["shoulder","wrist"],alt:"Skip pressing if it causes discomfort"},
+  {n:"Goblet squat",e:["dumbbells","kettlebell"],f:"Legs",a:["knee","back"],alt:"Supported sit-to-stand"},
+  {n:"Lat pulldown",e:["gym machines"],f:"Back",a:["shoulder"],alt:"Light band row"},
+  {n:"Seated cable row",e:["gym machines"],f:"Back",a:["shoulder"],alt:"Light band row"},
+  {n:"Leg press",e:["gym machines"],f:"Legs",a:["knee","back"],alt:"Supported sit-to-stand"},
+  {n:"Stationary cycling",e:["bike","gym machines"],f:"Cardio",a:["knee"],alt:"Seated marching"},
+  {n:"Treadmill walk",e:["treadmill","gym machines"],f:"Cardio",a:["knee","ankle"],alt:"Seated marching"},
+  {n:"Dumbbell shoulder press",e:["dumbbells"],f:"Shoulders",a:["shoulder","back"],alt:"Skip overhead work"},
+  {n:"Barbell deadlift",e:["barbell"],f:"Posterior chain",a:["back","knee"],alt:"Supported hip hinge only if cleared"}
+];
+function buildFitnessPlan(p) {
+  const eq = new Set(["bodyweight"].concat(p.equipment.toLowerCase().split(",").map(x => x.trim()).filter(Boolean)));
+  if (p.setting === "Outdoor") eq.add("outdoor");
+  const tags = new Set(p.limitations.toLowerCase().split(",").map(x => x.trim()).filter(Boolean).flatMap(x =>
+    x.includes("knee") ? ["knee"] : x.includes("back") || x.includes("spine") ? ["back"] : x.includes("shoulder") ? ["shoulder"] : x.includes("wrist") ? ["wrist"] : x.includes("ankle") ? ["ankle"] : [x]));
+  const usable = FITNESS_MOVES.filter(m => m.e.some(e => eq.has(e)) && !m.a.some(a => tags.has(a)));
+  const strength = usable.filter(m => m.f !== "Cardio"), cardio = usable.some(m => m.f === "Cardio");
+  const sets = p.level === "Beginner" ? 2 : p.level === "Advanced" ? 4 : 3;
+  const reps = p.goal === "Strength" ? "5–8" : p.goal === "Mobility & flexibility" ? "30–45 sec, controlled" : "8–12, comfortable pace";
+  const days = ["Workout A","Workout B","Workout C","Workout D","Workout E","Workout F"];
+  const sessions = Array.from({length:p.days}, (_,d) => {
+    const moves = strength.length ? Array.from({length:Math.min(4,strength.length)},(_,n)=>strength[(d*2+n)%strength.length]).filter((m,i,a)=>a.findIndex(x=>x.n===m.n)===i) : [];
+    return {title:days[d],focus:p.goal==="Build muscle"?"Strength and muscle · controlled progression":p.goal==="Weight management"?"Full body · sustainable activity":p.goal==="Mobility & flexibility"?"Mobility · gentle range of motion":"Full body · steady progress",moves:moves.map(m=>({name:m.n,sets:sets,reps:reps,alternative:m.alt}))};
+  });
+  return {sessions:sessions,cardioMinutes:cardio?(["Weight management","Improve stamina"].includes(p.goal)?Math.min(25,Math.max(10,Math.floor(p.minutes/3))):Math.min(15,Math.max(8,Math.floor(p.minutes/4)))):0,
+    recovery:"Leave at least one recovery day between hard sessions. Increase repetitions or load gradually only when the current level feels controlled.",
+    nutrition:"Build meals around vegetables/fruit, a protein source (dal, beans, paneer, curd, eggs, fish, chicken or soy), and high-fibre carbohydrates. Drink water regularly; avoid crash diets or unverified supplements.",
+    safety:(p.age<18?"Because you are under 18, avoid weight-loss targets and heavy unsupervised lifting; involve a parent/guardian and a qualified coach. ":"")+
+      (tags.size?"Movements tagged for your selected limitation were excluded. This is not medical clearance; stop if you feel pain and consult a qualified clinician or physiotherapist.":"Start easy, use a comfortable range of motion, and stop if you feel pain, dizziness or unusual breathlessness.")};
+}
+$("fitnessForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const p={age:Number($("fitAge").value),height:$("fitHeight").value,weight:$("fitWeight").value,goal:$("fitGoal").value,level:$("fitLevel").value,
+    setting:$("fitSetting").value,days:Number($("fitDays").value),minutes:Number($("fitMinutes").value),equipment:$("fitEquipment").value||"Bodyweight",limitations:$("fitLimitations").value};
+  const out=$("fitnessPlan");
+  if(!Number.isInteger(p.age)||p.age<13||p.age>100){out.textContent="Enter an age from 13 to 100.";return;}
+  if(p.height&&(Number(p.height)<80||Number(p.height)>250)){out.textContent="Check your height.";return;}
+  if(p.weight&&(Number(p.weight)<20||Number(p.weight)>350)){out.textContent="Check your weight.";return;}
+  localStorage.setItem(fitnessProfileKey(),JSON.stringify(p));
+  S.fitnessPlan=buildFitnessPlan(p); S.fitnessProfile=p;
+  out.innerHTML="<h3>Your weekly plan</h3><p class='small muted'>"+p.days+" days · "+p.minutes+" minutes · "+esc(p.level)+" · saved on this browser only</p>"+
+    S.fitnessPlan.sessions.map((s,i)=>"<div class='card'><h4>"+esc(s.title)+"</h4><p class='small muted'>"+esc(s.focus)+"</p>"+
+      (s.moves.length?s.moves.map(m=>"<p>• <b>"+esc(m.name)+"</b> — "+m.sets+" sets × "+esc(m.reps)+"<br><span class='small muted'>Alternative: "+esc(m.alternative)+"</span></p>").join(""):"<p class='small warn'>No suitable exercises matched the selected equipment and limitations. Adjust the profile or ask a qualified physiotherapist for safe options.</p>")+
+      (s.moves.length?"<button class='btn primary' type='button' data-fitness-log='"+i+"'>Log completed session</button>":"")+"</div>").join("")+
+    (S.fitnessPlan.cardioMinutes?"<p>Cardio: "+S.fitnessPlan.cardioMinutes+" comfortable minutes on training days, using a pain-free option.</p>":"")+
+    "<div class='card'><b>Recovery</b><p>"+esc(S.fitnessPlan.recovery)+"</p><b>Nutrition</b><p>"+esc(S.fitnessPlan.nutrition)+"</p><b>Safety</b><p>"+esc(S.fitnessPlan.safety)+"</p></div>";
+});
+$("fitnessPlan")?.addEventListener("click", async (e) => {
+  const b=e.target.closest("[data-fitness-log]"); if(!b||!S.user) return;
+  if(DEMO) return toast("Demo: nothing is saved");
+  const ix=Number(b.dataset.fitnessLog), session=S.fitnessPlan?.sessions?.[ix], p=S.fitnessProfile;
+  if(!session||!session.moves.length) return;
+  b.disabled=true;
+  const id=newId(), minutes=Number(p?.minutes)||30;
+  const data={type:"workout",activity:"Fitness Coach",minutes:minutes,minutesText:minutes+" min",dateMillis:noon(todayStr()),
+    memberName:S.profile?.name||S.user.displayName||"",notes:session.title+": "+session.moves.map(m=>m.name).join(", "),
+    coachGoal:p?.goal||"",coachSession:session.title,createdAt:Date.now(),createdByUid:S.user.uid};
+  try { await setDoc(doc(db,"users",S.user.uid,"items",id),data); toast("Workout saved to your personal Health records and synced to your phone."); b.textContent="Logged ✓"; }
+  catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
+});
 
 function renderTrips() {
   if (!$("tripList")) return;
