@@ -252,3 +252,5 @@ table.dt input { width: 100%; min-width: 60px; }
 .reacts { display: inline-flex; gap: 4px; margin-top: 4px; font-size: .8rem; } .reacts span { background: color-mix(in srgb, var(--fg) 10%, transparent); border-radius: 10px; padding: 1px 6px; }
 .msg .edited { font-size: .68rem; opacity: .6; } .msg .seen { font-size: .68rem; opacity: .75; text-align: right; }
 .msg { cursor: pointer; }
+
+.span2 { grid-column: 1 / -1; }
