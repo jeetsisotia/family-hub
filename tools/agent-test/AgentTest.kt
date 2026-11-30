@@ -143,6 +143,7 @@ fun browserAgentChecks() {
     val jobPrompt = B.prompt("Find suitable LinkedIn jobs and fill the application", "https://linkedin.com/jobs", "Jobs", els, "Android developer", emptyList(),
         mapOf("headline" to "Insurance Operations Manager", "resumeText" to "Claims, CX, automation"))
     check("agent: job tasks receive saved profile and resume context", jobPrompt.contains("Insurance Operations Manager") && jobPrompt.contains("Claims, CX, automation"))
+    check("agent: form-fill tasks receive saved profile context", B.prompt("Fill this form using my profile", "https://example.com/form", "Form", els, "", emptyList(), mapOf("name" to "Jeet Kumar")).contains("Jeet Kumar"))
     check("agent: job workflow must ask user to choose before applying", jobPrompt.contains("ask the user to choose a job"))
     check("agent: job workflow asks for a resume when none is saved", B.prompt("Apply for jobs on LinkedIn", "https://linkedin.com/jobs", "Jobs", els, "", emptyList()).contains("No resume is saved yet"))
     check("agent: scrolling runs", d(BAct(K.SCROLL)) == V.RUN)
