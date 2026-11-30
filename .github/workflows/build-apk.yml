@@ -27,11 +27,6 @@ jobs:
             echo "::error::Build APK release publishing must be dispatched from main."
             exit 1
           fi
-          main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-          if [ "$main_sha" != "$GITHUB_SHA" ]; then
-            echo "::error::main advanced before the release tag was reserved. Dispatch again from the latest main."
-            exit 1
-          fi
           tag="build-$N"
           existing_ref="$(git ls-remote origin "refs/tags/$tag" | awk 'NR == 1 {print $1}')"
           if [ -n "$existing_ref" ]; then
@@ -43,6 +38,11 @@ jobs:
             fi
             echo "Release tag $tag already points to this commit."
           else
+            main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+            if [ "$main_sha" != "$GITHUB_SHA" ]; then
+              echo "::error::main advanced before the release tag was reserved. Dispatch again from the latest main."
+              exit 1
+            fi
             git tag "$tag" "$GITHUB_SHA"
             git push origin "refs/tags/$tag"
           fi
