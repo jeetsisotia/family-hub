@@ -142,7 +142,9 @@ object GeminiClient : AiProvider {
         val model: String = "",
         val webSearch: Boolean = false,
         val json: Boolean = false,
-        val temperature: Double = 0.4
+        val temperature: Double = 0.4,
+        /** Restrict requests to the app's known free-tier models; never discover paid-only fallbacks. */
+        val freeOnly: Boolean = true
     )
     data class Reply(
         val text: String,
@@ -170,7 +172,7 @@ object GeminiClient : AiProvider {
         val tried = LinkedHashSet<String>()
         var lastError: Exception? = null
         // A chosen model is used as is; "automatic" tries the free flash models.
-        val order = if (req.model.isNotBlank()) listOf(req.model) else listOfNotNull(workingModel) + PREFERRED
+        val order = if (req.freeOnly) PREFERRED else if (req.model.isNotBlank()) listOf(req.model) else listOfNotNull(workingModel) + PREFERRED
         for (m in order) {
             if (!tried.add(m)) continue
             try {
@@ -182,7 +184,7 @@ object GeminiClient : AiProvider {
                 lastError = e
             }
         }
-        if (req.model.isBlank()) {
+        if (!req.freeOnly && req.model.isBlank()) {
             for (m in discoverModels(key)) {
                 if (!tried.add(m)) continue
                 try {
@@ -206,7 +208,7 @@ object GeminiClient : AiProvider {
             .put("generationConfig", JSONObject().put("maxOutputTokens", 5))
             .toString()
         var last: Exception? = null
-        for (m in PREFERRED + discoverModels(key)) {
+        for (m in PREFERRED) {
             try {
                 call(key, m, body, false, allowEmpty = true)
                 return@withContext m
