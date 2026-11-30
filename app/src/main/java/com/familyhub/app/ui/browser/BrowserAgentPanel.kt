@@ -271,7 +271,7 @@ private fun describe(a: BrowserAgentLogic.Action, els: List<BrowserAgentLogic.El
     val name = els.firstOrNull { it.id == a.target }?.name?.take(50).orEmpty()
     return when (a.kind) {
         Kind.CLICK -> "Tapping \"$name\""
-        Kind.TYPE -> "Typing \"${a.text.take(40)}\" into \"$name\""
+        Kind.TYPE -> "Filling \"$name\" from your provided details"
         Kind.SELECT -> "Choosing \"${a.text.take(40)}\" in \"$name\""
         Kind.NAVIGATE -> "Opening ${BrowserAgentLogic.host(a.text.ifBlank { a.target })}"
         Kind.SCROLL -> "Scrolling"
