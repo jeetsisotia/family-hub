@@ -10,6 +10,8 @@ concurrency:
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main, work/sarah-ai-free-only-routing]
   workflow_dispatch:
 
 jobs:
