@@ -377,7 +377,7 @@ jobs:
           srch accuracy none acc_link; seen 'not linked to their card' acc_link "accuracy: a bank entry not linked to its card is found"
           srch txn_sheet none txn_paid; seen 'Paid from' txn_paid "transaction sheet: Paid from (card, account or method)"
           srch transactions none txn_untag; seen 'Not tagged' txn_untag "transactions: Not tagged filter"
-          srch search none search_empty; seen 'Search all of FamilyHub' search_empty "search: the empty page says what it searches"
+          srch search none search_empty; seen 'Search all of SARA AI' search_empty "search: the empty page says what it searches"
           srch search_q Netflix search_netflix; seen 'All (' search_netflix "search: results with an All filter and counts"
           seen 'Subscriptions (' search_netflix "search: results from Subscriptions"
           seen 'Finance (' search_netflix "search: results from Finance payments"
@@ -434,7 +434,7 @@ jobs:
           srch "limited:chat:dm_asha_demo-user" none acc_chat; seen 'not allowed you to send' acc_chat "access: view-only chat cannot send"
           srch subscriptions none acc_full; seen 'content-desc="Add"' acc_full "access: full access keeps the Add button"
           # ---- Update checker (28 Nov) ----
-          srch update_available none upd_new; seen 'Update available: FamilyHub 2.1.999' upd_new "updates: newer release shown with its version"
+          srch update_available none upd_new; seen 'Update available: SARA AI 2.1.999' upd_new "updates: newer release shown with its version"
           seen 's new' upd_new "updates: release notes shown"
           seen 'Download update' upd_new "updates: Download update button (person starts it)"
           seen 'same key as this app' upd_new "updates: says Android checks the signature"
@@ -746,16 +746,16 @@ jobs:
           cp apk/app-debug.apk "FamilyHub-2.1.$N.apk"
           cp apk-sms/app-smsDebug.apk "FamilyHub-2.1.$N-sms.apk"
           {
-            echo "FamilyHub 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
+            echo "SARA AI 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
             echo "Changes:"
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."
-            echo "FamilyHub-2.1.$N-sms.apk is the same app that can also read bank SMS (opt-in in Import bank alerts); Play Protect may warn about it."
+            echo "The opt-in SMS edition (asset: FamilyHub-2.1.$N-sms.apk) is the same SARA AI app with bank SMS reading; Play Protect may warn about it."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
           # The tag is made by GitHub with the release (a git push of a tag is refused after workflow changes).
           gh release create "build-$N" "FamilyHub-2.1.$N.apk" "FamilyHub-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "FamilyHub 2.1.$N" --notes-file notes.txt --latest
+            --title "SARA AI 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"

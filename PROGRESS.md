@@ -1237,3 +1237,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Clarified phone-only boundaries for imports, sensors, SOS/location, widgets and local document files.
 - Bumped web asset URLs to v169 and the service-worker cache to sara-web-v27 so browsers install the latest web shell rather than reuse the previous cache.
 - No app ID, Firebase project, Firestore paths, backup format or signing configuration changed.
+
+
+## p170 — final visible SARA AI naming and release titles (30 Nov 2026)
+- Corrected remaining user-facing legacy search labels and the update-screen footer to SARA AI.
+- Updated the emulator smoke-test expectations and demo update card to use the SARA AI product name.
+- Future GitHub Release titles and notes now say SARA AI; APK asset filenames remain FamilyHub-2.1.N.apk so the existing update path and install identity stay compatible.
+- No application ID, signing key, Firebase project, Firestore paths, backup format or stored preference keys changed.
