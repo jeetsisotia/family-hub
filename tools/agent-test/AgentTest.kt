@@ -94,6 +94,7 @@ fun main() {
     check("clock", ToolMath.clock(90_000) == "01:30" && ToolMath.clock(3_661_000) == "1:01:01")
 
     tripChecks()
+    orchestratorChecks()
     browserAgentChecks()
     intentChecks()
     suggesterChecks()
@@ -117,6 +118,36 @@ fun tripChecks() {
     check("saving records runs in trusted mode", !AgentLogic.needsApproval(AgentLogic.StepKind.SAVE_RECORD, AgentLogic.Mode.TRUSTED))
     check("international checklist has passports", AgentLogic.tripChecklist(trip, true).any { it.contains("Passport") })
     check("domestic checklist has no visa", AgentLogic.tripChecklist(trip, false).none { it.contains("Visa") })
+}
+
+
+fun orchestratorChecks() {
+    val O = AgentLogic.Orchestrator
+    val plan = O.Plan("Plan a family trip", "trip", listOf(
+        O.Node("research", "travel", "Research destination", StepKind.PREPARE),
+        O.Node("calendar", "calendar", "Check dates", StepKind.SAVE_RECORD, dependsOn = setOf("research")),
+        O.Node("budget", "finance", "Set budget reminder", StepKind.SAVE_RECORD, dependsOn = setOf("research")),
+        O.Node("documents", "documents", "Prepare checklist", StepKind.SAVE_RECORD, dependsOn = setOf("research")),
+        O.Node("book", "travel", "You book on the provider site", StepKind.BOOK, dependsOn = setOf("calendar", "budget", "documents"))
+    ))
+    check("agent registry contains travel, calendar and finance", listOf("travel", "calendar", "finance").all { AgentLogic.AgentRegistry.get(it) != null })
+    check("orchestrator accepts a valid multi-agent plan", O.validate(plan).isEmpty())
+    check("orchestrator starts only the root node", O.ready(plan, emptySet()).map { it.id } == listOf("research"))
+    check("orchestrator unlocks independent agents after research", O.ready(plan, setOf("research")).map { it.id }.toSet() == setOf("calendar", "budget", "documents"))
+    check("orchestrator waits for every dependency before booking", O.ready(plan, setOf("research", "calendar", "budget")).none { it.id == "book" })
+    check("orchestrator unlocks booking after all prerequisites", O.ready(plan, setOf("research", "calendar", "budget", "documents")).singleOrNull()?.id == "book")
+    val task = O.toTask(plan, "orchestrated-trip", 100L)
+    check("orchestrator creates task steps with agent ownership", task.steps.size == 5 && task.steps.first().agentId == "travel" && task.steps[1].agentId == "calendar")
+    check("orchestrated sensitive booking still requires approval", AgentLogic.needsApproval(task.steps.last().kind, Mode.TRUSTED))
+    val cycle = O.Plan("Cycle", "bad", listOf(
+        O.Node("a", "travel", "A", StepKind.PREPARE, dependsOn = setOf("b")),
+        O.Node("b", "calendar", "B", StepKind.PREPARE, dependsOn = setOf("a"))
+    ))
+    check("orchestrator rejects dependency cycles", O.validate(cycle).any { it.contains("cycle") })
+    val unknown = O.Plan("Unknown agent", "bad", listOf(O.Node("a", "unknown", "A", StepKind.PREPARE)))
+    check("orchestrator rejects unregistered agents", O.validate(unknown).any { it.contains("Unknown agent") })
+    val missing = O.Plan("Missing dependency", "bad", listOf(O.Node("a", "travel", "A", StepKind.PREPARE, dependsOn = setOf("absent"))))
+    check("orchestrator rejects missing dependencies", O.validate(missing).any { it.contains("Missing dependency") })
 }
 
 fun browserAgentChecks() {
