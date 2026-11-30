@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=166">
+  <link rel="stylesheet" href="styles.css?v=167">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -114,7 +114,13 @@
           <div class="card stat"><div class="label">Entries</div><div class="big" id="mCount">0</div></div>
         </div>
         <div class="card"><h3>Transactions</h3><ul id="txList" class="list"></ul></div>
-        <div class="card"><h3>Accounts and cards</h3><ul id="srcList" class="list"></ul></div>
+        <div class="card"><h3>Accounts and cards</h3><ul id="srcList" class="list"></ul>
+          <div class="row wrap"><button class="btn" type="button" data-add="account">+ Bank account</button><button class="btn" type="button" data-add="card">+ Credit card</button>
+            <button class="btn" type="button" data-add="debit_card">+ Debit card</button></div></div>
+        <div class="grid two">
+          <div class="card"><h3>Subscriptions</h3><ul id="subList" class="list"></ul><button class="btn" type="button" data-add="subscription">+ Subscription</button></div>
+          <div class="card"><h3>Savings goals</h3><ul id="goalList2" class="list"></ul><button class="btn" type="button" data-add="goal">+ Goal</button></div>
+        </div>
       </section>
 
       <!-- Chat -->
@@ -125,6 +131,8 @@
             <button type="button" class="btn" id="btnCallVideo" title="Video call">🎥 Video call</button>
             <button type="button" class="btn" id="btnGroupCall" title="Group call (up to 4 people)">👥 Group call</button></div>
           <div id="msgs" class="msgs" aria-live="polite"></div>
+          <div id="typingLine" class="small muted typing"></div>
+          <div id="replyBar" class="reply-bar hidden"><span id="replyText"></span><button type="button" class="btn" id="replyCancel" aria-label="Cancel reply">✕</button></div>
           <div id="stickerPanel" class="stickers hidden" aria-label="Stickers"></div>
           <form id="chatForm" class="row">
             <button type="button" class="btn" id="btnStickers" aria-label="Stickers">☺</button>
@@ -230,6 +238,7 @@
 
       <!-- Documents -->
       <section data-view="docs" class="view hidden">
+        <div class="row"><button class="btn primary" type="button" id="btnAddDoc">+ Add document</button></div>
         <div class="card"><h3>Documents and renewals</h3><p class="small muted">Details saved in the app (files stay on the phone that added them).</p><ul id="docList" class="list"></ul></div>
       </section>
 
@@ -302,6 +311,7 @@
           <h3>Install as an app</h3>
           <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install Sarah AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
           <button class="btn" id="btnInstall" disabled>Install</button>
+          <button class="btn" type="button" id="btnBackup" title="Everything you can see, as one JSON file">Download a backup of my data</button>
         </div>
       </section>
     </main>
@@ -316,6 +326,13 @@
   </div>
 
   <!-- Add transaction -->
+  <dialog id="recDialog"><form id="recForm" method="dialog">
+    <h3 id="recHead">Edit</h3><div id="recFields" class="rec-fields"></div>
+    <label class="check" id="recPrivateRow"><input id="recPrivate" type="checkbox"> Only me</label>
+    <div id="recExtra" class="row wrap"></div>
+    <div class="row"><button class="btn danger-btn hidden" type="button" id="recDelete">Delete</button><span class="grow"></span>
+      <button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" type="submit" value="save">Save</button></div>
+  </form></dialog>
   <dialog id="txDialog">
     <form id="txForm" method="dialog" class="stack">
       <h3 id="txHead">Add transaction</h3>
@@ -337,7 +354,7 @@
       <p class="small muted" id="srcInfo"></p>
       <label class="small muted" for="srcType">What is it?</label>
       <select id="srcType"><option value="card">Credit card</option><option value="debit_card">Debit card</option><option value="account">Bank account</option></select>
-      <div class="row end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></div>
+      <div class="row end"><button class="btn" type="button" id="srcEdit">Edit details (balance, limit…)</button><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></div>
     </form>
   </dialog>
 
@@ -364,8 +381,11 @@
     <div class="call-actions"><button class="round accept hidden" id="gcJoin" title="Join">✆</button>
       <button class="round" id="gcMute" title="Mute">🎙️</button><button class="round" id="gcCam" title="Camera">📷</button>
       <button class="round end" id="gcLeave" title="Leave">✕</button></div></div>
+  <div id="msgMenu" class="menu hidden" role="menu"><div class="emoji-row"><button type="button" data-e="👍">👍</button><button type="button" data-e="❤️">❤️</button><button type="button" data-e="😂">😂</button><button type="button" data-e="😮">😮</button><button type="button" data-e="😢">😢</button><button type="button" data-e="🙏">🙏</button></div>
+    <button type="button" data-m="reply">↩ Reply</button><button type="button" data-m="copy">⧉ Copy</button>
+    <button type="button" data-m="edit" class="mine">✎ Edit</button><button type="button" data-m="del" class="mine danger">🗑 Delete for everyone</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=166"></script>
+  <script type="module" src="app.js?v=167"></script>
 </body>
 </html>

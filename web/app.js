@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove
+  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
@@ -318,7 +318,9 @@ function listen() {
   watch(query(collection(db, "families", f, "groupcalls"), where("memberUids", "array-contains", uid), limit(20)), (r) => { S.gcalls = r; gcChanged(); }, "group calls");
   watch(collection(db, "families", f, "trips"), (r) => (S.shared.trips = r), "trips");
   watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
-    (r) => (S.messages = r.reverse()), "chat");
+    (r) => { S.messages = r.reverse(); chatNotify(); }, "chat");
+  watch(collection(db, "families", f, "chats", "family", "typing"), (r) => { S.typing = r; renderTyping(); }, "typing");
+  watch(collection(db, "families", f, "chats", "family", "reads"), (r) => (S.reads = r), "reads");
 }
 
 // ---------- rendering ----------
@@ -327,7 +329,7 @@ function render() { if (renderQueued) return; renderQueued = true; requestAnimat
 function doRender() {
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
-  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
+  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   const ex = allExpenses();
   const mk = monthKey(Date.now());
@@ -432,13 +434,17 @@ function renderChat() {
   const uid = S.user.uid;
   const el = $("msgs");
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  const lastMine = [...S.messages].reverse().find((m) => m.senderUid === uid);
   el.innerHTML = S.messages.map((m) => {
     const mine = m.senderUid === uid;
     const body = m.deletedForAll ? "<i>Message deleted</i>" : (m.attachment ? attHtml(m) : esc(m.text)) +
       (m.pollOptions ? `<div class="small muted">Poll: ${m.pollOptions.map(esc).join(" · ")}</div>` : "");
     const st = !m.deletedForAll && !m.attachment && stickerOf(m.text);
     if (st) return `<div class="msg sticker-msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${stickerHtml(st)}<div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
-    return `<div class="msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div>${body}</div><div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
+    const re = Object.values(m.reactions || {}).reduce((a, e) => (a[e] = (a[e] || 0) + 1, a), {});
+    const reHtml = Object.keys(re).length ? `<div class="reacts">${Object.entries(re).map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
+    const seen = mine && m === lastMine && othersReadAfter(num(m.clientAt)) ? `<div class="seen">Seen</div>` : "";
+    return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div>${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
   }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
   loadPhotos();
@@ -462,7 +468,11 @@ $("chatForm").addEventListener("submit", async (e) => {
     if (!c.exists()) await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
     const id = newId();
     const b = writeBatch(db);
-    b.set(doc(chatRef, "messages", id), { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text, at: serverTimestamp(), clientAt: Date.now() });
+    const msg = { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text, at: serverTimestamp(), clientAt: Date.now() };
+    if (S.replyTo) { msg.replyToId = S.replyTo.id; msg.replyToText = String(S.replyTo.text || "").slice(0, 160); msg.replyToName = S.replyTo.senderName || ""; }
+    if (S.editing) { await updateDoc(doc(chatRef, "messages", S.editing.id), { text, editedAt: serverTimestamp() }); S.editing = null; setReply(null); return; }
+    setReply(null); deleteDoc(doc(chatRef, "typing", uid)).catch(() => {});
+    b.set(doc(chatRef, "messages", id), msg);
     b.set(chatRef, { lastText: text.slice(0, 160), lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
     b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
     await b.commit();
@@ -654,7 +664,7 @@ function renderFamily() {
   $("famBudget").textContent = num(fam.monthlyBudget) ? `${inr(num(fam.monthlyBudget))} a month · ${inr(spent)} used this month (${Math.round(spent / num(fam.monthlyBudget) * 100)}%)` : "No monthly budget set (set it in the app).";
   const goals = itemsOf(["goal"]).filter((g) => !g.archived);
   $("goalList").innerHTML = goals.map((g) => { const t = num(g.amountInr), sv = num(g.savedInr), pc = t ? Math.min(100, Math.round(sv / t * 100)) : 0;
-    return `<li><div class="grow"><b>${esc(g.title)}</b><div class="small muted">${inr(sv)} of ${inr(t)}${num(g.targetMillis) ? " · by " + fmtDate(num(g.targetMillis)) : ""}${g._private ? " · Only me" : ""}</div>
+    return `<li class="click" data-t="goal" data-id="${esc(g.id)}" data-p="${!!g._private}"><div class="grow"><b>${esc(g.title)}</b><div class="small muted">${inr(sv)} of ${inr(t)}${num(g.targetMillis) ? " · by " + fmtDate(num(g.targetMillis)) : ""}${g._private ? " · Only me" : ""}</div>
       <div class="gbar"><i style="width:${pc}%"></i></div></div><span class="small">${pc}%</span></li>`; }).join("") || `<li class="muted small">No savings goals yet.</li>`;
 }
 $("btnCopyInvite").addEventListener("click", () => { const c = $("inviteCode").textContent; if (c && c !== "—") navigator.clipboard?.writeText(c).then(() => toast("Invite code copied")); });
@@ -699,7 +709,7 @@ function renderDocs() {
   $("docList").innerHTML = docs.map((r) => {
     const exp = num(r.expiryMillis || r.expiryDateMillis || r.renewalMillis || r.dueMillis);
     const soon = exp && exp < Date.now() + 30 * DAY;
-    return `<li><div><b>${esc(r.title)}</b><div class="small muted">${esc(r.category || r.type)}${r.memberName ? " · " + esc(r.memberName) : ""}${r._private ? " · Only me" : ""}</div></div><span class="small ${soon ? "warn" : ""}">${exp ? (exp < Date.now() ? "Expired " : "Renews ") + fmtDate(exp) : ""}</span></li>`;
+    return `<li class="click" data-id="${esc(r.id)}" data-p="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(r.category || r.type)}${r.holder || r.memberName ? " · " + esc(r.holder || r.memberName) : ""}${r.number ? " · ••" + esc(String(r.number).slice(-4)) : ""}${r.renewalStatus ? " · " + esc(r.renewalStatus) : ""}${r._private ? " · Only me" : ""}</div></div><span class="small ${soon ? "warn" : ""}">${exp ? (exp < Date.now() ? "Expired " : "Renews ") + fmtDate(exp) : ""}</span></li>`;
   }).join("") || `<li class="muted">No documents saved yet.</li>`;
 }
 
@@ -1470,3 +1480,184 @@ function endGroupLocal(msg) {
   GC.stream?.getTracks().forEach((t) => t.stop()); ringTone(false);
   Object.assign(GC, { id: null, stream: null, ringing: null }); $("gcView").classList.add("hidden"); $("gcGrid").innerHTML = ""; if (msg) toast(msg);
 }
+
+
+// ---------- one editor for app records (same field names as the phone's ModuleDefs.kt) ----------
+const SPECS = {
+  reminder: { col: "items", title: "Reminder", fields: [["title", "Reminder", "text", 1], ["dateMillis", "Date", "date", 1], ["time", "Time", "time"],
+    ["repeat", "Repeat", ["None", "Daily", "Weekly", "Monthly", "Yearly"]], ["category", "Category", ["", "Bills", "Health", "Family", "Work", "Home", "Other"]], ["notes", "Notes", "area"]], snooze: true },
+  document: { col: "items", title: "Document", fields: [["title", "Document name", "text", 1], ["category", "Type", ["Aadhaar", "PAN", "Passport", "Driving licence", "Voter ID", "Vehicle RC", "Health insurance",
+    "Life insurance", "Vehicle insurance", "Vehicle PUC", "Warranty", "Property", "Bank", "Education", "Other"]], ["holder", "Belongs to", "member"], ["number", "Document or policy number"],
+    ["expiryDateMillis", "Expires or renews on", "date"], ["remindBefore", "Remind me", ["", "7 days before", "15 days before", "30 days before", "60 days before", "90 days before"]],
+    ["renewalStatus", "Renewal", ["", "Not started", "In progress", "Renewed", "Not renewing"]], ["notes", "Where the original is kept, other details", "area"]], note: "Details only; files stay on the phone." },
+  account: { col: "items", title: "Bank account", fields: [["title", "Account name (e.g. HDFC savings, Cash)", "text", 1], ["category", "Type", ["Savings", "Salary", "Current", "Joint", "Cash", "Wallet", "Other"]],
+    ["bank", "Bank"], ["last4", "Last 4 digits"], ["openingBalance", "Balance today (₹)", "number"], ["openingDateMillis", "Balance as on", "date"], ["notes", "Notes", "area"]], privateDefault: true },
+  card: { col: "items", title: "Credit card", fields: [["title", "Card name (e.g. HDFC Millennia)", "text", 1], ["bank", "Bank"], ["last4", "Last 4 digits"],
+    ["statementDay", "Statement day (1–31)", "number", 1], ["dueDay", "Payment due day", "number", 1], ["limitInr", "Credit limit (₹)", "number"],
+    ["openingOutstanding", "Amount owed today (₹)", "number"], ["openingDateMillis", "Owed as on", "date"], ["notes", "Notes", "area"]], privateDefault: true },
+  debit_card: { col: "items", title: "Debit card", fields: [["title", "Card name", "text", 1], ["bank", "Bank"], ["last4", "Last 4 digits"], ["notes", "Notes", "area"]], privateDefault: true },
+  subscription: { col: "items", title: "Subscription", fields: [["title", "Name", "text", 1], ["provider", "Provider"], ["status", "Status", ["Active", "Paused", "Cancelled"]],
+    ["category", "Type", ["OTT", "Music", "Software", "Membership", "Gym", "Insurance", "Utility", "Other"]], ["amountInr", "Amount (₹)", "number", 1],
+    ["cycle", "Billing cycle", ["Monthly", "Quarterly", "Yearly"]], ["renewalMillis", "Renews on", "date"], ["notes", "Plan, account, notes", "area"]] },
+  goal: { col: "items", title: "Savings goal", fields: [["title", "Goal", "text", 1], ["amountInr", "Target (₹)", "number", 1], ["savedInr", "Saved so far (₹)", "number"], ["targetMillis", "By", "date"], ["notes", "Notes", "area"]] },
+};
+let recEditing = null;
+const isoDay = (ms) => { if (!ms) return ""; const d = new Date(num(ms)); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function openRecord(type, rec) {
+  const sp = SPECS[type]; recEditing = { type, rec: rec || null };
+  $("recHead").textContent = (rec ? "Edit " : "Add ") + sp.title.toLowerCase();
+  const members = (S.members || []).map((m) => m.name).filter(Boolean);
+  $("recFields").innerHTML = sp.fields.map(([k, label, t, req]) => {
+    const v = rec ? rec[k] : (k === "dateMillis" ? Date.now() : "");
+    const cls = t === "area" ? ' class="wide"' : "";
+    let input;
+    if (Array.isArray(t)) input = `<select data-k="${k}">${t.map((o) => `<option ${String(v ?? "") === o ? "selected" : ""} value="${esc(o)}">${esc(o || "—")}</option>`).join("")}</select>`;
+    else if (t === "member") input = `<input data-k="${k}" list="memberNames" value="${esc(v ?? "")}"><datalist id="memberNames">${members.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
+    else if (t === "date") input = `<input data-k="${k}" type="date" value="${isoDay(v)}" ${req ? "required" : ""}>`;
+    else if (t === "area") input = `<textarea data-k="${k}" rows="2">${esc(v ?? "")}</textarea>`;
+    else input = `<input data-k="${k}" type="${t === "number" ? "number" : t === "time" ? "time" : "text"}" ${t === "number" ? 'step="any"' : ""} value="${esc(v ?? "")}" ${req ? "required" : ""}>`;
+    return `<label${cls}>${esc(label)}${input}</label>`;
+  }).join("") + (sp.note ? `<p class="small muted wide">${esc(sp.note)}</p>` : "");
+  $("recPrivateRow").classList.toggle("hidden", !S.familyId);
+  $("recPrivate").checked = rec ? !!rec._private : (sp.privateDefault || S.space === "personal");
+  $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
+  $("recExtra").innerHTML = rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
+  $("recDialog").showModal();
+}
+const recRef = (col, id, priv) => priv ? doc(db, "users", S.user.uid, col, id) : doc(db, "families", S.familyId, col, id);
+function recValues() {
+  const sp = SPECS[recEditing.type], out = {};
+  sp.fields.forEach(([k, , t]) => { const el = $("recFields").querySelector(`[data-k="${k}"]`); let v = el.value.trim();
+    if (t === "date") v = v ? noon(v) : null; else if (t === "number") v = v === "" ? null : Number(v); out[k] = v; });
+  return out;
+}
+$("recForm").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value === "cancel") return; e.preventDefault();
+  if (DEMO) { $("recDialog").close(); return toast("Demo: nothing is saved"); }
+  const { type, rec } = recEditing, sp = SPECS[type], vals = recValues(), now = Date.now();
+  const priv = $("recPrivate").checked || !S.familyId;
+  $("recDialog").close(); vibrate();
+  try {
+    if (rec) {
+      if (priv !== !!rec._private) {
+        const data = { ...rec, ...vals, updatedAt: now }; delete data.id; delete data._private;
+        await setDoc(recRef(sp.col, rec.id, priv), data);
+        try { await deleteDoc(recRef(sp.col, rec.id, !!rec._private)); } catch (err) { await updateDoc(recRef(sp.col, rec.id, !!rec._private), { isDeleted: true, deletedAt: now, deletedByUid: S.user.uid }).catch(() => {}); }
+        toast(priv ? "Saved · now Only me" : "Saved · shared with the family");
+      } else { await updateDoc(recRef(sp.col, rec.id, priv), { ...vals, updatedAt: now }); toast("Saved"); }
+    } else {
+      const data = { type, ...vals, isDeleted: false, familyId: S.familyId, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: now, updatedAt: now };
+      if (type === "reminder") { data.done = false; data.repeat = data.repeat || "None"; }
+      if (type === "subscription") data.status = data.status || "Active";
+      await setDoc(recRef(sp.col, newId(), priv), data); toast(sp.title + " added");
+    }
+  } catch (err) { toast("Could not save: " + (err.code || err.message)); }
+});
+$("recDelete").addEventListener("click", async () => {
+  const b = $("recDelete"); if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
+  const { type, rec } = recEditing, sp = SPECS[type]; $("recDialog").close(); if (DEMO) return toast("Demo: nothing is saved");
+  try { if (rec._private) await deleteDoc(recRef(sp.col, rec.id, true)); else await updateDoc(recRef(sp.col, rec.id, false), { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid }); toast("Deleted"); }
+  catch (err) { toast("Could not delete: " + err.code); }
+});
+$("recExtra").addEventListener("click", async (e) => {
+  const k = e.target.dataset.snz; if (!k || !recEditing?.rec) return; const r = recEditing.rec; $("recDialog").close(); if (DEMO) return toast("Demo: nothing is saved");
+  const d = new Date(); let upd;
+  if (k === "1h") { d.setHours(d.getHours() + 1); upd = { dateMillis: noon(isoDay(d.getTime())), time: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; }
+  else if (k === "tom") { d.setDate(d.getDate() + 1); upd = { dateMillis: noon(isoDay(d.getTime())), time: "09:00" }; }
+  else { d.setDate(d.getDate() + 7); upd = { dateMillis: noon(isoDay(d.getTime())) }; }
+  try { await updateDoc(recRef("items", r.id, !!r._private), { ...upd, done: false, updatedAt: Date.now() }); toast("Snoozed to " + fmtDate(upd.dateMillis) + (upd.time ? " " + upd.time : "")); } catch (err) { toast("Could not snooze: " + err.code); }
+});
+$("btnAddDoc").addEventListener("click", () => openRecord("document", null));
+// Click a reminder's text (not its tick box) or a document to edit it.
+$("remList").addEventListener("click", (e) => { if (e.target.matches("input")) return; const cb = e.target.closest("li")?.querySelector("[data-rem]"); if (!cb) return;
+  e.preventDefault(); const r = remindersList().find((x) => x.id === cb.dataset.rem && String(!!x._private) === String(cb.dataset.priv === "1")); if (r) openRecord("reminder", r); });
+$("docList").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return;
+  const r = itemsOf(["document", "vault", "policy", "vehicle"]).find((x) => x.id === li.dataset.id && String(!!x._private) === li.dataset.p); if (r) openRecord(SPECS[r.type] ? r.type : "document", r); });
+
+document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => openRecord(b.dataset.add, null)));
+$("srcEdit").addEventListener("click", () => { const r = editingSrc; $("srcDialog").close(); if (r) openRecord(SPECS[r.type] ? r.type : "account", r); });
+function renderMoneyExtras() {
+  if (!$("subList")) return;
+  const subs = itemsOf(["subscription"]).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || num(a.renewalMillis) - num(b.renewalMillis));
+  const perMonth = (r) => num(r.amountInr) / ({ Quarterly: 3, Yearly: 12 }[r.cycle] || 1);
+  const live = subs.filter((r) => (r.status || "Active") === "Active");
+  $("subList").innerHTML = subs.map((r) => `<li class="click" data-t="subscription" data-id="${esc(r.id)}" data-p="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${[r.provider, r.cycle || "Monthly", r.status && r.status !== "Active" ? r.status : "", num(r.renewalMillis) ? "renews " + fmtDate(num(r.renewalMillis)) : ""].filter(Boolean).map(esc).join(" · ")}</div></div><span>${inr(num(r.amountInr))}</span></li>`).join("")
+    + (live.length ? `<li><b>About ${inr(live.reduce((a, r) => a + perMonth(r), 0))} a month</b><span class="small muted">${inr(live.reduce((a, r) => a + perMonth(r), 0) * 12)} a year</span></li>` : "") || `<li class="muted small">No subscriptions saved.</li>`;
+  const goals = itemsOf(["goal"]).filter((g) => !g.archived);
+  $("goalList2").innerHTML = goals.map((g) => { const t = num(g.amountInr), sv = num(g.savedInr), pc = t ? Math.min(100, Math.round(sv / t * 100)) : 0;
+    return `<li class="click" data-t="goal" data-id="${esc(g.id)}" data-p="${!!g._private}"><div class="grow"><b>${esc(g.title)}</b><div class="small muted">${inr(sv)} of ${inr(t)}${num(g.targetMillis) ? " · by " + fmtDate(num(g.targetMillis)) : ""}</div><div class="gbar"><i style="width:${pc}%"></i></div></div><span class="small">${pc}%</span></li>`; }).join("") || `<li class="muted small">No goals yet.</li>`;
+}
+["subList", "goalList2", "goalList"].forEach((id) => $(id).addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return;
+  const t = li.dataset.t || "goal"; const r = itemsOf([t]).find((x) => x.id === li.dataset.id && String(!!x._private) === li.dataset.p); if (r) openRecord(t, r); }));
+
+
+// ---------- chat: reply, react, edit, delete, typing, seen, notifications (same fields as the phone) ----------
+S.typing = []; S.reads = []; S.replyTo = null; S.editing = null;
+function othersReadAfter(t) { return (S.reads || []).some((r) => r.id !== S.user.uid && tsMs(r.at) >= t); }
+function tsMs(v) { return v && v.toMillis ? v.toMillis() : num(v); }
+function setReply(m, editing) {
+  S.replyTo = editing ? null : m; S.editing = editing ? m : null;
+  $("replyBar").classList.toggle("hidden", !m);
+  if (m) $("replyText").textContent = (editing ? "Editing: " : "Replying to " + (m.senderName || "") + ": ") + previewText(m.text).slice(0, 120);
+  if (editing && m) { $("chatText").value = m.text; } $("chatText").focus();
+}
+$("replyCancel").addEventListener("click", () => { if (S.editing) $("chatText").value = ""; setReply(null); });
+let menuFor = null;
+$("msgs").addEventListener("click", (e) => {
+  if (e.target.closest("button, audio, img, a")) return;
+  const el = e.target.closest(".msg[data-mid]"); if (!el) return;
+  const m = S.messages.find((x) => x.id === el.dataset.mid); if (!m || m.deletedForAll) return;
+  menuFor = m; const menu = $("msgMenu"); const mine = m.senderUid === S.user.uid;
+  menu.querySelectorAll(".mine").forEach((b) => b.classList.toggle("hide", !mine || (b.dataset.m === "edit" && (!!m.attachment || !!stickerOf(m.text)))));
+  menu.classList.remove("hidden");
+  const r = el.getBoundingClientRect(); menu.style.top = Math.min(innerHeight - 230, r.bottom + 4) + "px"; menu.style.left = Math.max(8, Math.min(innerWidth - 260, mine ? r.right - 250 : r.left)) + "px"; menu.style.right = "auto";
+  e.stopPropagation();
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#msgMenu")) $("msgMenu").classList.add("hidden"); });
+$("msgMenu").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b || !menuFor) return; $("msgMenu").classList.add("hidden");
+  const m = menuFor, ref = doc(db, "families", S.familyId, "chats", "family", "messages", m.id), uid = S.user.uid;
+  if (DEMO) return toast("Demo: nothing is saved");
+  try {
+    if (b.dataset.e) { const cur = (m.reactions || {})[uid]; await updateDoc(ref, { ["reactions." + uid]: cur === b.dataset.e ? deleteField() : b.dataset.e }); }
+    else if (b.dataset.m === "reply") setReply(m);
+    else if (b.dataset.m === "copy") { await navigator.clipboard.writeText(m.text || ""); toast("Copied"); }
+    else if (b.dataset.m === "edit") setReply(m, true);
+    else if (b.dataset.m === "del") { if (confirm("Delete this message for everyone?")) await updateDoc(ref, { text: "", deletedForAll: true, editedAt: serverTimestamp() }); }
+  } catch (err) { toast("Not changed: " + (err.code || err.message)); }
+});
+let typingSent = 0;
+$("chatText").addEventListener("input", () => {
+  if (DEMO || !S.familyId || !$("chatText").value.trim()) return; const now = Date.now(); if (now - typingSent < 4000) return; typingSent = now;
+  setDoc(doc(db, "families", S.familyId, "chats", "family", "typing", S.user.uid), { at: serverTimestamp() }).catch(() => {});
+});
+$("chatText").addEventListener("blur", () => { if (!DEMO && S.familyId && typingSent) { typingSent = 0; deleteDoc(doc(db, "families", S.familyId, "chats", "family", "typing", S.user.uid)).catch(() => {}); } });
+function renderTyping() {
+  const now = Date.now(); const names = (S.typing || []).filter((t) => t.id !== S.user?.uid && now - tsMs(t.at) < 8000)
+    .map((t) => (S.members.find((m) => m.uid === t.id)?.name || "Someone").split(" ")[0]);
+  $("typingLine").textContent = names.length ? names.join(", ") + (names.length > 1 ? " are" : " is") + " typing…" : "";
+}
+setInterval(renderTyping, 3000);
+// Desktop notification for new family messages while this tab is in the background.
+let chatSeenAt = Date.now();
+function chatNotify() {
+  const fresh = S.messages.filter((m) => num(m.clientAt) > chatSeenAt && m.senderUid !== S.user.uid);
+  if (fresh.length) chatSeenAt = Math.max(...fresh.map((m) => num(m.clientAt)));
+  if (!document.hidden || !fresh.length) return;
+  try { if (Notification.permission === "granted") { const m = fresh[fresh.length - 1]; const n = new Notification(m.senderName || "Family chat", { body: previewText(m.text).slice(0, 140), icon: "icon-192.png", tag: "chat" }); n.onclick = () => { window.focus(); show("chat"); }; } } catch (e) {}
+}
+// Mark the chat read when it is open and visible (others then see "Seen").
+setInterval(() => { if (!DEMO && S.familyId && S.user && !document.hidden && (location.hash || "") === "#chat" && S.messages.length) {
+  const last = num(S.messages[S.messages.length - 1].clientAt); if (last > (S.readMarked || 0)) { S.readMarked = last; setDoc(doc(db, "families", S.familyId, "chats", "family", "reads", S.user.uid), { at: serverTimestamp() }).catch(() => {}); } } }, 4000);
+
+// Backup: everything this account can see right now (family and Only me), as one JSON file. Nothing is uploaded.
+$("btnBackup").addEventListener("click", () => {
+  const strip = (rows) => (rows || []).map((r) => { const o = { ...r }; for (const k in o) if (o[k] && o[k].toMillis) o[k] = o[k].toMillis(); return o; });
+  const fam = S.families.find((x) => x.id === S.familyId) || {};
+  const data = { app: "Sarah AI", format: "FamilyHub web backup v1", exportedAt: new Date().toISOString(), family: { id: S.familyId, name: fam.name || "" },
+    onlyMe: { expenses: strip(S.mine.expenses), items: strip(S.mine.items), events: strip(S.mine.events), tasks: strip(S.mine.tasks), aiConversations: strip(S.aiChats) },
+    family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(S.shared.trips),
+      chatMessages: strip(S.messages).map((m) => ({ ...m, attachment: m.attachment ? { kind: m.attachment.kind, name: m.attachment.name } : undefined })) } };
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+  a.download = `sarah-ai-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); toast("Backup downloaded (keep it private)");
+});

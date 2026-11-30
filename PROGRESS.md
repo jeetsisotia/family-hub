@@ -1203,3 +1203,14 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - **Group calls on the web** (up to 4, voice or video), interoperable with the phone (`groupcalls` + pair signals).
 - **Android fix**: a group-call signal listener started before the other side wrote its offer/answer was refused by
   the rules and never retried; it now retries until the signal exists (could leave a person stuck "connecting").
+
+## p166 — web: edit everything, chat interactions, backup (30 Nov 2026)
+- One editor for app records with the phone's field names: reminders (edit, repeat, category, snooze 1 h / tomorrow /
+  next week, delete), documents (add/edit: type, holder, number, expiry, remind-before, renewal status), bank accounts,
+  credit and debit cards (balance, limit, statement and due day), subscriptions (monthly/yearly total) and savings
+  goals. Only me ↔ Family can be changed on any of them (the record moves, same id).
+- Chat: tap a message to react (👍❤️😂😮😢🙏), reply, copy, edit or delete for everyone (own messages); "typing…";
+  "Seen" on your last message; desktop notifications for new messages while the tab is in the background.
+- Settings: download a backup of everything you can see (JSON).
+- CI: bundles that change only web/, docs/ or *.md no longer build an APK; they deploy the web app and run the unit
+  tests automatically (apply-bundle.yml).
