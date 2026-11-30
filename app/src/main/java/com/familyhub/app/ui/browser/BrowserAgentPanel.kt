@@ -95,6 +95,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
         if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Plugins.", "stop"); return }
         if (!AiRouter.anyConnected(ctx)) { log("Add your free Gemini key (You → AI) so the agent can think.", "stop"); return }
         running = true
+        paused = false
         awaitingUser = false
         val startHost = BrowserAgentLogic.host(tab.url)
         AuditLog.add(ctx, "Web agent", "Started: $goal", "On ${startHost.ifBlank { "page" }}")
