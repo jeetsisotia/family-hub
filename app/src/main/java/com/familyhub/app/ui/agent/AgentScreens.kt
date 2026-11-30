@@ -237,7 +237,7 @@ private suspend fun saveTripStep(ctx: Context, env: AppEnv, t: Task, s: AgentLog
     return try {
         when (s.detail) {
             "trip" -> env.repo.saveScoped(env.familyId, env.uid, "events", null, mapOf("title" to "Trip: $dest", "startTimeMillis" to start, "endTimeMillis" to end + 20 * 3_600_000L,
-                "description" to "Planned with SARA AI tasks", "uid" to env.uid, "createdByName" to env.profile.name, "isDeleted" to false, "createdAt" to now, "source" to "agent"), false)
+                "description" to "Planned with Sarah AI tasks", "uid" to env.uid, "createdByName" to env.profile.name, "isDeleted" to false, "createdAt" to now, "source" to "agent"), false)
             "budget" -> env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "reminder", "title" to "Trip budget for $dest: ₹" + m["budget"].orEmpty(),
                 "dateMillis" to (start - 3 * 86_400_000L).coerceAtLeast(now), "time" to "09:00", "repeat" to "Once", "createdAt" to now, "createdByUid" to env.uid, "source" to "agent"), true)
             "checklist" -> env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "note", "title" to "Packing list: $dest", "category" to "Other",
@@ -306,7 +306,7 @@ private fun CoverNote(env: AppEnv, t: Task) {
     val profile = remember { AgentStore.profile(ctx, env.uid) }
     var text by remember { mutableStateOf(job?.let { AgentLogic.coverNote(profile, it) } ?: "") }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp).padding(top = 6.dp), label = { Text("Cover note (edit freely)") })
-    if (text.contains("[add")) Text("Fill in the [add …] parts with your real details. SARA AI never invents them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    if (text.contains("[add")) Text("Fill in the [add …] parts with your real details. Sarah AI never invents them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     TextButton(onClick = {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Cover note", text))
         Toast.makeText(ctx, "Copied. Paste it on the job site.", Toast.LENGTH_SHORT).show()
@@ -325,7 +325,7 @@ fun CabAgentScreen(env: AppEnv, initialService: String = "uber", initialDrop: St
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Book a cab", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("SARA AI fills in your trip and opens the app. You compare the fare and tap Book there. It is marked booked only after you tell us what the app showed.",
+            Text("Sarah AI fills in your trip and opens the app. You compare the fare and tap Book there. It is marked booked only after you tell us what the app showed.",
                 style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(pickup, { pickup = it }, Modifier.fillMaxWidth(), label = { Text("Pickup (blank = current location)") }, singleLine = true)
             OutlinedTextField(drop, { drop = it }, Modifier.fillMaxWidth(), label = { Text("Drop") }, singleLine = true)
@@ -387,7 +387,7 @@ fun JobsAgentScreen(env: AppEnv) {
                     val l = profile["locations"].orEmpty().ifBlank { profile["location"].orEmpty() }
                     env.navigate("browser:https://www.linkedin.com/jobs/search/?keywords=" + enc(k) + (if (l.isNotBlank()) "&location=" + enc(l) else ""))
                 }) { Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(6.dp)); Text("Search jobs on LinkedIn") }
-                Text("Sign in to LinkedIn yourself in the browser. SARA AI does not get around LinkedIn's limits, CAPTCHAs or codes, and never applies by itself.",
+                Text("Sign in to LinkedIn yourself in the browser. Sarah AI does not get around LinkedIn's limits, CAPTCHAs or codes, and never applies by itself.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
             item {

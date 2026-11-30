@@ -1168,3 +1168,17 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 ## p160 — web reminders grouped, calendar events from the web (30 Nov 2026)
 - Reminders on the web are grouped like the phone: Overdue · Due today · Upcoming · Snoozed · Done (archived hidden).
 - Add calendar events on the web (family or Only me); the phone shows them at once (same `events` records).
+
+## p161 — renamed to Sarah AI; welcome voice and music; web chat media and calls (30 Nov 2026)
+- **Name: Sarah AI** everywhere (launcher label, screens, web, notifications, AI prompt); wordmark "SARAH" + "AI".
+  Logo unchanged. Ids, signing key, Firebase paths, preference keys and update file names unchanged.
+- **Welcome sound**: soft music made for the app (`res/raw/sarah_welcome_music.ogg`, `web/welcome-music.mp3`) and
+  "Welcome to Sarah AI" in a soft female voice (the phone's / browser's own text-to-speech, free). Android: silent when
+  the phone is on silent/vibrate or media volume is 0; switch in App design → "Welcome voice and music". Web: switch
+  and "Play welcome" in Settings; browsers block sound until the page has been used, so the first opening may be silent.
+- **Web chat**: photos show inline, voice messages play (with waveform), files open/save; send photos/files (📎) and
+  record voice messages (🎤) in the phone's format (`parts/`, ≤4.5 MB), so the phone plays them.
+- **Web calls**: one-to-one voice and video calls with the same Firestore signalling as the phone (ring, answer,
+  decline, busy, missed after 45 s, mute, camera off, hang up). Group calls stay on the phone for now.
+- **Android**: the family/group chat top bar now has a call button (voice or video group call). One-to-one chats
+  keep their voice and video buttons; nothing was removed — group calls were only reachable from Chats → Calls before.

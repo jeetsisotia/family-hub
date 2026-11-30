@@ -586,6 +586,12 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         ScreenTopBar(title = title, onBack = onBack, compact = true) {
             val peer = if (chatId.startsWith("dm_")) env.members.firstOrNull { chat != null && it.uid in chat.memberUids && it.uid != env.uid } else null
             if (peer != null) CallButtons(peer.uid, peer.name)
+            else {
+                // Family and group chats: a voice or video group call with the people you pick.
+                var groupCall by remember { mutableStateOf(false) }
+                IconButton(onClick = { groupCall = true }) { Icon(Icons.Outlined.Videocam, "Video or voice call") }
+                if (groupCall) com.familyhub.app.ui.calls.GroupCallStartDialog(env) { groupCall = false }
+            }
             IconButton(onClick = { showGallery = true }) { Icon(Icons.Outlined.PhotoLibrary, "Photos, voice messages and files") }
             IconButton(onClick = { searching = !searching; if (!searching) search = "" }) { Icon(Icons.Outlined.Search, "Search in this chat") }
             IconButton(onClick = { timerSheet = true }) {

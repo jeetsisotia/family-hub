@@ -419,7 +419,7 @@ private fun MessageBubble(
         m.actions.forEach { a -> AiActionCard(a, cardStart, onAction, onOpenInApp, onUndo) }
         if (m.actions.any { it.kind == "open" && it.state != "dismissed" }) {
             Text(
-                "Open takes you to the official app or site with the details filled in; In SARA AI opens the official site here, " +
+                "Open takes you to the official app or site with the details filled in; In Sarah AI opens the official site here, " +
                     "where you sign in once. You book, pay, apply or send yourself.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -577,7 +577,7 @@ fun AiActionCard(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     if (a.kind == "open" && a.service !in setOf("call", "sms", "upi", "ola", "rapido", "zepto")) {
-                                        TextButton(onClick = { onOpenInApp(a) }) { Text("In SARA AI") }
+                                        TextButton(onClick = { onOpenInApp(a) }) { Text("In Sarah AI") }
                                     }
                                     TextButton(onClick = { onAction(a, false) }) {
                                         Text("Dismiss", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))

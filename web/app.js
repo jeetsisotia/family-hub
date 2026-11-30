@@ -1,4 +1,4 @@
-// SARA AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
+// Sarah AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp
+  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
@@ -74,7 +74,7 @@ const S = {
   shared: { expenses: [], items: [], events: [], tasks: [], trips: [] }, mine: { expenses: [], items: [], events: [], tasks: [] },
   // Personal space = only my "Only me" records; Family space = records shared with the selected family.
   space: localStorage.getItem("fh_space") || "all",
-  messages: [], unsub: [], errors: new Set()
+  messages: [], members: [], calls: [], unsub: [], errors: new Set()
 };
 const inSpace = (r) => S.space === "all" || (S.space === "personal") === !!r._private;
 const merged = (k) => [...(S.shared[k] || []), ...(S.mine[k] || []).map((r) => ({ ...r, _private: true }))].filter((r) => !r.isDeleted && inSpace(r));
@@ -130,6 +130,31 @@ if (!splashFull) $("loading").classList.add("quick");
 sessionStorage.setItem("sara_welcome", "1");
 const splashUntil = performance.now() + (splashFull ? 3600 : 1100);
 let splashGreeted = false;
+// Welcome sound: soft music (welcome-music.mp3, made for the app) and "Welcome to Sarah AI" in a soft female voice
+// from the browser's own speech (free). Browsers allow sound only after the page has been used, so it may be silent.
+function femaleVoice() {
+  const vs = (window.speechSynthesis?.getVoices() || []).filter((v) => /^en/i.test(v.lang));
+  const fem = /female|zira|aria|jenny|neerja|heera|veena|samantha|serena|kate|susan|hazel|libby|sonia|google uk english female|google us english/i;
+  const rank = (v) => (fem.test(v.name) ? 100 : 0) - (/male\b|david|mark|ravi|george|guy|ryan/i.test(v.name) && !/female/i.test(v.name) ? 100 : 0) + (/en-IN/i.test(v.lang) ? 30 : /en-GB/i.test(v.lang) ? 20 : 10) + (v.localService ? 0 : 5);
+  return vs.sort((a, b) => rank(b) - rank(a))[0] || null;
+}
+function welcomeSound(force) {
+  if (!force && localStorage.getItem("fh_welcome_sound") === "off") return;
+  try { const au = new Audio("welcome-music.mp3"); au.volume = 0.5; au.play().catch(() => {}); } catch (e) {}
+  setTimeout(() => {
+    try {
+      if (!window.speechSynthesis) return;
+      const u = new SpeechSynthesisUtterance("Welcome to Sarah AI"); const v = femaleVoice();
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-IN";
+      u.pitch = 1.1; u.rate = 0.9; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) {}
+  }, force ? 1200 : 1700);
+}
+try { speechSynthesis.getVoices(); } catch (e) {}
+if (splashFull) welcomeSound(false);
+$("welcomeSound").checked = localStorage.getItem("fh_welcome_sound") !== "off";
+$("welcomeSound").addEventListener("change", (e) => localStorage.setItem("fh_welcome_sound", e.target.checked ? "on" : "off"));
+$("btnPlayWelcome").addEventListener("click", () => welcomeSound(true));
 function splashGreet(name) {
   const n = String(name || "").trim().split(/\s+/)[0]; if (!n || splashGreeted) return; splashGreeted = true;
   const h = new Date().getHours();
@@ -228,7 +253,7 @@ onAuthStateChanged(auth, async (user) => {
   sel.innerHTML = S.families.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Family")}</option>`).join("");
   sel.classList.toggle("hidden", S.families.length < 2);
   if (!S.families.length) {
-    toast("No family found for this account. Create or join one in the SARA AI app first.");
+    toast("No family found for this account. Create or join one in the Sarah AI app first.");
   }
   const want = localStorage.getItem("fh_family");
   S.familyId = S.families.some((f) => f.id === want) ? want : (S.profile.activeFamilyId && S.families.some((f) => f.id === S.profile.activeFamilyId) ? S.profile.activeFamilyId : (S.families[0]?.id || ""));
@@ -288,6 +313,8 @@ function listen() {
   watch(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
   watch(collection(db, "families", f, "events"), (r) => (S.shared.events = r), "events");
   watch(collection(db, "families", f, "tasks"), (r) => (S.shared.tasks = r), "tasks");
+  watch(collection(db, "families", f, "members"), (r) => (S.members = r.map((m) => ({ ...m, uid: m.uid || m.id }))), "members");
+  watch(query(collection(db, "families", f, "calls"), where("memberUids", "array-contains", uid), limit(30)), (r) => { S.calls = r; callsChanged(); }, "calls");
   watch(collection(db, "families", f, "trips"), (r) => (S.shared.trips = r), "trips");
   watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
     (r) => (S.messages = r.reverse()), "chat");
@@ -406,13 +433,14 @@ function renderChat() {
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   el.innerHTML = S.messages.map((m) => {
     const mine = m.senderUid === uid;
-    const body = m.deletedForAll ? "<i>Message deleted</i>" : esc(m.text) + (m.attachment ? `<div class="small muted">📎 ${esc(m.attachment.name || m.attachment.kind)} (open in the app)</div>` : "") +
+    const body = m.deletedForAll ? "<i>Message deleted</i>" : (m.attachment ? attHtml(m) : esc(m.text)) +
       (m.pollOptions ? `<div class="small muted">Poll: ${m.pollOptions.map(esc).join(" · ")}</div>` : "");
     const st = !m.deletedForAll && !m.attachment && stickerOf(m.text);
     if (st) return `<div class="msg sticker-msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${stickerHtml(st)}<div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
     return `<div class="msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div>${body}</div><div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
   }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
+  loadPhotos();
 }
 $("btnStickers").addEventListener("click", () => $("stickerPanel").classList.toggle("hidden"));
 $("stickerPanel").innerHTML = Object.keys(STICKERS).map((id) => `<button type="button" class="stk" data-st="${id}" title="${STICKERS[id][3]}">${stickerHtml(id, 56)}</button>`).join("");
@@ -714,7 +742,7 @@ $("btnCsv").addEventListener("click", () => {
 });
 $("btnJson").addEventListener("click", () => {
   const rows = exportRows(); if (!rows.length) { toast("Nothing to export"); return; }
-  download(`sara-ai-transactions-${todayStr()}.json`, JSON.stringify({ app: "SARA AI", exportedAt: new Date().toISOString(), transactions: rows }, null, 2), "application/json");
+  download(`sara-ai-transactions-${todayStr()}.json`, JSON.stringify({ app: "Sarah AI", exportedAt: new Date().toISOString(), transactions: rows }, null, 2), "application/json");
 });
 $("btnPrint").addEventListener("click", () => window.print());
 let gPending = 0;
@@ -743,7 +771,7 @@ setInterval(() => {
   const now = Date.now();
   for (const r of remindersList()) {
     const at = reminderAt(r); if (r.done || at == null || notified.has(r.id + at)) continue;
-    if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("SARA AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }
+    if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("Sarah AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }
   }
 }, 30000);
 
@@ -793,7 +821,7 @@ function renderAi() {
     .sort((a, b) => (b.p - a.p) || (b.u - a.u));
   $("aiConvs").innerHTML = list.map((c) => `<li data-id="${esc(c.id)}" class="${S.aiCur?.id === c.id ? "on" : ""}" tabindex="0">${c.p ? "📌 " : ""}<span class="t">${esc(c.t || "Conversation")}</span><span class="d">${fmtDate(c.u)}</span></li>`).join("")
     || `<li class="muted small">${showAr ? "No archived conversations." : "No conversations yet."}</li>`;
-  $("aiSync").textContent = aiSynced ? "Synced with your account: the same conversations as the SARA AI app." : "Connecting…";
+  $("aiSync").textContent = aiSynced ? "Synced with your account: the same conversations as the Sarah AI app." : "Connecting…";
   $("aiTitle").textContent = S.aiCur?.t || "New conversation";
   const log = $("aiLog"); const key = JSON.stringify(S.aiCur?.msgs || []) + (S.aiPending || "");
   if (log.dataset.key === key) return; log.dataset.key = key; log.innerHTML = "";
@@ -813,7 +841,7 @@ $("aiMenu").addEventListener("click", async (e) => {
   if (act === "pin") { c.p = !c.p; await aiSave(c); }
   if (act === "archive") { c.ar = !c.ar; await aiSave(c); S.aiCur = null; }
   if (act === "rename") { const t = prompt("Conversation title", c.t); if (t != null && t.trim()) { c.t = t.trim().slice(0, 80); await aiSave(c); } }
-  if (act === "export") { const text = c.msgs.map((m) => (m.me ? "You: " : "SARA AI: ") + m.x).join("\n\n");
+  if (act === "export") { const text = c.msgs.map((m) => (m.me ? "You: " : "Sarah AI: ") + m.x).join("\n\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = (c.t || "conversation").replace(/[^\w -]/g, "") + ".txt"; a.click(); }
   if (act === "delete") { if (!confirm("Delete this conversation on all your devices?")) return; await aiDelete(c.id); S.aiCur = null; toast("Conversation deleted"); }
   renderAi();
@@ -904,7 +932,7 @@ $("aiForm").addEventListener("submit", async (e) => {
   // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
   const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
   const contents = turns.map((m, i) => ({ role: m.me ? "user" : "model", parts: [{ text: i === turns.length - 1 ? context() + "\n\nQuestion: " + m.x : m.x }] }));
-  const body = { systemInstruction: { parts: [{ text: "You are SARA AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
+  const body = { systemInstruction: { parts: [{ text: "You are Sarah AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
   let answer = null, model = "", err = "";
   for (const m of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
     try {
@@ -930,3 +958,240 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (t in TITLES) show(t); });
 window.addEventListener("online", () => toast("Back online"));
 window.addEventListener("offline", () => toast("Offline: changes are saved and sent later"));
+
+
+// ---------- chat photos, voice messages and files (same format as the phone: ChatMedia.kt) ----------
+// The bytes are kept as Base64 text in parts of at most 600 KB: families/{f}/chats/family/parts/{fileId}_{n}.
+const PART_BYTES = 600000, MAX_PARTS = 8, MAX_BYTES = PART_BYTES * MAX_PARTS - 300000, MAX_VOICE_MS = 180000;
+const mediaCache = new Map(); // fileId -> object URL
+const chatRef = () => doc(db, "families", S.familyId, "chats", "family");
+const dur = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
+const sizeText = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : b + " B";
+function attLabel(kind, name, ms) { return kind === "photo" ? "📷 Photo" : kind === "voice" ? `🎤 Voice message (${dur(ms)})` : "📄 " + (name || "File").slice(0, 120); }
+function attHtml(m) {
+  const a = m.attachment, id = esc(m.id);
+  if (a.kind === "photo") return `<img class="att" data-att="${id}" alt="Photo" ${mediaCache.has(a.id) ? `src="${mediaCache.get(a.id)}"` : ""}>`;
+  if (a.kind === "voice") {
+    const bars = (a.wave || []).slice(0, 40).map((v) => `<i style="height:${Math.max(3, Math.round(num(v) / 100 * 22))}px"></i>`).join("");
+    return `🎤 Voice message <span class="wave">${bars}</span> ${dur(num(a.durationMs))}<div><button type="button" class="btn att-btn" data-play="${id}">▶ Play</button></div>`;
+  }
+  return `📄 ${esc(a.name || "File")} <span class="small muted">${sizeText(num(a.size))}</span><div><button type="button" class="btn att-btn" data-file="${id}">⬇ Open / save</button></div>`;
+}
+async function attUrl(m) {
+  const a = m.attachment; if (mediaCache.has(a.id)) return mediaCache.get(a.id);
+  if (DEMO) throw new Error("Demo: no files");
+  const parts = [];
+  for (let n = 0; n < num(a.parts || 1); n++) {
+    const d = await getDoc(doc(chatRef(), "parts", `${a.id}_${n}`));
+    if (!d.exists()) throw new Error("Part of this file is missing (it may still be uploading)");
+    parts.push(d.data().data);
+  }
+  const bytes = parts.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+  const url = URL.createObjectURL(new Blob(bytes, { type: a.mime || "application/octet-stream" }));
+  mediaCache.set(a.id, url); return url;
+}
+let photoBusy = false;
+async function loadPhotos() {
+  if (photoBusy) return; photoBusy = true;
+  try {
+    for (const img of document.querySelectorAll("#msgs img.att:not([src])")) {
+      const m = S.messages.find((x) => x.id === img.dataset.att); if (!m) continue;
+      try { img.src = await attUrl(m); } catch (e) { img.alt = "Photo not available: " + e.message; }
+    }
+  } finally { photoBusy = false; }
+}
+$("msgs").addEventListener("click", async (e) => {
+  const t = e.target; const id = t.dataset.play || t.dataset.file || (t.matches("img.att") ? t.dataset.att : null); if (!id) return;
+  const m = S.messages.find((x) => x.id === id); if (!m?.attachment) return;
+  try {
+    const old = t.textContent; t.textContent = "Loading…";
+    const url = await attUrl(m); t.textContent = old;
+    if (t.dataset.play) { const au = document.createElement("audio"); au.controls = true; au.src = url; t.replaceWith(au); au.play().catch(() => {}); }
+    else if (t.dataset.file) { const a = document.createElement("a"); a.href = url; a.download = m.attachment.name || "file"; a.target = "_blank"; a.click(); }
+    else window.open(url, "_blank");
+  } catch (err) { toast(err.message); }
+});
+function b64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+async function sendAttachment(bytes, kind, name, mime, extra = {}) {
+  if (DEMO) return toast("Demo: nothing is saved");
+  if (!S.familyId) return toast("Join a family first");
+  if (bytes.length > MAX_BYTES) return toast(`Too big to send in chat (largest ${sizeText(MAX_BYTES)})`);
+  const uid = S.user.uid, cref = chatRef();
+  const c = await getDoc(cref); if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+  const id = newId(), fileId = id.replace(/-/g, "").slice(0, 24);
+  const pieces = []; for (let i = 0; i < bytes.length; i += PART_BYTES) pieces.push(b64(bytes.subarray(i, i + PART_BYTES)));
+  const att = { id: fileId, kind, name: name.slice(0, 120), mime: mime.slice(0, 80), size: bytes.length, parts: pieces.length, ...extra };
+  const label = attLabel(kind, name, extra.durationMs || 0);
+  const b = writeBatch(db);
+  pieces.forEach((data, n) => b.set(doc(cref, "parts", `${fileId}_${n}`), { senderUid: uid, data, at: serverTimestamp() }));
+  b.set(doc(cref, "messages", id), { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text: label, at: serverTimestamp(), clientAt: Date.now(), attachment: att });
+  b.set(cref, { lastText: label, lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
+  b.set(doc(cref, "reads", uid), { at: serverTimestamp() });
+  mediaCache.set(fileId, URL.createObjectURL(new Blob([bytes], { type: mime })));
+  toast("Sending…");
+  try { await b.commit(); toast("Sent"); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
+}
+$("btnAttach").addEventListener("click", () => $("attachFile").click());
+$("attachFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    if (f.type.startsWith("image/") && !/gif|svg/.test(f.type)) {
+      const bmp = await createImageBitmap(f); const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+      const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+      cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+      const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.85));
+      await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "photo", (f.name || "photo").replace(/\.\w+$/, "") + ".jpg", "image/jpeg", { w: cv.width, h: cv.height });
+    } else await sendAttachment(new Uint8Array(await f.arrayBuffer()), "file", f.name || "file", f.type || "application/octet-stream");
+  } catch (err) { toast("Could not send: " + err.message); }
+});
+// Voice messages: tap 🎤 to record, tap again to send, ✕ to cancel (3 minutes at most).
+let rec = null;
+$("btnMic").addEventListener("click", async () => { if (rec) return stopRec(true); try { await startRec(); } catch (err) { toast("Microphone not available: " + err.message); } });
+$("recCancel").addEventListener("click", () => stopRec(false));
+async function startRec() {
+  if (DEMO) return toast("Demo: nothing is saved");
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+  const ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize), levels = [], chunks = [], t0 = Date.now();
+  rec = { mr, stream, ac, levels, chunks, t0, send: true, timer: setInterval(() => {
+    an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf) sum += ((v - 128) / 128) ** 2; levels.push(Math.sqrt(sum / buf.length));
+    const ms = Date.now() - t0; $("recTime").textContent = dur(ms); if (ms >= MAX_VOICE_MS) stopRec(true);
+  }, 100) };
+  mr.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data);
+  mr.onstop = async () => {
+    const r = rec; rec = null; clearInterval(r.timer); r.stream.getTracks().forEach((t) => t.stop()); r.ac.close().catch(() => {});
+    $("recBar").classList.add("hidden"); $("btnMic").classList.remove("on"); $("btnMic").textContent = "🎤";
+    const ms = Date.now() - r.t0; if (!r.send) return; if (ms < 800) return toast("Too short. Hold on a little longer.");
+    const type = (r.mr.mimeType || "audio/webm").split(";")[0];
+    const blob = new Blob(r.chunks, { type });
+    const bars = 40, per = Math.max(1, Math.floor(r.levels.length / bars)), raw = [];
+    for (let i = 0; i < bars; i++) { const sl = r.levels.slice(i * per, i * per + per); raw.push(sl.length ? sl.reduce((a, b) => a + b, 0) / sl.length : 0); }
+    const mx = Math.max(...raw, 0.01); const wave = raw.map((v) => Math.max(8, Math.round(v / mx * 100)));
+    await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "voice", type.includes("mp4") ? "voice.m4a" : type.includes("ogg") ? "voice.ogg" : "voice.webm", type, { durationMs: ms, wave });
+  };
+  mr.start(250);
+  $("recBar").classList.remove("hidden"); $("btnMic").classList.add("on"); $("btnMic").textContent = "➤"; $("btnMic").title = "Send voice message";
+}
+function stopRec(send) { if (!rec) return; rec.send = send; try { rec.mr.stop(); } catch (e) {} }
+
+// ---------- voice and video calls (one to one, same signalling as the phone: CallRepository.kt) ----------
+// families/{f}/calls/{id} + signal/offer + signal/answer; complete (non-trickle) offers, free Google STUN.
+// Like the phone, calls connect on most networks; some strict networks need a relay (TURN) server, which is not free.
+const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+const CALL = { id: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
+function newCallId() { const inv = String(9999999999999 - Date.now()).padStart(13, "0"); return inv + "_" + Math.random().toString(36).slice(2, 6); }
+function callUi(state, name) {
+  $("callView").classList.remove("hidden"); if (name != null) $("callName").textContent = name; $("callState").textContent = state;
+  $("localVideo").classList.toggle("hidden", !CALL.video); $("callCam").classList.toggle("hidden", !CALL.video);
+}
+function gather(pc) { return new Promise((res) => { if (pc.iceGatheringState === "complete") return res();
+  const t = setTimeout(res, 4000); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } }); }); }
+async function makePc(video) {
+  CALL.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
+  const pc = new RTCPeerConnection({ iceServers: STUN });
+  CALL.stream.getTracks().forEach((t) => pc.addTrack(t, CALL.stream));
+  pc.ontrack = (ev) => { const st = ev.streams[0] || new MediaStream([ev.track]); if (video) $("remoteVideo").srcObject = st; $("remoteAudio").srcObject = st; };
+  pc.onconnectionstatechange = () => { const s = pc.connectionState;
+    if (s === "connected") { $("callState").textContent = "Connected"; CALL.started = Date.now(); }
+    if (s === "failed") { $("callState").textContent = "Could not connect on this network"; setTimeout(() => endCall(true), 2500); } };
+  if (video) $("localVideo").srcObject = CALL.stream;
+  return pc;
+}
+function openCallPick(video) {
+  if (DEMO) return toast("Demo: calls need sign-in");
+  const people = (S.members || []).filter((m) => m.uid !== S.user.uid && (m.status || "ACTIVE") === "ACTIVE");
+  $("callPickTitle").textContent = video ? "Video call" : "Voice call";
+  $("callPeople").innerHTML = people.map((m) => `<li data-uid="${esc(m.uid)}" data-name="${esc(m.name || m.displayName || "Family member")}"><b>${esc(m.name || m.displayName || "Family member")}</b><span class="small muted">${video ? "🎥" : "📞"}</span></li>`).join("") || `<li class="muted">No other active family members.</li>`;
+  $("callPick").dataset.video = video ? "1" : ""; $("callPick").classList.remove("hidden");
+}
+$("btnCallVoice").addEventListener("click", () => openCallPick(false));
+$("btnCallVideo").addEventListener("click", () => openCallPick(true));
+$("callPickClose").addEventListener("click", () => $("callPick").classList.add("hidden"));
+$("callPeople").addEventListener("click", (e) => { const li = e.target.closest("li[data-uid]"); if (!li) return; $("callPick").classList.add("hidden"); startCall(li.dataset.uid, li.dataset.name, !!$("callPick").dataset.video); });
+async function startCall(peerUid, peerName, video) {
+  if (CALL.id) return toast("Already in a call");
+  const f = S.familyId, uid = S.user.uid, id = newCallId();
+  Object.assign(CALL, { id, video, role: "caller", peer: peerName, f });
+  callUi("Starting…", peerName); $("callAccept").classList.add("hidden");
+  try {
+    const pc = CALL.pc = await makePc(video);
+    await pc.setLocalDescription(await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: video }));
+    await gather(pc);
+    const cref = doc(db, "families", f, "calls", id), b = writeBatch(db);
+    b.set(cref, { callerUid: uid, calleeUid: peerUid, callerName: (S.profile.name || S.user.displayName || "").slice(0, 80), calleeName: peerName.slice(0, 80),
+      memberUids: [uid, peerUid], type: video ? "video" : "audio", state: "ringing", clientAt: Date.now() });
+    b.set(doc(cref, "signal", "offer"), { from: uid, type: "offer", sdp: pc.localDescription.sdp });
+    await b.commit();
+    callUi("Ringing…");
+    CALL.unsub.push(onSnapshot(doc(cref, "signal", "answer"), async (d) => {
+      const sdp = d.data()?.sdp; if (!sdp || !CALL.pc || CALL.pc.remoteDescription) return;
+      try { await CALL.pc.setRemoteDescription({ type: "answer", sdp }); callUi("Connecting…"); } catch (err) { toast("Call failed: " + err.message); endCall(true); }
+    }));
+    CALL.timer = setTimeout(() => { if (CALL.id === id && !CALL.pc?.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
+  } catch (err) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); }
+}
+function callsChanged() {
+  const uid = S.user?.uid; if (!uid) return; const now = Date.now();
+  const mine = CALL.id && S.calls.find((c) => c.id === CALL.id);
+  if (mine && ["declined", "busy", "missed", "cancelled", "ended"].includes(mine.state)) {
+    finishCall({ declined: "Declined", busy: "Busy on another call", missed: "No answer", cancelled: "Call cancelled", ended: "Call ended" }[mine.state]); return;
+  }
+  const ring = S.calls.find((c) => c.calleeUid === uid && c.state === "ringing" && now - num(c.clientAt) < 60000 && !CALL.dismissed.has(c.id));
+  if (ring && CALL.id && ring.id !== CALL.id) { CALL.dismissed.add(ring.id); updateDoc(doc(db, "families", S.familyId, "calls", ring.id), { state: "busy" }).catch(() => {}); return; }
+  if (ring && !CALL.id) {
+    Object.assign(CALL, { id: ring.id, video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
+    callUi((ring.type === "video" ? "Video" : "Voice") + " call…", ring.callerName || "Family member"); $("callAccept").classList.remove("hidden");
+    ringTone(true);
+    try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open Sarah AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
+  }
+}
+$("callAccept").addEventListener("click", async () => {
+  if (CALL.role !== "callee" || CALL.pc) return; ringTone(false); $("callAccept").classList.add("hidden");
+  const cref = doc(db, "families", CALL.f, "calls", CALL.id);
+  try {
+    callUi("Connecting…");
+    const offer = (await getDoc(doc(cref, "signal", "offer"))).data()?.sdp; if (!offer) throw new Error("The call details are gone");
+    const pc = CALL.pc = await makePc(CALL.video);
+    await pc.setRemoteDescription({ type: "offer", sdp: offer });
+    await pc.setLocalDescription(await pc.createAnswer()); await gather(pc);
+    const b = writeBatch(db);
+    b.update(cref, { state: "accepted", answeredAt: Date.now() });
+    b.set(doc(cref, "signal", "answer"), { from: S.user.uid, type: "answer", sdp: pc.localDescription.sdp });
+    await b.commit();
+  } catch (err) { toast("Could not answer: " + (err.message || err.code)); endCall(true); }
+});
+$("callEnd").addEventListener("click", () => endCall(true));
+$("callMute").addEventListener("click", (e) => { const t = CALL.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
+$("callCam").addEventListener("click", (e) => { const t = CALL.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
+async function endCall(write) {
+  const id = CALL.id, f = CALL.f; if (!id) return;
+  const c = S.calls.find((x) => x.id === id); const st = c?.state || "ringing";
+  let next = null;
+  if (st === "accepted") next = "ended";
+  else if (st === "ringing") next = CALL.role === "caller" ? "cancelled" : "declined";
+  if (write && next) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
+  finishCall(next === "declined" ? "" : "Call ended");
+}
+function finishCall(msg) {
+  const id = CALL.id, f = CALL.f; if (!id) return;
+  CALL.dismissed.add(id); ringTone(false); clearTimeout(CALL.timer);
+  CALL.unsub.forEach((u) => { try { u(); } catch (e) {} });
+  try { CALL.pc?.close(); } catch (e) {}
+  CALL.stream?.getTracks().forEach((t) => t.stop());
+  ["remoteVideo", "localVideo", "remoteAudio"].forEach((v) => ($(v).srcObject = null));
+  Object.assign(CALL, { id: null, pc: null, stream: null, role: null, unsub: [], timer: null });
+  $("callView").classList.add("hidden"); if (msg) toast(msg);
+  // The connection details are removed once the call is over (allowed only then).
+  setTimeout(() => { ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
+}
+function ringTone(on) {
+  if (!on) { if (CALL.ring) { clearInterval(CALL.ring.t); CALL.ring.ac.close().catch(() => {}); CALL.ring = null; } return; }
+  if (CALL.ring) return;
+  try {
+    const ac = new AudioContext(); const beep = () => { [0, 0.25].forEach((dt) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ac.currentTime + dt);
+      g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dt + 0.2); o.connect(g).connect(ac.destination); o.start(ac.currentTime + dt); o.stop(ac.currentTime + dt + 0.22); }); };
+    beep(); CALL.ring = { ac, t: setInterval(beep, 2000) };
+  } catch (e) {}
+}

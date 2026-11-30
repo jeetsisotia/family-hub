@@ -223,7 +223,7 @@ fun GroupCallStartDialog(env: AppEnv, onDismiss: () -> Unit) {
         title = { Text("Group call") },
         text = {
             Column {
-                Text("Choose up to 3 people (${GroupCallMath.MAX_PEOPLE} with you). They must have SARA AI open to hear it ring.", style = MaterialTheme.typography.bodySmall)
+                Text("Choose up to 3 people (${GroupCallMath.MAX_PEOPLE} with you). They must have Sarah AI open to hear it ring.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 if (others.isEmpty()) Text("No other active family members yet.")
                 others.forEach { m ->

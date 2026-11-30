@@ -37,7 +37,7 @@ import com.familyhub.app.core.brand.Brand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** SARA brand colours (the icon's gradient). */
+/** Sarah AI brand colours (the icon's gradient). */
 object BrandColors {
     // Midnight → aubergine → champagne gold.
     val Indigo = Color(0xFF141B33)

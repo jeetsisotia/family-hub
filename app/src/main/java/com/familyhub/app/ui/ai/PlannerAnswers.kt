@@ -46,7 +46,7 @@ object PlannerAnswers {
         }
         val occ = CalendarMath.occurrences(env.data["events"].orEmpty() + birthdays, from, to)
         val tasks = env.data["tasks"].orEmpty().filter { it["type"] == "TASK" && it["isCompleted"] != true && ((it["dueDateMillis"] as? Number)?.toLong() ?: -1L) in from..to }
-        if (occ.isEmpty() && tasks.isEmpty()) return AppCommands.Result("Nothing is planned for $label in SARA AI.", emptyList())
+        if (occ.isEmpty() && tasks.isEmpty()) return AppCommands.Result("Nothing is planned for $label in Sarah AI.", emptyList())
         val clashes = CalendarMath.conflicts(occ)
         val sb = StringBuilder("Planned for $label:\n")
         occ.groupBy { day.format(Date(it.start)) }.forEach { (d, list) ->

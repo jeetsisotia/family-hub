@@ -90,6 +90,11 @@ fun AppDesignScreen(env: AppEnv) {
                     SwitchLine("Vibrate with the opening animation", "A long pulse as the circuit lights and a strong one when the S appears, once when the app starts", welcome && hap) {
                         welcome = it; Haptics.setWelcomeEnabled(ctx, it); if (it && hap) Haptics.welcomeReveal(ctx)
                     }
+                    var sound by remember { mutableStateOf(com.familyhub.app.core.theme.WelcomeSound.enabled(ctx)) }
+                    SwitchLine("Welcome voice and music", "Soft music and \"Welcome to Sarah AI\" in a female voice when the app opens (silent when the phone is on silent)", sound) {
+                        sound = it; com.familyhub.app.core.theme.WelcomeSound.setEnabled(ctx, it)
+                        if (it) { com.familyhub.app.core.theme.WelcomeSound.start(ctx, force = true); com.familyhub.app.core.theme.WelcomeSound.speak() }
+                    }
                 }
             }
             item {

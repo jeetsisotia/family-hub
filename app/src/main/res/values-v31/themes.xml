@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Android 12+ launch screen (static, as Android requires): the SARA AI glass icon on titanium white (light) or midnight navy (dark); the animated welcome follows in the app. -->
+    <!-- Android 12+ launch screen (static, as Android requires): the Sarah AI glass icon on titanium white (light) or midnight navy (dark); the animated welcome follows in the app. -->
     <style name="Theme.FamilyHub" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/fh_window</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

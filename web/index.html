@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>SARA AI</title>
-  <meta name="description" content="SARA AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
+  <title>Sarah AI</title>
+  <meta name="description" content="Sarah AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
   <meta name="theme-color" content="#070B1A">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=161">
+  <link rel="stylesheet" href="styles.css?v=162">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -19,15 +19,15 @@
   <section id="signin" class="center hidden">
     <div class="card hero">
       <img src="icon-192.png" alt="" class="logo" width="96" height="96">
-      <h1 class="wordmark-h"><span class="w-sara">SARA</span> <span class="w-ai">AI</span></h1>
+      <h1 class="wordmark-h"><span class="w-sara">SARAH</span> <span class="w-ai">AI</span></h1>
       <p class="muted">Your Life. One Intelligence.</p>
       <button id="btnSignIn" class="btn primary">Continue with Google</button>
-      <p class="small muted">Sign in with the same Google account you use in the SARA AI app. Your family's data stays in your own Firebase project.</p>
+      <p class="small muted">Sign in with the same Google account you use in the Sarah AI app. Your family's data stays in your own Firebase project.</p>
     </div>
   </section>
 
-  <!-- Welcome: the circuit "S" draws itself, then SARA AI and the tagline (shown once per browser session) -->
-  <section id="loading" class="splash" role="img" aria-label="SARA AI, Your Life. One Intelligence.">
+  <!-- Welcome: the circuit "S" draws itself, then Sarah AI and the tagline (shown once per browser session) -->
+  <section id="loading" class="splash" role="img" aria-label="Sarah AI, Your Life. One Intelligence.">
     <div class="splash-in">
       <div class="ring"></div>
       <div class="mark-wrap"><svg class="sara-mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="sg" x1="380" y1="120" x2="700" y2="900" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5EEAFF"/><stop offset=".3" stop-color="#22D3EE"/><stop offset=".55" stop-color="#3B82F6"/><stop offset=".8" stop-color="#8B5CF6"/><stop offset="1" stop-color="#E879F9"/></linearGradient>
@@ -38,7 +38,7 @@
 <circle class="node top" cx="619" cy="352" r="12"/><circle class="node bot" cx="333" cy="582.4" r="12"/><circle class="node top" cx="648" cy="369.4" r="12"/><circle class="node bot" cx="362" cy="599.8" r="12"/><circle class="node top" cx="677" cy="386.8" r="12"/><circle class="node bot" cx="391" cy="617.2" r="12"/><circle class="node top" cx="706" cy="404.2" r="12"/><circle class="node bot" cx="420" cy="634.6" r="12"/>
 <circle class="node via v0" cx="399" cy="193" r="14"/><circle class="node via v1" cx="574" cy="213" r="14"/><circle class="node via v2" cx="471" cy="255" r="14"/><circle class="node via v3" cx="366" cy="338" r="14"/><circle class="node via v4" cx="417" cy="363" r="14"/><circle class="node via v5" cx="462" cy="490" r="14"/><circle class="node via v6" cx="614" cy="523" r="14"/><circle class="node via v7" cx="667" cy="648" r="14"/><circle class="node via v8" cx="694" cy="675" r="14"/><circle class="node via v9" cx="569" cy="771" r="14"/><circle class="node via v10" cx="461" cy="778" r="14"/><circle class="node via v11" cx="679" cy="788" r="14"/>
 </svg><img class="sara-art" src="icon-512.png" alt=""></div>
-      <div class="wordmark"><span class="w-sara">SARA</span> <span class="w-ai">AI</span></div>
+      <div class="wordmark"><span class="w-sara">SARAH</span> <span class="w-ai">AI</span></div>
       <div class="tagline">Your Life. One Intelligence.</div>
       <div class="hello" id="splashHello"></div>
     </div>
@@ -47,7 +47,7 @@
   <!-- Signed in -->
   <div id="app" class="hidden">
     <nav id="side" aria-label="Main">
-      <div class="brand"><img src="icon-192.png" alt=""><span>SARA AI</span></div>
+      <div class="brand"><img src="icon-192.png" alt=""><span>Sarah AI</span></div>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
@@ -115,10 +115,18 @@
       <!-- Chat -->
       <section data-view="chat" class="view hidden">
         <div class="card chat">
+          <div class="row chat-head"><span class="small muted grow">Family group</span>
+            <button type="button" class="btn" id="btnCallVoice" title="Voice call">📞 Voice call</button>
+            <button type="button" class="btn" id="btnCallVideo" title="Video call">🎥 Video call</button></div>
           <div id="msgs" class="msgs" aria-live="polite"></div>
           <div id="stickerPanel" class="stickers hidden" aria-label="Stickers"></div>
           <form id="chatForm" class="row">
             <button type="button" class="btn" id="btnStickers" aria-label="Stickers">☺</button>
+            <button type="button" class="btn" id="btnAttach" aria-label="Send a photo or file" title="Photo or file">📎</button>
+            <input type="file" id="attachFile" class="hidden" accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt">
+            <button type="button" class="btn" id="btnMic" aria-label="Record a voice message" title="Voice message">🎤</button>
+            <span id="recBar" class="rec hidden"><span class="dot"></span> <span id="recTime">0:00</span>
+              <button type="button" class="btn" id="recCancel" aria-label="Cancel recording">✕</button></span>
             <input id="chatText" autocomplete="off" placeholder="Message the family" aria-label="Message">
             <button class="btn primary" type="submit">Send</button>
           </form>
@@ -143,7 +151,7 @@
 
       <!-- Travel (read here; plan trips in the phone app) -->
       <section data-view="trips" class="view hidden">
-        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the SARA AI app; changes show here at once.</p></div>
+        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the Sarah AI app; changes show here at once.</p></div>
       </section>
 
       <!-- Reminders -->
@@ -218,6 +226,9 @@
             <label class="check"><input type="radio" name="theme" value="light"> Light</label>
             <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
           </div>
+          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice and music when the app opens</label>
+          <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
+          <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
         <div class="card">
           <h3>Assistant</h3>
@@ -226,7 +237,7 @@
         </div>
         <div class="card">
           <h3>Reminder alerts in this browser</h3>
-          <p class="small muted">Shows a notification when a reminder is due, while a SARA AI tab or the installed app window is open. Browsers cannot alert when SARA AI is closed; your phone app does that.</p>
+          <p class="small muted">Shows a notification when a reminder is due, while a Sarah AI tab or the installed app window is open. Browsers cannot alert when Sarah AI is closed; your phone app does that.</p>
           <button class="btn" id="btnNotify" type="button">Turn on</button> <span id="notifyState" class="small muted"></span>
         </div>
         <div class="card">
@@ -235,7 +246,7 @@
         </div>
         <div class="card">
           <h3>Install as an app</h3>
-          <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install SARA AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
+          <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install Sarah AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
           <button class="btn" id="btnInstall" disabled>Install</button>
         </div>
       </section>
@@ -276,8 +287,21 @@
     </form>
   </dialog>
 
+  <!-- Calls (same signalling as the phone app) -->
+  <div id="callPick" class="overlay hidden" role="dialog" aria-label="Choose who to call"><div class="card call-pick">
+    <h3 id="callPickTitle">Call</h3><ul id="callPeople" class="list"></ul>
+    <p class="small muted">They need Sarah AI open on their phone or in a browser to hear it ring.</p>
+    <button class="btn" type="button" id="callPickClose">Cancel</button></div></div>
+  <div id="callView" class="overlay call hidden" role="dialog" aria-label="Call">
+    <video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay playsinline muted></video>
+    <audio id="remoteAudio" autoplay></audio>
+    <div class="call-info"><div id="callName" class="call-name"></div><div id="callState" class="small"></div></div>
+    <div class="call-actions">
+      <button class="round" id="callMute" title="Mute">🎙️</button><button class="round" id="callCam" title="Camera">📷</button>
+      <button class="round accept hidden" id="callAccept" title="Answer">✆</button>
+      <button class="round end" id="callEnd" title="End">✕</button></div></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=161"></script>
+  <script type="module" src="app.js?v=162"></script>
 </body>
 </html>

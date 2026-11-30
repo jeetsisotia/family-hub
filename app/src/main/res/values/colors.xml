@@ -2,7 +2,7 @@
 <resources>
     <!-- Shown behind the app while it starts, so there is no white flash. -->
     <color name="fh_window">#FFF2F2F7</color>
-    <!-- SARA AI midnight navy: Android 12+ launch screen, so it flows straight into the opening animation. -->
+    <!-- Sarah AI midnight navy: Android 12+ launch screen, so it flows straight into the opening animation. -->
     <color name="sara_navy">#FF070B1A</color>
     <!-- Android 12+ launch screen behind the icon: titanium white in light mode, midnight navy in dark mode (values-night). -->
     <color name="sara_splash">#FFF8FAFC</color>

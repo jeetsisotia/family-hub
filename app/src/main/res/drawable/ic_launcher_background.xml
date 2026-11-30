@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SARA AI launcher icon: the approved glass circuit "S" (owner's reference artwork, 30 Nov 2026), cut from the master
+<!-- Sarah AI launcher icon: the approved glass circuit "S" (owner's reference artwork, 30 Nov 2026), cut from the master
      image with the S inside the 66 dp safe zone and the glass blended out to the edges (docs/brand/make_assets.py). -->
 <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
     android:src="@drawable/sara_icon_adaptive"

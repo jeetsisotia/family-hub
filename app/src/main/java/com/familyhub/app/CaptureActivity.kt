@@ -10,7 +10,7 @@ import com.familyhub.app.ui.platform.CaptureInbox
 import java.io.File
 
 /**
- * "Save to SARA AI" in the Android share sheet: text, links, pictures and PDFs from any app. The item waits in
+ * "Save to Sarah AI" in the Android share sheet: text, links, pictures and PDFs from any app. The item waits in
  * Captured (on this phone) until you file it; nothing is uploaded here. Bank SMS keep their own share target.
  */
 class CaptureActivity : Activity() {

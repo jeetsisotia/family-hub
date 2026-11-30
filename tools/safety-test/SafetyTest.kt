@@ -118,7 +118,7 @@ fun main() {
     check("sos text: medical card included when turned on", sos2.contains("Blood group B+") && sos2.contains("Penicillin"), sos2)
     val sos3 = SafetyLogic.sosText("Asha", now, loc, card.copy(enabled = false, includeInSms = true), zone)
     check("sos text: card off means not included", !sos3.contains("B+"), sos3)
-    check("sos text: blank name", SafetyLogic.sosText(" ", now, null, null, zone).contains("A SARA AI user"))
+    check("sos text: blank name", SafetyLogic.sosText(" ", now, null, null, zone).contains("A Sarah AI user"))
 
     val arr = SafetyLogic.arrivalText("Asha", "Home", now, loc, zone)
     check("arrival text", arr.contains("for Home") && arr.contains("has not confirmed") && arr.contains("maps.google.com"), arr)

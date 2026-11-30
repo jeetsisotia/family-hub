@@ -119,7 +119,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
   body { background: #fff; color: #000; }
 }
 
-/* ---------- SARA AI welcome ---------- */
+/* ---------- Sarah AI welcome ---------- */
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: radial-gradient(60% 50% at 50% 42%, rgba(37,99,235,.28), rgba(67,56,202,.10) 55%, transparent 75%), linear-gradient(#0E1E52, #050A22); transition: opacity .45s ease; }
 .splash.hide { opacity: 0; pointer-events: none; }
 .splash-in { position: relative; display: flex; flex-direction: column; align-items: center; animation: s-fade .45s ease both; }
@@ -199,3 +199,26 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 .danger { color: #e5484d; }
 #space { max-width: 150px; }
 .list li.group-h { border: 0; padding-top: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
+/* Chat media and calls */
+.chat-head { align-items: center; gap: 6px; margin-bottom: 4px; } .grow { flex: 1; }
+.msg img.att { max-width: 260px; max-height: 260px; border-radius: 12px; display: block; margin-top: 4px; cursor: zoom-in; background: color-mix(in srgb, var(--fg) 8%, transparent); min-width: 120px; min-height: 80px; }
+.msg .att-btn { margin-top: 4px; font-size: .85rem; padding: 6px 10px; }
+.msg audio { display: block; margin-top: 6px; max-width: 240px; height: 36px; }
+.wave { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; margin-left: 6px; vertical-align: middle; }
+.wave i { width: 3px; background: currentColor; opacity: .6; border-radius: 2px; }
+.rec { display: inline-flex; align-items: center; gap: 6px; color: #e5484d; font-weight: 600; }
+.rec .dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+#btnMic.on { background: #e5484d; color: #fff; }
+.overlay { position: fixed; inset: 0; z-index: 50; background: rgba(5, 8, 20, .55); display: flex; align-items: center; justify-content: center; }
+.call-pick { min-width: 300px; max-width: 420px; }
+.call-pick li { cursor: pointer; }
+.overlay.call { background: radial-gradient(circle at 50% 30%, #1b2550, #070b1a); color: #fff; flex-direction: column; }
+#remoteVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: transparent; }
+#localVideo { position: absolute; right: 18px; top: 18px; width: 180px; max-width: 30vw; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.4); transform: scaleX(-1); }
+.call-info { position: relative; text-align: center; margin-bottom: auto; margin-top: 12vh; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.call-name { font-size: 1.8rem; font-weight: 700; }
+.call-actions { position: relative; display: flex; gap: 22px; margin-bottom: 8vh; }
+.round { width: 64px; height: 64px; border-radius: 50%; border: 0; font-size: 1.5rem; background: rgba(255,255,255,.18); color: #fff; cursor: pointer; }
+.round.off { background: #fff; color: #000; } .round.end { background: #e5484d; } .round.accept { background: #34c759; }

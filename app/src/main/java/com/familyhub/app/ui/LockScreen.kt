@@ -37,7 +37,7 @@ fun LockScreen(onUnlock: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             AppLogo(size = 96.dp)
             Spacer(modifier = Modifier.height(20.dp))
-            Text("SARA AI is locked", style = MaterialTheme.typography.headlineSmall)
+            Text("Sarah AI is locked", style = MaterialTheme.typography.headlineSmall)
             Spacer(modifier = Modifier.height(24.dp))
             AccentCard(onClick = onUnlock, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Row(

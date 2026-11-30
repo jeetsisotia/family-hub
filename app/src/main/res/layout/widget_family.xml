@@ -11,7 +11,7 @@
         android:id="@+id/widget_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="SARA AI"
+        android:text="Sarah AI"
         android:textColor="#FF0A84FF"
         android:textSize="12sp"
         android:textStyle="bold" />

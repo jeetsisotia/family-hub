@@ -83,7 +83,7 @@ object CallManager {
                 val ctx = appContext ?: return@collect
                 if (u.phase == CallPhase.INCOMING && u.callId != ringingId) {
                     ringingId = u.callId
-                    com.familyhub.app.work.Notifier.ringing(ctx, "${u.peerName.ifBlank { "A family member" }} is calling", if (u.video) "Video call · open SARA AI to answer" else "Voice call · open SARA AI to answer")
+                    com.familyhub.app.work.Notifier.ringing(ctx, "${u.peerName.ifBlank { "A family member" }} is calling", if (u.video) "Video call · open Sarah AI to answer" else "Voice call · open Sarah AI to answer")
                 } else if (u.phase != CallPhase.INCOMING && ringingId.isNotEmpty()) {
                     ringingId = ""
                     com.familyhub.app.work.Notifier.stopRinging(ctx)
