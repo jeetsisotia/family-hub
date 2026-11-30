@@ -971,17 +971,16 @@ function aiSave(c) {
   if (!c.t) c.t = (c.msgs.find((m) => m.me)?.x || "Conversation").slice(0, 48);
   // Match Android ChatCloud: keep the newest 200 messages and stay below its 700 KB
   // safety budget, so long web conversations remain readable and syncable on Android.
-  let msgs = c.msgs.slice(-200);
+  const candidates = c.msgs.slice(-200);
+  const kept = [];
   let bytes = 2;
-  let first = msgs.length;
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const size = JSON.stringify(msgs[i]).length * 2;
-    if (bytes + size > 700000 && first < msgs.length) break;
-    if (bytes + size > 700000) continue;
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const size = JSON.stringify(candidates[i]).length * 2;
+    if (bytes + size > 700000) break;
     bytes += size;
-    first = i;
+    kept.unshift(candidates[i]);
   }
-  msgs = msgs.slice(first);
+  const msgs = kept;
   const rec = { id: c.id, t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length, m: JSON.stringify(msgs), dev: "web" };
   if (DEMO) { S.aiChats = [rec, ...S.aiChats.filter((r) => r.id !== c.id)]; render(); return Promise.resolve(); }
   return setDoc(doc(db, "users", S.user.uid, "aiChats", c.id), { t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length,
