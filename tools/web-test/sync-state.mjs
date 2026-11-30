@@ -59,4 +59,4 @@ assert.equal(shouldFollowRemoteFamily("", "family-a"), true);
 assert.equal(shouldFollowRemoteFamily("family-a", null), false);
 assert.equal(shouldFollowRemoteFamily("family-a", ""), false);
 
-console.log("ALL PASSED (25 web family/session isolation checks)");
+console.log("ALL PASSED (28 web family/session isolation checks)");
