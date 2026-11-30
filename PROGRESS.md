@@ -3,6 +3,13 @@
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
 
+## 1 Dec 2026: free-only AI routing hardening
+
+- Enforced the selected zero-cost development constraint in the app router, not just the default price ordering: Gemini, Groq and OpenRouter are the only eligible providers; OpenAI and Anthropic are filtered even if connected or selected.
+- OpenRouter is pinned to `openrouter/free` so a previously saved paid model selection cannot bypass the free-only setting.
+- Added deterministic routing tests for Manual, Preferred and Auto free-only behaviour.
+- Free tiers have provider-specific quotas and terms; this does not guarantee unlimited service or prevent charges if a provider's account is configured for billing. Confirm the provider's current quota and billing settings.
+
 ## 1 Dec 2026: SARAH AI continuation
 
 - The current product identity is **SARAH AI**. Historical ALZÉRA and Family Hub entries below describe earlier work and are not the current brand or navigation specification. The current README and `docs/SARAH_AI_COMPLETION_PLAN.md` are the release references.
