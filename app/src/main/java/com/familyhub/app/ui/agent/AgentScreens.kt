@@ -190,7 +190,7 @@ private fun ApprovalCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mode) {
 @Composable
 private fun DoneInServiceCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mode) {
     val ctx = LocalContext.current
-    var said by remember { mutableStateOf("") }
+    var said by remember(env.uid, t.id) { mutableStateOf("") }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer), modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             if (s.kind == StepKind.CONFIRM_RESULT) {
@@ -307,7 +307,7 @@ private fun CoverNote(env: AppEnv, t: Task) {
     val key = t.title.removePrefix("Apply: ")
     val job = remember(env.uid, t.id) { AgentStore.jobs(ctx, env.uid).firstOrNull { "${it.role} at ${it.company}" == key } }
     val profile = remember(env.uid) { AgentStore.profile(ctx, env.uid) }
-    var text by remember { mutableStateOf(job?.let { AgentLogic.coverNote(profile, it) } ?: "") }
+    var text by remember(env.uid, t.id) { mutableStateOf(job?.let { AgentLogic.coverNote(profile, it) } ?: "") }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp).padding(top = 6.dp), label = { Text("Cover note (edit freely)") })
     if (text.contains("[add")) Text("Fill in the [add …] parts with your real details. SARAH AI never invents them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     TextButton(onClick = {
@@ -321,9 +321,9 @@ private fun CoverNote(env: AppEnv, t: Task) {
 @Composable
 fun CabAgentScreen(env: AppEnv, initialService: String = "uber", initialDrop: String = "") {
     val ctx = LocalContext.current
-    var pickup by remember { mutableStateOf("") }
-    var drop by remember { mutableStateOf(initialDrop) }
-    var service by remember { mutableStateOf(initialService) }
+    var pickup by remember(env.uid) { mutableStateOf("") }
+    var drop by remember(env.uid, initialDrop) { mutableStateOf(initialDrop) }
+    var service by remember(env.uid, initialService) { mutableStateOf(initialService) }
     val problems = AgentLogic.cabProblems(AgentLogic.Cab(pickup, drop, service))
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Book a cab", env.onBack)
@@ -469,15 +469,15 @@ fun CareerProfileScreen(env: AppEnv) {
 @Composable
 fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
     val ctx = LocalContext.current
-    var dest by remember { mutableStateOf(initialDest) }
-    var from by remember { mutableStateOf("") }
-    var budget by remember { mutableStateOf("") }
-    var people by remember { mutableStateOf("2") }
-    var intl by remember { mutableStateOf(false) }
+    var dest by remember(env.uid, initialDest) { mutableStateOf(initialDest) }
+    var from by remember(env.uid) { mutableStateOf("") }
+    var budget by remember(env.uid) { mutableStateOf("") }
+    var people by remember(env.uid) { mutableStateOf("2") }
+    var intl by remember(env.uid) { mutableStateOf(false) }
     val today = com.familyhub.app.ui.modules.noonToday()
-    var start by remember { mutableLongStateOf(today + 7 * 86_400_000L) }
-    var end by remember { mutableLongStateOf(today + 10 * 86_400_000L) }
-    var picking by remember { mutableStateOf<String?>(null) }
+    var start by remember(env.uid) { mutableLongStateOf(today + 7 * 86_400_000L) }
+    var end by remember(env.uid) { mutableLongStateOf(today + 10 * 86_400_000L) }
+    var picking by remember(env.uid) { mutableStateOf<String?>(null) }
     val df = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()) }
     val trip = AgentLogic.Trip(dest, start, end, budget.toDoubleOrNull(), people.toIntOrNull() ?: 0)
     val problems = AgentLogic.tripProblems(trip)
