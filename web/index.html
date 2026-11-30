@@ -209,6 +209,24 @@
         </div>
         <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
           <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARAH AI never diagnoses; ask a doctor about readings.</p></div>
+        <div class="card">
+          <h3>Personal fitness coach</h3>
+          <p class="small muted">Build a plan for your goals, experience, schedule, location and equipment. Your coach profile is saved only in this browser. It is not sent to an AI model.</p>
+          <form id="fitnessForm" class="grid two">
+            <label>Age<input id="fitAge" type="number" min="13" max="100" value="30" required></label>
+            <label>Height (cm, optional)<input id="fitHeight" type="number" min="80" max="250" step="0.1"></label>
+            <label>Weight (kg, optional)<input id="fitWeight" type="number" min="20" max="350" step="0.1"></label>
+            <label>Goal<select id="fitGoal"><option>Improve fitness</option><option>Build muscle</option><option>Strength</option><option>Weight management</option><option>Improve stamina</option><option>Mobility &amp; flexibility</option></select></label>
+            <label>Experience<select id="fitLevel"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
+            <label>Training location<select id="fitSetting"><option>Home</option><option>Gym</option><option>Outdoor</option></select></label>
+            <label>Days per week<select id="fitDays"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label>
+            <label>Minutes per session<select id="fitMinutes"><option>20</option><option selected>30</option><option>45</option><option>60</option><option>90</option></select></label>
+            <label class="span2">Equipment (comma separated)<input id="fitEquipment" value="Bodyweight" placeholder="Bodyweight, Dumbbells, Resistance bands"></label>
+            <label class="span2">Injuries or areas to avoid (comma separated)<input id="fitLimitations" placeholder="Knee, Back, Shoulder, Wrist, Ankle"></label>
+            <button class="btn primary" type="submit">Build my weekly plan</button>
+          </form>
+          <div id="fitnessPlan" aria-live="polite"></div>
+        </div>
       </section>
 
       <!-- Travel (read here; plan trips in the phone app) -->
