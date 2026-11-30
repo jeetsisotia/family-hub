@@ -223,6 +223,9 @@
             <label>Minutes per session<select id="fitMinutes"><option>20</option><option selected>30</option><option>45</option><option>60</option><option>90</option></select></label>
             <label class="span2">Additional equipment (comma separated)<input id="fitEquipment" value="" placeholder="Dumbbells, Resistance bands, Gym machines"></label><p class="small muted span2">Bodyweight movements are always available and included when suitable.</p>
             <label class="span2">Injuries or areas to avoid (comma separated)<input id="fitLimitations" placeholder="Knee, Back, Shoulder, Wrist, Ankle"></label>
+            <label>Workout reminder day<input id="fitReminderDate" type="date"></label>
+            <label>Workout reminder time<input id="fitReminderTime" type="time" value="07:00"></label>
+            <button class="btn" type="button" id="fitAddReminder">Set weekly workout reminder</button>
             <button class="btn primary" type="submit">Build my weekly plan</button>
           </form>
           <div id="fitnessPlan" aria-live="polite"></div>
