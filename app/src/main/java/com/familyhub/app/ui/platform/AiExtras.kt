@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.ai.AiRouter
 import com.familyhub.app.core.ai.GeminiClient
+import com.familyhub.app.core.ai.AiSession
+import com.familyhub.app.core.ai.KeyVault
 import com.familyhub.app.core.ai.ProviderKeys
 import com.familyhub.app.core.ai.ProviderSettings
 import com.familyhub.app.core.platform.AiRouting
@@ -37,41 +39,73 @@ object AiMemory {
     data class Item(val id: String, val text: String, val category: String, val space: String)
     val CATEGORIES = listOf("Preference", "Routine", "Goal", "Project", "Important date", "Working style", "Other")
 
-    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("fh_ai_memory", Context.MODE_PRIVATE)
+    private const val LEGACY_PREFS = "fh_ai_memory"
+    private fun legacy(ctx: Context) = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
+    private fun pausePrefs(ctx: Context, uid: String) =
+        ctx.applicationContext.getSharedPreferences("fh_ai_memory_settings_" + uid.hashCode().toString(16), Context.MODE_PRIVATE)
+    private fun slot(uid: String) = "sarah_ai_memory:$uid"
 
-    fun all(ctx: Context): List<Item> = runCatching {
-        val a = JSONArray(p(ctx).getString("items", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.optString("id"), it.optString("t"), it.optString("c"), it.optString("s")) }
-    }.getOrDefault(emptyList())
-
-    fun save(ctx: Context, l: List<Item>) {
-        val a = JSONArray(); l.forEach { a.put(JSONObject().put("id", it.id).put("t", it.text).put("c", it.category).put("s", it.space)) }
-        p(ctx).edit().putString("items", a.toString()).apply()
+    private fun encode(items: List<Item>): String {
+        val a = JSONArray()
+        items.forEach { a.put(JSONObject().put("id", it.id).put("t", it.text).put("c", it.category).put("s", it.space)) }
+        return a.toString()
     }
 
-    var Context.memoryPaused: Boolean
-        get() = p(this).getBoolean("paused", false)
-        set(v) { p(this).edit().putBoolean("paused", v).apply() }
+    private fun decode(raw: String): List<Item> = runCatching {
+        val a = JSONArray(raw)
+        (0 until a.length()).map { a.getJSONObject(it) }
+            .map { Item(it.optString("id"), it.optString("t"), it.optString("c"), it.optString("s")) }
+            .filter { it.id.isNotBlank() && it.text.isNotBlank() && it.space.isNotBlank() }
+    }.getOrDefault(emptyList())
 
-    /** What goes to the AI: Personal memories plus those for the current family, unless paused. */
-    fun prompt(ctx: Context, familyId: String): String {
-        if (with(this) { ctx.memoryPaused }) return ""
-        val l = all(ctx).filter { it.space == "personal" || it.space == familyId }
+    /** Memories are encrypted with the device Keystore and isolated to the signed-in account. */
+    fun all(ctx: Context, uid: String = AiSession.uid): List<Item> {
+        if (uid.isBlank()) return emptyList()
+        KeyVault.load(ctx, slot(uid))?.let { return decode(it) }
+        // One-time migration of the earlier device-wide store to the account signed in during migration.
+        val old = legacy(ctx).getString("items", null)
+        if (!old.isNullOrBlank()) {
+            val migrated = decode(old)
+            KeyVault.save(ctx, slot(uid), encode(migrated))
+            legacy(ctx).edit().remove("items").apply()
+            return migrated
+        }
+        return emptyList()
+    }
+
+    fun save(ctx: Context, l: List<Item>, uid: String = AiSession.uid) {
+        if (uid.isBlank()) return
+        if (l.isEmpty()) KeyVault.clear(ctx, slot(uid)) else KeyVault.save(ctx, slot(uid), encode(l))
+    }
+
+    fun isPaused(ctx: Context, uid: String = AiSession.uid): Boolean =
+        uid.isNotBlank() && pausePrefs(ctx, uid).getBoolean("paused", false)
+
+    fun setPaused(ctx: Context, paused: Boolean, uid: String = AiSession.uid) {
+        if (uid.isNotBlank()) pausePrefs(ctx, uid).edit().putBoolean("paused", paused).apply()
+    }
+
+    /** What goes to the AI: this account's Personal memories plus its current family, unless paused. */
+    fun prompt(ctx: Context, familyId: String, uid: String = AiSession.uid): String {
+        if (isPaused(ctx, uid)) return ""
+        val l = all(ctx, uid).filter { it.space == "personal" || (familyId.isNotBlank() && it.space == familyId) }
         if (l.isEmpty()) return ""
-        return "\n\nThe user asked you to remember (use only when relevant; never repeat back unasked):\n" + l.take(40).joinToString("\n") { "- [${it.category}] ${it.text}" }
+        return "\n\nThe user asked you to remember (use only when relevant; never repeat back unasked):\n" +
+            l.take(40).joinToString("\n") { "- [${it.category}] ${it.text}" }
     }
 }
 
 @Composable
 fun AiMemoryScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    var items by remember { mutableStateOf(AiMemory.all(ctx)) }
-    var paused by remember { mutableStateOf(with(AiMemory) { ctx.memoryPaused }) }
+    val uid = remember { AiSession.uid }
+    var items by remember { mutableStateOf(AiMemory.all(ctx, uid)) }
+    var paused by remember { mutableStateOf(AiMemory.isPaused(ctx, uid)) }
     var text by remember { mutableStateOf("") }
     var cat by remember { mutableStateOf(AiMemory.CATEGORIES[0]) }
     var personal by remember { mutableStateOf(true) }
     var editing by remember { mutableStateOf<AiMemory.Item?>(null) }
-    fun store(l: List<AiMemory.Item>) { items = l; AiMemory.save(ctx, l) }
+    fun store(l: List<AiMemory.Item>) { items = l; AiMemory.save(ctx, l, uid) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("AI memory", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -79,7 +113,7 @@ fun AiMemoryScreen(env: AppEnv) {
                 Text("The assistant remembers only what you add here. It stays on this phone and is sent with your chats (to the provider that answers) unless you pause it.",
                     style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pause memory", Modifier.weight(1f)); Switch(paused, { paused = it; with(AiMemory) { ctx.memoryPaused = it } })
+                    Text("Pause memory", Modifier.weight(1f)); Switch(paused, { paused = it; AiMemory.setPaused(ctx, it, uid) })
                 }
             }
             item {
