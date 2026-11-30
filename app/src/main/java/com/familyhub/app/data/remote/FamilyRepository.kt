@@ -144,7 +144,7 @@ class FamilyRepository @Inject constructor(
         // Look the code up directly; families cannot be listed or searched.
         val invite = try { inviteRef(code).get().await() } catch (e: Exception) { null }
         val familyId = invite?.getString("familyId")?.takeIf { invite.exists() && it.isNotBlank() }
-            ?: throw IllegalArgumentException("Invite code not found. Check it, or ask your family admin to open SARA AI once (it activates the code).")
+            ?: throw IllegalArgumentException("Invite code not found. Check it, or ask your family admin to open SARAH AI once (it activates the code).")
 
         val pendingMember = FamilyMember(
             uid = user.uid,
