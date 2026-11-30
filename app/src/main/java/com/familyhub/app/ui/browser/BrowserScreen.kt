@@ -230,6 +230,18 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
             agentGoal?.let { g ->
                 Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g) { agentGoal = null } } }
             }
+            // Keep the task agent visible on the page instead of hiding the main entry point in the overflow menu.
+            if (!fullScreen && agentGoal == null && tab.url.startsWith("http") &&
+                com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
+                !com.familyhub.app.core.platform.EmergencyStop.on.value
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = { askGoal = true },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    icon = { Icon(Icons.Outlined.SmartToy, contentDescription = null) },
+                    text = { Text("AI Agent") }
+                )
+            }
             if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 Icon(Icons.Outlined.FullscreenExit, "Exit full screen")
             }
