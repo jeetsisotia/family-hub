@@ -13,6 +13,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.fitness.FitnessCoachLogic
 import com.familyhub.app.fitness.FitnessPlan
 import com.familyhub.app.fitness.FitnessProfile
+import com.familyhub.app.health.HealthConnectSync
 
 /** Health-sensitive profile stays on this device and is never sent to an AI provider. */
 @Composable
@@ -33,6 +34,13 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit) {
     val goals = listOf("Improve fitness", "Build muscle", "Strength", "Weight management", "Improve stamina", "Mobility & flexibility")
     val equipmentOptions = listOf("Dumbbells", "Resistance bands", "Gym machines", "Barbell", "Kettlebell", "Treadmill", "Bike")
     val limitationOptions = listOf("Knee", "Back", "Shoulder", "Wrist", "Ankle")
+    val healthDay = remember(ctx) { HealthConnectSync.day(ctx) }
+    val healthMetrics = listOfNotNull(
+        healthDay.exerciseMin?.let { it.toString() + " exercise min" },
+        healthDay.sleepMin?.let { it.toString() + " sleep min" },
+        healthDay.distanceM?.let { "%.1f km".format(it / 1000.0) },
+        healthDay.activeKcal?.let { it.toInt().toString() + " active kcal" }
+    )
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -40,6 +48,7 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit) {
                 Text("Your personal fitness coach", style = MaterialTheme.typography.titleLarge)
                 Text("Set a goal, experience level, schedule, location and available equipment. SARAH AI builds a weekly routine with substitutions and nutrition guidance.")
                 Text("Private by design: age, measurements and injury selections stay on this device. They are not synced or sent to Gemini or another AI provider.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(if (HealthConnectSync.isConnected(ctx) && healthMetrics.isNotEmpty()) "Recent Health Connect (on this phone): " + healthMetrics.joinToString(" · ") else "Health Connect activity stays on this phone. Connect it from the Health section to see available activity here.", style = MaterialTheme.typography.bodySmall)
             } }
         }
         item {
