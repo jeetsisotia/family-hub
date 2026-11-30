@@ -5,6 +5,7 @@ import com.familyhub.app.core.agent.BrowserAgentLogic.Verdict as V
 import com.familyhub.app.core.agent.BrowserAgentLogic.Element as BEl
 import com.familyhub.app.core.agent.BrowserAgentLogic.Action as BAct
 import com.familyhub.app.core.agent.AgentLogic
+import com.familyhub.app.core.agent.AgentLogic.Orchestrator as O
 import com.familyhub.app.core.agent.AgentLogic.Mode
 import com.familyhub.app.core.agent.AgentLogic.StepKind
 import com.familyhub.app.core.agent.AgentLogic.StepState
@@ -122,7 +123,6 @@ fun tripChecks() {
 
 
 fun orchestratorChecks() {
-    val O = AgentLogic.Orchestrator
     val plan = O.Plan("Plan a family trip", "trip", listOf(
         O.Node("research", "travel", "Research destination", StepKind.PREPARE),
         O.Node("calendar", "calendar", "Check dates", StepKind.SAVE_RECORD, dependsOn = setOf("research")),
