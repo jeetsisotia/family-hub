@@ -244,6 +244,9 @@ object ProviderSettings {
     private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("ai_router_" + AiSession.uid.hashCode().toString(16), Context.MODE_PRIVATE)
 
     fun mode(ctx: Context) = runCatching { AiRouting.Mode.valueOf(p(ctx).getString("mode", "MANUAL")!!) }.getOrDefault(AiRouting.Mode.MANUAL)
+    /** SARAH AI defaults to free-tier providers; paid APIs are opt-in. */
+    fun freeOnly(ctx: Context): Boolean = p(ctx).getBoolean("free_only", true)
+    fun setFreeOnly(ctx: Context, enabled: Boolean) = p(ctx).edit().putBoolean("free_only", enabled).apply()
     fun setMode(ctx: Context, m: AiRouting.Mode) = p(ctx).edit().putString("mode", m.name).apply()
     fun chosen(ctx: Context) = p(ctx).getString("chosen", "gemini") ?: "gemini"
     fun setChosen(ctx: Context, id: String) = p(ctx).edit().putString("chosen", id).apply()
@@ -282,7 +285,8 @@ object AiRouter {
     fun provider(id: String): AiProvider = when (id) { "openai" -> OpenAiClient; "openrouter" -> OpenRouterClient; "groq" -> GroqClient; "anthropic" -> AnthropicClient; else -> GeminiClient }
 
     fun order(ctx: Context): List<String> = AiRouting.order(ProviderSettings.mode(ctx), ProviderSettings.chosen(ctx), ProviderKeys.connected(ctx),
-        ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first })
+        ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first },
+        freeOnly = ProviderSettings.freeOnly(ctx))
 
     fun anyConnected(ctx: Context) = ProviderKeys.connected(ctx).isNotEmpty()
 
@@ -290,7 +294,8 @@ object AiRouter {
     suspend fun chatStream(ctx: Context, req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply {
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
-            if (ProviderKeys.connected(ctx).isEmpty()) "Add your own AI key (Gemini, OpenAI or Claude) in AI settings to use the assistant."
+            if (ProviderKeys.connected(ctx).isEmpty()) "Add a free Gemini, Groq or OpenRouter key in AI settings → Providers to use SARAH AI."
+            else if (ProviderSettings.freeOnly(ctx)) "Free-only mode is on. Connect Gemini, Groq or OpenRouter, or turn off Free-only mode to use paid API providers."
             else "Your chosen AI provider isn't connected. Add its key or pick another in AI settings → Providers.")
         var last: Exception? = null
         for ((n, id) in ids.withIndex()) {
