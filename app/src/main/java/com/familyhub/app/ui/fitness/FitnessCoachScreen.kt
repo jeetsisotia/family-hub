@@ -83,7 +83,7 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit) {
                 }
                 Text("Equipment")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = "Bodyweight" in equipment, onClick = { equipment = if ("Bodyweight" in equipment) equipment - "Bodyweight" else equipment + "Bodyweight"; plan = null }, label = { Text("No equipment") })
+                    Text("Bodyweight")
                     equipmentOptions.take(2).forEach { v -> FilterChip(selected = v in equipment, onClick = { equipment = if (v in equipment) equipment - v else equipment + v; plan = null }, label = { Text(v) }) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
