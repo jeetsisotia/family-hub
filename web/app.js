@@ -229,11 +229,20 @@ if (DEMO) setTimeout(startDemo, 0);
 let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
+function closeFamilyUi() {
+  $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
+  $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
+  $("chatText").value = "";
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  recEditing = null;
+}
+
 function resetRealtimeSession() {
   if (CALL.id) void endCall(true);
   else ringTone(false);
   if (GC.id || GC.ringing) void leaveGroup(true);
   else endGroupLocal("");
+  closeFamilyUi();
   stopListening();
   if (profileUnsub) { profileUnsub(); profileUnsub = null; }
   lastActive = null;
@@ -341,6 +350,7 @@ function watch(ref, onRows, tag) {
 }
 function listen() {
   stopListening();
+  closeFamilyUi();
   clearFamilyState(S);
   S.errors.clear();
   $("sync").classList.remove("pending"); $("sync").title = "Connecting…";
