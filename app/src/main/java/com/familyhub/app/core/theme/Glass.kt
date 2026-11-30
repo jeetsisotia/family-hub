@@ -318,7 +318,7 @@ fun GlassTabBar(
 @Composable
 fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) = SaraMark(size, modifier = modifier)
 
-/** Opening animation: the SARA AI circuit "S" draws itself in (see SaraBrand.kt). */
+/** Opening animation: the SARAH AI circuit "S" draws itself in (see SaraBrand.kt). */
 @Composable
 fun EntryIntro(onFinished: () -> Unit) = SaraIntro(onFinished)
 
