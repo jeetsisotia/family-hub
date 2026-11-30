@@ -398,9 +398,9 @@ fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardi
 @Composable
 fun ApprovalsScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { AutomationStore.load(ctx); com.familyhub.app.core.agent.AgentStore.load(ctx) }
+    LaunchedEffect(env.uid) { AutomationStore.load(ctx); com.familyhub.app.core.agent.AgentStore.load(ctx, env.uid) }
     val pending by AutomationStore.pending.collectAsState()
-    val tasks by com.familyhub.app.core.agent.AgentStore.tasks.collectAsState()
+    val tasks by com.familyhub.app.core.agent.AgentStore.tasks(env.uid).collectAsState()
     val agentWaiting = tasks.filter { it.state == com.familyhub.app.core.agent.AgentLogic.TaskState.NEEDS_YOU }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Approvals", env.onBack)
