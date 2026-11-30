@@ -21,4 +21,6 @@ const restricted = buildFitnessPlan({ ...base, limitations: "Knee, Back, Shoulde
 assert.ok(restricted.sessions.every(s => s.moves.length === 0));
 const minor = buildFitnessPlan({ ...base, age: 16 });
 assert.match(minor.safety, /under 18/);
-console.log("Web fitness coach checks: 6 passed");
+const mobility = buildFitnessPlan({ ...base, goal: "Mobility & flexibility" });
+assert.ok(mobility.sessions.flatMap(s => s.moves).every(m => ["Seated cat-cow", "Standing hip flexor stretch", "Chest opener stretch", "Seated hamstring stretch", "Ankle circles"].includes(m.name)));
+console.log("Web fitness coach checks: 7 passed");
