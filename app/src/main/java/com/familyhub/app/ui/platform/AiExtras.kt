@@ -30,6 +30,7 @@ import com.familyhub.app.ui.common.ScreenTopBar
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /**
  * Personal AI memory: things you ask the assistant to remember, kept on this phone, separate for Personal and for
@@ -41,8 +42,13 @@ object AiMemory {
 
     private const val LEGACY_PREFS = "fh_ai_memory"
     private fun legacy(ctx: Context) = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
-    private fun pausePrefs(ctx: Context, uid: String) =
-        ctx.applicationContext.getSharedPreferences("fh_ai_memory_settings_" + uid.hashCode().toString(16), Context.MODE_PRIVATE)
+    private fun pausePrefs(ctx: Context, uid: String): android.content.SharedPreferences {
+        // Use a collision-resistant account namespace: String.hashCode() can collide across different UIDs.
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(uid.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return ctx.applicationContext.getSharedPreferences("fh_ai_memory_settings_$digest", Context.MODE_PRIVATE)
+    }
 
     private fun encode(items: List<Item>): String {
         val a = JSONArray()
