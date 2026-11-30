@@ -160,20 +160,19 @@ object AgentStore {
     }
 
     private fun decodeLegacy(values: Map<String, *>): Snapshot {
-        val root = JSONObject()
-            .put("schema", 0)
-            .put("tasks", values["tasks"]?.toString() ?: "[]")
-            .put("mode", values["mode"]?.toString() ?: Mode.APPROVAL.name)
-            .put("jobs", values["jobs"]?.toString() ?: "[]")
-        val metaObject = JSONObject()
+        // SharedPreferences stored JSON arrays as strings, unlike the encrypted schema's JSON arrays.
+        // Parse each legacy section independently so one malformed value does not discard the rest.
+        val tasks = runCatching { parseTasks(JSONArray(values["tasks"]?.toString() ?: "[]")) }.getOrDefault(emptyList())
+        val mode = parseMode(values["mode"]?.toString() ?: Mode.APPROVAL.name)
+        val jobs = runCatching { parseJobs(JSONArray(values["jobs"]?.toString() ?: "[]")) }.getOrDefault(emptyList())
+        val meta = LinkedHashMap<String, Map<String, String>>()
         values.forEach { (key, value) ->
             if (key.startsWith("meta_")) {
                 val taskId = key.removePrefix("meta_")
-                runCatching { JSONObject(value?.toString().orEmpty()) }.getOrNull()?.let { metaObject.put(taskId, it) }
+                runCatching { JSONObject(value?.toString().orEmpty()) }.getOrNull()?.let { meta[taskId] = stringMap(it) }
             }
         }
-        root.put("meta", metaObject)
-        return decode(root.toString())
+        return Snapshot(tasks, mode, jobs, meta)
     }
 
     private fun parseTasks(array: JSONArray): List<Task> =
@@ -274,7 +273,8 @@ object AgentStore {
 
     fun mode(ctx: Context, uid: String = AiSession.uid): Mode {
         load(ctx, uid)
-        return state(uid)?.mode ?: Mode.APPROVAL
+        val account = state(uid) ?: return Mode.APPROVAL
+        return synchronized(account) { account.mode }
     }
 
     fun setMode(ctx: Context, mode: Mode, uid: String = AiSession.uid) {
@@ -298,12 +298,14 @@ object AgentStore {
 
     fun meta(ctx: Context, taskId: String, uid: String = AiSession.uid): Map<String, String> {
         load(ctx, uid)
-        return state(uid)?.meta?.get(taskId)?.toMap().orEmpty()
+        val account = state(uid) ?: return emptyMap()
+        return synchronized(account) { account.meta[taskId]?.toMap().orEmpty() }
     }
 
     fun jobs(ctx: Context, uid: String = AiSession.uid): List<Job> {
         load(ctx, uid)
-        return state(uid)?.jobs?.toList().orEmpty()
+        val account = state(uid) ?: return emptyList()
+        return synchronized(account) { account.jobs.toList() }
     }
 
     fun saveJobs(ctx: Context, jobs: List<Job>, uid: String = AiSession.uid) {
