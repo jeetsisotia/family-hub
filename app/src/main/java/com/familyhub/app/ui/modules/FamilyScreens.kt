@@ -256,10 +256,10 @@ fun FamilyScreen(
                                 type = "text/plain"
                                 putExtra(
                                     Intent.EXTRA_TEXT,
-                                    "Join our family on Sarah AI. Install the app, sign in, choose Join Existing Family and enter code ${family.inviteCode}"
+                                    "Join our family on SARA AI. Install the app, sign in, choose Join Existing Family and enter code ${family.inviteCode}"
                                 )
                             }
-                            context.startActivity(Intent.createChooser(send, "Invite to Sarah AI"))
+                            context.startActivity(Intent.createChooser(send, "Invite to SARA AI"))
                         }) {
                             Icon(Icons.Outlined.Share, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
@@ -511,11 +511,11 @@ fun SettingsScreen(
                     title = "On your computer",
                     footer = "Open it in Chrome or Edge on Windows, Linux or a Chromebook and sign in with the same Google account. Use the install icon in the address bar to keep it as an app."
                 ) {
-                    com.familyhub.app.core.theme.GroupedRow("Sarah AI on the web", note = WEB_APP_URL.removePrefix("https://"), icon = Icons.Outlined.Computer, tile = 4, divider = true) {
+                    com.familyhub.app.core.theme.GroupedRow("SARA AI on the web", note = WEB_APP_URL.removePrefix("https://"), icon = Icons.Outlined.Computer, tile = 4, divider = true) {
                         try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WEB_APP_URL))) } catch (_: Exception) {}
                     }
                     com.familyhub.app.core.theme.GroupedRow("Send the link to myself", note = "Share it to email, WhatsApp or your computer", icon = Icons.Outlined.Share, tile = 5, divider = false) {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Sarah AI on the web: $WEB_APP_URL")
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "SARA AI on the web: $WEB_APP_URL")
                         try { ctx.startActivity(Intent.createChooser(send, "Send the link")) } catch (_: Exception) {}
                     }
                 }
