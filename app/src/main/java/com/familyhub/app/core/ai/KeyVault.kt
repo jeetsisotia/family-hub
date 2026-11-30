@@ -86,6 +86,20 @@ object KeyVault {
         prefs(ctx).edit().putString(blobSlot(namespace, identifier), packed).apply()
     }
 
+    /**
+     * Synchronous variant used for one-time migrations: the caller may clear a plaintext source only after
+     * this method confirms the encrypted blob has reached SharedPreferences' durable commit.
+     */
+    fun saveBlobDurable(ctx: Context, namespace: String, identifier: String, value: String): Boolean {
+        require(namespace.isNotBlank() && identifier.isNotBlank())
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val packed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(ct, Base64.NO_WRAP)
+        return prefs(ctx).edit().putString(blobSlot(namespace, identifier), packed).commit()
+    }
+
     fun loadBlob(ctx: Context, namespace: String, identifier: String): String? {
         if (namespace.isBlank() || identifier.isBlank()) return null
         val key = blobSlot(namespace, identifier)
