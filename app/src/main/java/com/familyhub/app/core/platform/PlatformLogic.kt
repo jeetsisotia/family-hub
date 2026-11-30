@@ -254,6 +254,21 @@ object ActionIntent {
         return k * when (unit) { "week" -> 7; "month" -> 30; "year" -> 365; else -> 1 }
     }
 
+    /**
+     * Destructive wording about a bill without the word "reminder" is ambiguous:
+     * never treat it as a request to delete either the bill or its reminder.
+     */
+    fun clarification(text: String): String? {
+        val s = " " + text.lowercase().replace(Regex("\\s+"), " ").trim() + " "
+        if (!DEL.containsMatchIn(s)) return null
+        if (REM.containsMatchIn(s)) return null
+        if (Regex("\\b(bills?|dues?|emi|loan|credit card|insurance|premium|rent|electricity|recharge|subscription)\\b").containsMatchIn(s))
+            return "Do you mean remove only the reminders for these bills, or delete the actual bill records? I will not change either until you confirm. If you mean reminders, say: \"Remove bill reminders older than a week.\""
+        if (Regex("\\b(all|everything|each)\\b").containsMatchIn(s))
+            return "What would you like me to remove — a reminder, task, document or another record? Nothing has been changed."
+        return null
+    }
+
     fun parse(text: String): Ask? {
         val s = " " + text.lowercase().replace(Regex("\\s+"), " ").trim() + " "
         if (!REM.containsMatchIn(s)) return null
