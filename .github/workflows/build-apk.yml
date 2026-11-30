@@ -798,7 +798,6 @@ jobs:
             echo "The opt-in SMS edition (asset: SARAH-AI-2.1.$N-sms.apk) is the same SARAH AI app with bank SMS reading; Play Protect may warn about it."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
-          # The tag is made by GitHub with the release (a git push of a tag is refused after workflow changes).
           # The tag was reserved at the start of this workflow, before long emulator checks.
           git ls-remote --exit-code --tags origin "refs/tags/build-$N" >/dev/null || { echo "::error::Reserved release tag build-$N is missing."; exit 1; }
           gh release create "build-$N" "SARAH-AI-2.1.$N.apk" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
