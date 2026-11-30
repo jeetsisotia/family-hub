@@ -37,8 +37,8 @@ object FamilyActionsAi {
         val skipped = parsed.actions.size - fresh.size
         return ChatMsg(false, when {
             fresh.isEmpty() && parsed.actions.isEmpty() -> "I found nothing to do or remember in it."
-            fresh.isEmpty() -> "Everything I found is already in SARAHH AI."
-            else -> "Found ${fresh.size} thing(s) to do or remember. Check each one and tap Add:" + if (skipped > 0) " ($skipped already in SARAHH AI left out)" else ""
+            fresh.isEmpty() -> "Everything I found is already in SARAH AI."
+            else -> "Found ${fresh.size} thing(s) to do or remember. Check each one and tap Add:" + if (skipped > 0) " ($skipped already in SARAH AI left out)" else ""
         }, fresh)
     }
 
