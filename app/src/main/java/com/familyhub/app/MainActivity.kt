@@ -193,9 +193,9 @@ class MainActivity : FragmentActivity() {
                         },
                         onOpenLegalDoc = { doc ->
                             errorMessage = if (doc == "privacy") {
-                                "SARA AI keeps family data isolated per group and never exposes private vault items publicly."
+                                "SARAH AI keeps family data isolated per group and never exposes private vault items publicly."
                             } else {
-                                "SARA AI Terms: Use with authorised family members under shared group permissions."
+                                "SARAH AI Terms: Use with authorised family members under shared group permissions."
                             }
                         }
                     )
@@ -704,7 +704,7 @@ class MainActivity : FragmentActivity() {
                             try {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "SARA AI crash report")
+                                    putExtra(Intent.EXTRA_SUBJECT, "SARAH AI crash report")
                                     putExtra(Intent.EXTRA_TEXT, crashText)
                                 }
                                 context.startActivity(Intent.createChooser(send, "Share crash report"))
@@ -727,7 +727,7 @@ class MainActivity : FragmentActivity() {
 private fun LastCrashDialog(text: String, onShare: () -> Unit, onClose: () -> Unit) {
     GlassDialog(
         onDismissRequest = onClose,
-        title = { Text("SARA AI closed unexpectedly last time") },
+        title = { Text("SARAH AI closed unexpectedly last time") },
         text = {
             Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Text(
