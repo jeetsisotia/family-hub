@@ -46,9 +46,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The SARA AI identity in code: a hexagonal capital "S" made of five parallel circuit-board tracks with end nodes and
- * vias, cyan to indigo to pink, with two warm light flares, on an iPhone-style glass navy tile. The geometry is the
- * launcher icon's (docs/brand/gen4.py), in a 108-unit box, so the in-app mark, the animation and the icon match.
+ * The SARA AI identity. The master is the owner's approved artwork (a glass tile with a circuit "S", 30 Nov 2026):
+ * the in-app logo and every icon are cut from that one image (docs/brand/make_assets.py), so they always match.
+ * For the opening animation the S is also traced as vectors in the master's own pixel space (1024 x 1024,
+ * docs/brand/sara-ai-trace.json): the tracks draw over exactly where the artwork's tracks are, then the artwork
+ * itself fades in on top.
  */
 object SaraBrand {
     val Navy = Color(0xFF0A1540)
@@ -63,28 +65,27 @@ object SaraBrand {
     val Silver = Color(0xFFE5E7EB)
     val Flare = Color(0xFFFDBA74)
 
-    /** Track points (x, y pairs) in the 108-unit icon box, top end first. */
+    /** Master size in pixels (the traced coordinates below are in this space). */
+    const val M = 1024f
+    /** The six tracks, top-right end first (traced from the artwork). */
     val TRACKS: List<FloatArray> = listOf(
-        floatArrayOf(68.2f, 41f, 68.2f, 34.87f, 54f, 26.41f, 39.8f, 34.87f, 39.8f, 40.52f, 81.8f, 58.52f, 81.8f, 80.87f, 54f, 97.41f, 26.2f, 80.87f, 26.2f, 73f),
-        floatArrayOf(71.6f, 39f, 71.6f, 32.93f, 54f, 22.46f, 36.4f, 32.93f, 36.4f, 42.76f, 78.4f, 60.76f, 78.4f, 78.93f, 54f, 93.46f, 29.6f, 78.93f, 29.6f, 71f),
-        floatArrayOf(75f, 37f, 75f, 31f, 54f, 18.5f, 33f, 31f, 33f, 45f, 75f, 63f, 75f, 77f, 54f, 89.5f, 33f, 77f, 33f, 69f),
-        floatArrayOf(78.4f, 35f, 78.4f, 29.07f, 54f, 14.54f, 29.6f, 29.07f, 29.6f, 47.24f, 71.6f, 65.24f, 71.6f, 75.07f, 54f, 85.54f, 36.4f, 75.07f, 36.4f, 67f),
-        floatArrayOf(81.8f, 33f, 81.8f, 27.13f, 54f, 10.59f, 26.2f, 27.13f, 26.2f, 49.48f, 68.2f, 67.48f, 68.2f, 73.13f, 54f, 81.59f, 39.8f, 73.13f, 39.8f, 67f)
+        floatArrayOf(590f, 348.6f, 590f, 310.2f, 534f, 278.7f, 448f, 327.1f, 448f, 361.5f, 752f, 532.6f, 752f, 764.4f, 534f, 887.2f, 304f, 757.7f, 304f, 551f),
+        floatArrayOf(619f, 352f, 619f, 293.2f, 534f, 245.4f, 419f, 310.1f, 419f, 378.5f, 723f, 549.6f, 723f, 747.4f, 534f, 853.9f, 333f, 740.7f, 333f, 582.4f),
+        floatArrayOf(648f, 369.4f, 648f, 276.3f, 534f, 212.1f, 390f, 293.2f, 390f, 395.4f, 694f, 566.5f, 694f, 730.5f, 534f, 820.6f, 362f, 723.8f, 362f, 599.8f),
+        floatArrayOf(677f, 386.8f, 677f, 259.3f, 534f, 178.9f, 361f, 276.2f, 361f, 412.4f, 665f, 583.5f, 665f, 713.5f, 534f, 787.4f, 391f, 706.8f, 391f, 617.2f),
+        floatArrayOf(706f, 404.2f, 706f, 242.4f, 534f, 145.6f, 332f, 259.3f, 332f, 429.3f, 636f, 600.4f, 636f, 696.6f, 534f, 754.1f, 420f, 689.9f, 420f, 634.6f),
+        floatArrayOf(735f, 435.6f, 735f, 225.4f, 534f, 112.3f, 303f, 242.3f, 303f, 446.3f, 607f, 617.4f, 607f, 679.6f, 534f, 720.8f, 449f, 672.9f, 449f, 638f)
     )
-    /** Vias (rings on a track) and how far along that track they sit; they light when the light passes. */
-    data class Via(val track: Int, val at: Float, val c: Offset)
-    val VIAS = listOf(
-        Via(1, 0.193f, Offset(46.08f, 27.17f)), Via(3, 0.387f, Offset(29.6f, 38.15f)), Via(2, 0.445f, Offset(45.6f, 50.4f)), Via(1, 0.459f, Offset(62.44f, 53.92f)), Via(3, 0.791f, Offset(62.8f, 80.31f)), Via(2, 0.871f, Offset(46.65f, 85.12f))
-    )
-    /** Warm light flares (centre, size), shown when the S is complete. */
-    val FLARES = listOf(Offset(76f, 29f) to 4.2f, Offset(31f, 79.5f) to 3.6f)
-    /** The mark sits at 76% (86% on the in-app tile) so it stays inside every launcher mask, as in the icon. */
-    const val SCALE = 0.76f
+    /** The diagonal cuts that close the two arms (inner track to outer track). */
+    val CUTS = listOf(Offset(590f, 348.6f) to Offset(735f, 435.6f), Offset(304f, 551f) to Offset(449f, 638f))
+    /** Nodes where the inner tracks stop at the arms, and the vias along the tracks. */
+    val ENDS = listOf(Offset(619f, 352f), Offset(333f, 582.4f), Offset(648f, 369.4f), Offset(362f, 599.8f), Offset(677f, 386.8f), Offset(391f, 617.2f), Offset(706f, 404.2f), Offset(420f, 634.6f))
+    val VIAS = listOf(Offset(399f, 193f), Offset(574f, 213f), Offset(471f, 255f), Offset(366f, 338f), Offset(417f, 363f), Offset(462f, 490f), Offset(614f, 523f), Offset(667f, 648f), Offset(694f, 675f), Offset(569f, 771f), Offset(461f, 778f), Offset(679f, 788f))
+    /** Warm flares at the two outer corners (centre, strength). */
+    val FLARES = listOf(Offset(734f, 243f) to 1f, Offset(294f, 748f) to 0.85f)
 
-    fun gradient(u: Float) = Brush.linearGradient(listOf(Ice, Cyan, Indigo, Pink), start = Offset(54 * u, 18 * u), end = Offset(54 * u, 90 * u))
-    /** Light mode (titanium-white backgrounds): the same S in navy and blue with violet accents. */
-    fun lightGradient(u: Float) = Brush.linearGradient(listOf(Color(0xFF0891B2), Color(0xFF2563EB), Color(0xFF1E3A8A), Color(0xFF7C3AED)), start = Offset(54 * u, 18 * u), end = Offset(54 * u, 90 * u))
-    @Volatile private var nodeFill = Navy
+    fun gradient(u: Float) = Brush.linearGradient(listOf(Ice, Cyan, Blue, Violet, Pink), start = Offset(380 * u, 120 * u), end = Offset(700 * u, 900 * u))
+    fun lightGradient(u: Float) = Brush.linearGradient(listOf(Color(0xFF0891B2), Color(0xFF2563EB), Color(0xFF1E3A8A), Color(0xFF7C3AED)), start = Offset(380 * u, 120 * u), end = Offset(700 * u, 900 * u))
 
     private fun path(pts: FloatArray, u: Float) = Path().apply {
         moveTo(pts[0] * u, pts[1] * u)
@@ -100,87 +101,89 @@ object SaraBrand {
         drawPath(out, brush, alpha = alpha, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 
-    private fun star(c: Offset, r: Float, u: Float) = Path().apply {
-        val k = 0.3f
-        moveTo(c.x * u, (c.y - r) * u)
-        quadraticTo((c.x + k) * u, (c.y - k) * u, (c.x + r) * u, c.y * u)
-        quadraticTo((c.x + k) * u, (c.y + k) * u, c.x * u, (c.y + r) * u)
-        quadraticTo((c.x - k) * u, (c.y + k) * u, (c.x - r) * u, c.y * u)
-        quadraticTo((c.x - k) * u, (c.y - k) * u, c.x * u, (c.y - r) * u)
-        close()
+    /** Track [i]'s progress when the drawing is at [draw]: the middle tracks lead, the outer ones follow. */
+    private fun trackT(i: Int, draw: Float): Float { val d = kotlin.math.abs(i - 2.5f) * 0.05f; return ((draw - d) / (1f - 0.125f)).coerceIn(0f, 1f) }
+
+    /** Distance along a track's polyline from its start to the point nearest [c], as a fraction (for lighting vias). */
+    private fun along(pts: FloatArray, c: Offset): Pair<Float, Float> {
+        var total = 0f; var best = Float.MAX_VALUE; var bestAt = 0f
+        val lens = ArrayList<Float>()
+        var i = 0
+        while (i + 3 < pts.size) { lens += kotlin.math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]); i += 2 }
+        val sum = lens.sum()
+        i = 0; var k = 0
+        while (i + 3 < pts.size) {
+            val ax = pts[i]; val ay = pts[i + 1]; val bx = pts[i + 2]; val by = pts[i + 3]
+            val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy
+            val t = (((c.x - ax) * dx + (c.y - ay) * dy) / l2).coerceIn(0f, 1f)
+            val d = kotlin.math.hypot(ax + dx * t - c.x, ay + dy * t - c.y)
+            if (d < best) { best = d; bestAt = (total + lens[k] * t) / sum }
+            total += lens[k]; i += 2; k++
+        }
+        return best to bestAt
     }
-
-    /** Progress of track [i] when the whole drawing is at [draw]: the middle track leads, the outer ones follow. */
-    private fun trackT(i: Int, draw: Float): Float { val d = kotlin.math.abs(i - 2) * 0.06f; return ((draw - d) / (1f - 0.12f)).coerceIn(0f, 1f) }
-
-    private fun DrawScope.ring(c: Offset, r: Float, w: Float, brush: Brush, u: Float, alpha: Float) {
-        drawCircle(nodeFill, radius = r * u, center = Offset(c.x * u, c.y * u), alpha = alpha)
-        drawCircle(brush, radius = r * u, center = Offset(c.x * u, c.y * u), alpha = alpha, style = Stroke(w * u))
+    /** For each via: the track it sits on and how far along. */
+    private val viaOn: List<Pair<Int, Float>> by lazy {
+        VIAS.map { v -> TRACKS.indices.map { i -> i to along(TRACKS[i], v) }.minByOrNull { it.second.first }!!.let { it.first to it.second.second } }
     }
 
     /**
-     * Draws the mark. [tile] shows the glass navy tile with its sheen, wave and gradient rim (0 = none, for the
-     * full-screen animation), [draw] traces the tracks (0..1), [glow] adds the soft light (0..1.5), [spark] the flares.
+     * Draws the traced S over a canvas the size of the master tile. [draw] traces the tracks (0..1), [glow] adds the
+     * soft light (0..1.5), [spark] pops the warm flares, [light] uses the navy/blue colours for light backgrounds.
      */
-    fun DrawScope.drawMark(tile: Float, draw: Float, glow: Float, spark: Float = 1f, light: Boolean = false) {
-        val u = size.width / 108f
-        // The launcher icon and the in-app tile are always the navy glass version; only the bare mark changes in light mode.
-        val lightMark = light && tile <= 0f
-        nodeFill = if (lightMark) Color.White else Navy
-        var scaleMark = SCALE
-        if (tile > 0f) {
-            scaleMark = 0.86f
-            val a = tile.coerceIn(0f, 1f)
-            val tl = Offset(6 * u, 6 * u); val sz = Size(96 * u, 96 * u); val cr = CornerRadius(26 * u)
-            drawRoundRect(Brush.linearGradient(listOf(Color(0xFF14307A), Navy, Color(0xFF2B1466)), start = tl, end = Offset(102 * u, 102 * u)), topLeft = tl, size = sz, cornerRadius = cr, alpha = a)
-            drawRoundRect(Brush.radialGradient(listOf(Color(0xFF2563EB).copy(alpha = 0.45f), Color(0xFF4338CA).copy(alpha = 0.15f), Color.Transparent), center = Offset(54 * u, 54 * u), radius = 40 * u),
-                topLeft = tl, size = sz, cornerRadius = cr, alpha = a)
-            val clip = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(6 * u, 6 * u, 102 * u, 102 * u, cr)) }
-            clipPath(clip) {
-                val sheen = Path().apply { moveTo(6 * u, 58 * u); cubicTo(20 * u, 42 * u, 34 * u, 20 * u, 58 * u, 6 * u); lineTo(6 * u, 6 * u); close() }
-                drawPath(sheen, Brush.linearGradient(listOf(Color(0xFFE0F2FE).copy(alpha = 0.30f), Color.Transparent), start = tl, end = Offset(40 * u, 40 * u)), alpha = a)
-                val wave = Path().apply { moveTo(6 * u, 102 * u); lineTo(6 * u, 82 * u); cubicTo(24 * u, 68 * u, 36 * u, 72 * u, 48 * u, 86 * u); cubicTo(60 * u, 100 * u, 84 * u, 98 * u, 102 * u, 80 * u); lineTo(102 * u, 102 * u); close() }
-                drawPath(wave, Brush.linearGradient(listOf(Cyan.copy(alpha = 0.22f), Color(0xFFC084FC).copy(alpha = 0.22f)), start = Offset(6 * u, 102 * u), end = Offset(102 * u, 6 * u)), alpha = a)
-            }
-            drawRoundRect(Brush.linearGradient(listOf(Color(0xFF7DD3FC), Blue, Violet, Color(0xFFF0ABFC)), start = tl, end = Offset(102 * u, 102 * u)),
-                topLeft = Offset(6.6f * u, 6.6f * u), size = Size(94.8f * u, 94.8f * u), cornerRadius = CornerRadius(25.4f * u), alpha = a, style = Stroke(1.4f * u))
+    fun DrawScope.drawMark(draw: Float, glow: Float, spark: Float = 1f, light: Boolean = false) {
+        val u = size.width / M
+        val brush = if (light) lightGradient(u) else gradient(u)
+        val fill = if (light) Color.White else Navy
+        TRACKS.forEachIndexed { i, pts ->
+            val t = trackT(i, draw)
+            val p = path(pts, u)
+            if (glow > 0f) trimmed(p, t, brush, 26f * u, alpha = (0.22f * glow).coerceAtMost(0.45f))
+            trimmed(p, t, brush, 10f * u)
         }
-        scale(scaleMark, pivot = Offset(54 * u, 54 * u)) {
-            val brush = if (lightMark) lightGradient(u) else gradient(u)
-            TRACKS.forEachIndexed { i, pts ->
-                val t = trackT(i, draw)
-                val p = path(pts, u)
-                if (glow > 0f) trimmed(p, t, brush, 3.6f * u, alpha = (0.3f * glow).coerceAtMost(0.55f))
-                trimmed(p, t, brush, 1.75f * u)
-                // End nodes: the top one lights as the track starts, the bottom one when the light arrives.
-                val start = (t * 10f).coerceAtMost(1f); val end = ((t - 0.97f) * 33f).coerceIn(0f, 1f)
-                if (start > 0f) ring(Offset(pts[0], pts[1]), 1.7f, 1.15f, brush, u, start)
-                if (end > 0f) ring(Offset(pts[pts.size - 2], pts[pts.size - 1]), 1.7f, 1.15f, brush, u, end)
+        // The arm cuts appear when both their tracks have arrived.
+        val cutT = ((minOf(trackT(0, draw), trackT(5, draw)) - 0.97f) * 33f).coerceIn(0f, 1f)
+        if (cutT > 0f) CUTS.forEachIndexed { k, (a, b) ->
+            val s = if (k == 0) a else b; val e = if (k == 0) b else a
+            drawLine(brush, Offset(s.x * u, s.y * u), Offset((s.x + (e.x - s.x) * cutT) * u, (s.y + (e.y - s.y) * cutT) * u), strokeWidth = 10f * u, cap = StrokeCap.Round)
+        }
+        ENDS.forEachIndexed { k, c ->
+            val track = 1 + k / 2
+            val t = trackT(track, draw)
+            val lit = if (k % 2 == 0) (t * 10f).coerceAtMost(1f) else ((t - 0.97f) * 33f).coerceIn(0f, 1f)
+            if (lit > 0f) {
+                drawCircle(fill, radius = 12f * u, center = Offset(c.x * u, c.y * u), alpha = lit)
+                drawCircle(brush, radius = 12f * u, center = Offset(c.x * u, c.y * u), alpha = lit, style = Stroke(7f * u))
             }
-            VIAS.forEach { v ->
-                val lit = ((trackT(v.track, draw) - v.at) * 14f).coerceIn(0f, 1f)
-                if (lit > 0f) {
-                    ring(v.c, 1.6f, 1.2f, brush, u, lit)
-                    if (glow > 0f) drawCircle((if (lightMark) Blue else Cyan).copy(alpha = 0.18f * glow * lit), radius = 3f * u, center = Offset(v.c.x * u, v.c.y * u))
-                }
+        }
+        VIAS.forEachIndexed { k, c ->
+            val (track, at) = viaOn[k]
+            val lit = ((trackT(track, draw) - at) * 14f).coerceIn(0f, 1f)
+            if (lit > 0f) {
+                drawCircle(fill, radius = 14f * u, center = Offset(c.x * u, c.y * u), alpha = lit)
+                drawCircle(brush, radius = 14f * u, center = Offset(c.x * u, c.y * u), alpha = lit, style = Stroke(7f * u))
+                if (glow > 0f) drawCircle((if (light) Blue else Cyan).copy(alpha = 0.2f * glow * lit), radius = 30f * u, center = Offset(c.x * u, c.y * u))
             }
-            if (spark > 0f) FLARES.forEach { (c, r) ->
-                val k = spark.coerceIn(0f, 1.3f)
-                val cc = Offset(c.x * u, c.y * u)
-                drawCircle(Brush.radialGradient(listOf(Flare.copy(alpha = 0.95f), Color(0xFFFB923C).copy(alpha = 0.35f), Color.Transparent), center = cc, radius = r * 1.1f * u * k),
-                    radius = r * 1.1f * u * k, center = cc, alpha = k.coerceAtMost(1f))
-                scale(k, pivot = cc) { drawPath(star(c, r * 1.3f, u), Color(0xFFFFEDD5), alpha = k.coerceAtMost(1f)) }
-            }
+        }
+        if (spark > 0f) FLARES.forEach { (c, s) ->
+            val k = spark.coerceIn(0f, 1.3f) * s
+            val cc = Offset(c.x * u, c.y * u)
+            drawCircle(Brush.radialGradient(listOf(Flare.copy(alpha = 0.9f), Color(0xFFFB923C).copy(alpha = 0.3f), Color.Transparent), center = cc, radius = 60f * u * k),
+                radius = 60f * u * k, center = cc)
+            drawLine(Color(0xFFFFEDD5).copy(alpha = 0.9f), Offset(cc.x - 70f * u * k, cc.y), Offset(cc.x + 70f * u * k, cc.y), strokeWidth = 3f * u)
+            drawLine(Color(0xFFFFEDD5).copy(alpha = 0.9f), Offset(cc.x, cc.y - 70f * u * k), Offset(cc.x, cc.y + 70f * u * k), strokeWidth = 3f * u)
         }
     }
 }
 
-/** The SARA AI mark (static), for the sign-in screen, Settings and anywhere a logo is shown. */
+/** The SARA AI logo (the approved glass tile artwork), for the sign-in screen, Settings and anywhere a logo is shown. */
 @Composable
-fun SaraMark(size: Dp, modifier: Modifier = Modifier, tile: Boolean = true) {
-    Canvas(modifier.size(size).semantics { contentDescription = Brand.NAME }) {
-        with(SaraBrand) { drawMark(if (tile) 1f else 0f, 1f, 0.8f, 1f) }
-    }
+fun SaraMark(size: Dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(com.familyhub.app.R.drawable.sara_logo),
+        contentDescription = Brand.NAME,
+        modifier = modifier.size(size)
+    )
 }
 
 /** "SARA" in silver-white and "AI" in a cyan-to-purple gradient. */
@@ -230,6 +233,7 @@ fun SaraIntro(onFinished: () -> Unit) {
     val draw = remember { Animatable(if (reduced) 1f else 0f) }
     val glow = remember { Animatable(if (reduced) 0.8f else 0f) }
     val spark = remember { Animatable(if (reduced) 1f else 0f) }
+    val art = remember { Animatable(if (reduced) 1f else 0f) }
     val ring = remember { Animatable(0f) }
     val word = remember { Animatable(if (reduced) 1f else 0f) }
     val tag = remember { Animatable(if (reduced) 1f else 0f) }
@@ -249,6 +253,7 @@ fun SaraIntro(onFinished: () -> Unit) {
         Haptics.welcomeReveal(context)
         launch { ring.animateTo(1f, tween((750 * k).toInt(), easing = FastOutSlowInEasing)) }
         launch { spark.animateTo(1.25f, tween((220 * k).toInt())); spark.animateTo(1f, tween((260 * k).toInt())) }
+        launch { art.animateTo(1f, tween((520 * k).toInt(), easing = FastOutSlowInEasing)) }
         glow.animateTo(1.5f, tween((220 * k).toInt()))
         launch { glow.animateTo(0.85f, tween((420 * k).toInt())) }
         // Stage 4 and 5: name, tagline, greeting.
@@ -285,15 +290,22 @@ fun SaraIntro(onFinished: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.Center) {
                 // Energy ring around the logo when it completes.
-                Canvas(Modifier.size(240.dp)) {
+                Canvas(Modifier.size(250.dp)) {
                     if (ring.value > 0f && ring.value < 1f) drawCircle(
                         Brush.sweepGradient(listOf(SaraBrand.Cyan, SaraBrand.Violet, SaraBrand.Pink, SaraBrand.Cyan)),
                         radius = size.minDimension / 2 * (0.6f + 0.4f * ring.value), alpha = (1f - ring.value) * 0.6f, style = Stroke(2.dp.toPx())
                     )
                 }
-                Canvas(Modifier.size(200.dp).semantics { contentDescription = Brand.NAME }) {
-                    with(SaraBrand) { drawMark(0f, draw.value, glow.value, spark.value, light) }
+                // The traced circuit draws itself exactly where the artwork's tracks are; then the artwork (glass tile and
+                // all) fades in over it, so the last frame is the approved logo itself.
+                Canvas(Modifier.size(210.dp).graphicsLayer { alpha = 1f - art.value * 0.85f }.semantics { contentDescription = Brand.NAME }) {
+                    with(SaraBrand) { drawMark(draw.value, glow.value, spark.value, light) }
                 }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.familyhub.app.R.drawable.sara_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(210.dp).graphicsLayer { alpha = art.value; scaleX = 0.96f + 0.04f * art.value; scaleY = scaleX }
+                )
             }
             Spacer(Modifier.height(6.dp))
             SaraWordmark(36.sp, Modifier.graphicsLayer { alpha = word.value; translationY = (1 - word.value) * 18f * density }, sara = fg)

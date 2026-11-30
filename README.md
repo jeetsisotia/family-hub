@@ -2,7 +2,7 @@
 
 **Smart Assistant for Real-life Activities** · *Your Life. One Intelligence.*
 
-<img src="docs/brand/sara-ai-icon-1024.png" alt="SARA AI icon: a glass circuit S" width="128">
+<img src="docs/brand/sara-ai-icon-768.png" alt="SARA AI icon: a glass circuit S" width="128">
 
 Brand, icon assets, welcome animation and haptics: [docs/brand/BRANDING.md](docs/brand/BRANDING.md).
 
