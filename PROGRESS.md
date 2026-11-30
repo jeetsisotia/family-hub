@@ -1294,3 +1294,12 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Added pure Kotlin and Node regression tests for schedule generation, equipment filtering, movement exclusions, cardio, mobility and age-appropriate safety guidance. Added both suites to GitHub Actions.
 - Bumped PWA asset versions and service-worker cache; added the fitness coach module to the offline shell.
 - CI results and the consolidated APK/emulator smoke test are pending. See docs/SARAH_AI_COMPLETION_PLAN.md for verified code work, release gates and external owner setup.
+
+
+## 1 Dec 2026: multi-agent orchestration foundation
+
+- Added a typed AgentRegistry for travel, calendar, finance, documents, browser, cab and jobs agents.
+- Added dependency-aware orchestration plans with validation for unknown agents, duplicate IDs, missing dependencies and cycles; stable topological ordering and ready-step selection.
+- Converted the existing trip planner steps to an orchestrated dependency graph and persisted agent ownership on each task step, with backward-compatible loading for existing tasks.
+- Added deterministic tests for agent registration, valid plans, dependency unlocking, booking gates, unknown agents, missing dependencies and cycles.
+- This is the orchestration foundation; executing independent ready steps concurrently and connecting more real app actions remain future work. Sensitive booking/application/payment/send/share steps continue to require the user's approval.
