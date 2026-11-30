@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Sarah AI</title>
-  <meta name="description" content="Sarah AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
+  <title>SARA AI</title>
+  <meta name="description" content="SARA AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
   <meta name="theme-color" content="#070B1A">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
@@ -19,15 +19,15 @@
   <section id="signin" class="center hidden">
     <div class="card hero">
       <img src="icon-192.png" alt="" class="logo" width="96" height="96">
-      <h1 class="wordmark-h"><span class="w-sara">SARAH</span> <span class="w-ai">AI</span></h1>
+      <h1 class="wordmark-h"><span class="w-sara">SARA</span> <span class="w-ai">AI</span></h1>
       <p class="muted">Your Life. One Intelligence.</p>
       <button id="btnSignIn" class="btn primary">Continue with Google</button>
-      <p class="small muted">Sign in with the same Google account you use in the Sarah AI app. Your family's data stays in your own Firebase project.</p>
+      <p class="small muted">Sign in with the same Google account you use in the SARA AI app. Your family's data stays in your own Firebase project.</p>
     </div>
   </section>
 
-  <!-- Welcome: the circuit "S" draws itself, then Sarah AI and the tagline (shown once per browser session) -->
-  <section id="loading" class="splash" role="img" aria-label="Sarah AI, Your Life. One Intelligence.">
+  <!-- Welcome: the circuit "S" draws itself, then SARA AI and the tagline (shown once per browser session) -->
+  <section id="loading" class="splash" role="img" aria-label="SARA AI, Your Life. One Intelligence.">
     <div class="splash-in">
       <div class="ring"></div>
       <div class="mark-wrap"><svg class="sara-mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="sg" x1="380" y1="120" x2="700" y2="900" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5EEAFF"/><stop offset=".3" stop-color="#22D3EE"/><stop offset=".55" stop-color="#3B82F6"/><stop offset=".8" stop-color="#8B5CF6"/><stop offset="1" stop-color="#E879F9"/></linearGradient>
@@ -38,7 +38,7 @@
 <circle class="node top" cx="619" cy="352" r="12"/><circle class="node bot" cx="333" cy="582.4" r="12"/><circle class="node top" cx="648" cy="369.4" r="12"/><circle class="node bot" cx="362" cy="599.8" r="12"/><circle class="node top" cx="677" cy="386.8" r="12"/><circle class="node bot" cx="391" cy="617.2" r="12"/><circle class="node top" cx="706" cy="404.2" r="12"/><circle class="node bot" cx="420" cy="634.6" r="12"/>
 <circle class="node via v0" cx="399" cy="193" r="14"/><circle class="node via v1" cx="574" cy="213" r="14"/><circle class="node via v2" cx="471" cy="255" r="14"/><circle class="node via v3" cx="366" cy="338" r="14"/><circle class="node via v4" cx="417" cy="363" r="14"/><circle class="node via v5" cx="462" cy="490" r="14"/><circle class="node via v6" cx="614" cy="523" r="14"/><circle class="node via v7" cx="667" cy="648" r="14"/><circle class="node via v8" cx="694" cy="675" r="14"/><circle class="node via v9" cx="569" cy="771" r="14"/><circle class="node via v10" cx="461" cy="778" r="14"/><circle class="node via v11" cx="679" cy="788" r="14"/>
 </svg><img class="sara-art" src="icon-512.png" alt=""></div>
-      <div class="wordmark"><span class="w-sara">SARAH</span> <span class="w-ai">AI</span></div>
+      <div class="wordmark"><span class="w-sara">SARA</span> <span class="w-ai">AI</span></div>
       <div class="tagline">Your Life. One Intelligence.</div>
       <div class="hello" id="splashHello"></div>
     </div>
@@ -47,7 +47,7 @@
   <!-- Signed in -->
   <div id="app" class="hidden">
     <nav id="side" aria-label="Main">
-      <div class="brand"><img src="icon-192.png" alt=""><span>Sarah AI</span></div>
+      <div class="brand"><img src="icon-192.png" alt=""><span>SARA AI</span></div>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="insights" class="nav"><span>◔</span>Insights</button>
@@ -194,7 +194,7 @@
         <div class="grid two">
           <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
             <p class="small muted">Approving new members, roles and section access are changed by a Family Admin in the app.</p></div>
-          <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in Sarah AI → Join a family.</p>
+          <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in SARA AI → Join a family.</p>
             <div class="row"><code id="inviteCode" class="big-code">—</code><button class="btn" type="button" id="btnCopyInvite">Copy</button></div>
             <h3>Budget</h3><p id="famBudget" class="small"></p>
             <h3>Savings goals</h3><ul id="goalList" class="list"></ul></div>
@@ -208,12 +208,12 @@
           <div class="card"><h3>Latest readings</h3><ul id="vitalList" class="list"></ul></div>
         </div>
         <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
-          <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. Sarah AI never diagnoses; ask a doctor about readings.</p></div>
+          <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARA AI never diagnoses; ask a doctor about readings.</p></div>
       </section>
 
       <!-- Travel (read here; plan trips in the phone app) -->
       <section data-view="trips" class="view hidden">
-        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the Sarah AI app; changes show here at once.</p></div>
+        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the SARA AI app; changes show here at once.</p></div>
       </section>
 
       <!-- Reminders -->
@@ -289,7 +289,7 @@
             <label class="check"><input type="radio" name="theme" value="light"> Light</label>
             <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
           </div>
-          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to Sarah AI") when the app opens</label>
+          <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to SARA AI") when the app opens</label>
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
@@ -300,7 +300,7 @@
         </div>
         <div class="card">
           <h3>Reminder alerts in this browser</h3>
-          <p class="small muted">Shows a notification when a reminder is due, while a Sarah AI tab or the installed app window is open. Browsers cannot alert when Sarah AI is closed; your phone app does that.</p>
+          <p class="small muted">Shows a notification when a reminder is due, while a SARA AI tab or the installed app window is open. Browsers cannot alert when SARA AI is closed; your phone app does that.</p>
           <button class="btn" id="btnNotify" type="button">Turn on</button> <span id="notifyState" class="small muted"></span>
         </div>
         <div class="card">
@@ -309,7 +309,7 @@
         </div>
         <div class="card">
           <h3>Install as an app</h3>
-          <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install Sarah AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
+          <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install SARA AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
           <button class="btn" id="btnInstall" disabled>Install</button>
           <button class="btn" type="button" id="btnBackup" title="Everything you can see, as one JSON file">Download a backup of my data</button>
         </div>
@@ -361,7 +361,7 @@
   <!-- Calls (same signalling as the phone app) -->
   <div id="callPick" class="overlay hidden" role="dialog" aria-label="Choose who to call"><div class="card call-pick">
     <h3 id="callPickTitle">Call</h3><ul id="callPeople" class="list"></ul>
-    <p class="small muted">Tap Call next to a name. It rings in Sarah AI on their phone or browser (the app should be open or in the background).</p>
+    <p class="small muted">Tap Call next to a name. It rings in SARA AI on their phone or browser (the app should be open or in the background).</p>
     <button class="btn" type="button" id="callPickClose">Cancel</button></div></div>
   <div id="callView" class="overlay call hidden" role="dialog" aria-label="Call">
     <video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay playsinline muted></video>
