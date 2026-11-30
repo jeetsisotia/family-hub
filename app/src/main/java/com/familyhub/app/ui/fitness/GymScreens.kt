@@ -95,7 +95,7 @@ fun GymScreen(env: AppEnv) {
             listOf("Coach", "Plans", "Exercises", "History").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
         when (tab) {
-            0 -> FitnessCoachScreen(LocalContext.current) { selected -> plan = selected; logging = true }
+            0 -> FitnessCoachScreen(LocalContext.current, onStart = { selected -> plan = selected; logging = true }, onReminders = { env.navigate("reminders") })
             1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
