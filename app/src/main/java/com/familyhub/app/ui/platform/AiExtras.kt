@@ -61,13 +61,21 @@ object AiMemory {
     /** Memories are encrypted with the device Keystore and isolated to the signed-in account. */
     fun all(ctx: Context, uid: String = AiSession.uid): List<Item> {
         if (uid.isBlank()) return emptyList()
-        KeyVault.load(ctx, slot(uid))?.let { return decode(it) }
+        val oldPrefs = legacy(ctx)
+        val oldPaused = oldPrefs.getBoolean("paused", false)
+        val stored = KeyVault.load(ctx, slot(uid))
+        if (stored != null) {
+            if (oldPaused) setPaused(ctx, true, uid)
+            if (oldPaused) oldPrefs.edit().remove("paused").apply()
+            return decode(stored)
+        }
         // One-time migration of the earlier device-wide store to the account signed in during migration.
-        val old = legacy(ctx).getString("items", null)
-        if (!old.isNullOrBlank()) {
-            val migrated = decode(old)
-            KeyVault.save(ctx, slot(uid), encode(migrated))
-            legacy(ctx).edit().remove("items").apply()
+        val old = oldPrefs.getString("items", null)
+        if (!old.isNullOrBlank() || oldPaused) {
+            val migrated = decode(old.orEmpty())
+            if (migrated.isNotEmpty()) KeyVault.save(ctx, slot(uid), encode(migrated))
+            if (oldPaused) setPaused(ctx, true, uid)
+            oldPrefs.edit().remove("items").remove("paused").apply()
             return migrated
         }
         return emptyList()
