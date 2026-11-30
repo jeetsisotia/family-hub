@@ -62,7 +62,7 @@ class CallService : Service() {
         return NotificationCompat.Builder(this, Notifier.CH_CALLS)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("Call in progress")
-            .setContentText(if (name.isBlank()) "SARA AI call" else "Call with $name")
+            .setContentText(if (name.isBlank()) "SARAH AI call" else "Call with $name")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_LOW)
