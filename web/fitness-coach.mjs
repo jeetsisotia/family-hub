@@ -28,8 +28,8 @@ const MOVES = [
 ];
 
 export function buildFitnessPlan(p) {
-  const eq = new Set(["bodyweight"].concat(String(p.equipment || "Bodyweight").toLowerCase().split(",").map(x => x.trim()).filter(Boolean)));
-  if (p.setting === "Outdoor") eq.add("outdoor");
+  const eq = new Set(["bodyweight"].concat(p.age < 18 ? [] : String(p.equipment || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean)));
+  if (p.age >= 18 && p.setting === "Outdoor") eq.add("outdoor");
   const tags = new Set(String(p.limitations || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean).flatMap(x =>
     x.includes("knee") ? ["knee"] : x.includes("back") || x.includes("spine") ? ["back"] : x.includes("shoulder") ? ["shoulder"] : x.includes("wrist") ? ["wrist"] : x.includes("ankle") ? ["ankle"] : [x]));
   const usable = MOVES.filter(m => m.e.some(e => eq.has(e)) && !m.a.some(a => tags.has(a)));
