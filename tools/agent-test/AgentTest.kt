@@ -138,7 +138,8 @@ fun browserAgentChecks() {
     check("agent: non-web link stops", d(BAct(K.NAVIGATE, text = "intent://pay")) == V.STOP)
     check("agent: CAPTCHA page stops clicks", d(BAct(K.CLICK, "e1"), hand = "human check") == V.STOP)
     check("agent: final application submission is always user-controlled", B.isFinalControl("Submit application"))
-    check("agent: apply button is always user-controlled", B.isFinalControl("Easy Apply"))
+    check("agent: Easy Apply opens the selected job form", !B.isFinalControl("Easy Apply"))
+    check("agent: Apply now opens the selected job form", !B.isFinalControl("Apply now"))
     val jobPrompt = B.prompt("Find suitable LinkedIn jobs and fill the application", "https://linkedin.com/jobs", "Jobs", els, "Android developer", emptyList(),
         mapOf("headline" to "Insurance Operations Manager", "resumeText" to "Claims, CX, automation"))
     check("agent: job tasks receive saved profile and resume context", jobPrompt.contains("Insurance Operations Manager") && jobPrompt.contains("Claims, CX, automation"))
