@@ -148,7 +148,7 @@ object SmartLinks {
     fun open(context: Context, t: Target): String? {
         if (t.copyText.isNotBlank()) {
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-                ?.setPrimaryClip(ClipData.newPlainText("Sarah AI", t.copyText))
+                ?.setPrimaryClip(ClipData.newPlainText("SARA AI", t.copyText))
         }
         return try {
             context.startActivity(t.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -23,20 +23,20 @@ class HealthPermissionsActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("How Sarah AI uses Health Connect", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("How SARA AI uses Health Connect", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "Sarah AI reads your daily step totals from Health Connect so the steps counted by Google Fit, " +
+                            "SARA AI reads your daily step totals from Health Connect so the steps counted by Google Fit, " +
                                 "your watch or other apps show on the Health screen and in the notification bar.",
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
                             "Step totals stay on your phone and in your own private activity log. If you turn on \"Share steps with family\", " +
                                 "only today's and this week's totals are shown to your family. Nothing is sent to the AI, sold or used for ads. " +
-                                "Sarah AI does not write anything to Health Connect.",
+                                "SARA AI does not write anything to Health Connect.",
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            "You can stop this at any time in Health Connect settings or in Sarah AI's Health screen.",
+                            "You can stop this at any time in Health Connect settings or in SARA AI's Health screen.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(onClick = { finish() }) { Text("Close") }

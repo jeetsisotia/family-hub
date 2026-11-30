@@ -46,7 +46,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The Sarah AI identity. The master is the owner's approved artwork (a glass tile with a circuit "S", 30 Nov 2026):
+ * The SARA AI identity. The master is the owner's approved artwork (a glass tile with a circuit "S", 30 Nov 2026):
  * the in-app logo and every icon are cut from that one image (docs/brand/make_assets.py), so they always match.
  * For the opening animation the S is also traced as vectors in the master's own pixel space (1024 x 1024,
  * docs/brand/sara-ai-trace.json): the tracks draw over exactly where the artwork's tracks are, then the artwork
@@ -176,7 +176,7 @@ object SaraBrand {
     }
 }
 
-/** The Sarah AI logo (the approved glass tile artwork), for the sign-in screen, Settings and anywhere a logo is shown. */
+/** The SARA AI logo (the approved glass tile artwork), for the sign-in screen, Settings and anywhere a logo is shown. */
 @Composable
 fun SaraMark(size: Dp, modifier: Modifier = Modifier) {
     androidx.compose.foundation.Image(
@@ -186,11 +186,11 @@ fun SaraMark(size: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/** "SARAH" in silver-white and "AI" in a cyan-to-purple gradient. */
+/** "SARA" in silver-white and "AI" in a cyan-to-purple gradient. */
 @Composable
 fun SaraWordmark(fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, sara: Color = SaraBrand.Silver) {
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = sara)) { append("SARAH ") }
+        withStyle(SpanStyle(color = sara)) { append("SARA ") }
         withStyle(SpanStyle(brush = Brush.linearGradient(listOf(SaraBrand.Cyan, SaraBrand.Violet, SaraBrand.Pink)))) { append("AI") }
     }
     Text(text, modifier = modifier, style = TextStyle(fontSize = fontSize, fontWeight = FontWeight.SemiBold, letterSpacing = (fontSize.value * 0.12f).sp))
@@ -214,7 +214,7 @@ private fun greeting(): String {
  * Opening animation, after Android's own (static) launch screen:
  * 1. navy (or titanium white in light mode) fades in with ambient light and slow particles, 2. the five circuit tracks draw themselves (middle first),
  * nodes and branch vias light as the light reaches them (a long rising haptic as the circuit starts), 3. the full "S"
- * glows, an energy ring spreads and the sparkles pop (a strong haptic), 4. "SARAH" silver + "AI" gradient rises in
+ * glows, an energy ring spreads and the sparkles pop (a strong haptic), 4. "SARA" silver + "AI" gradient rises in
  * (a light tick), 5. the tagline fades in, then "Good morning, <name>" when signed in, 6. a short hold, then Home.
  * About 3.8 s the first time, about 2 s on later launches; tap to skip. With "Remove animations" on, the finished logo
  * shows for a moment without motion. It runs once per app start (the caller keeps that across screens).

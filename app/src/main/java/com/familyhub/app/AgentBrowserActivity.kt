@@ -92,7 +92,7 @@ class AgentBrowserActivity : ComponentActivity() {
                     if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                     Text(
                         "You're on the official site. Sign in and check the details, then tap Book, Pay or Apply yourself. " +
-                            "Sarah AI never taps those for you.",
+                            "SARA AI never taps those for you.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp)

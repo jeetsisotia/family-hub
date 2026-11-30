@@ -1214,3 +1214,13 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Settings: download a backup of everything you can see (JSON).
 - CI: bundles that change only web/, docs/ or *.md no longer build an APK; they deploy the web app and run the unit
   tests automatically (apply-bundle.yml).
+
+
+## p167 — restore the approved SARA AI name (30 Nov 2026)
+- Corrected the unintended p161 display-name change: the approved product name is **SARA AI**, not Sarah AI.
+- Restored the canonical Android brand constants, circuit-S wordmark, Android AI/system copy, lock screen, share target,
+  widgets, reminders, calls, safety messages, agent copy and other user-visible strings.
+- Restored the web title, splash wordmark, assistant/export labels, PWA name, README and current brand/sync/desktop guides.
+- Preserved the circuit-S artwork, welcome animation and haptics. No application ID, signing, Firebase project,
+  Firestore paths, user/family IDs, backup format or update filename was changed.
+- Changes are on branch `fix/restore-sara-ai-brand`; Android and web CI must pass before merging.

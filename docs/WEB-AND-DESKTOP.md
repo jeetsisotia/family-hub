@@ -1,4 +1,4 @@
-# Sarah AI on the web, Windows and Linux
+# SARA AI on the web, Windows and Linux
 
 **Address:** https://jeetsisotia.github.io/family-hub/
 
@@ -26,8 +26,8 @@ It is free: GitHub Pages hosts it and the Firebase Spark plan holds the data.
 
 ## Install on Windows, Linux or Chromebook
 1. Open https://jeetsisotia.github.io/family-hub/ in Chrome or Edge and sign in with Google.
-2. Click the install icon at the right of the address bar (or menu → "Install Sarah AI", or Settings → Install in the app).
-3. Sarah AI now opens in its own window from the Start menu / app launcher / taskbar, like any desktop app.
+2. Click the install icon at the right of the address bar (or menu → "Install SARA AI", or Settings → Install in the app).
+3. SARA AI now opens in its own window from the Start menu / app launcher / taskbar, like any desktop app.
 
 Uninstall: open the app → menu (⋮) → Uninstall.
 

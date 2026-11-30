@@ -12,7 +12,7 @@ object Plugins {
 
     data class Manifest(
         val id: String, val name: String, val kind: Kind, val version: String,
-        val developer: String = "Sarah AI (built in)",
+        val developer: String = "SARA AI (built in)",
         val permissions: List<String>, val network: List<String>, val sections: Set<String>,
         val about: String, val cost: String = "Free"
     )
