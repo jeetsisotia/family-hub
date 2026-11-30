@@ -969,7 +969,19 @@ function aiList() { return S.aiChats.filter((r) => !r.del).map(aiParse); }
 function aiSave(c) {
   c.u = Date.now();
   if (!c.t) c.t = (c.msgs.find((m) => m.me)?.x || "Conversation").slice(0, 48);
-  const msgs = c.msgs.slice(-200);
+  // Match Android ChatCloud: keep the newest 200 messages and stay below its 700 KB
+  // safety budget, so long web conversations remain readable and syncable on Android.
+  let msgs = c.msgs.slice(-200);
+  let bytes = 2;
+  let first = msgs.length;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const size = JSON.stringify(msgs[i]).length * 2;
+    if (bytes + size > 700000 && first < msgs.length) break;
+    if (bytes + size > 700000) continue;
+    bytes += size;
+    first = i;
+  }
+  msgs = msgs.slice(first);
   const rec = { id: c.id, t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length, m: JSON.stringify(msgs), dev: "web" };
   if (DEMO) { S.aiChats = [rec, ...S.aiChats.filter((r) => r.id !== c.id)]; render(); return Promise.resolve(); }
   return setDoc(doc(db, "users", S.user.uid, "aiChats", c.id), { t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length,
@@ -1043,6 +1055,16 @@ function localAnswer(q) {
 }
 // Action gateway (same rules as the Android app's ActionIntent): "remove/delete/archive … reminders older than …"
 // is an action with a preview and confirmation, never a list of bills. Only reminders change; Undo is offered.
+function gatewayClarification(text) {
+  const s = " " + text.toLowerCase().replace(/\s+/g, " ").trim() + " ";
+  if (!/\b(remove|delete|clear|erase|get rid of|clean ?up|hata(o|do)?|mita(o|do)?)\b/.test(s)) return null;
+  if (/\b(reminders?|alerts?|alarms?|nudges?)\b/.test(s)) return null;
+  if (/\b(bills?|dues?|emi|loan|credit card|insurance|premium|rent|electricity|recharge|subscription)\b/.test(s))
+    return "Do you mean remove only the reminders for these bills, or delete the actual bill records? I will not change either until you confirm. If you mean reminders, say: \"Remove bill reminders older than a week.\"";
+  if (/\b(all|everything|each)\b/.test(s) && !/\b(my|the)\s+(?:data|account|family|messages|chat|transactions|expenses|files|documents|reminders|tasks)\b/.test(s))
+    return "What would you like me to remove — a reminder, task, document or another record? Nothing has been changed.";
+  return null;
+}
 function gatewayParse(text) {
   const s = " " + text.toLowerCase().replace(/\s+/g, " ").trim() + " ";
   if (!/\b(reminders?|alerts?|alarms?|nudges?)\b/.test(s)) return null;
@@ -1066,6 +1088,8 @@ function gatewaySelect(a, rems, now) {
   });
 }
 async function gatewayRun(q) {
+  const clarification = gatewayClarification(q);
+  if (clarification) return clarification;
   const a = gatewayParse(q); if (!a) return null;
   if (a.older == null && !a.overdue && !a.all) return "Which reminders? Say for example \"older than a week\", \"overdue\" or \"all card reminders\". Nothing has been changed.";
   const picked = gatewaySelect(a, remindersList().filter((r) => a.verb !== "done" || !r.done), Date.now());
@@ -1100,7 +1124,8 @@ $("aiForm").addEventListener("submit", async (e) => {
     c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Add your free Gemini key in Settings for full answers.", l: true });
     await aiSave(c); renderAi(); return;
   }
-  c.msgs.push({ me: true, x: q }); aiSave(c);
+  c.msgs.push({ me: true, x: q });
+  await aiSave(c); // persist the question before the network request, so a tab close cannot lose it
   S.aiBusy = true; S.aiPending = "…"; renderAi();
   // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
   const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
