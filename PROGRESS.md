@@ -4,11 +4,12 @@ This file records current product status and preserves dated development history
 
 ## 30 Nov 2026: CI failure investigation and release status
 
-- Investigated failed Unit tests run [#46441033483](https://github.com/jeetsisotia/family-hub/actions/runs/46441033483) on commit `adb608c`. All fitness coach checks passed (12/12), but the suite printed `Fitness coach checks: 12 passed` while the workflow only accepted output beginning with `ALL PASSED`, so the test harness marked the successful suite as failed.
-- Fixed in commit [`2195229`](https://github.com/jeetsisotia/family-hub/commit/2195229b1e0871544cd746eaf0b414305725981a): the suite now prints `ALL PASSED (12 checks)`.
-- Latest Unit tests run [#46450599289](https://github.com/jeetsisotia/family-hub/actions/runs/46450599289) on `main` passed after the fix.
+- Investigated failed Unit tests run [#46441033483](https://github.com/jeetsisotia/family-hub/actions/runs/46441033483) on commit `adb608c`. All fitness coach checks passed (12/12), but its success text did not match the workflow's required `ALL PASSED` marker.
+- Corrected in commit [`2195229`](https://github.com/jeetsisotia/family-hub/commit/2195229b1e0871544cd746eaf0b414305725981a); the later Unit tests run [#46450599289](https://github.com/jeetsisotia/family-hub/actions/runs/46450599289) passed.
+- Android Build APK run [#201](https://github.com/jeetsisotia/family-hub/actions/runs/46440992760) on commit `5bb4390` built both APK variants, passed signing and permission checks, and passed the emulator and Android 9 checks. Its `publish-release` job failed when `gh release create` received HTTP 403, `Resource not accessible by integration`.
+- The workflow already requests `contents: write`, and the failed job log reports `GITHUB_TOKEN` Contents: write. The immediate release-creation failure is confirmed, but the underlying GitHub restriction is unresolved. Current-main Android run [#202](https://github.com/jeetsisotia/family-hub/actions/runs/46453402841) was started to see whether release creation now succeeds.
 - The web deployment workflow last reported success in run [#46440699478](https://github.com/jeetsisotia/family-hub/actions/runs/46440699478). It validates and deploys the static web/PWA; this audit did not exercise live account-to-account synchronization.
-- The APK and signed AAB workflows are manual (`workflow_dispatch`). No Android release build was run during this audit; signed artifact creation still depends on the repository's configured signing secrets and workflow execution.
+- The signed AAB workflow is manual (`workflow_dispatch`) and has not been run in this audit.
 - The failed-build email was not attached, so the investigation used GitHub Actions history and logs.
 
 ## 29 Nov 2026: final prompt, autonomous mode, free only (bundle p101)
