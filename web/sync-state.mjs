@@ -1,5 +1,5 @@
 /**
- * Pure account/family state resets for the SARA AI web client.
+ * Pure account/family state resets for the SARAHH AI web client.
  * Kept separate so the privacy boundaries can be exercised in Node tests without Firebase or a browser.
  */
 export function clearFamilyState(state) {
