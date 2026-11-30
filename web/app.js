@@ -770,6 +770,7 @@ $("fitAddReminder")?.addEventListener("click", async () => {
   const date = $("fitReminderDate").value || todayStr();
   const time = $("fitReminderTime").value || "07:00";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return toast("Choose a valid workout date and time");
+  if (noon(date) < noon(todayStr())) return toast("Choose today or a future workout date");
   const id = newId();
   const data = { type:"reminder", title:"Workout: " + ($("fitGoal").value || "Fitness"), dateMillis:noon(date), time:time,
     repeat:"Weekly", done:false, memberName:S.profile?.name || S.user.displayName || "",
