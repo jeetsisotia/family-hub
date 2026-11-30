@@ -10,7 +10,7 @@ The web app uses the same Google sign-in and family data as Android through Fire
 - **Money:** family and personal transactions; add, edit, delete, filter and bulk-recategorise; cards and accounts; CSV/JSON export and print/save as PDF.
 - **Insights:** spending pace, month-end forecast, usual-month comparison, budget use, category comparisons, savings scenarios, savings-goal timing and debt payoff simulation. Some financial-health measures need account balances and are available in the Android app.
 - **Family:** member list, relations and roles, pending status, invite code, budget use and savings-goal progress. Role and access changes are made in the Android app.
-- **Health:** medicines, latest saved readings and recent workouts are viewable. Health Connect collection and device sensors run on the phone.
+- **Health:** medicines, latest saved readings and recent workouts are viewable. The Personal fitness coach builds an offline weekly plan in the browser and can save completed workouts to the same private records used by Android. The browser keeps its coach profile locally; Health Connect collection and device sensors run on the phone.
 - **Family chat:** live messages, photos, voice messages and files; reactions, replies, copy, edit and delete for your own messages; typing and seen status; one-to-one and group voice/video calls (up to four participants).
 - **Space selector:** Everything · Personal space (Only me) · Family space. Switching the active family here is reflected on the phone, and vice versa.
 - **Reminders and calendar:** add personal or family reminders and events; reminders are grouped into Overdue, Due today, Upcoming, Snoozed and Done.
@@ -45,7 +45,7 @@ Uninstall: open the app menu (⋮) and choose Uninstall.
 | Imports (SMS, Gmail, statements) | ✓ | — (device/OAuth access is on Android) |
 | Forecast, insights and debt payoff | ✓ | ✓ (Insights; selected health measures need balances) |
 | Family overview and invite | ✓ | ✓ (overview; role/access changes in app) |
-| Health | ✓ | ✓ (saved medicines/readings/workouts; collection on phone) |
+| Health and fitness coach | ✓ (coach, logger, Health Connect) | ✓ (coach, saved readings/workouts; Health Connect collection on phone) |
 | Reminders and calendar events | ✓ | ✓ |
 | Tasks and shopping | ✓ | ✓ |
 | Travel | ✓ (plan and edit) | view only |
