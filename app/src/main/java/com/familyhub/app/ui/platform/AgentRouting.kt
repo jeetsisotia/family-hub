@@ -234,7 +234,7 @@ fun AgentTasksScreen(env: AppEnv) {
                     leadingIcon = { Icon(Icons.Outlined.SmartToy, null) }, singleLine = true,
                     trailingIcon = { IconButton(onClick = { go(ask) }, enabled = ask.isNotBlank()) { Icon(Icons.Outlined.ArrowUpward, "Start task") } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go(ask) }))
-                Text("The agent works on your phone, in Sarah AI's browser, and you can watch it. It always stops before paying, booking, submitting or sending.",
+                Text("The agent works on your phone, in SARA AI's browser, and you can watch it. It always stops before paying, booking, submitting or sending.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
             if (sugg.isNotEmpty()) {
@@ -325,7 +325,7 @@ fun OmniScreen(env: AppEnv) {
                 OmniRow(Icons.Outlined.AutoAwesome, "Ask AI", "Answered with your data and the web", intent.kind == AgentIntents.Kind.NONE) { ask() }
                 if (intent.kind == AgentIntents.Kind.NONE) OmniRow(Icons.Outlined.SmartToy, "Do it for me", "The web agent tries it in the browser", false) { doIt() }
                 OmniRow(Icons.Outlined.Search, "Search Google", q, false) { env.navigate("browser:https://www.google.com/search?q=" + URLEncoder.encode(q, "UTF-8")) }
-                OmniRow(Icons.Outlined.Inventory2, "Find in Sarah AI", "Your records, notes and documents", false) { env.navigate("search") }
+                OmniRow(Icons.Outlined.Inventory2, "Find in SARA AI", "Your records, notes and documents", false) { env.navigate("search") }
                 Text("Your own AI accounts", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("chatgpt" to "ChatGPT", "claude" to "Claude", "gemini" to "Gemini").forEach { (k, n) ->
