@@ -1244,3 +1244,9 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Updated the emulator smoke-test expectations and demo update card to use the SARA AI product name.
 - Future GitHub Release titles and notes now say SARA AI; APK asset filenames remain FamilyHub-2.1.N.apk so the existing update path and install identity stay compatible.
 - No application ID, signing key, Firebase project, Firestore paths, backup format or stored preference keys changed.
+
+
+## p171 — final-brand Android release candidate regression run (30 Nov 2026)
+- Added additional reminder-intent cases for utility bills, insurance premiums, subscription dues and explicit card-reminder wording.
+- Triggered an Android build from the latest main branch after the final SARA AI search, update-screen and release-title branding changes.
+- Existing APK asset filenames remain FamilyHub-2.1.N.apk for the established update mechanism; visible app and release title use SARA AI.
