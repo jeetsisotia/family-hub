@@ -1230,3 +1230,10 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Expanded platform tests for ambiguous removal of credit-card bills, insurance dues and subscription dues.
 - Confirmed ordinary bill enquiries are not treated as destructive requests and explicit reminder requests retain the existing preview/confirmation path.
 - Included these checks in the Android build-triggering code bundle so the release-candidate build tests the latest main branch.
+
+
+## p169 — web parity documentation and PWA cache refresh (30 Nov 2026)
+- Updated the Windows/Linux/Chromebook guide to match current web functionality: Insights, Family and Health views, chat media, message interactions and one-to-one/group calls.
+- Clarified phone-only boundaries for imports, sensors, SOS/location, widgets and local document files.
+- Bumped web asset URLs to v169 and the service-worker cache to sara-web-v27 so browsers install the latest web shell rather than reuse the previous cache.
+- No app ID, Firebase project, Firestore paths, backup format or signing configuration changed.
