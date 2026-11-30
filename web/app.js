@@ -1,4 +1,4 @@
-// SARA AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
+// SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -132,7 +132,7 @@ if (!splashFull) $("loading").classList.add("quick");
 sessionStorage.setItem("sara_welcome", "1");
 const splashUntil = performance.now() + (splashFull ? 3600 : 1100);
 let splashGreeted = false;
-// Welcome voice: "Welcome to SARA AI" in a soft female voice
+// Welcome voice: "Welcome to SARAH AI" in a soft female voice
 // from the browser's own speech (free). Browsers allow sound only after the page has been used, so it may be silent.
 function femaleVoice() {
   const vs = (window.speechSynthesis?.getVoices() || []).filter((v) => /^en/i.test(v.lang));
@@ -145,7 +145,7 @@ function welcomeSound(force) {
   setTimeout(() => {
     try {
       if (!window.speechSynthesis) return;
-      const u = new SpeechSynthesisUtterance("Welcome to SARA AI"); const v = femaleVoice();
+      const u = new SpeechSynthesisUtterance("Welcome to SARAH AI"); const v = femaleVoice();
       if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-IN";
       u.pitch = 1.1; u.rate = 0.9; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) {}
@@ -284,7 +284,7 @@ onAuthStateChanged(auth, async (user) => {
   sel.innerHTML = S.families.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Family")}</option>`).join("");
   sel.classList.toggle("hidden", S.families.length < 2);
   if (!S.families.length) {
-    toast("No family found for this account. Create or join one in the SARA AI app first.");
+    toast("No family found for this account. Create or join one in the SARAH AI app first.");
   }
   const want = localStorage.getItem("fh_family");
   S.familyId = S.families.some((f) => f.id === want) ? want : (S.profile.activeFamilyId && S.families.some((f) => f.id === S.profile.activeFamilyId) ? S.profile.activeFamilyId : (S.families[0]?.id || ""));
@@ -967,7 +967,7 @@ $("btnCsv").addEventListener("click", () => {
 });
 $("btnJson").addEventListener("click", () => {
   const rows = exportRows(); if (!rows.length) { toast("Nothing to export"); return; }
-  download(`sara-ai-transactions-${todayStr()}.json`, JSON.stringify({ app: "SARA AI", exportedAt: new Date().toISOString(), transactions: rows }, null, 2), "application/json");
+  download(`sara-ai-transactions-${todayStr()}.json`, JSON.stringify({ app: "SARAH AI", exportedAt: new Date().toISOString(), transactions: rows }, null, 2), "application/json");
 });
 $("btnPrint").addEventListener("click", () => window.print());
 let gPending = 0;
@@ -996,7 +996,7 @@ setInterval(() => {
   const now = Date.now();
   for (const r of remindersList()) {
     const at = reminderAt(r); if (r.done || at == null || notified.has(r.id + at)) continue;
-    if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("SARA AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }
+    if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("SARAH AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }
   }
 }, 30000);
 
@@ -1056,7 +1056,7 @@ function renderAi() {
     .sort((a, b) => (b.p - a.p) || (b.u - a.u));
   $("aiConvs").innerHTML = list.map((c) => `<li data-id="${esc(c.id)}" class="${S.aiCur?.id === c.id ? "on" : ""}" tabindex="0">${c.p ? "📌 " : ""}<span class="t">${esc(c.t || "Conversation")}</span><span class="d">${fmtDate(c.u)}</span></li>`).join("")
     || `<li class="muted small">${showAr ? "No archived conversations." : "No conversations yet."}</li>`;
-  $("aiSync").textContent = aiSynced ? "Synced with your account: the same conversations as the SARA AI app." : "Connecting…";
+  $("aiSync").textContent = aiSynced ? "Synced with your account: the same conversations as the SARAH AI app." : "Connecting…";
   $("aiTitle").textContent = S.aiCur?.t || "New conversation";
   const log = $("aiLog"); const key = JSON.stringify(S.aiCur?.msgs || []) + (S.aiPending || "");
   if (log.dataset.key === key) return; log.dataset.key = key; log.innerHTML = "";
@@ -1076,7 +1076,7 @@ $("aiMenu").addEventListener("click", async (e) => {
   if (act === "pin") { c.p = !c.p; await aiSave(c); }
   if (act === "archive") { c.ar = !c.ar; await aiSave(c); S.aiCur = null; }
   if (act === "rename") { const t = prompt("Conversation title", c.t); if (t != null && t.trim()) { c.t = t.trim().slice(0, 80); await aiSave(c); } }
-  if (act === "export") { const text = c.msgs.map((m) => (m.me ? "You: " : "SARA AI: ") + m.x).join("\n\n");
+  if (act === "export") { const text = c.msgs.map((m) => (m.me ? "You: " : "SARAH AI: ") + m.x).join("\n\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = (c.t || "conversation").replace(/[^\w -]/g, "") + ".txt"; a.click(); }
   if (act === "delete") { if (!confirm("Delete this conversation on all your devices?")) return; await aiDelete(c.id); S.aiCur = null; toast("Conversation deleted"); }
   renderAi();
@@ -1180,7 +1180,7 @@ $("aiForm").addEventListener("submit", async (e) => {
   // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
   const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
   const contents = turns.map((m, i) => ({ role: m.me ? "user" : "model", parts: [{ text: i === turns.length - 1 ? context() + "\n\nQuestion: " + m.x : m.x }] }));
-  const body = { systemInstruction: { parts: [{ text: "You are SARA AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
+  const body = { systemInstruction: { parts: [{ text: "You are SARAH AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
   let answer = null, model = "", err = "";
   for (const m of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
     try {
@@ -1392,7 +1392,7 @@ function callsChanged() {
     Object.assign(CALL, { id: ring.id, video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
     callUi((ring.type === "video" ? "Video" : "Voice") + " call…", ring.callerName || "Family member"); $("callAccept").classList.remove("hidden");
     ringTone(true);
-    try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open SARA AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
+    try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open SARAH AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
   }
 }
 $("callAccept").addEventListener("click", async () => {
@@ -1732,7 +1732,7 @@ setInterval(() => { if (!DEMO && S.familyId && S.user && !document.hidden && (lo
 $("btnBackup").addEventListener("click", () => {
   const strip = (rows) => (rows || []).map((r) => { const o = { ...r }; for (const k in o) if (o[k] && o[k].toMillis) o[k] = o[k].toMillis(); return o; });
   const fam = S.families.find((x) => x.id === S.familyId) || {};
-  const data = { app: "SARA AI", format: "FamilyHub web backup v1", exportedAt: new Date().toISOString(), family: { id: S.familyId, name: fam.name || "" },
+  const data = { app: "SARAH AI", format: "FamilyHub web backup v1", exportedAt: new Date().toISOString(), family: { id: S.familyId, name: fam.name || "" },
     onlyMe: { expenses: strip(S.mine.expenses), items: strip(S.mine.items), events: strip(S.mine.events), tasks: strip(S.mine.tasks), aiConversations: strip(S.aiChats) },
     family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(S.shared.trips),
       chatMessages: strip(S.messages).map((m) => ({ ...m, attachment: m.attachment ? { kind: m.attachment.kind, name: m.attachment.name } : undefined })) } };
