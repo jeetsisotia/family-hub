@@ -20,7 +20,7 @@ This document separates work that is implemented in the repository from steps th
 - [x] Web Pages deployment (Deploy web app #64 passed on 30 Nov 2026). PWA install/offline behaviour still needs a real-browser/device check.
 - [x] Android APK compilation with the existing CI signing key, standard and SMS-enabled editions (Build APK #201 build job passed on 30 Nov 2026).
 - [x] APK permission/signature audit (Build APK #201 passed).
-- [ ] Android emulator smoke test and final screenshot review (Build APK #201 was still running at the time of this update).
+- [ ] Android emulator smoke test and final screenshot review. Build APK #201 found a stale assertion: the Gym screen correctly opens on the Coach tab, while the test looked for a preset plan that appears on the Plans tab. The smoke-test workflow has been corrected to check both tabs; rerun and screenshot review are still required.
 - [x] Android 9 compatibility check (Build APK #201 passed).
 - [ ] Inspect final emulator screenshots and check for any failed or skipped test, not only a green compile.
 
