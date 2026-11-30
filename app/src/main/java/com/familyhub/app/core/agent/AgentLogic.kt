@@ -20,7 +20,7 @@ object AgentLogic {
     enum class StepKind(val label: String, val sensitive: Boolean) {
         PREPARE("Prepare details", false),
         /** Save a record in ALZÉRA (trip, reminder, note). Waits in Assist and Approval modes. */
-        SAVE_RECORD("Save to SARA AI", false),
+        SAVE_RECORD("Save to SARAH AI", false),
         OPEN_PAGE("Open a page", false),
         READ_PAGE("Read the page you are on", false),
         FILL_FORM("Fill in a form", false),
@@ -130,8 +130,8 @@ object AgentLogic {
     fun cabSteps(c: Cab): List<Step> = listOf(
         Step(StepKind.PREPARE, "Check pickup and drop", (c.pickup.ifBlank { "Current location" }) + " → " + c.drop),
         Step(StepKind.OPEN_PAGE, "Open ${c.service.replaceFirstChar { it.uppercase() }} with the drop filled in", "Uses the app if installed, else its website"),
-        Step(StepKind.BOOK, "You compare the fare and tap Book in ${c.service.replaceFirstChar { it.uppercase() }}", "SARA AI never taps Book or pays"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARA AI what the app showed", "Only then is the ride marked booked")
+        Step(StepKind.BOOK, "You compare the fare and tap Book in ${c.service.replaceFirstChar { it.uppercase() }}", "SARAH AI never taps Book or pays"),
+        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what the app showed", "Only then is the ride marked booked")
     )
 
     // ---------- Job applications ----------
@@ -166,8 +166,8 @@ object AgentLogic {
         Step(StepKind.PREPARE, "Match your profile to ${j.role} at ${j.company}", "Uses only what is in your career profile"),
         Step(StepKind.PREPARE, "Draft a cover note for you to edit", "Nothing is invented: gaps are marked [add]"),
         Step(StepKind.OPEN_PAGE, "Open the job page", j.url.ifBlank { "LinkedIn job search" }),
-        Step(StepKind.SUBMIT_APPLICATION, "You review and tap Apply or Submit on the site", "SARA AI never submits for you"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARA AI whether the site confirmed it", "Only then is it marked Applied")
+        Step(StepKind.SUBMIT_APPLICATION, "You review and tap Apply or Submit on the site", "SARAH AI never submits for you"),
+        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI whether the site confirmed it", "Only then is it marked Applied")
     )
 
     /** A cover note from the profile alone. Anything not in the profile is left as [add …] for the person to fill. */
@@ -203,8 +203,8 @@ object AgentLogic {
         Step(StepKind.SAVE_RECORD, "Finance agent: set a reminder for the trip budget", if (t.budget != null) "budget" else "skip"),
         Step(StepKind.SAVE_RECORD, "Document agent: add a packing and documents checklist", "checklist"),
         Step(StepKind.OPEN_PAGE, "Travel agent: compare flights and trains", "flights"),
-        Step(StepKind.BOOK, "You compare prices and book on the site", "SARA AI never books or pays"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARA AI what was booked", "Only then is the trip marked booked")
+        Step(StepKind.BOOK, "You compare prices and book on the site", "SARAH AI never books or pays"),
+        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what was booked", "Only then is the trip marked booked")
     )
 
     /** A checklist from the trip, without inventing anything about the person. */
@@ -235,7 +235,7 @@ object AgentLogic {
         return when {
             p.contains("captcha") || p.contains("i'm not a robot") || p.contains("verify you are human") -> "This page wants a human check. Please do it yourself."
             p.contains("one time password") || p.contains("enter otp") || p.contains("verification code") -> "This page asks for a code. Please type it yourself."
-            u.contains("/login") || u.contains("signin") || u.contains("sign-in") || p.contains("enter your password") -> "Please sign in yourself. SARA AI never types passwords."
+            u.contains("/login") || u.contains("signin") || u.contains("sign-in") || p.contains("enter your password") -> "Please sign in yourself. SARAH AI never types passwords."
             u.contains("checkout") || u.contains("/payment") || p.contains("pay now") || p.contains("place order") -> "This is a payment page. You choose and tap Pay yourself."
             else -> null
         }
