@@ -20,7 +20,7 @@ fun UpdateSection() {
     val st by UpdateChecker.flow.collectAsState()
     GroupedSection(
         title = "App updates",
-        footer = "Updates come from SARA AI's GitHub Releases (the APK filenames are kept for compatibility). Nothing installs by itself: you download the file and Android " +
+        footer = "Updates come from SARAH AI's GitHub Releases (the APK filenames are kept for compatibility). Nothing installs by itself: you download the file and Android " +
             "asks before installing, and refuses it unless it is signed with the same key as this app."
     ) {
         GroupedRow("This version", value = "${UpdateChecker.currentVersionName} (build ${UpdateChecker.currentVersionCode})", divider = true)
