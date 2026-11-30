@@ -67,13 +67,13 @@ object AgentStore {
 
     private fun taskJson(t: Task) = JSONObject().put("id", t.id).put("title", t.title).put("wf", t.workflow).put("state", t.state.name)
         .put("c", t.createdAt).put("u", t.updatedAt).put("r", t.result)
-        .put("steps", JSONArray().also { a -> t.steps.forEach { s -> a.put(JSONObject().put("k", s.kind.name).put("t", s.title).put("d", s.detail).put("s", s.state.name).put("n", s.note)) } })
+        .put("steps", JSONArray().also { a -> t.steps.forEach { s -> a.put(JSONObject().put("k", s.kind.name).put("t", s.title).put("d", s.detail).put("s", s.state.name).put("n", s.note).put("a", s.agentId)) } })
 
     private fun taskFrom(o: JSONObject): Task {
         val sa = o.optJSONArray("steps") ?: JSONArray()
         val steps = (0 until sa.length()).map { sa.getJSONObject(it) }.map {
             Step(runCatching { StepKind.valueOf(it.optString("k")) }.getOrDefault(StepKind.PREPARE), it.optString("t"), it.optString("d"),
-                runCatching { StepState.valueOf(it.optString("s")) }.getOrDefault(StepState.WAITING), it.optString("n"))
+                runCatching { StepState.valueOf(it.optString("s")) }.getOrDefault(StepState.WAITING), it.optString("n"), it.optString("a", "assistant"))
         }
         return Task(o.optString("id"), o.optString("title"), o.optString("wf"), steps,
             runCatching { TaskState.valueOf(o.optString("state")) }.getOrDefault(TaskState.DRAFT), o.optLong("c"), o.optLong("u"), o.optString("r"))
