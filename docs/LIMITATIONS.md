@@ -72,3 +72,10 @@
 - **IR remote** detects an infrared blaster but has no TV or AC codes yet. **Smart home** has no hub integration; it opens the vendor apps.
 - **File manager** lists only Family Hub's own files (recordings, scans, downloads); it has no permission to browse all storage, by design.
 - **Career profile** is encrypted on this phone and is not backed up to the cloud: reinstalling the app clears it.
+
+
+### Fitness coach (30 Nov 2026)
+- The coach uses a deterministic on-device/browser rules engine. It does not send age, height, weight or injury selections to Gemini or another AI provider.
+- The Android coach profile is stored in private app preferences; the web profile is stored in that browser only. Workout records saved after completing a session are private account records and sync across signed-in devices.
+- Nutrition guidance is general only. The plan is not a diagnosis, rehabilitation programme or medical clearance. Stop if exercise causes pain, and consult a qualified clinician or physiotherapist about injuries or medical conditions.
+- Health Connect readings remain on Android and are not supplied to the coach or AI.
