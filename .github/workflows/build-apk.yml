@@ -6,7 +6,49 @@ on:
 
 
 jobs:
+  # Reserve the release tag before the long build/emulator jobs. GITHUB_TOKEN can
+  # create a tag for the current default-branch HEAD; it may not tag an older
+  # commit after main advances while the emulator is running.
+  prepare-release-tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reserve release tag on the current main commit
+        env:
+          N: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Build APK release publishing must be dispatched from main."
+            exit 1
+          fi
+          tag="build-$N"
+          existing_ref="$(git ls-remote origin "refs/tags/$tag" | awk 'NR == 1 {print $1}')"
+          if [ -n "$existing_ref" ]; then
+            git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
+            existing_commit="$(git rev-parse "$tag^{}")"
+            if [ "$existing_commit" != "$GITHUB_SHA" ]; then
+              echo "::error::Release tag $tag already points to $existing_commit, not $GITHUB_SHA."
+              exit 1
+            fi
+            echo "Release tag $tag already points to this commit."
+          else
+            main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+            if [ "$main_sha" != "$GITHUB_SHA" ]; then
+              echo "::error::main advanced before the release tag was reserved. Dispatch again from the latest main."
+              exit 1
+            fi
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
+
   build:
+    needs: prepare-release-tag
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -756,7 +798,8 @@ jobs:
             echo "The opt-in SMS edition (asset: SARAH-AI-2.1.$N-sms.apk) is the same SARAH AI app with bank SMS reading; Play Protect may warn about it."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
-          # The tag is made by GitHub with the release (a git push of a tag is refused after workflow changes).
-          gh release create "build-$N" "SARAH-AI-2.1.$N.apk" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          # The tag was reserved at the start of this workflow, before long emulator checks.
+          git ls-remote --exit-code --tags origin "refs/tags/build-$N" >/dev/null || { echo "::error::Reserved release tag build-$N is missing."; exit 1; }
+          gh release create "build-$N" "SARAH-AI-2.1.$N.apk" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "SARAH AI 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"
