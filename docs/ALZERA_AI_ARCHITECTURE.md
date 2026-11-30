@@ -37,7 +37,7 @@ Updated 1 December 2026 against the current `main` implementation and the accoun
 
 - Built-in plugins declare their type, permissions, network hosts, data sections and cost. They ship as part of the signed application; plugins cannot download or execute arbitrary code.
 - Disabling a plugin must disable its use across the router, connector, agent and automation entry points.
-- Agents run with scoped permissions and user-selected Assist, Approval or Trusted modes. Actions that need approval remain pending until the user approves the exact action.
+- Agents run with scoped permissions and user-selected Assist, Approval or Trusted modes. The new AgentRegistry describes travel, calendar, finance, documents, browser, cab and jobs agents. The dependency-aware Orchestrator validates agent ownership, missing dependencies and cycles, unlocks only steps whose prerequisites are complete, and builds the trip planner workflow. Actions that need approval remain pending until the user approves the exact action.
 - Automations are constrained by triggers, duplicate guards and rate limits; current execution is opportunistic while the app is open, not guaranteed background scheduling.
 
 ## Current limitations and next improvements
