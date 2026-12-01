@@ -18,6 +18,15 @@ assert.equal(acceptTrackPoint([a], gps(40, 77.21, 10, 11000)), false);
 assert.equal(acceptTrackPoint([a], gps(28.6100001, 77.21, 10, 11000)), false);
 assert.equal(acceptTrackPoint(Array(TRACK_MAX_POINTS).fill(a), b), false);
 assert.equal(trackPoint({ coords: { latitude: 91, longitude: 0, accuracy: 10 }, timestamp: 100 }), null);
+assert.equal(trackPoint({ coords: { latitude: null, longitude: 77.21, accuracy: 10 }, timestamp: 1000 }), null,
+  "null coordinates may not become 0,0");
+assert.equal(trackPoint({ coords: { latitude: 28.61, longitude: "77.21", accuracy: 10 }, timestamp: 1000 }), null,
+  "string coordinates are rejected");
+assert.equal(trackPoint({ coords: { latitude: 28.61, longitude: 77.21, accuracy: null }, timestamp: 1000 }), null,
+  "missing accuracy must not be treated as perfect accuracy");
+assert.equal(trackPoint({ coords: { latitude: 28.61, longitude: 77.21, accuracy: 10 }, timestamp: "1000" }), null,
+  "timestamps must be genuine numbers");
+assert.equal(trackPoint({ coords: { latitude: 28.61, longitude: 77.21, accuracy: 10 }, timestamp: 1000 }).lat, 28.61);
 assert.ok(distanceMeters(a, b) > 100 && distanceMeters(a, b) < 120);
 assert.ok(trackDistance([a, b]) > 100);
 assert.deepEqual(trackGeoJSON([a, b]).features[0].geometry.coordinates, [[77.21, 28.61], [77.21, 28.611]]);
