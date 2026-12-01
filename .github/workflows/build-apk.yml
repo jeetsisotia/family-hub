@@ -576,7 +576,61 @@ jobs:
           seen 'read your SMS inbox' imp_screen "import: says the standard edition does not read the SMS inbox"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
-          srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
+          # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
+          hub_capture() {
+            local name="$1" invocation remote_xml remote_png partial_xml partial_png
+            hub_capture_sequence=$((${hub_capture_sequence:-0} + 1))
+            invocation="$BASHPID-$hub_capture_sequence"
+            remote_xml="/sdcard/hub-$invocation.xml"; remote_png="/sdcard/hub-$invocation.png"
+            partial_xml="shots/$name-$invocation.pending.xml"; partial_png="shots/$name-$invocation.pending.png"
+            if {
+              rm -f "shots/$name.xml" "shots/$name.png" "$partial_xml" "$partial_png" &&
+                timeout --kill-after=5s 30s adb shell rm -f "$remote_xml" "$remote_png" &&
+                timeout --kill-after=5s 30s adb shell uiautomator dump "$remote_xml" &&
+                timeout --kill-after=5s 30s adb pull "$remote_xml" "$partial_xml" &&
+                test -s "$partial_xml" &&
+                timeout --kill-after=5s 5s python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial_xml" &&
+                timeout --kill-after=5s 30s adb shell screencap -p "$remote_png" &&
+                timeout --kill-after=5s 30s adb pull "$remote_png" "$partial_png" &&
+                test -s "$partial_png" &&
+                mv "$partial_xml" "shots/$name.xml" &&
+                mv "$partial_png" "shots/$name.png"
+            } >> "shots/$name.capture.log" 2>&1; then
+              return 0
+            fi
+            rm -f "shots/$name.xml" "shots/$name.png" "$partial_xml" "$partial_png" || exit 1
+            return 1
+          }
+          hub_seen() {
+            local label="$1" name="$2" description="$3" attempt
+            for attempt in {0..8}; do
+              printf 'Capture attempt %s\n' "$attempt" >> "shots/$name.capture.log"
+              if ! hub_capture "$name"; then break; fi
+              if grep -Fq "text=\"$label\"" "shots/$name.xml"; then
+                seen "text=\"$label\"" "$name" "$description"
+                return 0
+              fi
+              if [ "$attempt" -eq 8 ]; then break; fi
+              if ! timeout --kill-after=5s 15s adb shell input swipe "$((SW / 2))" "$((SH * 8 / 10))" "$((SW / 2))" "$((SH * 2 / 10))" 400 >> "shots/$name.capture.log" 2>&1; then break; fi
+              sleep 1
+            done
+            echo "CHECK $description: FAIL" | tee -a shots/checks.txt
+            return 1
+          }
+          if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
+             timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
+            sleep 8
+            # Browser precedes AI tasks in the final section; walk downward in that order.
+            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+            hub_seen 'AI tasks' sa_hub_ai_tasks "apps: hub lists AI tasks"
+          else
+            echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
+            echo "CHECK apps: hub lists AI tasks: FAIL" | tee -a shots/checks.txt
+          fi
+          if ! timeout --kill-after=5s 15s adb shell am force-stop "$PKG"; then
+            echo "CHECK apps: hub activity cleanup: FAIL" | tee -a shots/checks.txt
+          fi
+          # ---- End App Hub smoke fixture. ----
           srch browser none sa_browser
           seen 'Preparing your browser' sa_browser "browser: unmatched demo UID waits at the account gate"
           notseen 'class="android.webkit.WebView"' sa_browser "browser: unmatched demo UID cannot open a WebView"
