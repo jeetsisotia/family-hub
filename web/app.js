@@ -347,6 +347,9 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  // Notify auxiliary async browser tools before user/family data is cleared.
+  // Pending location/contact callbacks must never fill the next account's draft.
+  document.dispatchEvent(new Event("sarah:chat-scope-reset"));
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
