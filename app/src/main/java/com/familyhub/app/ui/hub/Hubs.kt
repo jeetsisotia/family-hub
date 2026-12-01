@@ -12,12 +12,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
@@ -126,7 +128,7 @@ object Hubs {
 
     /** The super-app side: browser, services, AI tasks, tools, planner and shopping. */
     val apps = Hub(
-        "apps_hub", "App Hub", "Connected apps, browser, services, AI tasks, gym, planner, utilities", Icons.Outlined.Apps,
+        "apps_hub", "App Hub", "Find your SARAH AI tools and workspaces", Icons.Outlined.Apps,
         listOf(
             HubItem("connectors", "Connected apps", Icons.Outlined.Link),
             HubItem("browser", "Browser", Icons.Outlined.Language),
@@ -182,7 +184,7 @@ fun routeSection(route: String): String? = ModuleByRoute[route]?.let { com.famil
         "finance" -> "finance"
         "calendar" -> "calendar"
         "documents" -> "documents"
-        "health_hub" -> "health"
+        "health_hub", "gym" -> "health"
         "chats" -> "chat"
         "trips", "travel" -> "travel"
         else -> null
@@ -322,9 +324,42 @@ fun HubTiles(all: List<HubItem>, onOpen: (String) -> Unit, counts: (String) -> I
     }
 }
 
+private val AppHubSections = listOf(
+    "Communication & family" to listOf(
+        HubItem("chats", "Family chat", Icons.Outlined.ChatBubbleOutline),
+        HubItem("family", "Family", Icons.Outlined.Groups),
+        HubItem("safety", "Family safety", Icons.Outlined.Shield),
+        HubItem("shopping", "Shopping lists", Icons.Outlined.ShoppingCart)
+    ),
+    "Productivity & AI" to listOf(
+        HubItem("assistant", "AI Assistant", Icons.Outlined.AutoAwesome),
+        HubItem("notes", "Family notes", Icons.Outlined.StickyNote2),
+        HubItem("documents", "Documents", Icons.Outlined.Description)
+    ),
+    "Money, health & travel" to listOf(
+        HubItem("finance", "Money", Icons.Outlined.AccountBalanceWallet),
+        HubItem("gym", "Gym & fitness coach", Icons.Outlined.FitnessCenter),
+        HubItem("travel", "Trips", Icons.Outlined.FlightTakeoff)
+    ),
+    "Media" to listOf(HubItem("memories", "Photo memories", Icons.Outlined.PhotoLibrary)),
+    "Browser, tools & connectors" to Hubs.apps.items
+)
+
 /** A hub's own screen: a short intro and a grouped list of its screens. */
 @Composable
 fun HubScreen(hub: Hub, env: AppEnv) {
+    val access by com.familyhub.app.family.AccessState.flow.collectAsState()
+    val isAppHub = hub == Hubs.apps
+    var query by rememberSaveable(hub.route) { mutableStateOf("") }
+    val words = query.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+    val sections = (if (isAppHub) AppHubSections else listOf(null to hub.items)).mapNotNull { (title, items) ->
+        val visible = items.filter { item ->
+            routeVisible(item.route, access) && words.all { word ->
+                item.title.contains(word, ignoreCase = true) || title?.contains(word, ignoreCase = true) == true
+            }
+        }
+        if (visible.isEmpty()) null else title to visible
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = hub.title, onBack = env.onBack)
         androidx.compose.foundation.lazy.LazyColumn(
@@ -339,17 +374,30 @@ fun HubScreen(hub: Hub, env: AppEnv) {
                     modifier = Modifier.padding(start = 4.dp)
                 )
             }
-            item {
-                val access by com.familyhub.app.family.AccessState.flow.collectAsState()
-                val visible = hub.items.filter { routeVisible(it.route, access) }
-                com.familyhub.app.core.theme.GroupedSection {
-                    visible.forEachIndexed { i, item ->
-                        val count = hubCount(env, item.route)
-                        com.familyhub.app.core.theme.GroupedRow(
-                            item.title, icon = item.icon, tile = i,
-                            value = count?.let { "$it" },
-                            divider = i < visible.lastIndex
-                        ) { env.navigate(item.route) }
+            if (isAppHub) item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search apps and tools") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }
+                )
+            }
+            if (sections.isEmpty() && isAppHub) item {
+                Text(if (words.isEmpty()) "No apps available." else "No apps or tools match your search.")
+            }
+            sections.forEach { (title, visible) ->
+                item(key = title ?: hub.route) {
+                    com.familyhub.app.core.theme.GroupedSection(title = title) {
+                        visible.forEachIndexed { i, item ->
+                            val count = hubCount(env, item.route)
+                            com.familyhub.app.core.theme.GroupedRow(
+                                item.title, icon = item.icon, tile = i,
+                                value = count?.let { "$it" },
+                                divider = i < visible.lastIndex
+                            ) { env.navigate(item.route) }
+                        }
                     }
                 }
             }

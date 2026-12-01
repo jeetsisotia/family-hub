@@ -20,6 +20,7 @@ Everyone signs in with Google. A family has a Super Admin, Family Admins and Mem
 | [docs/INSTALL.md](docs/INSTALL.md) | Download and install the APK, first start, permissions, and developer setup |
 | [docs/FEATURES.md](docs/FEATURES.md) | What is built, section by section |
 | [docs/SARAH_AI_COMPLETION_PLAN.md](docs/SARAH_AI_COMPLETION_PLAN.md) | Current implementation, remaining CI checks and owner-controlled release gates |
+| [docs/SUPER_APP_ROADMAP.md](docs/SUPER_APP_ROADMAP.md) | App Hub, Android/web parity, and gaps across the nine super-app areas |
 | [docs/TESTING.md](docs/TESTING.md) | Test results and a checklist for your phone |
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Known limits, and the integrations that need Google's or a partner's approval |
 | [docs/PHONE_TEST_CHECKLIST.md](docs/PHONE_TEST_CHECKLIST.md) | One checklist for your phone |

@@ -20,8 +20,8 @@ jobs:
           fetch-depth: 2
       - name: Verify candidate source
         run: |
-          test "$(git rev-parse HEAD^)" = 2c025c189825b8b49e6e4d3291b3fe7b42116b0d
-          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/build-apk.yml'
+          test "$(git rev-parse HEAD^2)" = 4724eb5f942d943c9b4ed5bd85b68515580d20ea
+          git diff --exit-code HEAD^2 HEAD -- . ':!.github/workflows/build-apk.yml'
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
