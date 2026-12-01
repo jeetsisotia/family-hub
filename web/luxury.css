@@ -238,7 +238,11 @@
   .hero-float-bottom { right: 10%; }
 }
 @media (max-width: 760px) {
+  .top-right { flex-wrap: wrap; }
+  .context-picker { flex: 1 1 min(38%, 170px); }
   .luxury-menu { margin-top: 0; }
+  .pill { margin-top: 0; }
+  .luxury-menu-panel { max-height: calc(100dvh - var(--header-height) - 16px); overflow-y: auto; }
   .luxury-menu > summary { padding: 10px 12px; }
   .luxury-menu > summary span { display: none; }
   .luxury-menu-panel { right: -20px; }
