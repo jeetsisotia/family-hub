@@ -70,7 +70,7 @@ Validation still consumes Actions minutes, downloads dependencies and emulator i
 
 Both modes retain `com.familyhub.app`, the existing signing identity and the workflow run number as the Android build number. Validation runs consume run numbers, so published release numbers may have gaps. Installing a validation artifact on a phone is a separate manual action.
 
-The build fails if the APK signer or Google Web client ID differs from the existing expected value, or if the client ID is missing. The smoke job also requires at least 90 passing screen checks and zero failed checks in either mode. Artifacts can be uploaded before a later check fails; review the whole run before using an APK.
+The build fails if the APK signer or Google Web client ID differs from the existing expected value, or if the client ID is missing. The smoke job also requires at least 90 passing screen checks and zero failed checks in either mode. The Android 9 job requires a complete named installation, screen and crash-check report with zero failures; its results, UI captures and crash log are saved in `android9-results`. Artifacts can be uploaded before a later check fails; review the whole run before using an APK.
 
 The sample browser route verifies that the unmatched demo user stays at the preparation screen with no WebView or browser menu. It does not test signed-in browsing or account-transition cleanup; those require separate device checks with an authenticated test account.
 

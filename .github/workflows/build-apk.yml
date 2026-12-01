@@ -751,23 +751,67 @@ jobs:
           mkdir -p a9
           cat > a9.sh <<'SCRIPT'
           #!/bin/bash
+          set -uo pipefail
           PKG=com.familyhub.app
+          : > a9/checks.txt
+          result() { printf 'CHECK Android 9: %s: %s\n' "$1" "$2" | tee -a a9/checks.txt; }
           echo "Android version: $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk))"
-          adb install -r apk/app-debug.apk && echo "CHECK Android 9: installs: PASS" || echo "CHECK Android 9: installs: FAIL"
+          if adb install -r apk/app-debug.apk; then result "installs" PASS; else result "installs" FAIL; fi
           adb logcat -c
-          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "a9/$1.xml" >/dev/null 2>&1; adb shell screencap -p /sdcard/s.png; adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1; }
-          seen() { grep -q "$1" "a9/$2.xml" && echo "CHECK Android 9: $3: PASS" || echo "CHECK Android 9: $3: FAIL"; }
+          dump() {
+            # A failed capture must not reuse an earlier screen and accidentally pass a check.
+            rm -f "a9/$1.xml" "a9/$1.png"
+            adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 &&
+              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
+              adb pull /sdcard/ui.xml "a9/$1.xml" >/dev/null 2>&1 || rm -f "a9/$1.xml"
+            adb shell rm -f /sdcard/s.png >/dev/null 2>&1 &&
+              adb shell screencap -p /sdcard/s.png >/dev/null 2>&1 &&
+              adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1 || rm -f "a9/$1.png"
+          }
+          seen() {
+            if test -s "a9/$2.xml" && grep -Fq "$1" "a9/$2.xml"; then result "$3" PASS; else result "$3" FAIL; fi
+          }
           adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 12; dump launch
           seen 'Continue with Google' launch "sign-in screen opens"
+          import_shot=r_import
           for r in home finance chat_list memories travel settle import settings update_available sync_offline; do
-            adb shell am start -W -n $PKG/.DemoActivity --es route "$r" >/dev/null 2>&1; sleep 7; dump "r_$r"; adb shell am force-stop $PKG
+            adb shell am start -W -n $PKG/.DemoActivity --es route "$r" >/dev/null 2>&1; sleep 7; dump "r_$r"
+            if [ "$r" = import ]; then
+              # On the small API 28 display, Paste SMS is below the introductory cards.
+              size=$(adb shell wm size | tr -d '\r' | tail -n 1)
+              if [[ "$size" =~ ([0-9]+)x([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -gt 0 ] && [ "${BASH_REMATCH[2]}" -gt 0 ]; then
+                x=$((${BASH_REMATCH[1]} / 2)); bottom=$((${BASH_REMATCH[2]} * 4 / 5)); top=$((${BASH_REMATCH[2]} / 4))
+              else
+                echo "::error::Could not determine the Android 9 display size."
+                exit 1
+              fi
+              for attempt in {1..8}; do
+                if test -s "a9/$import_shot.xml" && grep -Fq 'text="Paste SMS"' "a9/$import_shot.xml"; then break; fi
+                adb shell input swipe "$x" "$bottom" "$x" "$top" 350
+                sleep 1
+                import_shot="r_import_scroll_$attempt"
+                dump "$import_shot"
+              done
+            fi
+            adb shell am force-stop $PKG
           done
           seen 'Search or ask' r_home "home"
           seen 'Shared spending' r_settle "settle up"
-          seen 'Paste SMS' r_import "import: paste bank SMS"
+          seen 'text="Paste SMS"' "$import_shot" "import: paste bank SMS"
           seen 'Download update' r_update_available "update checker"
           seen 'changes will sync' r_sync_offline "offline notice"
-          if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "RESULT: APP CRASHED ON ANDROID 9"; adb logcat -d | grep -A 30 "FATAL EXCEPTION" | head -60; exit 1; fi
+          if ! adb logcat -d > a9/logcat.txt; then
+            result "no crashes" FAIL
+            echo "::error::Could not read Android 9 crash logs."
+            exit 1
+          fi
+          if grep -q "FATAL EXCEPTION" a9/logcat.txt; then
+            result "no crashes" FAIL
+            echo "RESULT: APP CRASHED ON ANDROID 9"
+            grep -A 30 "FATAL EXCEPTION" a9/logcat.txt | head -60
+            exit 1
+          fi
+          result "no crashes" PASS
           echo "RESULT: NO CRASH ON ANDROID 9"
           SCRIPT
           chmod +x a9.sh
@@ -780,6 +824,20 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: ./a9.sh
+      - name: Check Android 9 results
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -s a9/checks.txt || { echo "::error::Android 9 check report is missing."; exit 1; }
+          expected=("installs" "sign-in screen opens" "home" "settle up" "import: paste bank SMS" "update checker" "offline notice" "no crashes")
+          mapfile -t report < a9/checks.txt
+          pass=$(grep -c ': PASS$' a9/checks.txt || true); fail=$(grep -c ': FAIL' a9/checks.txt || true)
+          echo "Android 9 checks: $pass passed, $fail failed"
+          cat a9/checks.txt
+          [ "$fail" -eq 0 ] && [ "${#report[@]}" -eq "${#expected[@]}" ] || { echo "::error::Incomplete or failed Android 9 checks."; exit 1; }
+          for check in "${expected[@]}"; do
+            [ "$(grep -Fxc "CHECK Android 9: $check: PASS" a9/checks.txt || true)" -eq 1 ] || { echo "::error::Android 9 check is missing, duplicated or failed: $check"; exit 1; }
+          done
       - name: Upload Android 9 screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
