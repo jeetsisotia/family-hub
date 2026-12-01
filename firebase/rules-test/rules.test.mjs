@@ -310,6 +310,19 @@ test('perms: restricted editors can check a new ID and atomically create only an
     transaction.set(forbidden, { type: 'health', title: 'Forbidden type' });
   }));
 });
+test('perms: reviewed multi-record transactions keep rule lookups within the access-call limit', async () => {
+  await restrict('member', { health: 'none', finance: 'edit' });
+  await env.withSecurityRulesDisabled(async ctx => {
+    await Promise.all(Array.from({ length: 25 }, (_, index) => setDoc(doc(ctx.firestore(), `families/${F}/items/history-${index}`), { type: 'subscription', title: `Source ${index}` })));
+  });
+  const db = as('member');
+  await assertSucceeds(runTransaction(db, async transaction => {
+    for (let index = 0; index < 25; index++) await transaction.get(doc(db, `families/${F}/items/history-${index}`));
+    const target = doc(db, `families/${F}/items/reviewed-target`);
+    if ((await transaction.get(target)).exists()) throw new Error('Target already exists');
+    transaction.set(target, { type: 'subscription', title: 'Reviewed result' });
+  }));
+});
 test('perms: missing-item checks require active membership in the exact family', async () => {
   for (const uid of ['pending', 'stranger']) await assertFails(getDoc(doc(as(uid), `families/${F}/items/not-created`)));
   await assertFails(getDoc(doc(anon(), `families/${F}/items/not-created`)));

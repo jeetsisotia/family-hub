@@ -11,6 +11,7 @@ import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as transactionTools from "../../web/transaction-tools.mjs";
+import * as statementCsv from "../../web/statement-csv.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -69,10 +70,11 @@ function appHarness() {
   }
   const state = { authCallback: null, read: async () => ({ exists: () => false, data: () => ({}) }),
     write: async () => {}, remove: async () => {}, update: async () => {},
+    transact: null,
     fetch: async () => { throw new Error("unexpected fetch"); } };
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...transactionTools, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...transactionTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
@@ -83,6 +85,8 @@ function appHarness() {
     mountImportPanel: () => ({ render() {}, reset() {} }),
     mountUtilityPanel: () => ({ render() {}, reset() {}, show() {}, hide() {} }),
     createRecycleService: () => ({ load() {}, restore() {} }), mountRecyclePanel: () => ({ render() {}, reset() {} }),
+    mountFinanceInsightsPanel: () => ({ render() {}, reset() {}, show() {} }),
+    mountKnowledgePanel: () => ({ render() {}, reset() {}, show() {} }),
     createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
     Timestamp: { fromMillis: value => ({ toMillis: () => value }) },
     URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
@@ -99,6 +103,7 @@ function appHarness() {
     doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref, ...constraints) => ({ ...ref, constraints }),
     getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => state.read(ref), getDocsFromServer: (ref) => state.read(ref),
     runTransaction: async (_, callback) => {
+      if (typeof state.transact === "function") return state.transact(callback);
       const pending = [];
       const result = await callback({ get: ref => state.read(ref),
         set: (ref, data) => pending.push(async () => { writes.push({ path: ref.path, data }); await state.write(ref, data); }),
@@ -313,12 +318,11 @@ test("a pending private note save cannot reset another account's draft", async (
 });
 
 test("web trip editor uses Android fields and honors family access", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: { travel: "view" } };');
+  const { h, member } = await familyHarness({ travel: "view" });
   h.node("tripNew").handlers.get("click")();
   assert.equal(h.run("tripEditor"), null);
-  h.run('S.access.perms.travel = "edit"; openTripEditor();');
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { travel: "edit" } });
+  h.run("openTripEditor();");
   h.node("tripDestination").value = "Pune";
   h.node("tripItinerary").value = "Visit family";
   h.node("tripStart").value = "2027-02-30";
@@ -337,12 +341,14 @@ test("web trip editor uses Android fields and honors family access", async () =>
 });
 
 test("switching families invalidates a pending trip editor", async () => {
-  const h = appHarness(), pending = deferred();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: {} }; openTripEditor({ id: "trip", destination: "Pune" });');
+  const { h } = await familyHarness(), pending = deferred();
+  h.run('openTripEditor({ id: "trip", destination: "Pune" });');
   h.state.update = () => pending.promise;
   const saving = h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
-  h.run('closeFamilyUi(); S.familyId = "another"; S.access.familyId = "another"; openTripEditor();');
+  h.run('closeFamilyUi(); S.familyId = "another"; listen();');
+  emitDocument(liveListener(h, "families/another/members/alice"), { uid: "alice", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/another"), { name: "Another", ownerUid: "owner" });
+  h.run("openTripEditor();");
   h.node("tripStatus").textContent = "New draft";
   pending.resolve();
   await saving;
@@ -350,6 +356,83 @@ test("switching families invalidates a pending trip editor", async () => {
   assert.equal(h.run("tripEditor.familyId"), "another");
   assert.equal(h.node("tripStatus").textContent, "New draft");
 });
+
+test("trip visibility requires active membership and the current Travel permission", async () => {
+  const { h, member: ownMember } = await familyHarness(), family = liveListener(h, "families/family");
+  const cases = [
+    { status: "ACTIVE", perms: { travel: "none" }, visible: false, editable: false },
+    { status: "ACTIVE", perms: { travel: "view" }, visible: true, editable: false },
+    { status: "ACTIVE", perms: { travel: "edit" }, visible: true, editable: true },
+    { status: "ACTIVE", perms: {}, visible: true, editable: true },
+    { status: "ACTIVE", isAdmin: true, perms: { travel: "none" }, visible: true, editable: true },
+    { status: "ACTIVE", owner: true, perms: { travel: "none" }, visible: true, editable: true },
+    { status: "PENDING_APPROVAL", owner: true, isAdmin: true, visible: false, editable: false }
+  ];
+  for (const { owner, visible, editable, ...member } of cases) {
+    emitDocument(ownMember, { uid: "alice", ...member });
+    emitDocument(family, { name: "Family", ownerUid: owner ? "alice" : "someone-else" });
+    h.run('S.shared.trips = [{ id: "trip", destination: "Pune" }];');
+    assert.equal(h.run("visibleTrips().length"), visible ? 1 : 0, JSON.stringify(member));
+    assert.equal(h.run("canEditTrips()"), editable, JSON.stringify(member));
+  }
+  emitDocument(ownMember, null);
+  h.run('S.shared.trips = [{ id: "trip", destination: "Pune" }];');
+  assert.equal(h.run("visibleTrips().length"), 0, "an owner without an active member record cannot read trips");
+});
+
+test("revoked trip access clears cached details and an open editor", async () => {
+  for (const revocation of ["permission", "membership", "trip-listener", "members-listener", "own-member-listener"]) {
+    const { h, member } = await familyHarness({ travel: "edit" });
+    emitRows(liveListener(h, "families/family/trips"), [{ id: "trip", destination: "Private destination", hotelDetails: "Private booking", documentsNeeded: "Passport details" }]);
+    h.run("renderTrips(); openTripEditor(S.shared.trips[0]);");
+    let closed = 0;
+    h.node("tripDialog").close = () => { closed++; };
+    assert.match(h.node("tripList").innerHTML, /Private booking/);
+    assert.equal(h.node("tripDocuments").value, "Passport details");
+    if (revocation === "permission") emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { travel: "none" } });
+    else if (revocation === "membership") emitDocument(member, { uid: "alice", status: "PENDING_APPROVAL", perms: { travel: "edit" } });
+    else {
+      const path = revocation === "trip-listener" ? "families/family/trips" : revocation === "members-listener" ? "families/family/members" : "families/family/members/alice";
+      const listener = liveListener(h, path);
+      listener[3]({ code: "permission-denied" });
+    }
+    h.run("renderTrips();");
+    assert.equal(h.run("visibleTrips().length"), 0, revocation);
+    assert.doesNotMatch(h.node("tripList").innerHTML, /Private destination|Private booking|Passport details/, revocation);
+    assert.equal(h.run("tripEditor"), null, revocation);
+    for (const id of ["tripDestination", "tripHotel", "tripDocuments", "tripStart", "tripEnd", "tripBudget"]) {
+      assert.equal(h.node(id).value, "", `${revocation}: ${id}`);
+    }
+    assert.equal(h.node("tripSave").disabled, true, revocation);
+    assert.equal(closed, 1, revocation);
+    await h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+    assert.equal(h.writes.length + h.updates.length, 0, "revoked editor cannot save");
+  }
+});
+
+test("trip drafts survive unrelated renders and clear on family or account changes", async () => {
+  const { h } = await familyHarness(); h.run("openTripEditor();");
+  h.node("tripHotel").value = "Unsaved private booking";
+  const editor = h.run("tripEditor");
+  h.run("renderTrips(); renderTrips();");
+  assert.equal(h.run("tripEditor"), editor);
+  assert.equal(h.node("tripHotel").value, "Unsaved private booking");
+  h.run("closeFamilyUi();");
+  assert.equal(h.run("tripEditor"), null);
+  assert.equal(h.node("tripHotel").value, "");
+  h.run('S.familyId = "another"; listen();');
+  emitDocument(liveListener(h, "families/another/members/alice"), { uid: "alice", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/another"), { name: "Another", ownerUid: "owner" });
+  h.run("openTripEditor();");
+  h.node("tripDocuments").value = "Another family's private document";
+  await h.state.authCallback(user("bob"));
+  assert.equal(h.run("tripEditor"), null);
+  assert.equal(h.node("tripDocuments").value, "");
+  assert.equal(h.node("tripStart").value, "");
+});
+
+// Native-format backup coverage (including Travel denial and deleted trips) lives
+// in data-panel.mjs and exercises createDataAdapter rather than the removed legacy JSON button.
 
 test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
   const h = appHarness();
@@ -375,9 +458,7 @@ test("saved product links must use HTTPS and writes stay in the owner collection
 });
 
 test("memory photos validate ownership, format, and account boundaries", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { memories: "none" } }];');
+  const { h } = await familyHarness({ memories: "none" });
   h.run('S.shared.memories = [{ id: "shared", type: "memory" }]; S.mine.items = [{ id: "mine", type: "memory" }];');
   assert.equal(h.run('visibleMemories().map((row) => row.id).join(",")'), "mine");
 
@@ -402,6 +483,237 @@ test("memory photos validate ownership, format, and account boundaries", async (
   assert.equal(h.run("memoryViewer"), null);
   assert.equal(h.run("memoryUrl"), null);
   assert.deepEqual(h.revoked, ["blob:https://app.test/safe"]);
+});
+
+test("web gym logs the same private set data and 1RM as Android", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.node("gymExercise").value = "Squat";
+  h.node("gymWeight").value = "100";
+  h.node("gymReps").value = "6";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(h.run("gymEstimate(100, 1)"), 100);
+  assert.equal(h.run("gymEstimate(100, 6)"), 120);
+  h.node("gymMinutes").value = "30";
+  await h.node("gymSave").handlers.get("click")();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "workout");
+  assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
+  assert.equal(h.writes[0].data.volumeKg, 600);
+  assert.equal(h.run("gymSets.length"), 0);
+});
+
+test("statement CSV handles quotes, exact INR amounts, invalid rows and stable import IDs", async () => {
+  const rows = statementCsv.parseStatementCsv([
+    "\uFEFFDate,Description,Debit,Credit,Reference",
+    '02/03/2027,"Groceries, market","1,234.09",,A',
+    '2027-03-02,"Salary ""March""",,"1,23,456.78",B',
+    "2027-02-30,Impossible,12,,C",
+    "2027-03-03,Ambiguous,12,14,D",
+    "2027-03-04,Precision,12.005,,E",
+    "2027-03-04,Unrepresentable paise,90071992547409.90,,F"
+  ].join("\r\n"));
+  assert.equal(rows[0].day, "2027-03-02");
+  assert.equal(rows[0].minor, 123409);
+  assert.equal(rows[1].title, 'Salary "March"');
+  assert.equal(rows[1].minor, 12345678);
+  assert.ok(rows.slice(2).every((row) => row.error));
+  assert.equal(await statementCsv.statementId(rows[0]), await statementCsv.statementId({ ...rows[0], title: "GROCERIES,   MARKET" }));
+  assert.notEqual(await statementCsv.statementId(rows[0]), await statementCsv.statementId({ ...rows[0], reference: "Other" }));
+  assert.throws(() => statementCsv.parseStatementCsv('Date,Description,Debit,Credit\n2027-01-01,"unfinished'), /quoted field/);
+});
+
+test("statement import writes only selected owner records and retains existing rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; privateExpensesReady = true; statementDraft = { uid: "alice", session: accountSession.capture(), reviewed: true, rows: [' +
+    '{ id: "statement_a", day: "2027-03-02", title: "Existing", type: "EXPENSE", minor: 145, reference: "" },' +
+    '{ id: "statement_b", day: "2027-03-02", title: "New", type: "INCOME", minor: 305, reference: "ref" },' +
+    '{ id: "statement_c", day: "2027-03-02", title: "Unselected", type: "EXPENSE", minor: 10, reference: "" }] };');
+  h.node("statementRows").querySelectorAll = () => [0, 1].map((index) => ({ dataset: { statementRow: String(index) } }));
+  h.state.transact = (callback) => callback({
+    get: async (ref) => ({ exists: () => ref.path.at(-1) === "statement_a" }),
+    set: (ref, data) => h.writes.push({ path: ref.path, data })
+  });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/statement_b");
+  assert.equal(h.writes[0].data.amountInr, 3.05);
+  assert.equal(h.writes[0].data.type, "INCOME");
+});
+
+function statementExpenses(h, records, metadata = { fromCache: false, hasPendingWrites: false }) {
+  const listener = h.listeners.filter((args) => args[0].path?.join("/") === "users/alice/expenses").at(-1);
+  listener[2]({ docs: records.map(({ id, ...data }) => ({ id, data: () => data })), metadata });
+}
+async function loadStatement(h, csv) {
+  h.node("statementOpen").handlers.get("click")();
+  h.node("statementFile").files = [{ size: Buffer.byteLength(csv), text: async () => csv }];
+  await h.node("statementFile").handlers.get("change")();
+}
+function chooseStatementRows(h, indexes) {
+  h.node("statementRows").querySelectorAll = () => indexes.map((index) => ({ dataset: { statementRow: String(index) } }));
+}
+const statementHeader = "Date,Description,Debit,Credit,Reference\n";
+
+test("statement IDs preserve repeated purchases and distinguish different statement files", async () => {
+  const rows = statementCsv.parseStatementCsv(statementHeader + "2027-03-02,Coffee,100,,\n2027-03-02,Coffee,100,,");
+  const first = await statementCsv.statementRowsWithIds(rows), retry = await statementCsv.statementRowsWithIds(rows);
+  assert.equal(first[1].id, first[0].id + "_2");
+  assert.deepEqual(first.map((row) => row.id), retry.map((row) => row.id));
+  const differentFile = await statementCsv.statementRowsWithIds([...rows, { ...rows[0], day: "2027-03-07" }]);
+  assert.notEqual(first[0].id, differentFile[0].id, "another statement must permit review of an identical real purchase");
+  assert.equal(statementCsv.statementPossibleMatch(first[0], differentFile[0]), true);
+  assert.equal(statementCsv.statementPossibleMatch(first[0], { ...first[0], day: "2027-03-03", reference: "ref" }), true);
+  assert.equal(statementCsv.statementPossibleMatch({ ...first[0], reference: "ref" }, { ...first[0], day: "2027-03-03", reference: "ref" }), true);
+  assert.equal(statementCsv.statementPossibleMatch({ ...first[0], reference: "ref" }, { ...first[0], day: "2027-03-05", reference: "ref" }), false);
+  assert.equal(statementCsv.statementPossibleMatch(first[0], { ...first[0], day: "2027-02-30" }), false);
+});
+
+test("statement duplicate review understands Android references and merchant titles without dropping rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, [
+    { id: "android-swiggy", title: "Swiggy", merchant: "Swiggy", refNo: "432112345678", amountInr: 640, type: "EXPENSE", dateMillis: new Date(2027, 2, 1, 12).getTime() },
+    { id: "android-coffee", title: "Coffee", refNo: "REF2", amountInr: 100, type: "EXPENSE", dateMillis: new Date(2027, 2, 2, 12).getTime() }
+  ]);
+  await loadStatement(h, statementHeader + "2027-03-02,UPI/DR/432112345678/SWIGGY/YESB/swiggy@yesb,640,,432112345678\n2027-03-02,Coffee,100,,REF1");
+  assert.equal(h.run("statementDraft.rows[0].selected"), false);
+  assert.equal(h.run("statementDraft.rows[0].overlaps.length"), 1);
+  assert.equal(h.run("statementDraft.rows[1].selected"), true, "different known references are separate payments");
+  assert.match(h.node("statementRows").innerHTML, /data-statement-row="0"><span>.*Possible duplicate/);
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1, "a reviewed possible duplicate remains selectable");
+  assert.equal(h.writes[0].data.refNo, "432112345678", "Android can compare the same reference");
+  assert.equal(statementCsv.statementPossibleMatch(
+    { day: "2027-03-02", title: "UPI/DR/432112345678/SWIGGY/YESB/swiggy@yesb", type: "EXPENSE", minor: 64000, reference: "" },
+    { day: "2027-03-02", title: "Swiggy", merchant: "Swiggy", type: "EXPENSE", minor: 64000, reference: "" }
+  ), true);
+});
+
+test("confirmed identical statement rows save separately and uncertain-commit retries remain idempotent", async () => {
+  const h = appHarness(), stored = new Map();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  const csv = statementHeader + "2027-03-02,Coffee,100,,\n2027-03-02,Coffee,100,,";
+  await loadStatement(h, csv);
+  assert.equal(h.run("statementDraft.rows[0].selected"), true);
+  assert.equal(h.run("statementDraft.rows[1].selected"), false);
+  assert.match(h.node("statementRows").innerHTML, /data-statement-row="1"/);
+  chooseStatementRows(h, [0, 1]);
+  let loseAcknowledgement = true;
+  h.state.transact = async (callback) => {
+    const saved = await callback({
+      get: async (ref) => ({ exists: () => stored.has(ref.path.at(-1)) }),
+      set: (ref, data) => { stored.set(ref.path.at(-1), data); h.writes.push({ path: ref.path, data }); }
+    });
+    if (loseAcknowledgement) { loseAcknowledgement = false; throw new Error("Commit acknowledgement lost"); }
+    return saved;
+  };
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 2);
+  assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1));
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 2, "retry must not overwrite either committed transaction");
+  statementExpenses(h, [...stored].map(([id, data]) => ({ id, ...data })));
+  await loadStatement(h, csv);
+  assert.equal(h.run("statementDraft.rows.every((row) => row.alreadySaved)"), true);
+  assert.equal(h.node("statementSave").disabled, true);
+  assert.doesNotMatch(h.node("statementRows").innerHTML, /data-statement-row/);
+  await loadStatement(h, csv + "\n2027-03-10,Books,150,,");
+  assert.equal(h.run("statementDraft.rows[0].alreadySaved"), false);
+  assert.equal(h.run("statementDraft.rows[0].selected"), false, "overlap from another file is a reviewable warning");
+  assert.match(h.node("statementRows").innerHTML, /data-statement-row="0"/);
+});
+
+test("statement saving waits for a live owner snapshot and stops again when it becomes cached", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,");
+  assert.equal(h.node("statementSave").disabled, true);
+  assert.equal(h.run("statementDraft.reviewed"), false);
+  statementExpenses(h, [], { fromCache: true, hasPendingWrites: false });
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+  statementExpenses(h, []);
+  assert.equal(h.node("statementSave").disabled, false);
+  statementExpenses(h, [], { fromCache: false, hasPendingWrites: true });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0, "unacknowledged owner writes cannot be treated as the complete server state");
+  statementExpenses(h, []);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+});
+
+test("a newly synced overlapping transaction requires another review before statement saving", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,REF1");
+  chooseStatementRows(h, [0]);
+  statementExpenses(h, [{ id: "late-manual", title: "Coffee", amountInr: 100, type: "EXPENSE", refNo: "REF1", dateMillis: new Date(2027, 2, 2, 12).getTime() }]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft.rows[0].selected"), false);
+  assert.match(h.node("statementStatus").textContent, /changed.*Review/);
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1, "an explicit second review can confirm a genuinely separate transaction");
+});
+
+test("a new overlap arriving during transaction reads prevents the statement commit", async () => {
+  const h = appHarness(), reading = deferred();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,REF1");
+  chooseStatementRows(h, [0]);
+  h.state.transact = (callback) => callback({ get: () => reading.promise, set: (ref, data) => h.writes.push({ path: ref.path, data }) });
+  const saving = h.node("statementSave").handlers.get("click")();
+  statementExpenses(h, [{ id: "late-manual", title: "Coffee", amountInr: 100, type: "EXPENSE", refNo: "REF1", dateMillis: new Date(2027, 2, 2, 12).getTime() }]);
+  reading.resolve({ exists: () => false });
+  await saving;
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft.rows[0].selected"), false);
+  assert.match(h.node("statementStatus").textContent, /changed.*Review/);
+});
+
+test("statement files and pending transaction reads cannot cross account lifetimes", async () => {
+  const h = appHarness(), fileRead = deferred();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  h.node("statementOpen").handlers.get("click")();
+  h.node("statementFile").files = [{ size: 80, text: () => fileRead.promise }];
+  const parsing = h.node("statementFile").handlers.get("change")();
+  await h.state.authCallback(user("bob"));
+  fileRead.resolve(statementHeader + "2027-03-02,Coffee,100,,");
+  await parsing;
+  assert.equal(h.run("statementDraft"), null);
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,");
+  chooseStatementRows(h, [0]);
+  const transactionRead = deferred();
+  h.state.transact = (callback) => callback({ get: () => transactionRead.promise, set: (ref, data) => h.writes.push({ path: ref.path, data }) });
+  const saving = h.node("statementSave").handlers.get("click")();
+  await h.state.authCallback(user("bob"));
+  transactionRead.resolve({ exists: () => false });
+  await saving;
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft"), null);
+});
+
+test("statement previews escape malicious descriptions and enforce the transaction batch limit", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + '2027-03-02,"<img src=x onerror=alert(1)>",100,,');
+  assert.doesNotMatch(h.node("statementRows").innerHTML, /<img/);
+  assert.match(h.node("statementRows").innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  const transactions = Array.from({ length: 200 }, (_, index) => `2027-03-02,Entry ${index},1,,`).join("\n");
+  assert.equal(statementCsv.parseStatementCsv(statementHeader + transactions).length, 200);
+  assert.throws(() => statementCsv.parseStatementCsv(statementHeader + transactions + "\n2027-03-02,Extra,1,,"), /at most 200/);
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
@@ -642,6 +954,12 @@ test("a removed current family is cleared even when its new remote replacement c
   h.state.read = async () => { throw Object.assign(new Error("No access to the replacement family"), { code: "permission-denied" }); };
   await liveListener(h, "users/alice")[1](documentSnapshot({ name: "Alice", familyIds: ["unavailable"], activeFamilyId: "unavailable" }));
   assert.equal(h.run("S.familyId"), ""); assert.equal(h.run("S.families.length"), 0); assert.equal(h.run("S.shared.expenses.length"), 0);
+});
+
+test("CSV exports quote carriage returns in imported descriptions", () => {
+  const h = appHarness();
+  assert.equal(h.run('csvCell("first" + String.fromCharCode(13) + "second")'), '"first\rsecond"');
+  assert.equal(h.run('csvCell("=1+1")'), '"\'=1+1"');
 });
 
 test("cached shell preserves origin-only referrers and never substitutes HTML for missing scripts", async () => {

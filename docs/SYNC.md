@@ -8,18 +8,21 @@ there are no Android-only or web-only copies of shared data.
 | Transactions, income, transfers, bills | `families/{f}/expenses` (family) · `users/{uid}/expenses` (Only me) | live listener, Firestore offline cache | live listener, persistent IndexedDB cache |
 | Reminders, accounts, cards, categories, documents (metadata), medicines… | `families/{f}/items` · `users/{uid}/items` | live | live |
 | Calendar events | `families/{f}/events` | live | live |
+| Trips and itineraries | `families/{f}/trips` (Travel access) | live, edit | live, edit; cached details and open editors cleared when access is lost |
+| Private notes, saved products and gym sets | `users/{uid}/items` with existing `note`, `product` and `workout` types | live | live, edit/create where supported |
+| Memories | `families/{f}/items` filtered to `type=memory`, plus private `users/{uid}/items` | live; create and browse | live album list; protected photo parts fetched on demand |
 | Family chat | `families/{f}/chats/family/messages` | live | live (last 150) |
 | **AI conversations** (p158) | `users/{uid}/aiChats/{id}` (owner only) | local file + live listener | live listener |
 | Active family | `users/{uid}.activeFamilyId` | follows live | follows live, and switching here switches the phone (p158) |
 
-Every synced record has a stable id, an owner/scope (family path or `users/{uid}` for "Only me"), and `updatedAt`.
+Synced records use stable IDs and the existing Android fields. Their owner/scope is the family path or `users/{uid}` for "Only me"; timestamp fields follow each record type's existing schema.
 
 ## Offline, conflicts and duplicates
 - Both platforms use Firestore's offline cache: writes made offline are queued and sent on reconnect; the UI shows
   "Saving…" / "Offline copy" until the server acknowledges (web `#sync` dot; Android sync status, `SyncMath.text`).
 - Edits to shared records use `SyncMath.conflict/merge` on Android (another person's newer save is shown, field by field,
   never silently overwritten).
-- Imports are de-duplicated by `Duplicates` (same amount, date window, reference) before writing.
+- Android imports use `Duplicates` (same amount, date window, reference) before writing. Web CSV imports compare existing account records, ask the user to review possible duplicates, and use stable import IDs in an atomic transaction so retries never overwrite existing records. Web CSV import requires an online owner-expenses snapshot and an online commit; it is not queued offline.
 - AI conversations: `ChatSyncMath.plan` (newer copy wins per conversation; tombstones delete everywhere;
   messages only in the older copy are appended, never lost). Unit tested in `tools/sync-test`.
 

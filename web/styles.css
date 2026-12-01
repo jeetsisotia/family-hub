@@ -407,3 +407,9 @@ table.dt input { width: 100%; min-width: 60px; }
 #memoryDialog { max-height: calc(100dvh - 24px); }
 #memoryImage { display: block; max-width: 100%; max-height: 58dvh; margin: 12px auto; object-fit: contain; }
 #memoryImage.hidden { display: none; }
+
+#statementDialog { max-height: calc(100dvh - 24px); }
+#statementRows { max-height: 44dvh; overflow-y: auto; margin-bottom: 12px; }
+#statementRows label { display: flex; align-items: flex-start; gap: 8px; }
+#statementRows label input { width: auto; }
+#statementRows li { overflow-wrap: anywhere; }

@@ -74,6 +74,47 @@ test("export uses complete server reads and creates Android-compatible records a
   assert.equal(h.writes.length, 0);
 });
 
+test("native-format backups include authorized deleted trips independently of the view filter and omit denied Travel", async () => {
+  const h = harness({
+    "families/family": { name: "Family", ownerUid: "another-owner" },
+    "families/family/members/alice": { uid: "alice", status: "ACTIVE", perms: { travel: "view" } },
+    "families/family/trips/trip": { hotelDetails: "Private booking" },
+    "families/family/trips/deleted": { hotelDetails: "Deleted booking", isDeleted: true },
+    "users/alice/trips/mine": { destination: "Personal holiday" }
+  });
+  h.state.space = "personal";
+  h.state.shared = { trips: [{ id: "cached", hotelDetails: "Cached shared itinerary" }] };
+  const allowed = await h.adapter.exportBackup(h.adapter.capture());
+  assert.equal(allowed.backup.app, "FamilyHub"); assert.equal(allowed.backup.version, 3);
+  const shared = allowed.backup.collections.trips.filter((row) => !row._private);
+  assert.deepEqual(shared.map((row) => row.id), ["trip", "deleted"]);
+  assert.equal(shared.find((row) => row.id === "deleted").isDeleted, true, "authorized backups retain recoverable trips");
+  assert.ok(allowed.backup.collections.trips.some((row) => row.id === "mine" && row._private));
+  h.rows.set("families/family/members/alice", { uid: "alice", status: "ACTIVE", perms: { travel: "none" } }); h.reads.length = 0;
+  const denied = await h.adapter.exportBackup(h.adapter.capture());
+  assert.deepEqual(denied.backup.collections.trips.map((row) => row.id), ["mine"]);
+  assert.ok(!h.reads.includes("families/family/trips"), "denied collections are not queried");
+  assert.doesNotMatch(JSON.stringify(denied), /Private booking|Deleted booking|Cached shared itinerary/);
+  assert.equal(h.state.shared.trips.length, 1, "retained UI caches cannot authorize a backup");
+  h.rows.set("families/family/members/alice", { uid: "alice", status: "PENDING_APPROVAL", perms: { travel: "view" } });
+  await assert.rejects(h.adapter.exportBackup(h.adapter.capture()), /Family access is unavailable/);
+  const personal = await h.adapter.exportBackup(h.adapter.capture(), { includeShared: false });
+  assert.deepEqual(personal.backup.collections.trips.map((row) => row.id), ["mine"]);
+  assert.equal(h.downloads.length, 0); assert.equal(h.writes.length, 0);
+});
+
+test("a denied fresh Travel read prevents a backup instead of exporting cached itineraries", async () => {
+  const h = harness({
+    "families/family": { name: "Family", ownerUid: "another-owner" },
+    "families/family/members/alice": { uid: "alice", status: "ACTIVE", perms: { travel: "view" } },
+    "families/family/trips/trip": { hotelDetails: "Sensitive booking" }
+  });
+  h.state.shared = { trips: [{ id: "trip", hotelDetails: "Cached itinerary" }] };
+  h.state.readHook = async ({ path }) => { if (path === "families/family/trips") throw Object.assign(new Error("Travel read denied"), { code: "permission-denied" }); };
+  await assert.rejects(h.adapter.exportBackup(h.adapter.capture()), /Travel read denied/);
+  assert.equal(h.downloads.length, 0); assert.equal(h.writes.length, 0);
+});
+
 test("restore rechecks the server and transactionally preserves records created after preview", async () => {
   const h = harness();
   const file = backup([{ id: "new", _private: true, type: "note", title: "Backup value" }]);

@@ -2,6 +2,7 @@
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
@@ -146,6 +147,7 @@ function show(tab) {
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab === "tools") utilityPanel?.show(); else utilityPanel?.hide();
+  if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
@@ -344,11 +346,11 @@ function closeFamilyUi() {
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
-  tripEditor = null;
-  $("tripForm").reset();
+  resetTripEditor();
   $("tripNew").classList.add("hidden");
   productEditor = null;
   $("productForm").reset();
+  clearStatement();
   clearMemoryViewer();
   $("memoryList").replaceChildren();
   delete $("memoryList").dataset.rendered;
@@ -376,12 +378,15 @@ function resetRealtimeSession() {
   clearAccountState(S);
   resetNoteEditor();
   privateItemsReady = false;
+  privateExpensesReady = false;
   $("privateNotes").replaceChildren();
   $("productList").replaceChildren();
   delete $("productList").dataset.rendered;
   delete $("privateNotes").dataset.rendered;
   $("appSearch").value = "";
   renderAppDirectory();
+  resetGymDraft();
+  $("gymHistory").replaceChildren();
   $("fitnessForm")?.reset();
   $("fitnessPlan")?.replaceChildren();
   $("aiText").value = ""; $("aiFind").value = "";
@@ -580,8 +585,9 @@ function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = fal
 }
 
 function watch(ref, onRows, tag, options = {}) {
-  return subscribeRealtime(ref, (snap) => onRows(snap.docs.map((row) => ({ ...row.data(), id: row.id }))), tag,
-    { ...options, onError: (error) => { onRows([]); options.onError?.(error); } });
+  const config = typeof options === "function" ? { onError: options } : options;
+  return subscribeRealtime(ref, snap => onRows(snap.docs.map(row => ({ ...row.data(), id: row.id })), snap.metadata), tag,
+    { ...config, onError: error => { onRows([], { fromCache: true, hasPendingWrites: false }); config.onError?.(error); } });
 }
 
 function hasVerifiedFamilyAccess() {
@@ -601,7 +607,12 @@ function listen() {
   S.errors.clear();
   $("sync").classList.remove("pending"); $("sync").title = "Connecting…";
   const uid = S.user.uid, f = S.familyId;
-  watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
+  privateExpensesReady = false;
+  watch(collection(db, "users", uid, "expenses"), (r, metadata) => {
+    S.mine.expenses = r;
+    privateExpensesReady = metadata.fromCache === false && !metadata.hasPendingWrites;
+    statementAvailability();
+  }, "my expenses", () => { privateExpensesReady = false; statementAvailability(); });
   privateItemsReady = false;
   watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; }, "my items");
   watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
@@ -731,6 +742,7 @@ function doRender() {
   if (tab === "notes") renderPrivateNotes();
   if (tab === "products") renderProducts();
   if (tab === "memories") renderMemories();
+  if (tab === "health") renderGym();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -1113,18 +1125,143 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
   catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
 });
 
+let gymSets = [];
+let gymSaving = false;
+const workoutNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+function gymEstimate(weight, reps) { return reps <= 1 ? weight : weight * (1 + reps / 30); }
+
+function resetGymDraft() {
+  gymSets = [];
+  gymSaving = false;
+  $("gymSetForm").reset();
+  $("gymMinutes").value = "30";
+  $("gymStatus").textContent = "";
+  $("gymSets").replaceChildren();
+  $("gymSave").disabled = true;
+  $("gymAdd").disabled = false;
+}
+
+function gymSetRow(set) {
+  if (typeof set?.exercise !== "string" || !set.exercise.trim()) return null;
+  const { exercise, weight, reps } = set;
+  if (typeof weight !== "number" || !Number.isFinite(weight) || weight < 0 ||
+      !Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(gymEstimate(weight, reps))) return null;
+  return { exercise: exercise.trim(), weight, reps };
+}
+
+function renderGym() {
+  $("gymSave").disabled = gymSaving || DEMO || !gymSets.length;
+  $("gymAdd").disabled = gymSaving || DEMO || gymSets.length >= 100;
+  $("gymSets").innerHTML = gymSets.map((set, index) =>
+    `<li><div><b>${esc(set.exercise)}</b>
+      <div class="small muted">${workoutNumber.format(set.weight)} kg × ${set.reps}${set.weight > 0 ?
+        " · Est. 1RM " + workoutNumber.format(gymEstimate(set.weight, set.reps)) + " kg" : ""}</div></div>
+      <button class="btn" type="button" data-gym-remove="${index}" ${gymSaving ? "disabled" : ""}>Remove set</button></li>`).join("");
+
+  const best = new Map();
+  for (const workout of S.mine.items) {
+    if (workout.type !== "workout" || workout.isDeleted || !Array.isArray(workout.gymSets)) continue;
+    for (const entry of workout.gymSets) {
+      const set = gymSetRow(entry);
+      if (!set || set.weight <= 0) continue;
+      const estimate = gymEstimate(set.weight, set.reps);
+      const key = set.exercise.toLowerCase();
+      if (estimate > (best.get(key)?.estimate || 0)) best.set(key, { exercise: set.exercise, estimate });
+    }
+  }
+  $("gymHistory").innerHTML = [...best.values()].sort((a, b) => a.exercise.localeCompare(b.exercise)).map(({ exercise, estimate }) =>
+    `<li><b>${esc(exercise)}</b><span class="small muted">Best est. 1RM ${workoutNumber.format(estimate)} kg</span></li>`).join("")
+    || '<li class="small muted">No weighted sets logged yet.</li>';
+  if (DEMO) $("gymStatus").textContent = "Sign in to save workouts.";
+}
+
+$("gymSetForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!S.user || gymSaving || DEMO || gymSets.length >= 100) return;
+  const rawWeight = $("gymWeight").value;
+  const set = gymSetRow({ exercise: $("gymExercise").value, weight: Number(rawWeight), reps: Number($("gymReps").value) });
+  if (!rawWeight || !set || set.exercise.length > 120 || set.weight > 5000 || set.reps > 1000) {
+    $("gymStatus").textContent = "Enter an exercise, weight and whole number of reps.";
+    return;
+  }
+  gymSets.push(set);
+  $("gymStatus").textContent = gymSets.length === 100 ? "This workout has reached 100 sets." : "";
+  renderGym();
+});
+
+$("gymSets").addEventListener("click", (event) => {
+  if (gymSaving) return;
+  const button = event.target.closest("[data-gym-remove]");
+  if (!button) return;
+  gymSets.splice(Number(button.dataset.gymRemove), 1);
+  $("gymStatus").textContent = "";
+  renderGym();
+});
+
+$("gymSave").addEventListener("click", async () => {
+  if (!S.user || gymSaving || DEMO || !gymSets.length) return;
+  const minutes = Number($("gymMinutes").value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    $("gymStatus").textContent = "Enter a duration from 1 to 1,440 minutes.";
+    return;
+  }
+  const session = accountSession.capture();
+  const uid = S.user.uid;
+  const sets = [...gymSets];
+  const data = {
+    type: "workout", activity: "Gym", gymSets: sets,
+    volumeKg: sets.reduce((total, set) => total + set.weight * set.reps, 0),
+    notes: "Gym: " + [...new Set(sets.map((set) => set.exercise))].join(", "),
+    minutes, minutesText: minutes + " min", dateMillis: noon(todayStr()),
+    memberName: S.profile?.name || S.user.displayName || "", createdAt: Date.now(), createdByUid: uid
+  };
+  gymSaving = true;
+  $("gymStatus").textContent = "Saving workout…";
+  renderGym();
+  try {
+    await setDoc(doc(collection(db, "users", uid, "items")), data);
+    if (!accountSession.isCurrent(session)) return;
+    resetGymDraft();
+    $("gymStatus").textContent = "Workout saved.";
+    renderGym();
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      gymSaving = false;
+      $("gymStatus").textContent = "Could not save your workout. Try again.";
+      renderGym();
+    }
+  }
+});
+
 let tripEditor = null;
 const tripFields = {
   destination: "tripDestination", travellers: "tripTravellers", documentsNeeded: "tripDocuments",
   transportDetails: "tripTransport", hotelDetails: "tripHotel", itineraryNotes: "tripItinerary", packingNotes: "tripPacking"
 };
-const visibleTrips = () => S.space === "personal" ? [] : S.shared.trips
+const visibleTrips = () => !canSeeTrips() ? [] : S.shared.trips
   .filter((trip) => !trip.isDeleted)
   .sort((a, b) => num(a.startDateMillis ?? a.startMillis) - num(b.startDateMillis ?? b.startMillis));
 
+function canReadTrips() {
+  return canSeeSection("travel") && !S.errors.has("trips") && !S.errors.has("members");
+}
+
+function canSeeTrips() { return S.space !== "personal" && canReadTrips(); }
+
 function canEditTrips() {
-  if (DEMO || S.space === "personal" || !S.familyId || !S.user) return false;
+  if (DEMO || S.space === "personal" || !S.familyId || !S.user || !canReadTrips()) return false;
   return canEditSection("travel");
+}
+
+function resetTripEditor() {
+  tripEditor = null;
+  $("tripForm").reset();
+  for (const id of [...Object.values(tripFields), "tripStart", "tripEnd", "tripBudget"]) $(id).value = "";
+  $("tripHeading").textContent = "Trip";
+  $("tripStatus").textContent = "";
+  $("tripSave").disabled = true;
+  $("tripDialog").close();
 }
 
 function tripInputDate(ms) {
@@ -1141,6 +1278,7 @@ function tripMillis(value) {
 
 function renderTrips() {
   const editable = canEditTrips();
+  if (tripEditor && (!editable || !currentTripEditor(tripEditor))) resetTripEditor();
   $("tripNew").classList.toggle("hidden", !editable);
   const rows = visibleTrips();
   const html = rows.map((trip) => {
@@ -1158,7 +1296,7 @@ function renderTrips() {
       ${editable ? `<button class="btn" type="button" data-trip-edit="${esc(trip.id)}">Edit</button>` : ""}</li>`;
   }).join("") || `<li class="muted small">${S.space === "personal"
     ? "Switch to Everything or Family space to see trips."
-    : S.errors.has("trips") ? "Trips are unavailable for this family." : "No trips to show."}</li>`;
+    : S.familyId && !canSeeTrips() ? "Trips are unavailable for this family." : "No trips to show."}</li>`;
   const list = $("tripList");
   if (list.dataset.rendered !== html) {
     list.innerHTML = html;
@@ -1189,8 +1327,8 @@ const currentTripEditor = (editor) => editor && tripEditor === editor
   && editor.familyId === S.familyId && editor.generation === listenerGeneration && accountSession.isCurrent(editor.session);
 
 $("tripNew").addEventListener("click", () => openTripEditor());
-$("tripCancel").addEventListener("click", () => { tripEditor = null; $("tripDialog").close(); });
-$("tripDialog").addEventListener("cancel", () => { tripEditor = null; });
+$("tripCancel").addEventListener("click", resetTripEditor);
+$("tripDialog").addEventListener("cancel", resetTripEditor);
 $("tripList").addEventListener("click", (event) => {
   const id = event.target.closest("[data-trip-edit]")?.dataset.tripEdit;
   const trip = visibleTrips().find((row) => row.id === id);
@@ -1216,8 +1354,7 @@ $("tripForm").addEventListener("submit", async (event) => {
     if (editor.id) await updateDoc(doc(trips, editor.id), data);
     else await setDoc(doc(trips), { ...data, createdByUid: editor.uid, createdByName: S.profile?.name || S.user.displayName || "" });
     if (!currentTripEditor(editor)) return;
-    tripEditor = null;
-    $("tripDialog").close();
+    resetTripEditor();
     toast("Trip saved.");
   } catch {
     if (currentTripEditor(editor)) {
@@ -1546,7 +1683,192 @@ function download(name, text, type) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
-const csvCell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t; };
+// Parse and review statement rows locally. Only the selected records reach Firestore.
+let statementDraft = null, privateExpensesReady = false;
+const statementCurrent = (draft) => draft && draft === statementDraft && accountSession.isCurrent(draft.session);
+const statementReviewMessage = "Review the rows. Select a possible duplicate only if it is a separate transaction. Uncheck transfers, card payments, or entries you already recorded.";
+function clearStatement() {
+  statementDraft = null;
+  $("statementFile").value = "";
+  $("statementFile").disabled = false;
+  $("statementRows").replaceChildren();
+  $("statementStatus").textContent = "";
+  $("statementSave").disabled = true;
+}
+
+function statementReviewedRows(rows, preserveSelection = false) {
+  const savedIds = new Set(S.mine.expenses.map((record) => record.id));
+  const existing = S.mine.expenses.filter((record) => !record.isDeleted).map((record) => ({
+    id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
+    type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100),
+    reference: record.statementReference || record.refNo || ""
+  }));
+  return rows.map((row, index) => {
+    if (row.error) return row;
+    const alreadySaved = savedIds.has(row.id);
+    const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(row, record)).map((record) => "saved:" + record.id);
+    for (const prior of rows.slice(0, index)) {
+      if (statementPossibleMatch(row, prior)) overlaps.push("row:" + prior.id);
+    }
+    const newOverlap = overlaps.some((id) => !(row.overlaps || []).includes(id));
+    return { ...row, alreadySaved, overlaps,
+      needsReview: preserveSelection && !!row.selected && (newOverlap || (alreadySaved && !row.alreadySaved)),
+      selected: !alreadySaved && (preserveSelection ? !!row.selected && !newOverlap : !overlaps.length) };
+  });
+}
+
+function renderStatementRows(draft) {
+  $("statementRows").innerHTML = draft.rows.map((row, index) => {
+    if (row.error) return `<li class="small muted">Row ${row.number} · ${esc(row.error)}</li>`;
+    const title = `${esc(row.title)} · ${row.day} · ${row.type === "EXPENSE" ? "Debit" : "Credit"} ${productCurrency.format(row.minor / 100)}`;
+    if (!draft.reviewed) return `<li class="small muted">${title} · Waiting to check saved transactions</li>`;
+    if (row.alreadySaved) return `<li class="small muted">${title} · Already imported</li>`;
+    const warning = row.overlaps.length ? " · Possible duplicate — select only if this is a separate transaction" : "";
+    return `<li><label><input type="checkbox" data-statement-row="${index}"${row.selected ? " checked" : ""}><span>${title}${warning}</span></label></li>`;
+  }).join("");
+  $("statementSave").disabled = !privateExpensesReady || draft.saving || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
+}
+
+function statementAvailability() {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  if (!privateExpensesReady) {
+    draft.waiting = true;
+    $("statementSave").disabled = true;
+    $("statementStatus").textContent = "Waiting for your saved transactions to sync. Reconnect before importing.";
+    return;
+  }
+  if (!draft.reviewed && !draft.reading && draft.rows.length) {
+    draft.rows = statementReviewedRows(draft.rows);
+    draft.reviewed = true;
+    renderStatementRows(draft);
+  }
+  $("statementSave").disabled = draft.reading || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
+  if (draft.waiting) {
+    draft.waiting = false;
+    $("statementStatus").textContent = draft.rows.length ? statementReviewMessage : "Choose a CSV to review its transactions.";
+  }
+}
+
+$("statementOpen").addEventListener("click", () => {
+  if (DEMO || !S.user) return;
+  clearStatement();
+  statementDraft = { session: accountSession.capture(), uid: S.user.uid, rows: [], request: 0, saving: false, reading: false, reviewed: false };
+  $("statementDialog").showModal();
+  statementAvailability();
+});
+$("statementDialog").addEventListener("cancel", (event) => {
+  if (statementDraft?.saving) event.preventDefault();
+  else clearStatement();
+});
+$("statementClose").addEventListener("click", () => {
+  if (statementDraft?.saving) return;
+  clearStatement();
+  $("statementDialog").close();
+});
+$("statementFile").addEventListener("change", async () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  const request = ++draft.request;
+  const isCurrent = () => statementCurrent(draft) && request === draft.request;
+  const file = $("statementFile").files[0];
+  draft.rows = [];
+  draft.reviewed = false;
+  draft.reading = false;
+  $("statementRows").replaceChildren();
+  $("statementSave").disabled = true;
+  $("statementStatus").textContent = "";
+  if (!file) return;
+  if (file.size > 1024 * 1024) {
+    $("statementStatus").textContent = "Choose a CSV file no larger than 1 MB.";
+    return;
+  }
+  try {
+    draft.reading = true;
+    const parsed = parseStatementCsv(await file.text());
+    if (!isCurrent()) return;
+    const rows = await statementRowsWithIds(parsed);
+    if (!isCurrent()) return;
+    draft.reading = false;
+    draft.rows = rows;
+    $("statementStatus").textContent = rows.length ? statementReviewMessage : "The CSV has no transaction rows.";
+    statementAvailability();
+    renderStatementRows(draft);
+  } catch (error) {
+    if (isCurrent()) {
+      draft.reading = false;
+      $("statementStatus").textContent = error instanceof Error ? error.message : "Could not read the CSV.";
+    }
+  }
+});
+
+$("statementSave").addEventListener("click", async () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  if (!privateExpensesReady || !draft.reviewed || draft.reading) { statementAvailability(); return; }
+  const selectedIndexes = new Set([...$("statementRows").querySelectorAll("[data-statement-row]:checked")]
+    .map((input) => Number(input.dataset.statementRow)));
+  draft.rows = statementReviewedRows(draft.rows.map((row, index) => ({ ...row, selected: selectedIndexes.has(index) })), true);
+  if (draft.rows.some((row) => row.needsReview)) {
+    renderStatementRows(draft);
+    $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
+    return;
+  }
+  const selected = draft.rows.filter((row) => row.id && row.selected && !row.alreadySaved);
+  if (!selected.length) {
+    $("statementStatus").textContent = "Select at least one transaction.";
+    return;
+  }
+  draft.saving = true;
+  $("statementSave").disabled = true;
+  $("statementFile").disabled = true;
+  $("statementStatus").textContent = "Saving selected transactions…";
+  const name = S.profile?.name || S.user.displayName || "";
+  const entries = selected.map((row) => ({
+    ref: doc(db, "users", draft.uid, "expenses", row.id),
+    data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
+      statementReference: row.reference, refNo: row.reference, source: "statement_csv", paymentMethod: "Bank statement",
+      memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
+      createdAt: Date.now(), isPaid: true, isDeleted: false }
+  }));
+  try {
+    const saved = await runTransaction(db, async (transaction) => {
+      if (!statementCurrent(draft)) throw new Error("Import context changed.");
+      if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
+      const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
+      if (!statementCurrent(draft)) throw new Error("Import context changed.");
+      if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
+      if (statementReviewedRows(draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
+      let savedCount = 0;
+      for (let i = 0; i < entries.length; i++) {
+        if (snapshots[i].exists()) continue;
+        transaction.set(entries[i].ref, entries[i].data);
+        savedCount++;
+      }
+      return savedCount;
+    });
+    if (!statementCurrent(draft)) return;
+    clearStatement();
+    $("statementDialog").close();
+    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved.`);
+  } catch (error) {
+    if (statementCurrent(draft)) {
+      draft.saving = false;
+      $("statementFile").disabled = false;
+      if (error?.message === "Statement review changed.") {
+        draft.rows = statementReviewedRows(draft.rows, true);
+        renderStatementRows(draft);
+        $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
+      } else {
+        renderStatementRows(draft);
+        $("statementStatus").textContent = "Could not save this import. Check your connection and try again.";
+        if (!privateExpensesReady) statementAvailability();
+      }
+    }
+  }
+});
+
+const csvCell = (v) => { const t = String(v ?? ""); return /[",\r\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t; };
 function exportRows() { return (S.shownTx || []).map((r) => ({ date: new Date(num(r.dateMillis)).toISOString().slice(0, 10), type: T(r), title: r.title || "", category: r.category || "",
   amount: num(r.amountInr), paidFrom: sourceOf(r), paymentMethod: r.paymentMethod || "", onlyMe: !!r._private, notes: r.notes || "" })); }
 $("btnCsv").addEventListener("click", () => {

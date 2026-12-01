@@ -237,7 +237,7 @@ service cloud.firestore {
         // A create-only transaction must first check its exact new ID. A missing document has no
         // section or contents; existing documents and every list still require section access.
         allow get: if isFamilyMember(familyId) &&
-          (!exists(/databases/$(database)/documents/families/$(familyId)/items/$(docId)) ||
+          (resource == null ||
             isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
         allow list: if isFamilyMember(familyId) && (isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
         allow create: if isFamilyMember(familyId) && itemOk(familyId, request.resource.data.get('type', ''), true);

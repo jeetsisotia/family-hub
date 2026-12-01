@@ -1,0 +1,137 @@
+export const statementLimit = 200;
+
+function readCsv(text) {
+  const rows = [];
+  let row = [], field = "", state = "plain";
+  const finishField = () => { row.push(field); field = ""; state = "plain"; };
+  const finishRow = () => {
+    finishField();
+    if (row.some((cell) => cell.trim())) rows.push(row);
+    row = [];
+    if (rows.length > statementLimit + 1) throw new Error("Split the file into batches of at most 200 transactions.");
+  };
+  const input = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+    if (state === "quoted") {
+      if (char === '"') {
+        if (input[i + 1] === '"') { field += '"'; i++; }
+        else state = "closed";
+      } else field += char;
+    } else if (char === ",") finishField();
+    else if (char === "\n" || char === "\r") {
+      if (char === "\r" && input[i + 1] === "\n") i++;
+      finishRow();
+    } else if (char === '"' && state === "plain" && !field) state = "quoted";
+    else if (char === '"' || state === "closed") throw new Error("The CSV contains a malformed quoted field.");
+    else field += char;
+  }
+  if (state === "quoted") throw new Error("The CSV ends inside a quoted field.");
+  if (field || row.length || state === "closed") finishRow();
+  return rows;
+}
+
+function dateValue(value) {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const local = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+  if (!iso && !local) return null;
+  const day = Number(iso?.[3] ?? local[1]);
+  const month = Number(iso?.[2] ?? local[2]);
+  const year = Number(iso?.[1] ?? local[3]);
+  if (year < 1900 || year > 9999) return null;
+  const timestamp = new Date(Date.UTC(year, month - 1, day));
+  if (timestamp.getUTCFullYear() !== year || timestamp.getUTCMonth() !== month - 1 || timestamp.getUTCDate() !== day) return null;
+  return timestamp.toISOString().slice(0, 10);
+}
+
+function amountMinor(value) {
+  if (!value) return 0;
+  const match = /^(\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return null;
+  const minor = Number(match[1].replaceAll(",", "")) * 100 + Number((match[2] || "").padEnd(2, "0"));
+  // The shared Android/web record stores rupees as a number. Reject amounts whose paise
+  // would change when that value is written and read back.
+  return Number.isSafeInteger(minor) && Math.round((minor / 100) * 100) === minor ? minor : null;
+}
+
+export function parseStatementCsv(text) {
+  const [header, ...rows] = readCsv(text);
+  const columns = (header || []).map((cell) => cell.trim().toLowerCase());
+  const find = (...names) => columns.findIndex((name) => names.includes(name));
+  const date = find("date", "transaction date", "posting date");
+  const title = find("description", "narration", "particulars");
+  const debit = find("debit", "debit amount", "withdrawal");
+  const credit = find("credit", "credit amount", "deposit");
+  const reference = find("reference", "reference number");
+  if ([date, title, debit, credit].includes(-1)) throw new Error("Include Date, Description, Debit and Credit columns.");
+
+  return rows.map((row, index) => {
+    const number = index + 1;
+    if (row.length !== columns.length) return { number, error: "Column count does not match the header." };
+    const day = dateValue(row[date].trim()), description = row[title].trim();
+    const outgoing = amountMinor(row[debit].trim()), incoming = amountMinor(row[credit].trim());
+    const ref = reference < 0 ? "" : row[reference].trim();
+    if (!day) return { number, error: "Use a valid YYYY-MM-DD or DD/MM/YYYY date." };
+    if (!description || description.length > 500 || ref.length > 200) return { number, error: "Check the description and reference length." };
+    if (outgoing === null || incoming === null || (outgoing > 0) === (incoming > 0)) {
+      return { number, error: "Enter a positive amount in either Debit or Credit." };
+    }
+    return { number, day, title: description, type: outgoing ? "EXPENSE" : "INCOME", minor: outgoing || incoming, reference: ref };
+  });
+}
+
+export function statementSignature(day, title, type, minor) {
+  return JSON.stringify([day, title.trim().replace(/\s+/g, " ").toLowerCase(), type, minor]);
+}
+
+async function digest(value) {
+  const input = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function statementId(row, occurrence = 1, source = "") {
+  if (!Number.isInteger(occurrence) || occurrence < 1 || occurrence > statementLimit) throw new Error("Invalid statement occurrence.");
+  const signature = statementSignature(row.day, row.title, row.type, row.minor);
+  const key = await digest(JSON.stringify([source, signature, row.reference]));
+  return "statement_" + key + (occurrence > 1 ? "_" + occurrence : "");
+}
+
+// Only a repeat of the same parsed file is an exact import match. Other statements
+// may contain a second real payment with identical details, so those need review.
+export async function statementRowsWithIds(rows) {
+  const source = await digest(JSON.stringify(rows.filter((row) => !row.error).map((row) =>
+    [statementSignature(row.day, row.title, row.type, row.minor), row.reference])));
+  const counts = new Map();
+  return Promise.all(rows.map(async (row) => {
+    if (row.error) return row;
+    const key = JSON.stringify([statementSignature(row.day, row.title, row.type, row.minor), row.reference]);
+    const occurrence = (counts.get(key) || 0) + 1;
+    counts.set(key, occurrence);
+    return { ...row, id: await statementId(row, occurrence, source) };
+  }));
+}
+
+const merchantJunk = new Set(("upi dr cr imps neft rtgs pos ecom atm nfs ach nach inb mob ib bil billpay " +
+  "payment transfer trf to from by ref txn p2a p2m yesb icic hdfc sbin utib kkkb paytm ybl okaxis oksbi okhdfcbank okicici axl ibl").split(" "));
+
+// Match the merchant extraction used by Android's StatementParser without treating
+// it as proof that two purchases are the same transaction.
+function merchantKey(value) {
+  const text = String(value || "").trim();
+  const parts = text.split(/[/|*\\:\-]+|\s{2,}/).map((part) => part.trim()).filter(Boolean);
+  const name = parts.find((part) => (part.match(/\p{L}/gu) || []).length >= 3 &&
+    !merchantJunk.has(part.toLowerCase()) && !part.includes("@") &&
+    (part.match(/\d/g) || []).length * 2 < part.length) || text;
+  return name.split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+export function statementPossibleMatch(row, existing) {
+  if (row.error || existing.error || row.type !== existing.type || row.minor !== existing.minor) return false;
+  const day = dateValue(String(row.day || "")), previousDay = dateValue(String(existing.day || ""));
+  if (!day || !previousDay || Math.abs(Date.parse(day + "T00:00:00Z") - Date.parse(previousDay + "T00:00:00Z")) > 86400000) return false;
+  const reference = String(row.reference || "").trim(), previous = String(existing.reference || "").trim();
+  if (reference && previous) return reference === previous;
+  const key = merchantKey(row.merchant || row.title);
+  return !!key && key === merchantKey(existing.merchant || existing.title);
+}
