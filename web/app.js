@@ -110,7 +110,13 @@ function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
-  document.querySelectorAll(".nav").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab || (tab === "settings" && b.dataset.tab === "more")));
+  document.querySelectorAll(".nav").forEach((button) => {
+    const current = button.dataset.tab === tab;
+    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "settings"].includes(tab));
+    button.classList.toggle("active", active);
+    if (current) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
   $("title").textContent = TITLES[tab] || "";
   if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
   if (tab === "chat") setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30);
