@@ -98,6 +98,8 @@ try {
   const dialog = await page.locator("#recDialog").evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth }));
   assert.ok(dialog.content <= dialog.width + 1, "Loan form overflows its dialog");
   await screenshot("desktop-loan-editor");
+  await page.locator('#recDialog button[value="cancel"]').click();
+  await page.locator("#recDialog").waitFor({ state: "hidden" });
   await open("apps"); await screenshot("desktop-app-hub");
   await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
@@ -117,6 +119,8 @@ try {
   await noOverflow("Mobile card form"); await screenshot("mobile-card-editor");
   const mobileDialog = await page.locator("#recDialog").evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth }));
   assert.ok(mobileDialog.content <= mobileDialog.width + 1, "Mobile editor overflows");
+  await page.locator('#recDialog button[value="cancel"]').click();
+  await page.locator("#recDialog").waitFor({ state: "hidden" });
   await open("apps"); await noOverflow("Mobile App Hub"); await screenshot("mobile-app-hub");
   await page.setViewportSize({ width: 320, height: 640 });
   await open("home"); await noOverflow("Narrow 320px Home");
