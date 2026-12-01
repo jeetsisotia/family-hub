@@ -77,6 +77,17 @@ try {
   // New installations use Black & Gold, without modifying existing saved preferences.
   await page.emulateMedia({ colorScheme: "dark" });
   await open("settings");
+  assert.equal(await page.locator("#syncHealthState").textContent(),"Preview only",
+    "Demo must never claim a live connection");
+  assert.ok((await page.locator("#syncHealthSummary").textContent()).includes("Nothing is saved"));
+  assert.equal(await page.locator("#syncHealthSources li").count(),1);
+  await noOverflow("Desktop Sync Center");
+  await screenshot("desktop-sync-center");
+  await open("home");
+  await page.locator("#sync").click();
+  await waitForRoute("settings","Settings");
+  assert.equal(await page.locator("#syncCenter").isVisible(),true,
+    "Clicking header sync status must open its details");
   await expectAppearance("black-gold", "dark", "dark");
   await systemAppearance("light"); await expectAppearance("black-gold", "dark", "dark");
   await page.locator('input[name="theme"][value="auto"]').check();
@@ -255,6 +266,10 @@ try {
   await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
+  await open("settings");
+  await noOverflow("Mobile Sync Center");
+  assert.equal(await page.locator("#syncHealthState").textContent(),"Preview only");
+  await screenshot("mobile-sync-center");
   await open("home");
   assert.equal(await page.locator(".product-launchpad .product-app").count(),8);
   assert.ok((await page.locator(".sarah-hero").boundingBox()).height < 320, "Mobile hero should leave room for apps");
