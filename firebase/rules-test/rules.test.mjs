@@ -45,6 +45,28 @@ beforeEach(async () => {
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
+test('assistant history: each account can sync its own conversation with the same ID', async () => {
+  const memberPath = 'users/member/aiChats/shared-id';
+  const adminPath = 'users/admin/aiChats/shared-id';
+  await assertSucceeds(setDoc(doc(as('member'), memberPath), { t: 'Member conversation', m: '[]', dev: 'web' }));
+  await assertSucceeds(setDoc(doc(as('admin'), adminPath), { t: 'Admin conversation', m: '[]', dev: 'android' }));
+  const memberCopy = await assertSucceeds(getDoc(doc(as('member'), memberPath)));
+  const adminCopy = await assertSucceeds(getDoc(doc(as('admin'), adminPath)));
+  if (memberCopy.data().t !== 'Member conversation' || adminCopy.data().t !== 'Admin conversation') {
+    throw new Error('Assistant conversations crossed accounts');
+  }
+});
+
+test('assistant history: family roles cannot read, list, overwrite or delete another user’s chat', async () => {
+  const path = 'users/member/aiChats/private';
+  await assertSucceeds(setDoc(doc(as('member'), path), { t: 'Private conversation', m: '[]' }));
+  await assertFails(getDoc(doc(anon(), path)));
+  await assertFails(getDoc(doc(as('owner'), path)));
+  await assertFails(getDocs(collection(as('admin'), 'users/member/aiChats')));
+  await assertFails(setDoc(doc(as('admin'), path), { t: 'Overwrite' }));
+  await assertFails(deleteDoc(doc(as('owner'), path)));
+});
+
 // ---------- families ----------
 test('signed out: cannot read a family', async () => {
   await assertFails(getDoc(doc(anon(), `families/${F}`)));

@@ -43,26 +43,32 @@ object GoogleLinks {
 
     class LinkException(message: String) : Exception(message)
 
-    private val tokens = HashMap<Service, String>()
+    private val tokens = java.util.concurrent.ConcurrentHashMap<Pair<AiSession.Lease, Service>, String>()
 
     private fun request(s: Service) = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(s.scope))).build()
 
-    suspend fun authorize(activity: Activity, s: Service): Auth {
-        tokens[s]?.let { return Auth.Token(it) }
+    suspend fun authorize(activity: Activity, s: Service, lease: AiSession.Lease): Auth {
+        AiSession.requireActive(lease)
+        tokens[lease to s]?.let { return Auth.Token(it) }
         val r = Identity.getAuthorizationClient(activity).authorize(request(s)).await()
+        AiSession.requireActive(lease)
         val t = r.accessToken
-        return if (r.hasResolution() || t.isNullOrBlank()) Auth.NeedsConsent(r) else Auth.Token(t).also { tokens[s] = t }
+        return if (r.hasResolution() || t.isNullOrBlank()) Auth.NeedsConsent(r) else Auth.Token(t).also { tokens[lease to s] = t }
     }
 
-    fun tokenFromConsent(ctx: Context, s: Service, data: Intent?): String? = try {
-        Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(data).accessToken?.also { tokens[s] = it }
-    } catch (e: Exception) { null }
+    fun tokenFromConsent(ctx: Context, s: Service, data: Intent?, lease: AiSession.Lease): String? = runCatching {
+        AiSession.requireActive(lease)
+        Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(data).accessToken?.also { tokens[lease to s] = it }
+    }.getOrNull()
 
-    /** Forgets the in-memory token. Removing the permission itself is done in the Google Account (see the app's guidance). */
-    fun forget(s: Service) { tokens.remove(s) }
+    /** Forgets the in-memory token. Removing the permission itself is done in the Google Account. */
+    fun forget(s: Service) { tokens.keys.removeAll { it.second == s } }
 
     private fun get(s: Service, url: String, token: String, raw: Boolean = false): String {
+        val lease = AiSession.lease()
+        if (tokens[lease to s] != token) throw LinkException("Reconnect ${s.label} for this account.")
         val conn = URL(url).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
         conn.setRequestProperty("Authorization", "Bearer $token")
         conn.connectTimeout = 15_000
         conn.readTimeout = 25_000
@@ -70,7 +76,7 @@ object GoogleLinks {
             val code = conn.responseCode
             if (code !in 200..299) {
                 val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code == 401) { tokens.remove(s); throw LinkException("${s.label} access expired. Try again to sign in to Google.") }
+                if (code == 401) { tokens.remove(lease to s, token); throw LinkException("${s.label} access expired. Try again to sign in to Google.") }
                 if ("SERVICE_DISABLED" in err || "has not been used" in err || "accessNotConfigured" in err)
                     throw LinkException("${s.label} access is not switched on for this app yet. It needs setting up in Google Cloud (see AI settings).")
                 if (code == 403) throw LinkException("Google refused access to ${s.label}. The app may need its Google setup completed, or you may need to be added as a test user.")

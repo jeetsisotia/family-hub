@@ -30,6 +30,7 @@ import com.familyhub.app.core.ai.OpenAiClient
 import com.familyhub.app.core.ai.ProviderKeys
 import com.familyhub.app.core.ai.ProviderSettings
 import com.familyhub.app.core.ai.AiRouter
+import com.familyhub.app.core.ai.AiSession
 import com.familyhub.app.core.ai.KeyVault
 import com.familyhub.app.core.brand.Brand
 import com.familyhub.app.core.platform.AiRouting
@@ -336,7 +337,7 @@ private fun RuleEditor(r0: Automations.Rule, onDone: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = r.name.isNotBlank(), onClick = { AutomationStore.upsert(ctx, r.copy(minAmount = min.toDoubleOrNull())); onDone() }) { Text("Save") }
-                if (AutomationStore.rules.value.any { it.id == r.id }) OutlinedButton(onClick = { AutomationStore.remove(ctx, r.id); onDone() }) { Text("Delete") }
+                if (AutomationStore.rules.collectAsState().value.any { it.id == r.id }) OutlinedButton(onClick = { AutomationStore.remove(ctx, r.id); onDone() }) { Text("Delete") }
             }
         }
     }
@@ -398,9 +399,9 @@ fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardi
 @Composable
 fun ApprovalsScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { AutomationStore.load(ctx); com.familyhub.app.core.agent.AgentStore.load(ctx) }
+    LaunchedEffect(env.uid) { AutomationStore.load(ctx); com.familyhub.app.core.agent.AgentStore.load(ctx, env.uid) }
     val pending by AutomationStore.pending.collectAsState()
-    val tasks by com.familyhub.app.core.agent.AgentStore.tasks.collectAsState()
+    val tasks by com.familyhub.app.core.agent.AgentStore.tasks(env.uid).collectAsState()
     val agentWaiting = tasks.filter { it.state == com.familyhub.app.core.agent.AgentLogic.TaskState.NEEDS_YOU }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Approvals", env.onBack)
@@ -443,7 +444,7 @@ fun AiProvidersScreen(env: AppEnv) {
                 }
                 Icon(Icons.Outlined.ChevronRight, null)
             } }
-            Text("Also free: OpenRouter and Groq keys. OpenAI and Anthropic keys are optional; their API use is billed to you by them, not included in a ChatGPT or Claude subscription. Keys stay encrypted on this phone.",
+            Text("SARAH AI is configured for free-tier providers only: Gemini, Groq and OpenRouter. Paid OpenAI and Anthropic routes are disabled. Free tiers have quotas and availability limits; check each provider's current terms. Keys stay encrypted on this phone.",
                 style = MaterialTheme.typography.bodySmall)
             GlassCard { Column(Modifier.padding(16.dp)) {
                 Text("Who answers", fontWeight = FontWeight.Bold)
@@ -453,12 +454,12 @@ fun AiProvidersScreen(env: AppEnv) {
                 }
                 Text("Your pick", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ProviderKeys.ALL.forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
+                    AiRouting.FREE_TIER_PROVIDERS.sorted().forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
                         label = { Text(ProviderKeys.label(id).replace(" (free)", "").substringAfterLast(' ') + if (id in connected) "" else " (no key)") }) }
                 }
                 if (mode != AiRouting.Mode.MANUAL) {
                     Text("Allowed as fallback", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                    ProviderKeys.ALL.filter { it != chosen }.forEach { id ->
+                    AiRouting.FREE_TIER_PROVIDERS.filter { it != chosen }.forEach { id ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(id in fallback, { v -> fallback = if (v) fallback + id else fallback - id; ProviderSettings.setFallback(ctx, fallback) })
                             Text(ProviderKeys.label(id) + if (id in connected) "" else " (no key)")
@@ -467,10 +468,10 @@ fun AiProvidersScreen(env: AppEnv) {
                     Text("A fallback answer is labelled with its provider, and noted in the Privacy centre.", style = MaterialTheme.typography.bodySmall)
                 }
             } }
-            listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient,
-                "openai" to OpenAiClient, "anthropic" to AnthropicClient).forEach { (id, client) ->
+            listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient).forEach { (id, client) ->
                 var key by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("") }
+                var checkingKey by remember { mutableStateOf(false) }
                 var model by remember { mutableStateOf(ProviderSettings.model(ctx, id)) }
                 val has = id in connected
                 GlassCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -484,14 +485,30 @@ fun AiProvidersScreen(env: AppEnv) {
                     OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to update)" else "Paste your ${ProviderKeys.label(id)} API key") }, singleLine = true)
                     OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model (blank = ${(client as? com.familyhub.app.core.ai.OpenAiCompat)?.DEFAULT_MODEL ?: AnthropicClient.DEFAULT_MODEL})") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = key.isNotBlank(), onClick = {
+                        Button(enabled = key.isNotBlank() && !checkingKey, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@Button
+                            val candidate = key
+                            checkingKey = true
                             status = "Checking…"
                             scope.launch {
-                                status = try { client.test(key.trim()); ProviderKeys.setKey(ctx, id, key.trim()); key = ""; tick++; "Connected ✓" } catch (e: Exception) { e.message ?: "That key didn't work." }
+                                status = try {
+                                    ProviderKeys.connect(ctx, lease, id, candidate)
+                                    if (key == candidate) key = ""
+                                    tick++
+                                    "Connected ✓"
+                                } catch (e: Exception) { e.message ?: "That key didn't work." }
+                                checkingKey = false
                             }
                         }) { Text("Test and connect") }
                         OutlinedButton(onClick = { ProviderSettings.setModel(ctx, id, model); status = "Model saved" }) { Text("Save model") }
-                        if (has) TextButton(onClick = { ProviderKeys.setKey(ctx, id, null); tick++; status = "Key removed" }) { Text("Remove") }
+                        if (has) TextButton(enabled = !checkingKey, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@TextButton
+                            status = try {
+                                ProviderKeys.disconnect(ctx, lease, id)
+                                tick++
+                                "Key removed"
+                            } catch (e: Exception) { "Could not remove the key: ${e.message}" }
+                        }) { Text("Remove") }
                     }
                     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {

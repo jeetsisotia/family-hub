@@ -3,6 +3,8 @@ package com.familyhub.app.core.ai
 import android.content.Context
 import android.util.Log
 import com.familyhub.app.core.security.AccountScope
+import com.familyhub.app.core.platform.AiRouting
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -34,32 +36,46 @@ interface AiProvider {
 object AiSession {
     @Volatile var appContext: Context? = null
         private set
-    @Volatile var uid: String = ""
-        private set
-    @Volatile var key: String = ""
-        private set
+    data class Lease(val uid: String, val generation: Long)
+    private data class Account(val lease: Lease, val key: String)
+    @Volatile private var active = Account(Lease("", 0), "")
 
+    private fun current(): Account? = active.takeIf {
+        it.lease.uid.isNotBlank() && FirebaseAuth.getInstance().currentUser?.uid == it.lease.uid
+    }
+
+    val uid: String get() = current()?.lease?.uid.orEmpty()
+    val key: String get() = current()?.key.orEmpty()
+
+    fun lease() = current()?.lease ?: throw AiException("Sign in to use the assistant.")
+    fun leaseFor(uid: String): Lease? = current()?.lease?.takeIf { it.uid == uid }
+    fun requireActive(lease: Lease) { keyFor(lease) }
+
+    fun keyFor(lease: Lease): String = current()?.takeIf { it.lease == lease }?.key
+        ?: throw AiException("The signed-in account changed.")
+
+    @Synchronized
     fun start(ctx: Context, uid: String) {
+        if (uid.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid) return
         appContext = ctx.applicationContext
-        if (this.uid == uid && key.isNotBlank()) return
-        this.uid = uid
-        key = KeyVault.load(ctx, uid).orEmpty()
+        if (active.lease.uid == uid) return
+        val key = runCatching { KeyVault.loadBlob(ctx, "ai_key_gemini", uid) }.getOrNull().orEmpty()
+        active = Account(Lease(uid, active.lease.generation + 1), key)
     }
 
-    fun setKey(ctx: Context, newKey: String?) {
-        if (uid.isBlank()) return
-        if (newKey.isNullOrBlank()) {
-            KeyVault.clear(ctx, uid)
-            key = ""
-        } else {
-            KeyVault.save(ctx, uid, newKey.trim())
-            key = newKey.trim()
-        }
+    @Synchronized
+    internal fun setKey(ctx: Context, lease: Lease, newKey: String?) {
+        val account = current()?.takeIf { it.lease == lease }
+            ?: throw AiException("The signed-in account changed.")
+        val value = newKey?.trim().orEmpty()
+        if (value.isBlank()) KeyVault.clearBlob(ctx, "ai_key_gemini", account.lease.uid)
+        else KeyVault.saveBlob(ctx, "ai_key_gemini", account.lease.uid, value)
+        active = account.copy(key = value)
     }
 
+    @Synchronized
     fun signOut() {
-        uid = ""
-        key = ""
+        active = Account(Lease("", active.lease.generation + 1), "")
     }
 
     private fun prefs() = AccountScope.key(uid)?.let { owner ->
@@ -68,7 +84,11 @@ object AiSession {
 
     /** Empty means automatic (the cheapest free model that works). */
     var model: String
-        get() = prefs()?.getString("model", "").orEmpty()
+        get() = when (val model = prefs()?.getString("model", "").orEmpty()) {
+            "gemini-flash-lite-latest" -> AiRouting.GEMINI_MODELS[0]
+            "gemini-flash-latest" -> AiRouting.GEMINI_MODELS[1]
+            else -> model.takeIf { AiRouting.isFreeModel("gemini", it) }.orEmpty()
+        }
         set(v) { prefs()?.edit()?.putString("model", v)?.apply() }
 
     var dailyLimit: Int
@@ -79,10 +99,8 @@ object AiSession {
         get() = prefs()?.getInt("monthlyLimit", 1500) ?: 1500
         set(v) { prefs()?.edit()?.putInt("monthlyLimit", v.coerceIn(1, 100_000))?.apply() }
 
-    /** Web search may cost money on a paid key; the person must turn it on. */
-    var webSearchAllowed: Boolean
-        get() = prefs()?.getBoolean("webSearch", false) ?: false
-        set(v) { prefs()?.edit()?.putBoolean("webSearch", v)?.apply() }
+    // Search grounding is outside the free-only routes.
+    val webSearchAllowed: Boolean get() = false
 
     private fun dayKey(now: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = now }
@@ -125,13 +143,11 @@ object AiSession {
 object GeminiClient : AiProvider {
     private const val API = "https://generativelanguage.googleapis.com/v1beta"
     // The lite model answers fastest and has been the most available on the free tier.
-    private val PREFERRED = listOf("gemini-flash-lite-latest", "gemini-flash-latest")
+    private val PREFERRED = AiRouting.GEMINI_MODELS
 
     override val id = "gemini"
     override val displayName = "Google Gemini"
 
-    @Volatile
-    private var workingModel: String? = null
 
     data class Turn(val fromUser: Boolean, val text: String)
 
@@ -153,7 +169,8 @@ object GeminiClient : AiProvider {
         val model: String,
         val tokens: Long,
         /** True when Google Search was actually used for this answer. */
-        val searched: Boolean
+        val searched: Boolean,
+        val usedFamilyContext: Boolean = false
     )
 
     private class ModelUnavailable(message: String) : Exception(message)
@@ -164,44 +181,34 @@ object GeminiClient : AiProvider {
     suspend fun generate(system: String, turns: List<Turn>, json: Boolean = false, temperature: Double = 0.4): String =
         chat(ChatRequest(system, turns.map { Msg(it.fromUser, listOf(Part(text = it.text))) }, AiSession.model, false, json, temperature)).text
 
-    override suspend fun chat(req: ChatRequest): Reply = withContext(Dispatchers.IO) {
-        val key = AiSession.key
-        if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")
-        AiSession.limitMessage()?.let { throw AiException(it) }
-        val body = buildBody(req)
+    override suspend fun chat(req: ChatRequest): Reply {
+        val lease = AiSession.lease()
+        return withContext(Dispatchers.IO) {
+            val key = AiSession.keyFor(lease)
+            if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")
+            AiSession.limitMessage()?.let { throw AiException(it) }
+            val body = buildBody(req.copy(webSearch = false))
 
-        val tried = LinkedHashSet<String>()
-        var lastError: Exception? = null
-        // A chosen model is used as is; "automatic" tries the free flash models.
-        val order = if (req.model.isNotBlank()) listOf(req.model) else listOfNotNull(workingModel) + PREFERRED
-        for (m in order) {
-            if (!tried.add(m)) continue
-            try {
-                val r = call(key, m, body, req.webSearch)
-                if (req.model.isBlank()) workingModel = m
-                AiSession.record(r.tokens, r.searched)
-                return@withContext r
-            } catch (e: ModelUnavailable) {
-                lastError = e
-            }
-        }
-        if (req.model.isBlank()) {
-            for (m in discoverModels(key)) {
-                if (!tried.add(m)) continue
+            var lastError: Exception? = null
+            for (model in allowedModels(req.model)) {
                 try {
-                    val r = call(key, m, body, req.webSearch)
-                    workingModel = m
-                    AiSession.record(r.tokens, r.searched)
-                    return@withContext r
+                    AiSession.requireActive(lease)
+                    val reply = call(key, model, body)
+                    AiSession.requireActive(lease)
+                    AiSession.record(reply.tokens, reply.searched)
+                    return@withContext reply
                 } catch (e: ModelUnavailable) {
                     lastError = e
                 }
             }
+            throw AiException(lastError?.message ?: "No AI model is available for this key right now.")
         }
-        throw AiException(lastError?.message ?: "No AI model is available for this key right now.")
     }
 
-    override suspend fun listModels(key: String): List<String> = withContext(Dispatchers.IO) { discoverModels(key, all = true) }
+    private fun allowedModels(selected: String): List<String> =
+        if (selected in PREFERRED) listOf(selected) else PREFERRED
+
+    override suspend fun listModels(key: String): List<String> = PREFERRED
 
     override suspend fun test(key: String): String = withContext(Dispatchers.IO) {
         val body = JSONObject()
@@ -209,9 +216,9 @@ object GeminiClient : AiProvider {
             .put("generationConfig", JSONObject().put("maxOutputTokens", 5))
             .toString()
         var last: Exception? = null
-        for (m in PREFERRED + discoverModels(key)) {
+        for (m in PREFERRED) {
             try {
-                call(key, m, body, false, allowEmpty = true)
+                call(key, m, body, allowEmpty = true)
                 return@withContext m
             } catch (e: ModelUnavailable) {
                 last = e
@@ -223,13 +230,14 @@ object GeminiClient : AiProvider {
     private fun open(key: String, url: String, method: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 60_000
             setRequestProperty("x-goog-api-key", key)
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
 
-    private fun call(key: String, model: String, body: String, webSearch: Boolean, allowEmpty: Boolean = false): Reply {
+    private fun call(key: String, model: String, body: String, allowEmpty: Boolean = false): Reply {
         val conn = open(key, "$API/models/$model:generateContent", "POST")
         try {
             conn.doOutput = true
@@ -238,7 +246,7 @@ object GeminiClient : AiProvider {
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                throw errorFor(code, text, model, webSearch)
+                throw errorFor(code, text, model, false)
             }
             return parse(text, model, allowEmpty)
         } catch (e: UnknownHostException) {
@@ -258,36 +266,36 @@ object GeminiClient : AiProvider {
 
     /** Reads one full response (or the last streamed chunk set) into a reply. */
     private fun parse(text: String, model: String, allowEmpty: Boolean): Reply {
-            val root = JSONObject(text)
-            val cands = root.optJSONArray("candidates")
-            val tokens = root.optJSONObject("usageMetadata")?.optLong("totalTokenCount", 0L) ?: 0L
-            if (cands == null || cands.length() == 0) {
-                if (allowEmpty) return Reply("", emptyList(), model, tokens, false)
-                val reason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
-                throw AiException(if (reason.isNotBlank()) "The AI could not answer that ($reason)." else "The AI gave no answer.")
+        val root = JSONObject(text)
+        val cands = root.optJSONArray("candidates")
+        val tokens = root.optJSONObject("usageMetadata")?.optLong("totalTokenCount", 0L) ?: 0L
+        if (cands == null || cands.length() == 0) {
+            if (allowEmpty) return Reply("", emptyList(), model, tokens, false)
+            val reason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+            throw AiException(if (reason.isNotBlank()) "The AI could not answer that ($reason)." else "The AI gave no answer.")
+        }
+        val cand = cands.getJSONObject(0)
+        val parts = cand.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+        val sb = StringBuilder()
+        for (i in 0 until parts.length()) {
+            val p = parts.getJSONObject(i)
+            if (p.optBoolean("thought", false)) continue
+            sb.append(p.optString("text"))
+        }
+        // Sources come only from Google's grounding data, never from the model's own text.
+        val sources = ArrayList<Source>()
+        val gm = cand.optJSONObject("groundingMetadata")
+        gm?.optJSONArray("groundingChunks")?.let { chunks ->
+            for (i in 0 until chunks.length()) {
+                val web = chunks.getJSONObject(i).optJSONObject("web") ?: continue
+                val uri = web.optString("uri")
+                if (uri.startsWith("http")) sources.add(Source(web.optString("title").ifBlank { uri }, uri))
             }
-            val cand = cands.getJSONObject(0)
-            val parts = cand.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-            val sb = StringBuilder()
-            for (i in 0 until parts.length()) {
-                val p = parts.getJSONObject(i)
-                if (p.optBoolean("thought", false)) continue
-                sb.append(p.optString("text"))
-            }
-            // Sources come only from Google's grounding data, never from the model's own text.
-            val sources = ArrayList<Source>()
-            val gm = cand.optJSONObject("groundingMetadata")
-            gm?.optJSONArray("groundingChunks")?.let { chunks ->
-                for (i in 0 until chunks.length()) {
-                    val web = chunks.getJSONObject(i).optJSONObject("web") ?: continue
-                    val uri = web.optString("uri")
-                    if (uri.startsWith("http")) sources.add(Source(web.optString("title").ifBlank { uri }, uri))
-                }
-            }
-            val searched = gm != null && (sources.isNotEmpty() || (gm.optJSONArray("webSearchQueries")?.length() ?: 0) > 0)
-            val out = sb.toString().trim()
-            if (out.isEmpty() && !allowEmpty) throw AiException("The AI gave an empty answer. Please ask again.")
-            return Reply(out, sources.distinctBy { it.url }, model, tokens, searched)
+        }
+        val searched = gm != null && (sources.isNotEmpty() || (gm.optJSONArray("webSearchQueries")?.length() ?: 0) > 0)
+        val out = sb.toString().trim()
+        if (out.isEmpty() && !allowEmpty) throw AiException("The AI gave an empty answer. Please ask again.")
+        return Reply(out, sources.distinctBy { it.url }, model, tokens, searched)
     }
 
     private fun buildBody(req: ChatRequest): String = JSONObject().apply {
@@ -313,30 +321,29 @@ object GeminiClient : AiProvider {
      * Like [chat], but the answer arrives piece by piece: [onText] gets the text so far. Cancelling the calling
      * coroutine (Stop) closes the connection at once.
      */
-    suspend fun chatStream(req: ChatRequest, onText: (String) -> Unit): Reply = withContext(Dispatchers.IO) {
-        val key = AiSession.key
-        if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")
-        AiSession.limitMessage()?.let { throw AiException(it) }
-        val body = buildBody(req)
-        val tried = LinkedHashSet<String>()
-        var lastError: Exception? = null
-        // The chosen model, or the free flash models first; other models are looked up only if those fail.
-        val first = if (req.model.isNotBlank()) listOf(req.model) else listOfNotNull(workingModel) + PREFERRED
-        for (round in 0..1) {
-            val order = if (round == 0) first else if (req.model.isBlank()) discoverModels(key) else emptyList()
-            for (m in order) {
-                if (!tried.add(m)) continue
+    suspend fun chatStream(req: ChatRequest, lease: AiSession.Lease, onText: (String) -> Unit): Reply {
+        return withContext(Dispatchers.IO) {
+            val key = AiSession.keyFor(lease)
+            if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")
+            AiSession.limitMessage()?.let { throw AiException(it) }
+            val body = buildBody(req.copy(webSearch = false))
+            var lastError: Exception? = null
+            for (model in allowedModels(req.model)) {
                 try {
-                    val r = stream(key, m, body, req.webSearch, onText)
-                    if (req.model.isBlank()) workingModel = m
-                    AiSession.record(r.tokens, r.searched)
-                    return@withContext r
+                    AiSession.requireActive(lease)
+                    val reply = stream(key, model, body, false) { text ->
+                        AiSession.requireActive(lease)
+                        onText(text)
+                    }
+                    AiSession.requireActive(lease)
+                    AiSession.record(reply.tokens, reply.searched)
+                    return@withContext reply
                 } catch (e: ModelUnavailable) {
                     lastError = e
                 }
             }
+            throw AiException(lastError?.message ?: "No AI model is available for this key right now.")
         }
-        throw AiException(lastError?.message ?: "No AI model is available for this key right now.")
     }
 
     private suspend fun stream(key: String, model: String, body: String, webSearch: Boolean, onText: (String) -> Unit): Reply {
@@ -395,31 +402,4 @@ object GeminiClient : AiProvider {
         }
     }
 
-    /** Text models this key can use, cheapest flash models first; with [all], every text model. */
-    private fun discoverModels(key: String, all: Boolean = false): List<String> {
-        return try {
-            val conn = open(key, "$API/models?pageSize=200", "GET")
-            try {
-                if (conn.responseCode !in 200..299) return emptyList()
-                val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                val arr = root.optJSONArray("models") ?: return emptyList()
-                val names = ArrayList<String>()
-                for (i in 0 until arr.length()) {
-                    val m = arr.getJSONObject(i)
-                    val name = m.optString("name").removePrefix("models/")
-                    val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
-                    if ("generateContent" !in methods) continue
-                    if (!name.startsWith("gemini")) continue
-                    if (!all && "flash" !in name) continue
-                    if (listOf("image", "tts", "audio", "live", "embedding").any { it in name }) continue
-                    names.add(name)
-                }
-                names.sortedWith(compareBy<String> { if ("lite" in it) 0 else if ("flash" in it) 1 else 2 }.thenByDescending { it })
-            } finally {
-                conn.disconnect()
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
 }

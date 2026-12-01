@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Account credential isolation tests</title>
+<pre id="result">Running</pre>
+<script type="module">
+import { loadGeminiKey, saveGeminiKey } from "../../web/ai-key-vault.mjs";
+const alice = crypto.randomUUID(), bob = crypto.randomUUID();
+const check = (condition, message) => { if (!condition) throw new Error(message); };
+try {
+  await saveGeminiKey(alice, "fixture-a");
+  check(await loadGeminiKey(bob) === "", "Second user can see the first user's credential");
+  await saveGeminiKey(bob, "fixture-b");
+  check(await loadGeminiKey("") === "", "Signed-out read returned a credential");
+  check(await loadGeminiKey(alice) === "fixture-a", "Account A failed to round trip");
+  check(await loadGeminiKey(bob) === "fixture-b", "Account B failed to round trip");
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open("sarah-ai-credentials", 1);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    const record = await new Promise((resolve, reject) => {
+      const req = db.transaction("accounts").objectStore("accounts").get(alice);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    check(!record.key.extractable && record.ciphertext instanceof ArrayBuffer, "Expected encrypted storage");
+  } finally { db.close(); }
+  await saveGeminiKey(alice, "");
+  check(await loadGeminiKey(alice) === "", "Deletion failed");
+  check(await loadGeminiKey(bob) === "fixture-b", "Deletion affected another user");
+  document.querySelector("#result").textContent = "PASS";
+} catch (e) {
+  document.querySelector("#result").textContent = "FAIL: " + e.message;
+} finally {
+  await Promise.all([saveGeminiKey(alice, ""), saveGeminiKey(bob, "")]);
+}
+</script>

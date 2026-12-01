@@ -253,7 +253,7 @@ fun ResearchScreen(env: AppEnv) {
             Text("Ask a research question. With Gemini and web search turned on (AI settings), the answer lists its web sources; otherwise it says it has none. Check important facts yourself.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(topic, { topic = it }, Modifier.fillMaxWidth().heightIn(min = 90.dp), label = { Text("What do you want to find out?") })
-            Button(enabled = topic.isNotBlank() && !busy && !EmergencyStop.on.value, modifier = Modifier.fillMaxWidth(), onClick = {
+            Button(enabled = topic.isNotBlank() && !busy && !EmergencyStop.on.collectAsState().value, modifier = Modifier.fillMaxWidth(), onClick = {
                 busy = true; error = ""; reply = null
                 scope.launch {
                     try {

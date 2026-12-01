@@ -50,6 +50,7 @@ import com.familyhub.app.core.ai.AiSession
 import com.familyhub.app.core.ai.GeminiClient
 import com.familyhub.app.core.ai.GoogleLinks
 import com.familyhub.app.core.ai.KeyVault
+import com.familyhub.app.core.ai.ProviderKeys
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
@@ -76,7 +77,9 @@ data class UMsg(
     /** Handled on the phone as a FamilyHub action: never sent to the AI as history. */
     val local: Boolean = false,
     /** Action cards (confirm, result, Undo); saved with the conversation (see AiActionStore). */
-    val actions: List<AiAction> = emptyList()
+    val actions: List<AiAction> = emptyList(),
+    /** Older replies have unknown provenance and require consent before being reused. */
+    val usedFamilyContext: Boolean = !fromUser
 )
 data class Conversation(val id: String, val title: String, val updatedAt: Long, val messages: List<UMsg>,
     val pinned: Boolean = false, val archived: Boolean = false)
@@ -88,11 +91,13 @@ data class Conversation(val id: String, val title: String, val updatedAt: Long, 
  * or not saved at all.
  */
 object ChatStore {
-    private fun file(ctx: Context, uid: String): File =
-        File(File(ctx.filesDir, "ai_chats").apply { mkdirs() }, uid.hashCode().toString(16) + ".json")
+    private fun file(ctx: Context, uid: String): File? =
+        com.familyhub.app.core.security.AccountScope.key(uid)?.let { owner ->
+            File(File(ctx.filesDir, "ai_chats").apply { mkdirs() }, "$owner.json")
+        }
 
     fun load(ctx: Context, uid: String): List<Conversation> = try {
-        val arr = JSONArray(file(ctx, uid).takeIf { it.exists() }?.readText() ?: "[]")
+        val arr = JSONArray(file(ctx, uid)?.takeIf { it.exists() }?.readText() ?: "[]")
         (0 until arr.length()).map { i -> fromJson(arr.getJSONObject(i)) }.sortedByDescending { it.updatedAt }
     } catch (e: Exception) { emptyList() }
 
@@ -109,7 +114,8 @@ object ChatStore {
             (0 until src.length()).map { k -> src.getJSONObject(k).let { ChatSource(it.optString("t"), it.optString("u")) } },
             m.optBoolean("w"), m.optString("md"), m.optBoolean("e"), m.optBoolean("l"),
             // Action cards: what was done keeps its Undo; offers not acted on come back as expired.
-            (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } })
+            (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } },
+            m.optBoolean("fc", !m.optBoolean("me")))
     }
 
     fun messageJson(m: UMsg): JSONObject {
@@ -117,6 +123,7 @@ object ChatStore {
         m.sources.forEach { src.put(JSONObject().put("t", it.title).put("u", it.url)) }
         return JSONObject().put("me", m.fromUser).put("x", m.text).put("a", m.attachment).put("s", src)
             .put("w", m.searched).put("md", m.model).put("e", m.error).put("l", m.local)
+            .put("fc", m.usedFamilyContext)
             .put("ac", JSONArray().also { ac -> m.actions.forEach { ac.put(AiActionStore.toJson(it)) } })
     }
 
@@ -129,19 +136,31 @@ object ChatStore {
     fun save(ctx: Context, uid: String, all: List<Conversation>) {
         val arr = JSONArray()
         all.sortedByDescending { it.updatedAt }.take(100).forEach { arr.put(toJson(it)) }
-        try { file(ctx, uid).writeText(arr.toString()) } catch (_: Exception) { }
+        try { file(ctx, uid)?.writeText(arr.toString()) } catch (_: Exception) { }
     }
 
     fun clear(ctx: Context, uid: String) {
-        try { file(ctx, uid).delete() } catch (_: Exception) { }
+        try { file(ctx, uid)?.delete() } catch (_: Exception) { }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ai_chat_prefs", Context.MODE_PRIVATE)
-    fun keepHistory(ctx: Context, uid: String) = prefs(ctx).getBoolean("keep_" + uid.hashCode(), true)
-    fun setKeepHistory(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("keep_" + uid.hashCode(), on).apply()
-    /** Sync with the account (Android, web and desktop): on by default, owner-only in Firestore. */
-    fun syncOn(ctx: Context, uid: String) = keepHistory(ctx, uid) && prefs(ctx).getBoolean("sync_" + uid.hashCode(), true)
-    fun setSync(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("sync_" + uid.hashCode(), on).apply()
+    private fun enabled(ctx: Context, uid: String, setting: String): Boolean {
+        val owner = com.familyhub.app.core.security.AccountScope.key(uid) ?: return false
+        val p = prefs(ctx)
+        // Preserve any legacy opt-out. A short-hash match must never enable an opt-in.
+        return p.getBoolean("${setting}_$owner", p.getBoolean("${setting}_" + uid.hashCode(), true))
+    }
+
+    private fun setEnabled(ctx: Context, uid: String, setting: String, on: Boolean) {
+        val owner = com.familyhub.app.core.security.AccountScope.key(uid) ?: return
+        prefs(ctx).edit().putBoolean("${setting}_$owner", on).apply()
+    }
+
+    fun keepHistory(ctx: Context, uid: String) = enabled(ctx, uid, "keep")
+    fun setKeepHistory(ctx: Context, uid: String, on: Boolean) = setEnabled(ctx, uid, "keep", on)
+    /** Cloud access is restricted to the account that owns the conversation. */
+    fun syncOn(ctx: Context, uid: String) = keepHistory(ctx, uid) && enabled(ctx, uid, "sync")
+    fun setSync(ctx: Context, uid: String, on: Boolean) = setEnabled(ctx, uid, "sync", on)
 }
 
 // ---------- markdown ----------
@@ -296,23 +315,26 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     var googleDialog by remember { mutableStateOf(false) }
     var googleBusy by remember { mutableStateOf<String?>(null) }
     // The fetch to finish once Google's consent screen returns a token.
-    var afterConsent by remember { mutableStateOf<Pair<GoogleLinks.Service, (String) -> Unit>?>(null) }
+    var afterConsent by remember { mutableStateOf<Triple<GoogleLinks.Service, AiSession.Lease, (String) -> Unit>?>(null) }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val pending = afterConsent
         afterConsent = null
-        val token = pending?.let { GoogleLinks.tokenFromConsent(context, it.first, res.data) }
-        if (pending != null && token != null) pending.second(token)
+        val token = pending?.let { GoogleLinks.tokenFromConsent(context, it.first, res.data, it.second) }
+        if (pending != null && token != null) pending.third(token)
         else { googleBusy = null; Toast.makeText(context, "Google access was not given.", Toast.LENGTH_SHORT).show() }
     }
 
     /** Gets a token for the service (asking on Google's screen if needed), fetches, and attaches the text as data. */
     fun fetchGoogle(service: GoogleLinks.Service, what: String, fetch: suspend (String) -> String, defaultAsk: String) {
         val activity = context as? Activity ?: return
+        val lease = runCatching { AiSession.lease() }.getOrNull()?.takeIf { it.uid == env.uid } ?: return
         googleBusy = "Reading ${service.label}…"
         val run: (String) -> Unit = { token ->
             scope.launch {
                 try {
+                    AiSession.requireActive(lease)
                     val text = fetch(token)
+                    AiSession.requireActive(lease)
                     val data = GoogleLinks.asData(service, what, text)
                     attachment = Triple("${service.label}: $what", "text/plain", Base64.encodeToString(data.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
                     if (input.isBlank()) input = defaultAsk
@@ -327,12 +349,12 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         }
         scope.launch {
             try {
-                when (val a = GoogleLinks.authorize(activity, service)) {
+                when (val a = GoogleLinks.authorize(activity, service, lease)) {
                     is GoogleLinks.Auth.Token -> run(a.token)
                     is GoogleLinks.Auth.NeedsConsent -> {
                         val pi = a.result.pendingIntent
                         if (pi == null) { googleBusy = null; Toast.makeText(context, "Google could not ask for access.", Toast.LENGTH_SHORT).show() }
-                        else { afterConsent = service to run; consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+                        else { afterConsent = Triple(service, lease, run); consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
                     }
                 }
             } catch (e: Exception) {
@@ -363,13 +385,17 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         }
     }
 
+    fun accountActive() = previewConnected || com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid
+
     fun persist(c: Conversation) {
+        if (!accountActive()) return
         current = c
         conversations = listOf(c) + conversations.filter { it.id != c.id }
         if (ChatStore.keepHistory(context, env.uid)) ChatStore.save(context, env.uid, conversations)
         if (syncOn) try { ChatCloud.push(env.uid, c) } catch (_: Exception) { }
     }
     fun forget(ids: List<String>) {
+        if (!accountActive()) return
         val now = System.currentTimeMillis()
         conversations = conversations.filter { it.id !in ids }
         if (current?.id in ids) current = null
@@ -380,6 +406,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     DisposableEffect(env.uid, syncOn) {
         val reg = if (!syncOn || env.uid.isBlank()) null else try {
             ChatCloud.listen(env.uid) { remote ->
+                if (!accountActive()) return@listen
                 val merged = ChatCloud.merge(env.uid, conversations, remote, deletedHere)
                 conversations = merged
                 // The open conversation follows a newer copy from another device, unless an answer is on its way.
@@ -392,7 +419,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     }
 
     fun ask(regenerate: Boolean = false) {
-        if (busy) return
+        if (busy || (!previewConnected && !accountActive())) return
         var conv = current ?: Conversation(UUID.randomUUID().toString(), "", System.currentTimeMillis(), emptyList())
         var msgs = conv.messages
         val sendAttachment: Triple<String, String, String>?
@@ -472,27 +499,33 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         activeRequest = requestId
         job = scope.launch {
             try {
+                val lease = AiSession.leaseFor(env.uid) ?: throw AiException("The signed-in account changed.")
                 // Only the recent turns go to the model, to keep requests small.
                 val history = msgs.filter { !it.error && !it.local }.takeLast(MAX_CONTEXT_TURNS)
-                val req = history.mapIndexed { idx, m ->
+                val turns = history.mapIndexed { idx, m ->
                     val parts = ArrayList<GeminiClient.Part>()
                     if (idx == history.size - 1 && sendAttachment != null) parts.add(GeminiClient.Part(mime = sendAttachment.second, base64 = sendAttachment.third))
                     else if (m.attachment.isNotBlank()) parts.add(GeminiClient.Part(text = "[The user attached \"${m.attachment}\" earlier.]"))
                     parts.add(GeminiClient.Part(text = m.text))
                     GeminiClient.Msg(m.fromUser, parts)
                 }
-                // Family data (money, health and more) goes to OpenAI or Claude only if you allowed that provider.
-                val firstProvider = com.familyhub.app.core.ai.AiRouter.order(context).firstOrNull() ?: "gemini"
-                val familyAllowed = firstProvider == "gemini" || "$firstProvider:family" in com.familyhub.app.core.ai.ProviderSettings.consent(context)
-                val family = if (useFamily && familyAllowed) AiContext.build(env) else null
+                // Replies can quote family data. Send only the turns after the last protected reply without consent.
+                val firstSafeTurn = history.indexOfLast { it.usedFamilyContext } + 1
+                val personalMemory = com.familyhub.app.ui.platform.AiMemory.prompt(context, "", env.uid)
+                val basic = GeminiClient.ChatRequest(universalSystem(null) + personalMemory, turns.drop(firstSafeTurn), AiSession.model, searchNow)
+                val familyRequest = if (useFamily) {
+                    val family = AiContext.build(env)
+                    val memory = com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId, env.uid)
+                    basic.copy(system = universalSystem(family) + memory, messages = turns).takeIf { it != basic }
+                } else null
                 partial = ""
-                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family) + com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId), req, AiSession.model, searchNow)) { t ->
-                    if (activeRequest == requestId) partial = t
+                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, basic, familyRequest, lease) { t ->
+                    if (activeRequest == requestId && accountActive()) partial = t
                 }
                 // A reply that arrives after Stop is ignored.
                 if (activeRequest != requestId) return@launch
                 persist(conv.copy(messages = msgs + UMsg(false, r.text, sources = r.sources.map { ChatSource(it.title, it.url) },
-                    searched = r.searched, model = r.model), updatedAt = System.currentTimeMillis()))
+                    searched = r.searched, model = r.model, usedFamilyContext = r.usedFamilyContext), updatedAt = System.currentTimeMillis()))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Stop already showed "Stopped."
             } catch (e: AiException) {
@@ -532,7 +565,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     }
 
     // A question typed in Search or ask is sent straight away.
-    LaunchedEffect(Unit) { com.familyhub.app.ui.platform.AgentRouting.takePrompt()?.takeIf { it.isNotBlank() }?.let { input = it; ask() } }
+    LaunchedEffect(env.uid) { com.familyhub.app.ui.platform.AgentRouting.takePrompt(env.uid)?.takeIf { it.isNotBlank() }?.let { input = it; ask() } }
     LaunchedEffect(messages.size, partial.length / 200) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(if (busy) messages.size else messages.size - 1)
     }
@@ -601,7 +634,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                                         val goal = messages.getOrNull(idx - 1)?.takeIf { it.fromUser }?.text.orEmpty()
                                         if (goal.isNotBlank()) FilledTonalButton(onClick = {
                                             val r = com.familyhub.app.ui.platform.AgentRouting.routeFor(env, goal, context)
-                                            if (r != null) env.navigate(r.first) else { com.familyhub.app.ui.platform.AgentTaskStore.add(context, goal, "webagent:$goal"); env.navigate("webagent:$goal") }
+                                            if (r != null) env.navigate(r.first) else { com.familyhub.app.ui.platform.AgentTaskStore.add(context, env.uid, goal, "webagent:$goal"); env.navigate("webagent:$goal") }
                                         }) { Icon(Icons.Outlined.SmartToy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Let the agent do it") }
                                     }
                                     if (m.actions.isNotEmpty()) key(cardsRefresh) {
@@ -681,7 +714,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                     // Short labels so all three fit on a 360dp phone; when web search is off in settings, tapping says so.
                     GlassFilterChip(selected = web && AiSession.webSearchAllowed, onClick = {
                             if (AiSession.webSearchAllowed) web = !web
-                            else Toast.makeText(context, "Web search is turned off in AI settings.", Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(context, "Web search grounding is disabled in free-only mode.", Toast.LENGTH_SHORT).show()
                         },
                         label = { Text("Web search", maxLines = 1, softWrap = false) },
                         leadingIcon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) })
@@ -858,7 +891,6 @@ fun AiSettingsScreen(env: AppEnv) {
     var working by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var model by remember { mutableStateOf(AiSession.model) }
-    var web by remember { mutableStateOf(AiSession.webSearchAllowed) }
     var daily by remember { mutableStateOf(AiSession.dailyLimit.toString()) }
     var monthly by remember { mutableStateOf(AiSession.monthlyLimit.toString()) }
     val usage = remember(status, working) { AiSession.usage() }
@@ -884,12 +916,13 @@ fun AiSettingsScreen(env: AppEnv) {
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = keyInput.length >= 20 && !working, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@Button
+                            val candidate = keyInput
                             working = true; status = "Testing the key…"
                             scope.launch {
                                 status = try {
-                                    val m = GeminiClient.test(keyInput)
-                                    AiSession.setKey(context, keyInput)
-                                    keyInput = ""
+                                    val m = ProviderKeys.connect(context, lease, "gemini", candidate)
+                                    if (keyInput == candidate) keyInput = ""
                                     connected = true
                                     "Connected. Google answered with $m."
                                 } catch (e: AiException) {
@@ -901,14 +934,22 @@ fun AiSettingsScreen(env: AppEnv) {
                             }
                         }) { Text(if (connected) "Test and update" else "Test and connect") }
                         if (connected) OutlinedButton(enabled = !working, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@OutlinedButton
                             working = true; status = "Testing…"
                             scope.launch {
-                                status = try { "Working: " + GeminiClient.test(AiSession.key) + " answered." } catch (e: Exception) { "Problem: ${e.message}" }
+                                status = try { "Working: " + GeminiClient.test(AiSession.keyFor(lease)) + " answered." } catch (e: Exception) { "Problem: ${e.message}" }
                                 working = false
                             }
                         }) { Text("Test") }
                     }
-                    if (connected) TextButton(onClick = { AiSession.setKey(context, null); connected = false; status = "Disconnected. The key was removed from this phone." }) {
+                    if (connected) TextButton(enabled = !working, onClick = {
+                        val lease = AiSession.leaseFor(env.uid) ?: return@TextButton
+                        status = try {
+                            ProviderKeys.disconnect(context, lease, "gemini")
+                            connected = false
+                            "Disconnected. The key was removed from this phone."
+                        } catch (e: Exception) { "Could not remove the key: ${e.message}" }
+                    }) {
                         Text("Disconnect", color = Color(0xFFFF453A))
                     }
                     status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -947,10 +988,10 @@ fun AiSettingsScreen(env: AppEnv) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Allow web search", fontWeight = FontWeight.Bold)
-                            Text("Lets you turn on Google Search for a question, with sources. On the free tier Google may not offer it for newer models; on a paid key it can cost money after Google's free allowance.",
+                            Text("Google Search grounding is disabled for free-only AI requests.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = web, onCheckedChange = { web = it; AiSession.webSearchAllowed = it })
+                        Switch(checked = false, onCheckedChange = null, enabled = false)
                     }
                 }
             }
@@ -1010,7 +1051,7 @@ fun AiSettingsScreen(env: AppEnv) {
                 }
             }
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(14.dp)) { AiActivityList() }
+                Box(modifier = Modifier.padding(14.dp)) { AiActivityList(env.uid) }
             }
         }
     }

@@ -10,6 +10,9 @@ export function clearFamilyState(state) {
   state.messages = [];
   state.typing = [];
   state.reads = [];
+  state.lastGateway = null;
+  state.aiBusy = false;
+  state.aiPending = "";
   state.replyTo = null;
   state.editing = null;
   state.lastGateway = null;

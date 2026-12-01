@@ -52,7 +52,7 @@ object StatementParser {
     }
 
     fun readCsv(raw: String): List<List<String>> {
-        val text = raw.removePrefix("﻿")
+        val text = raw.removePrefix("\uFEFF")
         val sample = text.lineSequence().take(20).joinToString("\n")
         val delim = listOf(',', ';', '\t', '|').maxByOrNull { d -> sample.count { it == d } } ?: ','
         val rows = ArrayList<List<String>>()
