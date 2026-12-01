@@ -1,0 +1,435 @@
+/**
+ * Browser counterpart of money/Ledger.kt and ui/money/DueActions.kt.
+ * All amounts are INR; totals use integer paise. These functions only calculate
+ * records and write plans. They never connect to a bank or write to Firestore.
+ */
+export const DAY = 86400000;
+const number = (value) => {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(typeof value === "string" ? value.replaceAll(",", "").trim() : value);
+  return Number.isFinite(n) ? n : null;
+};
+const n = (row, key, fallback = 0) => number(row?.[key]) ?? fallback;
+const str = (row, key) => typeof row?.[key] === "string" ? row[key] : "";
+const live = (row) => row?.isDeleted !== true;
+const type = (row) => (str(row, "type") || "EXPENSE").toUpperCase();
+const paid = (row) => row?.isPaid !== false;
+const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
+export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
+export const dueIdentity = (due) => `${due?._private ? "private" : "family"}:${due?.key || ""}`;
+export function paise(value) {
+  const result = Math.round(Number(value) * 100);
+  if (!Number.isSafeInteger(result)) throw new Error("This amount is outside the supported range.");
+  return result;
+}
+export function rupees(value) {
+  if (!Number.isSafeInteger(value)) throw new Error("The total is outside the supported range.");
+  return value / 100;
+}
+const round2 = (value) => rupees(paise(value));
+const sum = (rows, get) => rupees(rows.reduce((total, row) => total + paise(get(row)), 0));
+export function startOfDay(at) { const d = new Date(at); d.setHours(0, 0, 0, 0); return d.getTime(); }
+export function endOfDay(at) { const d = new Date(at); d.setHours(23, 59, 59, 999); return d.getTime(); }
+export function monthKey(at) { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
+export function dateInput(at) { const d = new Date(at); return `${monthKey(at)}-${String(d.getDate()).padStart(2, "0")}`; }
+export function dateMillis(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw new Error("Enter a valid date.");
+  const [y, m, d] = value.split("-").map(Number);
+  const date = new Date(0); date.setFullYear(y, m - 1, d); date.setHours(12, 0, 0, 0);
+  if (!Number.isFinite(date.getTime()) || dateInput(date.getTime()) !== value) throw new Error("Enter a valid date.");
+  return date.getTime();
+}
+export function dayOfMonth(at, day, offset = 0) {
+  const d = new Date(at); d.setDate(1); d.setMonth(d.getMonth() + offset);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.max(1, Math.min(last, Math.trunc(day)))); d.setHours(12, 0, 0, 0);
+  return d.getTime();
+}
+export function addMonthsKeepingDay(at, months, anchorDay = new Date(at).getDate()) {
+  const d = new Date(at); d.setDate(1); d.setMonth(d.getMonth() + months);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.max(1, Math.min(last, anchorDay))); return d.getTime();
+}
+const cycleMonths = (cycle) => ({ yearly: 12, annual: 12, annually: 12, "half-yearly": 6, "half yearly": 6, quarterly: 3 })[String(cycle).toLowerCase()] || 1;
+export function nextOccurrence(start, everyMonths, from) {
+  const step = Math.max(1, everyMonths); let k = 0, at = start;
+  while (at < from && k < 1200) at = addMonthsKeepingDay(start, step * ++k);
+  return at;
+}
+const cardPurchase = (row) => str(row, "paymentMethod") === "Credit card" || (!str(row, "paymentMethod") && str(row, "cardKind") === "credit");
+export function touchesCard(tx, card) {
+  if (!sameScope(tx, card)) return false;
+  const ref = str(tx, "cardId") || str(tx, "card");
+  return !!ref && ref !== "None" && (ref === card.id || (!!card.title && ref === card.title));
+}
+export function touchesAccount(tx, account, debitCards = []) {
+  if (!sameScope(tx, account)) return false;
+  if ((account.id && tx.accountId === account.id) || (account.title && tx.account === account.title)) return true;
+  const ref = str(tx, "cardId") || str(tx, "card");
+  const debit = ref && ref !== "None" && debitCards.find((row) => sameScope(row, account) && (row.id === ref || row.title === ref));
+  return !!debit && (debit.accountId === account.id || (!!account.title && debit.account === account.title));
+}
+export function accountBalance(account, expenses, debitCards = [], upTo = Infinity) {
+  const opening = n(account, "openingBalance"), from = account.openingDateMillis == null ? 0 : startOfDay(n(account, "openingDateMillis"));
+  let moneyIn = 0, moneyOut = 0;
+  for (const tx of expenses) {
+    if (!sameScope(tx, account) || !live(tx) || tx.dueKind === "card") continue;
+    const at = n(tx, "dateMillis"); if (at < from || at > upTo) continue;
+    const amount = paise(n(tx, "amountInr")), kind = type(tx);
+    if (kind === "TRANSFER" && ((account.id && tx.toAccountId === account.id) || (tx.toAccount && tx.toAccount === account.title))) { moneyIn += amount; continue; }
+    if (!touchesAccount(tx, account, debitCards)) continue;
+    if (kind === "INCOME") moneyIn += amount;
+    else if (kind === "ADJUSTMENT") { if (amount >= 0) moneyIn += amount; else moneyOut -= amount; }
+    else if (kind === "TRANSFER" || kind === "CARD_PAYMENT") moneyOut += amount;
+    else if ((kind !== "BILL" && kind !== "EMI" || paid(tx)) && !cardPurchase(tx)) moneyOut += amount;
+  }
+  return { id: account.id, title: account.title || "Account", kind: account.category || "Savings", _private: !!account._private,
+    opening, moneyIn: rupees(moneyIn), moneyOut: rupees(moneyOut), balance: rupees(paise(opening) + moneyIn - moneyOut) };
+}
+const statementDay = (card) => Math.max(1, Math.min(31, Math.trunc(n(card, "statementDay", 1))));
+const cardDueDay = (card) => {
+  const fallback = statementDay(card) + 18;
+  return Math.max(1, Math.min(31, Math.trunc(n(card, "dueDay", fallback > 28 ? fallback - 28 : fallback))));
+};
+export function cardStatus(card, expenses, now = Date.now()) {
+  const stDay = statementDay(card), dueDay = cardDueDay(card);
+  let lastStatementMillis = endOfDay(dayOfMonth(now, stDay));
+  if (lastStatementMillis > now) lastStatementMillis = endOfDay(dayOfMonth(now, stDay, -1));
+  const nextStatementMillis = endOfDay(dayOfMonth(lastStatementMillis, stDay, 1));
+  let dueMillis = dayOfMonth(lastStatementMillis, dueDay);
+  if (dueMillis <= lastStatementMillis) dueMillis = dayOfMonth(lastStatementMillis, dueDay, 1);
+  const opening = paise(n(card, "openingOutstanding"));
+  const openingAt = card.openingDateMillis == null ? 0 : startOfDay(n(card, "openingDateMillis"));
+  const charge = (tx) => {
+    if (!live(tx) || !touchesCard(tx, card) || tx.dueKind === "card") return 0;
+    const kind = type(tx);
+    if (["CARD_PAYMENT", "TRANSFER", "ADJUSTMENT"].includes(kind)) return 0;
+    if (kind === "INCOME") return -paise(n(tx, "amountInr"));
+    if (["BILL", "EMI"].includes(kind) && !paid(tx)) return 0;
+    return cardPurchase(tx) || tx.cardKind === "credit" || !tx.paymentMethod ? paise(n(tx, "amountInr")) : 0;
+  };
+  const payment = (tx) => live(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) ? paise(n(tx, "amountInr")) : 0;
+  let billed = 0, paidToStatement = 0, unbilled = 0, paidSince = 0;
+  const rows = expenses.filter((tx) => number(tx.dateMillis) !== null && n(tx, "dateMillis") >= openingAt);
+  for (const tx of rows) {
+    if (n(tx, "dateMillis") <= lastStatementMillis) { billed += charge(tx); paidToStatement += payment(tx); }
+    else { unbilled += charge(tx); paidSince += payment(tx); }
+  }
+  const statement = Math.max(0, opening + billed - paidToStatement), outstanding = Math.max(0, statement + unbilled - paidSince), due = Math.max(0, statement - paidSince);
+  const minAlert = number(card.lastMinDue) !== null && n(card, "lastMinDueFor") >= lastStatementMillis - 5 * DAY ? paise(number(card.lastMinDue)) : null;
+  const estimate = Math.max(20000, Math.floor((Math.floor((due * 5 + 50) / 100) + 50) / 100) * 100);
+  const minDue = due <= 0 ? 0 : Math.min(due, minAlert ?? estimate);
+  const limit = number(card.limitInr);
+  const history = Array.from({ length: 6 }, (_, k) => {
+    const end = endOfDay(dayOfMonth(lastStatementMillis, stDay, -k));
+    const start = endOfDay(dayOfMonth(lastStatementMillis, stDay, -k - 1));
+    let spent = 0, paidTotal = 0, closing = opening;
+    for (const tx of rows) {
+      const at = n(tx, "dateMillis");
+      if (at > start && at <= end) { spent += charge(tx); paidTotal += payment(tx); }
+      if (at <= end) closing += charge(tx) - payment(tx);
+    }
+    return { statementMillis: end, spent: rupees(spent), paid: rupees(paidTotal), closing: rupees(Math.max(0, closing)) };
+  });
+  return { id: card.id, title: card.title || "Credit card", _private: !!card._private, limit, outstanding: rupees(outstanding),
+    available: limit === null ? null : rupees(Math.max(0, paise(limit) - outstanding)), lastStatementMillis, nextStatementMillis, dueMillis,
+    statementAmount: rupees(statement), paidSinceStatement: rupees(paidSince), amountDue: rupees(due), minDue: rupees(minDue),
+    minimumIsEstimate: minAlert === null, unbilled: rupees(unbilled), history };
+}
+export function emi(principal, annualRate, months) {
+  if (months <= 0) return 0;
+  const rate = annualRate / 1200;
+  if (!rate) return principal / months;
+  const factor = (1 + rate) ** months;
+  return principal * rate * factor / (factor - 1);
+}
+export function loanStatus(loan, expenses, now = Date.now()) {
+  const principal = n(loan, "principal", n(loan, "amountInr")), rate = n(loan, "interestRate"), monthlyRate = rate / 1200;
+  let tenure = Math.trunc(n(loan, "tenureMonths")), payment = n(loan, "emiAmount");
+  if (tenure <= 0 && payment > 0 && principal > 0) {
+    const x = 1 - principal * monthlyRate / payment;
+    tenure = monthlyRate === 0 ? Math.ceil(principal / payment) : x <= 0 ? 360 : Math.ceil(-Math.log(x) / Math.log(1 + monthlyRate));
+  }
+  if (payment <= 0 && tenure > 0) payment = emi(principal, rate, tenure);
+  tenure = Math.max(0, Math.min(600, tenure));
+  const first = n(loan, "startMillis", n(loan, "nextDueMillis", now));
+  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) &&
+    (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)));
+  const byNumber = new Set(payments.filter((tx) => number(tx.installmentNo) !== null).map((tx) => Math.trunc(number(tx.installmentNo))));
+  let unnumbered = payments.filter((tx) => number(tx.installmentNo) === null).length + Math.trunc(n(loan, "paidInstallments"));
+  let balance = principal;
+  const today = startOfDay(now), schedule = [];
+  for (let no = 1; no <= tenure; no++) {
+    const dueMillis = dayOfMonth(first, new Date(first).getDate(), no - 1), interest = balance * monthlyRate;
+    let principalPart = payment - interest;
+    if (no === tenure || principalPart > balance) principalPart = balance;
+    balance = Math.max(0, balance - principalPart);
+    const isPaid = byNumber.has(no) || unnumbered > 0;
+    if (!byNumber.has(no) && unnumbered > 0) unnumbered--;
+    const status = isPaid ? "PAID" : dueMillis < today ? "OVERDUE" : dueMillis <= today + 7 * DAY ? "DUE" : "UPCOMING";
+    schedule.push({ no, dueMillis, emi: round2(principalPart + interest), principal: round2(principalPart), interest: round2(interest), balanceAfter: round2(balance), status });
+  }
+  const unpaid = schedule.filter((row) => row.status !== "PAID"), paidCount = tenure - unpaid.length;
+  return { id: loan.id, title: loan.title || "Loan", _private: !!loan._private, principal, rate, tenure, emi: round2(payment), paidCount,
+    remaining: tenure - paidCount, outstandingPrincipal: schedule.length ? sum(unpaid, (row) => row.principal) : principal,
+    interestPayable: sum(unpaid, (row) => row.interest), totalInterest: sum(schedule, (row) => row.interest), nextDue: unpaid[0] || null,
+    overdue: schedule.filter((row) => row.status === "OVERDUE").length, schedule,
+    warning: principal < 0 || rate < 0 || !tenure || payment <= principal * monthlyRate ? "Confirm the loan amount, rate, EMI and tenure before recording instalments." : "" };
+}
+
+function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
+  const output = [], materialised = new Set(), today = startOfDay(now);
+  const status = (isPaid, at) => isPaid ? "PAID" : at < today ? "OVERDUE" : "UNPAID";
+  const add = (row) => output.push({ ...row, _private: privateScope });
+  for (const tx of expenses) {
+    const kind = type(tx), key = str(tx, "dueKey"); if (key) materialised.add(key);
+    if (!live(tx) || (!key && !["BILL", "EMI"].includes(kind))) continue;
+    const at = number(tx.dueDateMillis) ?? number(tx.dateMillis); if (at === null || at < from || at > to) continue;
+    const isPaid = ["BILL", "EMI"].includes(kind) ? paid(tx) : true;
+    add({ key: key || `exp:${tx.id}`, kind: tx.dueKind || (kind === "EMI" ? "emi" : "bill"), title: tx.title || "Bill", amount: n(tx, "amountInr"),
+      minAmount: number(tx.minDue), dueMillis: at, status: status(isPaid, at), snoozedUntil: number(tx.snoozedUntilMillis),
+      sourceCollection: "expenses", sourceId: tx.id, paidTxnId: isPaid ? tx.id : null, category: tx.category || "Bills" });
+  }
+  const payments = expenses.filter((tx) => live(tx) && type(tx) === "CARD_PAYMENT");
+  for (const card of items.filter((row) => live(row) && row.type === "card")) {
+    const state = cardStatus(card, expenses, now);
+    for (let k = -1; k <= 2; k++) {
+      const statement = endOfDay(dayOfMonth(state.lastStatementMillis, statementDay(card), k));
+      let due = dayOfMonth(statement, cardDueDay(card)); if (due <= statement) due = dayOfMonth(statement, cardDueDay(card), 1);
+      if (due < from || due > to) continue;
+      const key = `card:${card.id}:${monthKey(due)}`; if (materialised.has(key)) continue;
+      const current = statement === state.lastStatementMillis, amount = current ? state.statementAmount : statement > now ? state.unbilled : 0;
+      if (amount <= 0 && statement <= now) continue;
+      const paidAmount = payments.filter((tx) => touchesCard(tx, card) && n(tx, "dateMillis") > statement && n(tx, "dateMillis") <= due + 20 * DAY)
+        .reduce((total, tx) => total + paise(n(tx, "amountInr")), 0);
+      add({ key, kind: "card", title: `${state.title} bill`, amount, minAmount: current ? state.minDue : null, dueMillis: due,
+        status: status(amount > 0 && paidAmount + 50 >= paise(amount), due), snoozedUntil: number(card.snoozedUntilMillis),
+        sourceCollection: "items", sourceId: card.id, paidTxnId: null, category: "Credit card", projected: statement > now });
+    }
+  }
+  for (const loan of items.filter((row) => live(row) && row.type === "loan")) {
+    const state = loanStatus(loan, expenses, now);
+    for (const part of state.schedule) {
+      const key = `loan:${loan.id}:${part.no}`;
+      if (part.dueMillis < from || part.dueMillis > to || materialised.has(key)) continue;
+      add({ key, kind: "emi", title: `${state.title} EMI ${part.no}/${state.tenure}`, amount: part.emi, minAmount: null, dueMillis: part.dueMillis,
+        status: part.status === "PAID" ? "PAID" : part.status === "OVERDUE" ? "OVERDUE" : "UNPAID", snoozedUntil: null,
+        sourceCollection: "items", sourceId: loan.id, paidTxnId: null, category: "Loan & EMI", warning: state.warning });
+    }
+  }
+  for (const sub of items.filter((row) => live(row) && row.type === "subscription" && (!row.status || String(row.status).toLowerCase() === "active"))) {
+    const start = number(sub.renewalMillis); if (start === null) continue;
+    const step = cycleMonths(sub.cycle); let k = 0, at = start;
+    while (at < from && k < 1200) at = addMonthsKeepingDay(start, step * ++k);
+    while (at <= to && k < 1200) {
+      const key = `sub:${sub.id}:${monthKey(at)}`;
+      if (!materialised.has(key)) add({ key, kind: "subscription", title: sub.title || "Subscription", amount: n(sub, "amountInr"), minAmount: null,
+        dueMillis: at, status: status(false, at), snoozedUntil: number(sub.snoozedUntilMillis), sourceCollection: "items", sourceId: sub.id,
+        paidTxnId: null, category: "Subscriptions" });
+      at = addMonthsKeepingDay(start, step * ++k);
+    }
+  }
+  for (const policy of items.filter((row) => live(row) && row.type === "policy")) {
+    const at = number(policy.premiumDueMillis); if (at === null || at < from || at > to) continue;
+    const key = `policy:${policy.id}:${monthKey(at)}`; if (materialised.has(key)) continue;
+    add({ key, kind: "policy", title: `${policy.title || "Insurance"} premium`, amount: n(policy, "amountInr"), minAmount: null, dueMillis: at,
+      status: status(false, at), snoozedUntil: number(policy.snoozedUntilMillis), sourceCollection: "items", sourceId: policy.id, paidTxnId: null, category: "Insurance" });
+  }
+  return output;
+}
+export function dues(data, from, to, now = Date.now()) {
+  return [false, true].flatMap((privateScope) => scopeDues({ items: (data.items || []).filter((row) => !!row._private === privateScope),
+    expenses: (data.expenses || []).filter((row) => !!row._private === privateScope) }, from, to, now, privateScope))
+    .sort((a, b) => a.dueMillis - b.dueMillis || a.title.localeCompare(b.title));
+}
+export function financeOverview(state, from, to, now = state.now ?? Date.now()) {
+  const items = (state.items || []).filter(live), expenses = state.expenses || [], debit = items.filter((row) => row.type === "debit_card");
+  return { accounts: items.filter((row) => row.type === "account").map((row) => accountBalance(row, expenses, debit)),
+    cards: items.filter((row) => row.type === "card").map((row) => cardStatus(row, expenses, now)),
+    loans: items.filter((row) => row.type === "loan").map((row) => loanStatus(row, expenses, now)), dues: dues({ items, expenses }, from, to, now) };
+}
+export function duePaymentInfo(due, state, now = state.now ?? Date.now()) {
+  if (due.kind !== "card") return { remaining: due.status === "PAID" ? 0 : due.amount, minAmount: null };
+  const source = (state[due.sourceCollection] || []).find((row) => row.id === due.sourceId && sameScope(row, due));
+  const cardId = due.sourceCollection === "items" ? source?.id : source?.cardId;
+  const card = (state.items || []).find((row) => row.id === cardId && sameScope(row, due) && row.type === "card" && live(row));
+  if (!card) return { remaining: due.amount, minAmount: due.minAmount, unavailable: true };
+  const cycle = due.key.match(/:(\d{4}-\d{2})$/)?.[1];
+  const originalDue = cycle ? dayOfMonth(dateMillis(`${cycle}-01`), cardDueDay(card)) : due.dueMillis;
+  let statementAt = endOfDay(dayOfMonth(originalDue, statementDay(card)));
+  if (statementAt >= originalDue) statementAt = endOfDay(dayOfMonth(originalDue, statementDay(card), -1));
+  const observedPaid = (state.expenses || []).filter((tx) => live(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) &&
+    n(tx, "dateMillis") > statementAt && n(tx, "dateMillis") <= originalDue + 20 * DAY).reduce((total, tx) => total + paise(n(tx, "amountInr")), 0);
+  const marker = (state.expenses || []).find((row) => sameScope(row, due) && row.id === generatedDueId(due.key));
+  const previousPaid = Math.max(observedPaid, paise(n(source, "_webPaidAmountInr")), paise(n(marker, "_webPaidAmountInr")));
+  const remaining = due.status === "PAID" ? 0 : rupees(Math.max(0, paise(due.amount) - previousPaid));
+  const currentCard = cardStatus(card, state.expenses || [], now);
+  return { remaining, minAmount: Math.min(remaining, due.minAmount ?? currentCard.minDue), previousPaid: rupees(previousPaid),
+    statementAt, originalDue, card, minimumIsEstimate: currentCard.minimumIsEstimate };
+}
+
+// ---------- transaction-safe write plans ----------
+// Re-run financePlan after get-before-write reads. No generated plan authorizes a write.
+// The host must independently check the current account, family and Finance permission.
+// Android currently writes random-ID payments; simultaneous Android/web payments can
+// only be fully serialized once both clients adopt a common due marker contract.
+const refKey = (ref) => `${ref.private ? "private" : "family"}/${ref.collection}/${ref.id}`;
+const validId = (id) => typeof id === "string" && id.length > 0 && id.length <= 1000 && !id.includes("/") && id !== "." && id !== "..";
+function ref(collection, id, privateScope) {
+  if (!["items", "expenses"].includes(collection) || !validId(id)) throw new Error("This record is unavailable.");
+  return { collection, id, private: !!privateScope };
+}
+function findRecord(state, reference) {
+  return (state[reference.collection] || []).find((row) => row.id === reference.id && !!row._private === reference.private) || null;
+}
+export function withFinanceDocuments(state, documents) {
+  const result = { ...state, items: [...(state.items || [])], expenses: [...(state.expenses || [])] };
+  for (const document of documents) {
+    const reference = ref(document.collection, document.id, document.private);
+    if (document.data !== null && (typeof document.data !== "object" || Array.isArray(document.data))) throw new Error("A transaction read did not return a valid record.");
+    result[reference.collection] = result[reference.collection].filter((row) => !(row.id === reference.id && !!row._private === reference.private));
+    if (document.data !== null) result[reference.collection].push({ ...document.data, id: reference.id, _private: reference.private });
+  }
+  return result;
+}
+export function generatedDueId(key) {
+  const id = `web_due_${encodeURIComponent(key)}`;
+  if (!validId(id)) throw new Error("This due identifier is too long.");
+  return id;
+}
+function positiveAmount(value) {
+  const amount = number(value);
+  if (amount === null || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) throw new Error("Enter a positive amount with at most two decimal places.");
+  return rupees(paise(amount));
+}
+function validDate(value) {
+  const at = typeof value === "string" ? dateMillis(value) : number(value);
+  if (at === null || !Number.isFinite(new Date(at).getTime())) throw new Error("Enter a valid date.");
+  return at;
+}
+const rowRef = (row, collection = "items") => ref(collection, row.id, row._private);
+const selectItem = (state, selector) => {
+  const item = selector && findRecord(state, ref("items", selector.id, selector.private));
+  if (!item || !live(item)) throw new Error("An account or source record changed. Refresh and try again.");
+  return item;
+};
+function dueLinks(due, source) {
+  if (due.kind === "card") return { cardId: due.sourceCollection === "items" ? source.id : source.cardId || "" };
+  if (due.kind === "emi" && due.sourceCollection === "items") return { loanId: source.id, installmentNo: Number(due.key.split(":").at(-1)) };
+  if (due.kind === "subscription" && due.sourceCollection === "items") return { subscriptionId: source.id };
+  if (due.kind === "policy" && due.sourceCollection === "items") return { policyId: source.id };
+  return {};
+}
+function resolveDue(intent, state, now) {
+  const selected = intent.due;
+  if (!selected || typeof selected.key !== "string") throw new Error("Select a due first.");
+  const privateScope = !!selected._private;
+  const reference = ref(selected.sourceCollection, selected.sourceId, privateScope), original = findRecord(state, reference);
+  if (!original || !live(original)) throw new Error("This due is no longer available. Refresh the list.");
+  const materialised = (state.expenses || []).find((row) => !!row._private === privateScope && row.dueKey === selected.key);
+  if (materialised && !live(materialised)) throw new Error("This due has already been skipped or removed.");
+  const at = materialised ? n(materialised, "dueDateMillis", n(materialised, "dateMillis")) : selected.dueMillis;
+  const due = dues(state, startOfDay(at), endOfDay(at), now).find((row) => row.key === selected.key && !!row._private === privateScope);
+  if (!due) throw new Error("This due changed. Refresh the list before recording an action.");
+  if (due.status === "PAID") throw new Error("This due is already recorded as paid.");
+  if (due.projected) throw new Error("This is a projected card cycle. Record a card payment in Transfers, or wait for the statement.");
+  if (due.warning) throw new Error(due.warning);
+  if (paise(due.amount) !== paise(selected.amount) || due.dueMillis !== selected.dueMillis) throw new Error("The amount or date changed. Refresh this due before continuing.");
+  return { due, source: findRecord(state, ref(due.sourceCollection, due.sourceId, privateScope)), original, reference };
+}
+export function financePlan(intent, state) {
+  if (!state.user?.uid) throw new Error("Sign in before recording a financial entry.");
+  if (!intent || !["transfer", "pay", "snooze", "reschedule", "skip"].includes(intent.kind)) throw new Error("Choose a supported financial action.");
+  if (["transfer", "pay"].includes(intent.kind) && !/^[a-zA-Z0-9_-]{8,100}$/.test(String(intent.operationId || ""))) throw new Error("Open a new form to record this entry safely.");
+  const now = state.now ?? Date.now(), reads = new Map(), mutations = [];
+  const read = (reference) => { reads.set(refKey(reference), reference); return findRecord(state, reference); };
+  const write = (reference, data) => { const existing = read(reference); mutations.push({ op: existing ? "update" : "set", ...reference, data, ...(existing ? {} : { createOnly: true }) }); };
+  const finish = (result, alreadyRecorded = false) => {
+    if (!state.familyId && [...reads.values()].some((reference) => !reference.private)) throw new Error("Select a family before changing shared financial records.");
+    return { reads: [...reads.values()], mutations, result, alreadyRecorded };
+  };
+  const actor = { memberUid: state.user.uid, memberName: state.user.name || state.user.displayName || "", createdAt: now };
+  if (intent.kind === "transfer") {
+    const from = selectItem(state, intent.from), to = selectItem(state, intent.to);
+    if (from.type !== "account" || !["account", "card"].includes(to.type)) throw new Error("Choose a bank/cash account and an account or credit card destination.");
+    if (!sameScope(from, to)) throw new Error("Choose both records from the same privacy space.");
+    if (recordKey(from) === recordKey(to)) throw new Error("Choose a different destination account.");
+    read(rowRef(from)); read(rowRef(to));
+    const amountInr = positiveAmount(intent.amount), date = validDate(intent.dateMillis);
+    const target = ref("expenses", `web_move_${intent.operationId}`, from._private), existing = read(target);
+    if (existing) {
+      if (existing._financeOperationId === intent.operationId) return finish("This entry is already recorded.", true);
+      throw new Error("The entry identifier is already in use. Open a new transfer form.");
+    }
+    const data = { type: to.type === "card" ? "CARD_PAYMENT" : "TRANSFER", title: to.type === "card" ? `${to.title} payment` : `${from.title} → ${to.title}`,
+      amountInr, dateMillis: date, account: from.title || "", accountId: from.id, category: to.type === "card" ? "Credit card" : "Transfer",
+      notes: String(intent.notes || "").trim(), isDeleted: false, ...actor, _financeOperationId: intent.operationId };
+    if (to.type === "card") Object.assign(data, { card: to.title || "", cardId: to.id });
+    else Object.assign(data, { toAccount: to.title || "", toAccountId: to.id });
+    write(target, data); return finish("Entry recorded. No money was moved by SARAH AI.");
+  }
+  const selected = intent.due;
+  if (!selected) throw new Error("Select a due first.");
+  const markerRef = ref("expenses", generatedDueId(selected.key), selected._private);
+  const selectedSource = read(ref(selected.sourceCollection, selected.sourceId, selected._private));
+  const marker = read(markerRef);
+  const paymentRef = intent.kind === "pay" ? ref("expenses", `web_pay_${intent.operationId}`, selected._private) : null;
+  if (paymentRef) {
+    const previous = read(paymentRef);
+    if (previous?._financeOperationId === intent.operationId || marker?._financeOperationId === intent.operationId || selectedSource?._financeOperationId === intent.operationId) return finish("This payment is already recorded.", true);
+    if (previous) throw new Error("The payment identifier is already in use. Open the form again.");
+  }
+  const { due, source, original, reference } = resolveDue(intent, state, now);
+  read(reference); read(rowRef(source, due.sourceCollection));
+  const target = due.sourceCollection === "expenses" ? rowRef(source, "expenses") : markerRef;
+  if (source._financeOperationId === intent.operationId && intent.kind === "pay") return finish("This payment is already recorded.", true);
+  const base = due.sourceCollection === "expenses" ? {} : {
+    type: due.kind === "emi" ? "EMI" : "BILL", title: due.title, amountInr: due.amount, category: due.category,
+    dateMillis: due.dueMillis, dueDateMillis: due.dueMillis, isPaid: false, isDeleted: false, dueKey: due.key, dueKind: due.kind,
+    notExpense: due.kind === "card" || (due.kind === "emi" && source.loanType === "Credit card EMI"), ...dueLinks(due, source), ...actor,
+    ...(due.minAmount === null ? {} : { minDue: due.minAmount })
+  };
+  if (intent.kind === "snooze" || intent.kind === "reschedule") {
+    const at = validDate(intent.dateMillis);
+    if (intent.kind === "snooze" && at <= now) throw new Error("Choose a snooze date in the future.");
+    write(target, { ...base, ...(intent.kind === "snooze" ? { snoozedUntilMillis: at } : { dueDateMillis: at, dateMillis: at, snoozedUntilMillis: null }) });
+    return finish(intent.kind === "snooze" ? "Due snoozed." : "Due date updated.");
+  }
+  if (intent.kind === "skip") { write(target, { ...base, isDeleted: true, skipped: true }); return finish("This occurrence was skipped."); }
+  const account = selectItem(state, intent.account);
+  if (account.type !== "account" || !sameScope(account, due)) throw new Error("Choose a payment account in the same privacy space as this due.");
+  read(rowRef(account));
+  const amount = positiveAmount(intent.amount), at = validDate(intent.dateMillis);
+  const common = { amountInr: amount, dateMillis: at, paidOnMillis: at, account: account.title || "", accountId: account.id,
+    snoozedUntilMillis: null, _financeOperationId: intent.operationId };
+  if (due.kind === "card") {
+    const cardId = due.sourceCollection === "items" ? source.id : source.cardId;
+    const card = read(ref("items", cardId, due._private));
+    if (!card || !live(card) || card.type !== "card") throw new Error("The credit card is unavailable.");
+    const info = duePaymentInfo(due, state, now), previousPaid = paise(info.previousPaid), remaining = paise(info.remaining);
+    if (!remaining || paise(amount) > remaining) throw new Error("That exceeds the unrecorded balance of this bill. Refresh the due or use Transfers for another card payment.");
+    if (at <= info.statementAt || at > info.originalDue + 20 * DAY) throw new Error("Use Transfers to record a card payment outside this statement's payment window.");
+    write(paymentRef, { type: "CARD_PAYMENT", title: `${card.title || "Card"} payment`, amountInr: amount, dateMillis: at,
+      account: account.title || "", accountId: account.id, cardId: card.id, card: card.title || "", category: "Credit card",
+      isDeleted: false, ...actor, _financeOperationId: intent.operationId });
+    write(target, { ...base, isPaid: previousPaid + paise(amount) + 50 >= paise(due.amount), paidOnMillis: at, notExpense: true,
+      _webPaidAmountInr: rupees(previousPaid + paise(amount)), _webCardStatementMillis: info.statementAt });
+    return finish("Card payment recorded. No bank payment was sent.");
+  }
+  if (due.amount > 0 && paise(amount) !== paise(due.amount)) throw new Error("Record the full amount for this bill or instalment. Edit its amount first if it changed.");
+  if (due.sourceCollection === "expenses") write(target, { ...common, isPaid: true });
+  else write(target, { ...base, ...common, type: due.kind === "emi" ? "EMI" : "EXPENSE", isPaid: true,
+    notExpense: due.kind === "emi" && source.loanType === "Credit card EMI" });
+  const policyId = due.kind === "policy" ? (due.sourceCollection === "items" ? source.id : source.policyId) : null;
+  if (policyId) {
+    const policyRef = ref("items", policyId, due._private), policy = read(policyRef);
+    if (!policy || !live(policy)) throw new Error("The insurance policy changed. Refresh and try again.");
+    const scheduled = number(policy.premiumDueMillis), anchor = n(policy, "premiumDueDay", new Date(due.dueMillis).getDate());
+    // A previously rescheduled/materialised occurrence must not roll back a newer renewal.
+    if (scheduled !== null && monthKey(scheduled) === due.key.split(":").at(-1)) {
+      const step = ({ monthly: 1, quarterly: 3, "half-yearly": 6 })[str(policy, "premiumCycle").toLowerCase()] || 12;
+      write(policyRef, { premiumDueMillis: addMonthsKeepingDay(scheduled, step, anchor), premiumDueDay: anchor });
+    }
+  }
+  return finish("Payment recorded. No bank payment was sent.");
+}

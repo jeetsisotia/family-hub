@@ -4,6 +4,12 @@ import vm from "node:vm";
 import test from "node:test";
 import * as sessionSecurity from "../../web/session-security.mjs";
 import * as syncState from "../../web/sync-state.mjs";
+import * as dataPortability from "../../web/data-portability.mjs";
+import * as recordCatalog from "../../web/record-catalog.mjs";
+import * as recordPanels from "../../web/records-panel.mjs";
+import * as financeTools from "../../web/finance-tools.mjs";
+import * as healthTools from "../../web/health-tools.mjs";
+import * as lifeTools from "../../web/life-tools.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -55,8 +61,8 @@ function appHarness() {
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       addEventListener(type, fn) { this.handlers.set(type, fn); },
       querySelector() { return node("nested"); }, querySelectorAll() { return []; },
-      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, focus() {},
-      removeAttribute() {}, pause() {}, load() {}, matches() { return false; }
+      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, showModal() {}, focus() {},
+      removeAttribute() {}, pause() {}, load() {}, async decode() {}, matches() { return false; }
     });
     return nodes.get(id);
   }
@@ -65,8 +71,13 @@ function appHarness() {
     fetch: async () => { throw new Error("unexpected fetch"); } };
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
-    URL: { createObjectURL: () => "blob:https://app.test/safe", revokeObjectURL: (url) => revoked.push(url) },
+    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
+    mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
+    mountLifePanel: () => ({ render() {}, reset() {} }),
+    createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
+    Timestamp: { fromMillis: value => ({ toMillis: () => value }) },
+    URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
     crypto: { randomUUID: () => "test-conversation" },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
@@ -77,13 +88,22 @@ function appHarness() {
     initializeApp: () => ({}), getAuth: () => ({}), initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = fn; },
     signOut: async () => state.authCallback(null),
-    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
-    getDoc: (ref) => state.read(ref),
+    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref, ...constraints) => ({ ...ref, constraints }),
+    getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => state.read(ref), getDocsFromServer: (ref) => state.read(ref),
+    runTransaction: async (_, callback) => {
+      const pending = [];
+      const result = await callback({ get: ref => state.read(ref),
+        set: (ref, data) => pending.push(async () => { writes.push({ path: ref.path, data }); await state.write(ref, data); }),
+        update: (ref, data) => pending.push(async () => { updates.push({ path: ref.path, data }); await state.update(ref, data); }),
+        delete: ref => pending.push(async () => { deletes.push(ref.path); await state.remove(ref); }) });
+      for (const write of pending) await write();
+      return result;
+    },
     setDoc: async (ref, data) => { writes.push({ path: ref.path, data }); return state.write(ref, data); },
     updateDoc: async (ref, data) => { updates.push({ path: ref.path, data }); return state.update(ref, data); },
     deleteDoc: async (ref) => { deletes.push(ref.path); return state.remove(ref); },
-    onSnapshot: (...args) => { listeners.push(args); return () => {}; },
-    where() {}, orderBy() {}, limit() {}, serverTimestamp: () => 1,
+    onSnapshot: (...args) => { args.stopped = false; listeners.push(args); return () => { args.stopped = true; }; },
+    where: (field, operator, value) => ({ kind: "where", field, operator, value }), orderBy() {}, limit() {}, serverTimestamp: () => 1,
     fetch: (...args) => state.fetch(...args)
   });
   const source = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
@@ -92,6 +112,142 @@ function appHarness() {
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
 const tick = () => new Promise((r) => setImmediate(r));
+const serverMetadata = { fromCache: false, hasPendingWrites: false };
+const liveListener = (h, path) => h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === path);
+function emitDocument(listener, data, metadata = serverMetadata) {
+  listener[2]({ exists: () => data !== null, data: () => data, metadata });
+}
+function emitRows(listener, records, metadata = serverMetadata) {
+  listener[2]({ docs: records.map(({ id, ...data }) => ({ id, data: () => data })), metadata });
+}
+async function familyHarness(perms = {}) {
+  const h = appHarness();
+  h.state.read = async ({ path }) => ({ exists: () => true, data: () => path[0] === "users"
+    ? { name: "Alice", familyIds: ["family"], activeFamilyId: "family" }
+    : { name: "Family", ownerUid: "owner" } });
+  await h.state.authCallback(user("alice"));
+  const member = liveListener(h, "families/family/members/alice");
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms });
+  emitDocument(liveListener(h, "families/family"), { name: "Family", ownerUid: "owner" });
+  return { h, member };
+}
+
+test("shared data waits for server membership and ownership; cached access cannot grant rights", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.families = [{ id: "family", ownerUid: "alice" }]; listen();');
+  const member = liveListener(h, "families/family/members/alice");
+  const sharedQueries = () => h.listeners.filter((args) => !args.stopped && args[0].path?.[0] === "families" && args[0].path.length === 3);
+  emitDocument(member, { uid: "alice", status: "ACTIVE", isAdmin: true }, { ...serverMetadata, fromCache: true });
+  assert.equal(sharedQueries().length, 0);
+  assert.equal(h.run('canEditSection("finance")'), false);
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "view" } });
+  const family = liveListener(h, "families/family");
+  emitDocument(family, { ownerUid: "alice" }, { ...serverMetadata, fromCache: true });
+  assert.equal(sharedQueries().length, 0);
+  emitDocument(family, { ownerUid: "owner" });
+  assert.ok(sharedQueries().length > 0);
+  assert.equal(h.run('canSeeSection("finance")'), true);
+  assert.equal(h.run('canEditSection("finance")'), false, "cached ownership must not override server permissions");
+  assert.equal(h.run("S.access.admin"), false);
+});
+
+test("restricted members receive only permitted collection and item-type subscriptions", async () => {
+  const { h } = await familyHarness({ finance: "none", health: "none", travel: "view", chat: "none" });
+  const shared = h.listeners.filter((args) => !args.stopped && args[0].path?.[0] === "families");
+  assert.ok(!shared.some((args) => args[0].path[2] === "expenses"));
+  assert.ok(!shared.some((args) => ["chats", "calls", "groupcalls"].includes(args[0].path[2])));
+  assert.ok(shared.some((args) => args[0].path[2] === "trips"));
+  const items = shared.filter((args) => args[0].path[2] === "items");
+  assert.ok(items.every((args) => args[0].constraints?.some((constraint) => constraint?.field === "type")));
+  const permitted = items.flatMap((args) => args[0].constraints.filter(Boolean).flatMap((constraint) => constraint.operator === "in" ? constraint.value : [constraint.value]));
+  assert.ok(permitted.includes("note") && permitted.includes("memory") && permitted.includes("product"));
+  assert.ok(!permitted.includes("account") && !permitted.includes("medicine"));
+  assert.equal(h.run("canEditTrips()"), false);
+  assert.ok(liveListener(h, "users/alice/expenses"), "private records do not depend on family section access");
+});
+
+test("a permission downgrade clears old shared rows, rebuilds queries, and invalidates in-flight scopes", async () => {
+  const { h, member } = await familyHarness();
+  const oldItems = liveListener(h, "families/family/items");
+  const oldExpenses = liveListener(h, "families/family/expenses");
+  emitRows(oldItems, [{ id: "card", type: "card", title: "Family card" }]);
+  emitRows(oldExpenses, [{ id: "expense", title: "Private family spending" }]);
+  emitRows(liveListener(h, "users/alice/items"), [{ id: "personal", type: "note", title: "Personal" }]);
+  h.run("var openMutation = captureMutationScope();");
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "none" } });
+  assert.equal(h.run("S.shared.items.length"), 0);
+  assert.equal(h.run("S.shared.expenses.length"), 0);
+  assert.equal(h.run("S.mine.items[0].title"), "Personal");
+  assert.equal(oldExpenses.stopped, true);
+  assert.throws(() => h.run("assertMutationScope(openMutation)"), /Account or family changed/);
+  emitRows(oldExpenses, [{ id: "late", title: "Must stay hidden" }]);
+  emitRows(oldItems, [{ id: "late-card", type: "card" }]);
+  assert.equal(h.run("S.shared.expenses.length + S.shared.items.length"), 0);
+  const currentItems = h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === "families/family/items" && args[0].constraints?.[0]?.operator === "in");
+  emitRows(currentItems, [{ id: "cached", type: "note" }], { ...serverMetadata, fromCache: true });
+  assert.equal(h.run("S.shared.items.length"), 0, "freshly rebuilt shared reads never trust disk cache");
+  emitRows(currentItems, [{ id: "allowed", type: "note" }]);
+  assert.equal(h.run("S.shared.items[0].id"), "allowed");
+});
+
+test("permission-denied clears affected rows and membership removal revokes every shared view", async () => {
+  const { h, member } = await familyHarness();
+  const expenses = liveListener(h, "families/family/expenses");
+  const tasks = liveListener(h, "families/family/tasks");
+  emitRows(expenses, [{ id: "expense", title: "Cached spending" }]);
+  emitRows(tasks, [{ id: "task", title: "Visible task" }]);
+  expenses[3]({ code: "permission-denied" });
+  assert.equal(h.run("S.shared.expenses.length"), 0);
+  assert.equal(h.run("S.shared.tasks.length"), 1);
+  assert.equal(h.run('S.errors.has("expenses")'), true);
+  emitRows(expenses, [{ id: "late-denied-expense" }]);
+  assert.equal(h.run("S.shared.expenses.length"), 0, "a terminated listener cannot restore denied data");
+  emitDocument(member, null);
+  assert.equal(h.run("hasVerifiedFamilyAccess()"), false);
+  assert.equal(h.run("S.shared.tasks.length"), 0);
+  assert.equal(tasks.stopped, true);
+  emitRows(tasks, [{ id: "late-task" }]);
+  assert.equal(h.run("S.shared.tasks.length"), 0);
+  assert.ok(liveListener(h, "users/alice/items"));
+});
+
+test("one clean listener cannot hide another listener's pending save", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const items = liveListener(h, "users/alice/items"), expenses = liveListener(h, "users/alice/expenses");
+  emitRows(items, [{ id: "note", type: "note" }], { fromCache: true, hasPendingWrites: true });
+  emitRows(expenses, []);
+  assert.equal(h.node("sync").title, "Saving changes…");
+  emitRows(items, [{ id: "note", type: "note" }]);
+  assert.notEqual(h.node("sync").title, "Saving changes…");
+});
+
+test("daily health activity keeps Android document IDs and remains private to its account", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const activity = liveListener(h, "users/alice/activity");
+  emitRows(activity, [{ id: "20261201", day: "20261201", water: 4, steps: 3200 }]);
+  assert.equal(h.run("S.activity[0].id"), "20261201");
+  assert.equal(h.run("S.activity[0]._private"), true);
+  await h.state.authCallback(user("bob"));
+  assert.equal(h.run("S.activity.length"), 0);
+  emitRows(activity, [{ id: "20261201", water: 9 }]);
+  assert.equal(h.run("S.activity.length"), 0);
+});
+
+test("old access callbacks cannot authorize a family after an account or family round-trip", async () => {
+  const { h, member } = await familyHarness();
+  const family = liveListener(h, "families/family");
+  h.run('S.families.push({ id: "another" }); switchFamily("another", true); switchFamily("family", true);');
+  emitDocument(member, { uid: "alice", status: "ACTIVE", isAdmin: true });
+  emitDocument(family, { ownerUid: "alice" });
+  assert.equal(h.run("hasVerifiedFamilyAccess()"), false);
+  await h.state.authCallback(user("bob"));
+  emitDocument(member, { uid: "alice", status: "ACTIVE", isAdmin: true });
+  assert.equal(h.run("hasVerifiedFamilyAccess()"), false);
+  assert.equal(h.run("S.shared.items.length"), 0);
+});
 
 test("late sign-in reads and Firestore snapshots cannot repopulate another account", async () => {
   const h = appHarness(), firstRead = deferred();
@@ -145,6 +301,98 @@ test("a pending private note save cannot reset another account's draft", async (
   assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
   assert.equal(h.node("noteTitle").value, "Bob draft");
   assert.equal(h.node("noteStatus").textContent, "");
+});
+
+test("web trip editor uses Android fields and honors family access", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: { travel: "view" } };');
+  h.node("tripNew").handlers.get("click")();
+  assert.equal(h.run("tripEditor"), null);
+  h.run('S.access.perms.travel = "edit"; openTripEditor();');
+  h.node("tripDestination").value = "Pune";
+  h.node("tripItinerary").value = "Visit family";
+  h.node("tripStart").value = "2027-02-30";
+  h.node("tripEnd").value = "2027-03-05";
+  const submit = () => h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+  await submit();
+  assert.equal(h.writes.length, 0);
+  h.node("tripStart").value = "2027-03-02";
+  h.node("tripBudget").value = "4500.50";
+  await submit();
+  assert.equal(h.writes[0].path.join("/"), "families/family/trips/auto-id");
+  assert.equal(h.writes[0].data.destination, "Pune");
+  assert.equal(h.writes[0].data.itineraryNotes, "Visit family");
+  assert.equal(h.writes[0].data.estimatedBudgetInr, 4500.5);
+  assert.equal(h.run("tripEditor"), null);
+});
+
+test("switching families invalidates a pending trip editor", async () => {
+  const h = appHarness(), pending = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: {} }; openTripEditor({ id: "trip", destination: "Pune" });');
+  h.state.update = () => pending.promise;
+  const saving = h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+  h.run('closeFamilyUi(); S.familyId = "another"; S.access.familyId = "another"; openTripEditor();');
+  h.node("tripStatus").textContent = "New draft";
+  pending.resolve();
+  await saving;
+  assert.equal(h.updates[0].path.join("/"), "families/family/trips/trip");
+  assert.equal(h.run("tripEditor.familyId"), "another");
+  assert.equal(h.node("tripStatus").textContent, "New draft");
+});
+
+test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; openProductEditor();');
+  h.node("productTitle").value = "Backpack";
+  h.node("productPrice").value = "1150.99";
+  h.node("productTarget").value = "1000";
+  const submit = () => h.node("productForm").handlers.get("submit")({ preventDefault() {} });
+  for (const value of ["javascript:alert(1)", "http://example.test", "https://user:pass@example.test"]) {
+    h.node("productLink").value = value;
+    await submit();
+  }
+  assert.equal(h.writes.length, 0);
+  h.node("productLink").value = "https://example.test/store";
+  await submit();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "product");
+  assert.equal(h.writes[0].data.price, 1150.99);
+  assert.equal(h.writes[0].data.link, "https://example.test/store");
+  h.run('S.mine.items = [{ id: "x", type: "product", title: "Old product", link: "javascript:alert(1)" }]; renderProducts();');
+  assert.doesNotMatch(h.node("productList").innerHTML, /javascript:|Open store/);
+});
+
+test("memory photos validate ownership, format, and account boundaries", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { memories: "none" } }];');
+  h.run('S.shared.memories = [{ id: "shared", type: "memory" }]; S.mine.items = [{ id: "mine", type: "memory" }];');
+  assert.equal(h.run('visibleMemories().map((row) => row.id).join(",")'), "mine");
+
+  const makeViewer = () => h.run('memoryViewer = { id: "mine", title: "Album", private: true, uid: "alice", familyId: "family", photos: [{ id: "photo", parts: 1 }], session: accountSession.capture() };');
+  makeViewer();
+  h.state.read = async (ref) => {
+    assert.equal(ref.path.join("/"), "users/alice/memoryParts/photo_0");
+    return { exists: () => true, data: () => ({ memoryId: "wrong", data: "/9j/4A==" }) };
+  };
+  await h.run("openMemoryPhoto(0)");
+  assert.equal(h.run("memoryUrl"), null);
+  h.state.read = async () => ({ exists: () => true, data: () => ({ memoryId: "mine", data: "/9j/4A==" }) });
+  await h.run("openMemoryPhoto(0)");
+  assert.equal(h.run("memoryUrl"), "blob:https://app.test/safe");
+
+  const photo = deferred();
+  h.state.read = (ref) => ref.path.includes("memoryParts") ? photo.promise : Promise.resolve({ exists: () => true, data: () => ({}) });
+  const loading = h.run("openMemoryPhoto(0)");
+  await h.state.authCallback(user("bob"));
+  photo.resolve({ exists: () => true, data: () => ({ memoryId: "mine", data: "/9j/4A==" }) });
+  await loading;
+  assert.equal(h.run("memoryViewer"), null);
+  assert.equal(h.run("memoryUrl"), null);
+  assert.deepEqual(h.revoked, ["blob:https://app.test/safe"]);
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
@@ -208,18 +456,22 @@ test("bulk move stops on a family round-trip and preserves the new selection", a
   assert.match(h.node("toast").textContent, /Account or family changed/);
 });
 
-test("record privacy-change handler binds its references and clears stale editing state", async () => {
-  const h = appHarness(), copying = deferred();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family-a"; recEditing = { type: "document", rec: { id: "document", _private: false } }; editing = { id: "old" }; editingSrc = { id: "old-source" }; menuFor = { text: "old message" }; S.sel.add("old|false"); S.selecting = true;');
+test("record privacy change aborts atomically when the account changes during its fresh read", async () => {
+  const { h } = await familyHarness(), sourceRead = deferred();
+  const record = { id: "document", type: "document", title: "Passport", _private: false };
+  h.run(`recEditing = { type: "document", rec: ${JSON.stringify(record)}, scope: captureMutationScope() }; editing = { id: "old" }; editingSrc = { id: "old-source" }; menuFor = { text: "old message" }; S.sel.add("old|false"); S.selecting = true; recValues = () => ({ title: "Updated passport" });`);
   h.node("recPrivate").checked = true;
-  h.state.write = () => copying.promise;
+  h.state.read = async ({ path }) => {
+    if (path.join("/") === "families/family/items/document") return sourceRead.promise;
+    return { exists: () => true, data: () => path.includes("members") ? { status: "ACTIVE", perms: {} } : path[0] === "families" ? { ownerUid: "owner" } : { name: "Bob" } };
+  };
   const saving = h.node("recForm").handlers.get("submit")({ preventDefault() {} });
+  await tick();
   await h.state.authCallback(user("bob"));
-  copying.resolve(); await saving;
-  assert.equal(h.writes[0].path.join("/"), "users/alice/items/document");
+  sourceRead.resolve({ exists: () => true, data: () => record }); await saving;
+  assert.equal(h.writes.filter(write => write.path.includes("items")).length, 0);
   assert.equal(h.deletes.length, 0);
-  assert.equal(h.updates.length, 0);
+  assert.equal(h.updates.filter(write => write.path.includes("items")).length, 0);
   assert.equal(h.run("recEditing === null && editing === null && editingSrc === null && menuFor === null"), true);
   assert.equal(h.run("S.sel.size"), 0);
   assert.equal(h.run("S.selecting"), false);

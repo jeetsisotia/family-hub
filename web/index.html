@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=175">
+  <link rel="stylesheet" href="styles.css?v=180">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -47,10 +47,13 @@
 
   <!-- Signed in -->
   <div id="app" class="hidden">
-    <nav id="side" aria-label="Main">
-      <div class="brand"><img src="icon-192.png" alt=""><span>SARAH AI</span></div>
+    <aside id="side" aria-label="SARAH AI sidebar">
+      <div class="brand"><img src="icon-192.png" alt="SARAH AI logo" width="42" height="42"><div class="brand-copy"><strong>SARAH AI</strong><small>Your Life. One Intelligence.</small></div></div>
+      <nav id="sideNav" class="side-nav" aria-label="Main" tabindex="0">
+      <p class="nav-group">Overview</p>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="apps" class="nav"><span>▦</span>App Hub</button>
+      <p class="nav-group">Your everyday</p>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="insights" class="nav"><span>◔</span>Insights</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
@@ -63,28 +66,40 @@
       <button data-tab="docs" class="nav"><span>▤</span>Documents</button>
       <button data-tab="ai" class="nav"><span>✦</span>Assistant</button>
       <button data-tab="search" class="nav"><span>⌕</span>Search</button>
+      <p class="nav-group">Preferences</p>
       <button data-tab="settings" class="nav"><span>⚙</span>Settings</button>
-    </nav>
+      </nav>
+      <div class="side-footer"><span class="status-dot" aria-hidden="true"></span>Personal &amp; family spaces</div>
+    </aside>
 
     <main id="main">
-      <header class="top">
-        <div>
+      <header class="top" aria-label="Page and space controls">
+        <div class="top-title">
+          <div class="mobile-brand"><img src="icon-192.png" alt="" width="24" height="24"><span>SARAH AI</span></div>
           <div class="eyebrow" id="greet">Hello</div>
           <h2 id="title">Home</h2>
         </div>
         <div class="top-right">
-          <select id="space" aria-label="Space" title="Personal Space or Family Space">
-            <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select>
-          <select id="family" aria-label="Family"></select>
-          <span id="sync" class="pill" title="Sync status">●</span>
+          <label class="context-picker"><span>Space</span><select id="space" aria-label="Space" title="Personal Space or Family Space">
+            <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select></label>
+          <label class="context-picker"><span>Family</span><select id="family" aria-label="Family"></select></label>
+          <button class="nav header-search" data-tab="search" type="button" aria-label="Search everything"><span>⌕</span></button>
+          <span id="sync" class="pill" title="Sync status" role="status" aria-live="polite">Connecting</span>
         </div>
       </header>
 
       <section data-view="apps" class="view hidden">
-        <label class="app-search">Search apps and tools<input type="search" id="appSearch"></label>
+        <div class="page-intro"><div><p class="section-kicker">Your personal workspace</p><h3>Find your next thing.</h3><p class="muted">Everyday tools, shared plans and your own records, together.</p></div></div>
+        <label class="app-search">Search apps and tools<input type="search" id="appSearch" placeholder="Money, health, plans, notes…"></label>
+        <div id="recordDirectory"></div>
         <div id="appDirectory" class="grid two"></div>
         <p id="appDirectoryStatus" class="small muted" role="status"></p>
       </section>
+
+      <section data-view="records" class="view hidden"><div id="recordsWorkspace"></div></section>
+      <section data-view="decisions" class="view hidden"><div id="lifeWorkspace"></div></section>
+      <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
+      <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -103,21 +118,36 @@
         <div class="card"><h3>Your notes</h3><ul id="privateNotes" class="list"></ul></div>
       </section>
 
+      <section data-view="products" class="view hidden">
+        <div class="card">
+          <div class="row wrap"><h3 class="grow">Your wishlist</h3><button id="productNew" class="btn primary" type="button">Save a product</button></div>
+          <p class="small muted">Private products sync with Saved Products on Android. Prices are entered manually.</p>
+          <ul id="productList" class="list"></ul>
+        </div>
+      </section>
+
+      <section data-view="memories" class="view hidden">
+        <div class="card"><h3>Photo albums</h3><ul id="memoryList" class="list"></ul></div>
+      </section>
+
       <!-- Home -->
       <section data-view="home" class="view">
-        <button class="btn" id="homeAppHub" type="button">Explore App Hub</button>
-        <div class="grid">
-          <div class="card stat"><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
-          <div class="card stat"><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div></div>
-          <div class="card stat"><div class="label">Reminders due</div><div class="big" id="hDue">0</div></div>
-          <div class="card stat"><div class="label">Family chat</div><div class="small" id="hChat">No messages yet</div></div>
+        <div class="home-intro"><div><p class="section-kicker">Your day at a glance</p><h3>A little more clarity.<br>A little more together.</h3><p>Keep your money, plans and family within reach.</p></div><button class="btn primary" id="homeAppHub" type="button">Explore your apps <span aria-hidden="true">↗</span></button></div>
+        <div class="grid stat-grid">
+          <div class="card stat"><span class="stat-mark blue" aria-hidden="true">₹</span><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
+          <div class="card stat"><span class="stat-mark green" aria-hidden="true">↙</span><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div><div class="stat-caption">Your incoming funds</div></div>
+          <div class="card stat"><span class="stat-mark amber" aria-hidden="true">◷</span><div class="label">Reminders due</div><div class="big" id="hDue">0</div><div class="stat-caption">One thing at a time</div></div>
+          <div class="card stat"><span class="stat-mark violet" aria-hidden="true">♡</span><div class="label">Family chat</div><div class="small stat-message" id="hChat">No messages yet</div></div>
         </div>
-        <div class="card"><h3>Top categories</h3><div id="hCats" class="bars"></div></div>
-        <div class="card"><h3>Coming up</h3><ul id="hUpcoming" class="list"></ul></div>
+        <div class="home-columns"><div class="card"><div class="card-heading"><div><p class="section-kicker">Money overview</p><h3>Top categories</h3></div><button class="nav text-action" data-tab="money" type="button">View money ↗</button></div><div id="hCats" class="bars"></div></div>
+        <div class="card"><div class="card-heading"><div><p class="section-kicker">On your calendar</p><h3>Coming up</h3></div><button class="nav text-action" data-tab="plan" type="button">View all ↗</button></div><ul id="hUpcoming" class="list"></ul></div></div>
+        <div id="homeQuickTools" class="quick-tools"></div>
       </section>
 
       <!-- Money -->
       <section data-view="money" class="view hidden">
+        <div class="module-shortcuts" data-record-group="money"></div>
+        <div id="financeWorkspace"></div>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
           <input id="txFilter" type="search" placeholder="Search transactions" aria-label="Search transactions">
@@ -218,6 +248,8 @@
 
       <!-- Family: members, roles, invite code, budget and savings goals -->
       <section data-view="family" class="view hidden">
+        <div id="familyWorkspace"></div>
+        <div class="module-shortcuts" data-record-group="family"></div>
         <div class="grid two">
           <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
             <p class="small muted">Approving new members, roles and section access are changed by a Family Admin in the app.</p></div>
@@ -230,6 +262,8 @@
 
       <!-- Health: medicines, vitals, workouts (Only me unless shared); steps and Health Connect stay on the phone -->
       <section data-view="health" class="view hidden">
+        <div id="healthWorkspace"></div>
+        <div class="module-shortcuts" data-record-group="health"></div>
         <div class="grid two">
           <div class="card"><h3>Medicines</h3><ul id="medList" class="list"></ul></div>
           <div class="card"><h3>Latest readings</h3><ul id="vitalList" class="list"></ul></div>
@@ -259,9 +293,12 @@
         </div>
       </section>
 
-      <!-- Travel (read here; plan trips in the phone app) -->
+      <!-- Family travel planner -->
       <section data-view="trips" class="view hidden">
-        <div class="card"><h3>Trips</h3><ul id="tripList" class="list"></ul><p class="small muted">Itineraries, packing lists and budgets are edited in the SARAH AI app; changes show here at once.</p></div>
+        <div class="card">
+          <div class="row wrap"><h3 class="grow">Trips</h3><button id="tripNew" class="btn primary hidden" type="button">Add trip</button></div>
+          <ul id="tripList" class="list"></ul>
+        </div>
       </section>
 
       <!-- Reminders -->
@@ -286,6 +323,8 @@
 
       <!-- Documents -->
       <section data-view="docs" class="view hidden">
+        <div class="module-shortcuts" data-record-group="home"></div>
+        <div class="module-shortcuts" data-record-group="plan"></div>
         <div class="row"><button class="btn primary" type="button" id="btnAddDoc">+ Add document</button></div>
         <div class="card"><h3>Documents and renewals</h3><p class="small muted">Details saved in the app (files stay on the phone that added them).</p><ul id="docList" class="list"></ul></div>
       </section>
@@ -325,6 +364,7 @@
 
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
+        <div id="dataTools"></div>
         <div class="card">
           <h3>Account</h3>
           <p id="who" class="muted"></p>
@@ -376,10 +416,11 @@
   <!-- Add transaction -->
   <dialog id="recDialog"><form id="recForm" method="dialog">
     <h3 id="recHead">Edit</h3><div id="recFields" class="rec-fields"></div>
+    <p id="recError" class="form-error hidden" role="alert"></p>
     <label class="check" id="recPrivateRow"><input id="recPrivate" type="checkbox"> Only me</label>
     <div id="recExtra" class="row wrap"></div>
     <div class="row"><button class="btn danger-btn hidden" type="button" id="recDelete">Delete</button><span class="grow"></span>
-      <button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" type="submit" value="save">Save</button></div>
+      <button class="btn" value="cancel" formnovalidate>Cancel</button><button id="recSave" class="btn primary" type="submit" value="save">Save</button></div>
   </form></dialog>
   <dialog id="txDialog">
     <form id="txForm" method="dialog" class="stack">
@@ -434,6 +475,59 @@
     <button type="button" data-m="edit" class="mine">✎ Edit</button><button type="button" data-m="del" class="mine danger">🗑 Delete for everyone</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=179"></script>
+  <dialog id="tripDialog" aria-labelledby="tripHeading">
+    <form id="tripForm">
+      <h3 id="tripHeading">Trip</h3>
+      <div class="grid two">
+        <label>Destination<input id="tripDestination" required></label>
+        <label>Travellers<input id="tripTravellers"></label>
+        <label>Start date<input id="tripStart" type="date" required></label>
+        <label>End date<input id="tripEnd" type="date" required></label>
+        <label>Budget (₹)<input id="tripBudget" type="number" min="0" step="0.01"></label>
+        <label>Documents to carry<textarea id="tripDocuments" rows="2"></textarea></label>
+        <label>Transport and tickets<textarea id="tripTransport" rows="2"></textarea></label>
+        <label>Hotel bookings<textarea id="tripHotel" rows="2"></textarea></label>
+        <label>Itinerary<textarea id="tripItinerary" rows="4"></textarea></label>
+        <label>Packing list<textarea id="tripPacking" rows="4"></textarea></label>
+      </div>
+      <p id="tripStatus" class="small muted" role="status"></p>
+      <div class="row wrap">
+        <button class="btn" id="tripCancel" type="button">Cancel</button>
+        <button class="btn primary" id="tripSave" type="submit">Save trip</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="productDialog" aria-labelledby="productHeading">
+    <form id="productForm" class="note-form">
+      <h3 id="productHeading">Save a product</h3>
+      <label>Product<input id="productTitle" required></label>
+      <label>Store<input id="productStore"></label>
+      <div class="grid two">
+        <label>Price seen (₹)<input id="productPrice" type="number" min="0" step="0.01"></label>
+        <label>Target price (₹)<input id="productTarget" type="number" min="0" step="0.01"></label>
+      </div>
+      <label>Product URL<input id="productLink" type="url" placeholder="https://"></label>
+      <label>Notes<textarea id="productNotes" rows="3"></textarea></label>
+      <p id="productStatus" class="small muted" role="status"></p>
+      <div class="row wrap">
+        <button class="btn" type="button" id="productCancel">Cancel</button>
+        <button class="btn primary" type="submit" id="productSave">Save product</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="memoryDialog" aria-labelledby="memoryHeading">
+    <h3 id="memoryHeading">Memory photos</h3>
+    <p id="memoryPhotoState" class="small muted" role="status"></p>
+    <img id="memoryImage" class="hidden" alt="">
+    <div class="row wrap">
+      <button id="memoryPrev" class="btn" type="button">Previous photo</button>
+      <button id="memoryNext" class="btn" type="button">Next photo</button>
+      <button id="memoryClose" class="btn" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=190"></script>
 </body>
 </html>

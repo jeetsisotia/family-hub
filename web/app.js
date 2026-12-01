@@ -3,13 +3,23 @@
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
+import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
+import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
+import { financePlan, withFinanceDocuments } from "./finance-tools.mjs";
+import { mountFinancePanel } from "./finance-panel.mjs";
+import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
+import { mountHealthPanel } from "./health-panel.mjs";
+import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
+import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
+import { mountLifePanel } from "./life-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
+  collection, query, orderBy, limit, onSnapshot, writeBatch, runTransaction, getDocsFromServer, Timestamp, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
@@ -78,10 +88,11 @@ const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] +
 // ---------- state ----------
 const S = {
   user: null, profile: null, families: [], familyId: "",
+  access: null,
   shared: { expenses: [], items: [], events: [], tasks: [], trips: [] }, mine: { expenses: [], items: [], events: [], tasks: [] },
   // Personal space = only my "Only me" records; Family space = records shared with the selected family.
   space: localStorage.getItem("fh_space") || "all",
-  messages: [], members: [], calls: [], unsub: [], errors: new Set()
+  messages: [], members: [], calls: [], activity: [], unsub: [], errors: new Set()
 };
 const inSpace = (r) => S.space === "all" || (S.space === "personal") === !!r._private;
 const merged = (k) => [...(S.shared[k] || []), ...(S.mine[k] || []).map((r) => ({ ...r, _private: true }))].filter((r) => !r.isDeleted && inSpace(r));
@@ -89,6 +100,13 @@ const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - 
 const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
+let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
+function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
+function panelState() {
+  const rows = key => [...(S.shared[key] || []).map(row => ({ ...row, _private: false })), ...(S.mine[key] || []).map(row => ({ ...row, _private: true }))];
+  return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { ...S.user, name: S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
+}
 
 // ---------- theme ----------
 function applyTheme(v) {
@@ -105,23 +123,30 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
+  const requested = tab;
+  const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
+  if (recordType && Object.hasOwn(RECORD_SPECS, recordType)) tab = "records";
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
+  if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  $("title").textContent = TITLES[tab] || "";
-  if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+  $("title").textContent = recordType && RECORD_SPECS[recordType] ? RECORD_SPECS[recordType].moduleTitle : TITLES[tab] || "";
+  const route = recordType && tab === "records" ? requested : tab;
+  if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
+  if (tab === "records") recordsPanel?.show(recordType || recordsPanel.type);
   if (tab === "chat") setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30);
   if (tab === "search") $("q").focus();
   if (tab === "insights") setTimeout(prefillDebts, 0);
+  window.scrollTo?.({ top: 0, behavior: "instant" });
   render();
 }
 document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => { vibrate(); show(b.dataset.tab); }));
@@ -132,16 +157,18 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["apps", "notes", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
 }, true);
 
 const APP_DIRECTORY = [
-  ["Communication & family", ["chat", "family", "tasks"]],
-  ["Productivity & AI", ["ai", "notes", "plan", "docs", "search"]],
+  ["Communication & family", ["chat", "family", "tasks", "decisions"]],
+  ["Productivity & AI", ["ai", "notes", "plan", "docs", "learning", "tools", "search"]],
   ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Shopping", ["products"]],
+  ["Media", ["memories"]],
   ["Settings", ["settings"]]
 ];
 function renderAppDirectory() {
@@ -156,11 +183,19 @@ function renderAppDirectory() {
   $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
     `<section class="card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
       `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
-  $("appDirectoryStatus").textContent = sections.length ? "" : "No apps or tools match your search.";
+  const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
+  $("recordDirectory").innerHTML = catalog;
+  $("appDirectoryStatus").textContent = sections.length || catalog ? "" : "No apps or tools match your search.";
 }
 $("appSearch").addEventListener("input", renderAppDirectory);
 $("homeAppHub").addEventListener("click", () => show("apps"));
 renderAppDirectory();
+$("homeQuickTools").innerHTML = homeQuickToolsMarkup();
+document.querySelectorAll("[data-record-group]").forEach(node => { node.innerHTML = recordShortcutMarkup(node.dataset.recordGroup); });
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(entries => {
+  const height = entries[0]?.target?.getBoundingClientRect().height;
+  if (height) document.documentElement.style.setProperty("--header-height", `${Math.ceil(height)}px`);
+}).observe(document.querySelector(".top"));
 
 // ---------- welcome (once per browser session) ----------
 const splashFull = !sessionStorage.getItem("sara_welcome") && !DEMO_QUICK();
@@ -260,7 +295,8 @@ function startDemo() {
   ];
   hideSplash(); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
   $("greet").textContent = "Demo · nothing is saved"; $("who").textContent = "Demo mode";
-  $("family").innerHTML = `<option value="demo">Demo family</option>`; $("family").classList.add("hidden");
+  $("family").innerHTML = `<option value="demo">Demo family</option>`; $("family").classList.remove("hidden");
+  $("sync").textContent = "Preview"; $("sync").title = "Sample data. No changes are saved.";
   show((location.hash || "#home").slice(1));
 }
 // In demo, writes are not sent anywhere.
@@ -278,8 +314,19 @@ function closeFamilyUi() {
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
+  tripEditor = null;
+  $("tripForm").reset();
+  $("tripNew").classList.add("hidden");
+  productEditor = null;
+  $("productForm").reset();
+  clearMemoryViewer();
+  $("memoryList").replaceChildren();
+  delete $("memoryList").dataset.rendered;
+  $("tripList").replaceChildren();
+  delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
+  [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
   $("moreSheet")?.remove();
@@ -299,6 +346,8 @@ function resetRealtimeSession() {
   resetNoteEditor();
   privateItemsReady = false;
   $("privateNotes").replaceChildren();
+  $("productList").replaceChildren();
+  delete $("productList").dataset.rendered;
   delete $("privateNotes").dataset.rendered;
   $("appSearch").value = "";
   renderAppDirectory();
@@ -339,7 +388,7 @@ onAuthStateChanged(auth, async (user) => {
   S.families = [];
   for (const id of ids) {
     try {
-      const f = await getDoc(doc(db, "families", id));
+      const f = await getDocFromServer(doc(db, "families", id));
       if (!accountSession.isCurrent(session)) return;
       if (f.exists()) S.families.push({ ...f.data(), id });
     }
@@ -384,11 +433,11 @@ async function followRemoteFamily(id, uid) {
   const session = accountSession.capture();
   if (!S.families.some((f) => f.id === id)) {
     try {
-      const snap = await getDoc(doc(db, "families", id));
+      const snap = await getDocFromServer(doc(db, "families", id));
       if (!snap.exists() || !accountSession.isCurrent(session) || uid !== S.user?.uid || lastActive !== id) return;
       S.families.push({ ...snap.data(), id });
       $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join("");
-      $("family").classList.toggle("hidden", S.families.length < 2);
+      $("family").classList.remove("hidden");
     } catch (e) { return; }
   }
   if (accountSession.isCurrent(session) && uid === S.user?.uid && lastActive === id) switchFamily(id, true);
@@ -411,22 +460,84 @@ function watchProfile(uid) {
 }
 
 // ---------- live data ----------
-let listenerGeneration = 0;
-function stopListening() { listenerGeneration++; S.unsub.forEach((u) => { try { u(); } catch (e) {} }); S.unsub = []; }
-function watch(ref, onRows, tag) {
-  const session = accountSession.capture(), generation = listenerGeneration;
-  S.unsub.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
-    if (!accountSession.isCurrent(session) || generation !== listenerGeneration) return;
-    S.errors.delete(tag);
-    onRows(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
-    $("sync").classList.toggle("pending", snap.metadata.hasPendingWrites);
-    $("sync").title = snap.metadata.hasPendingWrites ? "Saving…" : (snap.metadata.fromCache ? "Offline copy" : "Up to date");
-    render();
-  }, (err) => {
-    if (!accountSession.isCurrent(session) || generation !== listenerGeneration) return;
-    S.errors.add(tag); console.warn(tag, err.code); render();
-  }));
+let listenerGeneration = 0, sharedGeneration = 0, sharedUnsub = [];
+const syncSources = new Map();
+
+function updateSyncStatus() {
+  const sources = [...syncSources.values()];
+  const pending = sources.some((source) => source.pending);
+  S.errors.clear();
+  sources.filter((source) => source.error).forEach((source) => S.errors.add(source.tag));
+  $("sync").classList.toggle("pending", pending);
+  const offline = navigator.onLine === false;
+  $("sync").title = pending ? (offline ? "Offline · changes waiting to sync" : "Saving changes…")
+    : offline ? "Offline · showing previously loaded records"
+    : S.errors.size ? "Some sections could not sync"
+    : sources.some((source) => !source.ready) ? "Connecting…"
+    : sources.some((source) => source.fromCache) ? "Showing saved records · checking the server"
+    : sources.length ? "All changes saved" : "Connecting…";
 }
+
+function stopSharedListening() {
+  sharedGeneration++;
+  sharedUnsub.forEach((unsubscribe) => { try { unsubscribe(); } catch {} });
+  sharedUnsub = [];
+}
+
+function stopListening() {
+  listenerGeneration++;
+  stopSharedListening();
+  S.unsub.forEach((unsubscribe) => { try { unsubscribe(); } catch {} });
+  S.unsub = [];
+  syncSources.clear();
+  updateSyncStatus();
+}
+
+function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = false, onError = () => {} } = {}) {
+  const session = accountSession.capture(), generation = listenerGeneration, accessGeneration = sharedGeneration;
+  const source = { tag, ready: false, pending: false, fromCache: true, error: null };
+  let stopped = false, failed = false, unsubscribe;
+  syncSources.set(source, source);
+  const current = () => !stopped && !failed && accountSession.isCurrent(session) && generation === listenerGeneration &&
+    (!shared || accessGeneration === sharedGeneration);
+  const stop = () => { stopped = true; unsubscribe?.(); syncSources.delete(source); updateSyncStatus(); };
+  (shared ? sharedUnsub : S.unsub).push(stop);
+  unsubscribe = onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
+    if (!current()) return;
+    source.pending = snap.metadata?.hasPendingWrites === true;
+    source.fromCache = snap.metadata?.fromCache !== false;
+    // A previous account's disk cache cannot grant family access or populate shared views.
+    // Private cache remains available offline; shared views keep only previously server-verified rows.
+    if ((shared || serverOnly) && (source.fromCache || (serverOnly && source.pending))) { updateSyncStatus(); return; }
+    source.ready = true; source.error = null;
+    receive(snap);
+    updateSyncStatus(); render();
+  }, (error) => {
+    if (!current()) return;
+    failed = true;
+    source.ready = true; source.pending = false; source.error = error.code || "unavailable";
+    onError(error);
+    updateSyncStatus(); console.warn(tag, error.code); render();
+  });
+  updateSyncStatus();
+  return stop;
+}
+
+function watch(ref, onRows, tag, options = {}) {
+  return subscribeRealtime(ref, (snap) => onRows(snap.docs.map((row) => ({ ...row.data(), id: row.id }))), tag,
+    { ...options, onError: (error) => { onRows([]); options.onError?.(error); } });
+}
+
+function hasVerifiedFamilyAccess() {
+  return S.access?.verified === true && S.access.active === true && S.access.uid === S.user?.uid && S.access.familyId === S.familyId;
+}
+function canSeeSection(section) {
+  return hasVerifiedFamilyAccess() && (S.access.admin || S.access.perms[section] !== "none");
+}
+function canEditSection(section) {
+  return hasVerifiedFamilyAccess() && (S.access.admin || (S.access.perms[section] ?? "edit") === "edit");
+}
+
 function listen() {
   stopListening();
   closeFamilyUi();
@@ -439,30 +550,90 @@ function listen() {
   watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; }, "my items");
   watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
   watch(collection(db, "users", uid, "tasks"), (r) => (S.mine.tasks = r), "my tasks");
+  watch(collection(db, "users", uid, "activity"), (rows) => (S.activity = rows.map((row) => ({ ...row, _private: true }))), "my activity");
   watch(collection(db, "users", uid, "aiChats"), (r) => { S.aiChats = r; aiSynced = true; }, "AI conversations");
   if (!f) return;
-  watch(collection(db, "families", f, "expenses"), (r) => (S.shared.expenses = r), "expenses");
-  watch(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
-  watch(collection(db, "families", f, "events"), (r) => (S.shared.events = r), "events");
-  watch(collection(db, "families", f, "tasks"), (r) => (S.shared.tasks = r), "tasks");
-  watch(collection(db, "families", f, "members"), (r) => (S.members = r.map((m) => ({ ...m, uid: m.uid || m.id }))), "members");
-  watch(query(collection(db, "families", f, "calls"), where("memberUids", "array-contains", uid), limit(30)), (r) => { S.calls = r; callsChanged(); }, "calls");
-  watch(query(collection(db, "families", f, "groupcalls"), where("memberUids", "array-contains", uid), limit(20)), (r) => { S.gcalls = r; gcChanged(); }, "group calls");
-  watch(collection(db, "families", f, "trips"), (r) => (S.shared.trips = r), "trips");
-  watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
-    (r) => { S.messages = r.reverse(); chatNotify(); }, "chat");
-  watch(collection(db, "families", f, "chats", "family", "typing"), (r) => { S.typing = r; renderTyping(); }, "typing");
-  watch(collection(db, "families", f, "chats", "family", "reads"), (r) => (S.reads = r), "reads");
+  let member = null, family = null, memberReady = false, familyReady = false, familyStop = null, familyFailed = false, signature = "";
+  function applyAccess() {
+    const verified = memberReady && familyReady;
+    const active = verified && member?.status === "ACTIVE";
+    const perms = member?.perms && typeof member.perms === "object" && !Array.isArray(member.perms) ? member.perms : {};
+    const admin = active && (family?.ownerUid === uid || member.isAdmin === true);
+    const next = JSON.stringify([verified, active, admin, Object.entries(perms).sort(([a], [b]) => a.localeCompare(b))]);
+    if (family) {
+      const index = S.families.findIndex((entry) => entry.id === f);
+      if (index !== -1) S.families[index] = { ...family, id: f };
+    }
+    if (next === signature) { render(); return; }
+    signature = next;
+    stopSharedListening();
+    closeFamilyUi();
+    if (!active || (!admin && perms.chat === "none")) {
+      if (CALL.id) void endCall(false, true);
+      endGroupLocal("");
+    }
+    clearFamilyState(S);
+    S.access = { uid, familyId: f, verified, active, admin, perms: { ...perms } };
+    if (!active) { render(); return; }
+    const pieces = new Map();
+    for (const [index, read] of buildBackupReadPlan({ uid, familyId: f }, { admin, perms, includePrivate: false }).entries()) {
+      const ref = collection(db, ...read.path);
+      watch(read.types ? query(ref, where("type", "in", read.types)) : ref, (rows) => {
+        if (read.collection !== "items") S.shared[read.collection] = rows;
+        else {
+          pieces.set(index, rows);
+          S.shared.items = [...new Map([...pieces.values()].flat().map((record) => [record.id, record])).values()];
+        }
+      }, read.collection, { shared: true });
+    }
+    if (canSeeSection("memories")) watch(query(collection(db, "families", f, "items"), where("type", "==", "memory")),
+      (rows) => { S.shared.memories = rows; }, "family memories", { shared: true });
+    watch(collection(db, "families", f, "members"), (rows) => (S.members = rows.map((row) => ({ ...row, uid: row.uid || row.id }))), "members",
+      { shared: true, onError: (error) => { if (error.code === "permission-denied") { memberReady = false; applyAccess(); } } });
+    if (canSeeSection("chat")) {
+      watch(query(collection(db, "families", f, "calls"), where("memberUids", "array-contains", uid), limit(30)), (rows) => { S.calls = rows; callsChanged(); }, "calls", { shared: true });
+      watch(query(collection(db, "families", f, "groupcalls"), where("memberUids", "array-contains", uid), limit(20)), (rows) => { S.gcalls = rows; gcChanged(); }, "group calls", { shared: true });
+      watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
+        (rows) => { S.messages = rows.reverse(); chatNotify(); }, "chat", { shared: true });
+      watch(collection(db, "families", f, "chats", "family", "typing"), (rows) => { S.typing = rows; renderTyping(); }, "typing", { shared: true });
+      watch(collection(db, "families", f, "chats", "family", "reads"), (rows) => (S.reads = rows), "reads", { shared: true });
+    }
+    render();
+  }
+  // Your own member document remains readable after removal, so it can revoke all shared subscriptions.
+  subscribeRealtime(doc(db, "families", f, "members", uid), (snap) => {
+    member = snap.exists() ? snap.data() : null;
+    memberReady = true;
+    if (member?.status !== "ACTIVE") {
+      familyStop?.(); familyStop = null; familyReady = false; family = null;
+    } else if (!familyStop || familyFailed) {
+      familyStop?.(); familyFailed = false;
+      familyStop = subscribeRealtime(doc(db, "families", f), (familySnap) => {
+        family = familySnap.exists() ? familySnap.data() : null;
+        familyReady = !!family;
+        applyAccess();
+      }, "family access", { serverOnly: true, onError: () => { familyFailed = true; familyReady = false; applyAccess(); } });
+    }
+    applyAccess();
+  }, "family membership", { serverOnly: true, onError: () => { memberReady = false; applyAccess(); } });
 }
 
 // ---------- rendering ----------
 let renderQueued = false;
 function render() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; doRender(); }); }
 function doRender() {
+  dataPanel?.refresh();
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
   try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); loadFitnessProfile(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
+  if (tab === "apps") renderAppDirectory();
+  if (tab.startsWith("records")) recordsPanel?.render();
+  if (tab === "money") financePanel?.render();
+  if (tab === "health") healthPanel?.render();
+  if (tab === "family") familyPanel?.render();
+  if (tab === "decisions") lifePanel?.render();
+  if (tab === "learning") learningPanel?.render();
   const ex = allExpenses();
   const mk = monthKey(Date.now());
   const thisMonth = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
@@ -495,6 +666,8 @@ function doRender() {
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
   if (tab === "notes") renderPrivateNotes();
+  if (tab === "products") renderProducts();
+  if (tab === "memories") renderMemories();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -876,13 +1049,120 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
   catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
 });
 
-function renderTrips() {
-  if (!$("tripList")) return;
-  const trips = (S.space === "personal" ? [] : (S.shared.trips || [])).filter((t) => !t.isDeleted).sort((a, b) => num(a.startDateMillis || a.startMillis) - num(b.startDateMillis || b.startMillis));
-  $("tripList").innerHTML = trips.map((t) => { const st = num(t.startDateMillis || t.startMillis), en = num(t.endDateMillis || t.endMillis);
-    return `<li><div><b>${esc(t.title || t.destination || "Trip")}</b><div class="small muted">${[t.title && t.destination && t.destination !== t.title ? t.destination : "", st ? fmtDate(st) : "", en ? "to " + fmtDate(en) : "", num(t.estimatedBudgetInr || t.budget) ? "Budget " + inr(num(t.estimatedBudgetInr || t.budget)) : "", t.travellers || ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`; }).join("")
-    || `<li class="muted small">${S.space === "personal" ? "Trips are family records. Switch to Everything or Family space." : "No trips yet."}</li>`;
+let tripEditor = null;
+const tripFields = {
+  destination: "tripDestination", travellers: "tripTravellers", documentsNeeded: "tripDocuments",
+  transportDetails: "tripTransport", hotelDetails: "tripHotel", itineraryNotes: "tripItinerary", packingNotes: "tripPacking"
+};
+const visibleTrips = () => S.space === "personal" ? [] : S.shared.trips
+  .filter((trip) => !trip.isDeleted)
+  .sort((a, b) => num(a.startDateMillis ?? a.startMillis) - num(b.startDateMillis ?? b.startMillis));
+
+function canEditTrips() {
+  if (DEMO || S.space === "personal" || !S.familyId || !S.user) return false;
+  return canEditSection("travel");
 }
+
+function tripInputDate(ms) {
+  if (!ms) return "";
+  const date = new Date(ms);
+  return monthKey(ms) + "-" + String(date.getDate()).padStart(2, "0");
+}
+
+function tripMillis(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = noon(value);
+  return Number.isFinite(ms) && tripInputDate(ms) === value ? ms : null;
+}
+
+function renderTrips() {
+  const editable = canEditTrips();
+  $("tripNew").classList.toggle("hidden", !editable);
+  const rows = visibleTrips();
+  const html = rows.map((trip) => {
+    const start = num(trip.startDateMillis ?? trip.startMillis), end = num(trip.endDateMillis ?? trip.endMillis);
+    const budget = num(trip.estimatedBudgetInr ?? trip.budget);
+    const summary = [start ? fmtDate(start) : "", end ? "to " + fmtDate(end) : "",
+      budget ? "Budget " + inr(budget) : "", trip.travellers].filter(Boolean).map(esc).join(" · ");
+    const details = [["Itinerary", trip.itineraryNotes], ["Packing list", trip.packingNotes],
+      ["Transport", trip.transportDetails], ["Hotel", trip.hotelDetails], ["Documents", trip.documentsNeeded]]
+      .filter(([, value]) => value);
+    return `<li><div class="trip-summary"><b>${esc(trip.destination || trip.title || "Trip")}</b>
+      <div class="small muted">${summary}</div>
+      ${details.length ? `<details><summary>Trip details</summary>${details.map(([label, value]) =>
+        `<p><b>${label}</b><br>${esc(value)}</p>`).join("")}</details>` : ""}</div>
+      ${editable ? `<button class="btn" type="button" data-trip-edit="${esc(trip.id)}">Edit</button>` : ""}</li>`;
+  }).join("") || `<li class="muted small">${S.space === "personal"
+    ? "Switch to Everything or Family space to see trips."
+    : S.errors.has("trips") ? "Trips are unavailable for this family." : "No trips to show."}</li>`;
+  const list = $("tripList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function openTripEditor(trip = null) {
+  if (!canEditTrips()) return;
+  const dialog = $("tripDialog");
+  $("tripForm").reset();
+  $("tripStatus").textContent = "";
+  $("tripSave").disabled = false;
+  $("tripHeading").textContent = trip ? "Edit trip" : "Add trip";
+  for (const [key, input] of Object.entries(tripFields)) $(input).value = trip?.[key] || "";
+  $("tripDestination").value = trip?.destination || trip?.title || "";
+  $("tripStart").value = tripInputDate(num(trip?.startDateMillis ?? trip?.startMillis)) || todayStr();
+  $("tripEnd").value = tripInputDate(num(trip?.endDateMillis ?? trip?.endMillis)) || $("tripStart").value;
+  $("tripBudget").value = trip?.estimatedBudgetInr ?? trip?.budget ?? "";
+  tripEditor = {
+    id: trip?.id, familyId: S.familyId, uid: S.user.uid,
+    generation: listenerGeneration, session: accountSession.capture()
+  };
+  dialog.showModal();
+}
+
+const currentTripEditor = (editor) => editor && tripEditor === editor
+  && editor.familyId === S.familyId && editor.generation === listenerGeneration && accountSession.isCurrent(editor.session);
+
+$("tripNew").addEventListener("click", () => openTripEditor());
+$("tripCancel").addEventListener("click", () => { tripEditor = null; $("tripDialog").close(); });
+$("tripDialog").addEventListener("cancel", () => { tripEditor = null; });
+$("tripList").addEventListener("click", (event) => {
+  const id = event.target.closest("[data-trip-edit]")?.dataset.tripEdit;
+  const trip = visibleTrips().find((row) => row.id === id);
+  if (trip) openTripEditor(trip);
+});
+$("tripForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const editor = tripEditor;
+  if (!currentTripEditor(editor) || !canEditTrips() || $("tripSave").disabled) return;
+  const fields = Object.fromEntries(Object.entries(tripFields).map(([key, input]) => [key, $(input).value.trim()]));
+  const startDateMillis = tripMillis($("tripStart").value), endDateMillis = tripMillis($("tripEnd").value);
+  const rawBudget = $("tripBudget").value, estimatedBudgetInr = rawBudget === "" ? null : Number(rawBudget);
+  if (!fields.destination || startDateMillis === null || endDateMillis === null || endDateMillis < startDateMillis ||
+      (estimatedBudgetInr !== null && (!Number.isFinite(estimatedBudgetInr) || estimatedBudgetInr < 0))) {
+    $("tripStatus").textContent = "Enter a destination, valid dates in order, and a nonnegative budget.";
+    return;
+  }
+  const data = { ...fields, startDateMillis, endDateMillis, estimatedBudgetInr };
+  $("tripSave").disabled = true;
+  $("tripStatus").textContent = "Saving trip…";
+  const trips = collection(db, "families", editor.familyId, "trips");
+  try {
+    if (editor.id) await updateDoc(doc(trips, editor.id), data);
+    else await setDoc(doc(trips), { ...data, createdByUid: editor.uid, createdByName: S.profile?.name || S.user.displayName || "" });
+    if (!currentTripEditor(editor)) return;
+    tripEditor = null;
+    $("tripDialog").close();
+    toast("Trip saved.");
+  } catch {
+    if (currentTripEditor(editor)) {
+      $("tripSave").disabled = false;
+      $("tripStatus").textContent = "Could not save this trip. Check family access and try again.";
+    }
+  }
+});
+
 $("space").value = S.space;
 $("space").addEventListener("change", (e) => { S.space = e.target.value; localStorage.setItem("fh_space", S.space); toast(S.space === "personal" ? "Personal space: only your Only-me records" : S.space === "family" ? "Family space: records shared with the family" : "Everything you can see"); render(); });
 
@@ -916,7 +1196,7 @@ function renderSearch() {
   const out = [];
   allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
   S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
-  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
+  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank, ...(RECORD_SPECS[r.type]?.fields || []).map(([key]) => r[key]))).slice(0, 60).forEach((r) => out.push([RECORD_SPECS[r.type]?.title || String(r.type || "item").replaceAll("_", " "), r[RECORD_SPECS[r.type]?.titleKey || "title"] || r.title || r.question, r.category || "", r.type === "note" && r._private ? "notes" : r.type === "product" ? "products" : r.type === "memory" ? "memories" : r.type === "decision" ? "decisions" : r.type === "period" ? "health" : RECORD_SPECS[r.type] ? `records/${r.type}` : "apps"]));
   allEvents().filter((e) => hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
   $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
 }
@@ -965,10 +1245,10 @@ $("txList").addEventListener("click", (e) => {
   const rec = allExpenses().find((r) => r.id === li.dataset.id && String(!!r._private) === li.dataset.priv);
   if (rec) openTx(rec);
 });
-function captureMutationScope() { return { session: accountSession.capture(), familyId: S.familyId, generation: listenerGeneration }; }
+function captureMutationScope() { return { session: accountSession.capture(), familyId: S.familyId, generation: listenerGeneration, accessGeneration: sharedGeneration }; }
 function assertMutationScope(scope) {
   if (!accountSession.isCurrent(scope.session) || scope.session.uid !== S.user?.uid ||
-      scope.familyId !== S.familyId || scope.generation !== listenerGeneration) {
+      scope.familyId !== S.familyId || scope.generation !== listenerGeneration || scope.accessGeneration !== sharedGeneration) {
     const error = new Error("Account or family changed. The operation stopped; check the original account for any completed changes before trying again.");
     error.code = "session-changed";
     throw error;
@@ -1510,14 +1790,250 @@ $("privateNotes").addEventListener("click", (event) => {
   }
 });
 
+// Saved Products is private by default in the Android app.
+let productEditor = null;
+const productFields = { title: "productTitle", store: "productStore", link: "productLink", notes: "productNotes",
+  price: "productPrice", targetPrice: "productTarget" };
+const productCurrency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const products = () => S.mine.items.filter((row) => row.type === "product" && !row.isDeleted)
+  .sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
+
+function productHttpsUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
+function renderProducts() {
+  $("productNew").disabled = DEMO;
+  const html = products().map((row) => {
+    const price = row.price === null || row.price === undefined ? "" : "Seen " + productCurrency.format(num(row.price));
+    const target = row.targetPrice === null || row.targetPrice === undefined ? "" : "Target " + productCurrency.format(num(row.targetPrice));
+    const link = productHttpsUrl(row.link);
+    return `<li><div><b>${esc(row.title)}</b><div class="small muted">${[row.store, price, target].filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="small note-body">${esc(row.notes)}</div></div>
+      <div class="row">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}
+        <button class="btn" type="button" data-product-edit="${esc(row.id)}">Edit</button>
+        <button class="btn" type="button" data-product-delete="${esc(row.id)}">Remove</button></div></li>`;
+  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." :
+    privateItemsReady || DEMO ? "No saved products to show." : "Loading saved products…"}</li>`;
+  const list = $("productList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function openProductEditor(row = null) {
+  if (DEMO || !S.user) return;
+  $("productForm").reset();
+  $("productHeading").textContent = row ? "Edit product" : "Save a product";
+  $("productSave").disabled = false;
+  $("productStatus").textContent = "";
+  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? "";
+  productEditor = { id: row?.id, uid: S.user.uid, session: accountSession.capture() };
+  $("productDialog").showModal();
+}
+const productEditorIsCurrent = (editor) => productEditor === editor && accountSession.isCurrent(editor.session);
+$("productNew").addEventListener("click", () => openProductEditor());
+$("productCancel").addEventListener("click", () => { productEditor = null; $("productDialog").close(); });
+$("productDialog").addEventListener("cancel", () => { productEditor = null; });
+$("productList").addEventListener("click", async (event) => {
+  if (DEMO || !S.user) return;
+  const edit = event.target.closest("[data-product-edit]");
+  const remove = event.target.closest("[data-product-delete]");
+  const row = products().find((product) => product.id === (edit?.dataset.productEdit || remove?.dataset.productDelete));
+  if (!row) return;
+  if (edit) {
+    openProductEditor(row);
+    return;
+  }
+  if (!confirm("Remove this saved product from all your devices?")) return;
+  const session = accountSession.capture();
+  const ref = doc(db, "users", S.user.uid, "items", row.id);
+  remove.disabled = true;
+  try {
+    await deleteDoc(ref);
+    if (accountSession.isCurrent(session)) toast("Product removed.");
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      remove.disabled = false;
+      toast("Could not remove this product. Try again.");
+    }
+  }
+});
+$("productForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const editor = productEditor;
+  if (!editor || !productEditorIsCurrent(editor) || $("productSave").disabled) return;
+  const { title, store, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } =
+    Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
+  const link = productHttpsUrl(rawLink);
+  const price = rawPrice === "" ? null : Number(rawPrice);
+  const targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
+  if (!title || (rawLink && !link) || [price, targetPrice].some((n) => n !== null && (!Number.isFinite(n) || n < 0))) {
+    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices.";
+    return;
+  }
+  if (editor.id && !products().some((row) => row.id === editor.id)) {
+    $("productStatus").textContent = "This product is unavailable. Wait for sync or cancel the edit.";
+    return;
+  }
+  const data = { title, store, link, notes, price, targetPrice,
+    priceText: price === null ? "" : inr(price) };
+  $("productSave").disabled = true;
+  $("productStatus").textContent = "Saving product…";
+  const items = collection(db, "users", editor.uid, "items");
+  try {
+    if (editor.id) await updateDoc(doc(items, editor.id), data);
+    else await setDoc(doc(items), { ...data, type: "product", createdAtMillis: Date.now(), createdByUid: editor.uid,
+      createdByName: S.profile?.name || S.user.displayName || "" });
+    if (!productEditorIsCurrent(editor)) return;
+    productEditor = null;
+    $("productDialog").close();
+    toast("Product saved.");
+  } catch {
+    if (productEditorIsCurrent(editor)) {
+      $("productSave").disabled = false;
+      $("productStatus").textContent = "Could not save the product. Try again.";
+    }
+  }
+});
+
+// Android Memories are stored as records with separately loaded JPEG parts.
+let memoryViewer = null;
+let memoryUrl = null;
+let memoryRequest = 0;
+
+function canSeeFamilyMemories() {
+  return !S.errors.has("family memories") && canSeeSection("memories");
+}
+
+function visibleMemories() {
+  const family = S.space !== "personal" && canSeeFamilyMemories() ? (S.shared.memories || [])
+    .map((row) => ({ ...row, _private: false })) : [];
+  const personal = S.space !== "family" ? S.mine.items.filter((row) => row.type === "memory")
+    .map((row) => ({ ...row, _private: true })) : [];
+  return [...family, ...personal].filter((row) => !row.isDeleted).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
+}
+
+function memoryPhotos(row) {
+  return (Array.isArray(row.photos) ? row.photos : []).filter((photo) => {
+    try { attachmentPartCount(photo); return true; } catch { return false; }
+  });
+}
+
+function renderMemories() {
+  const memories = visibleMemories();
+  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private)) {
+    clearMemoryViewer();
+    const dialog = $("memoryDialog");
+    if (dialog.open) dialog.close();
+  }
+  const html = memories.map((row) => {
+    const count = memoryPhotos(row).length;
+    return `<li><div><b>${esc(row.title || "Memory")}</b>
+      <div class="small muted">${[row._private ? "Only me" : "Family", row.album, fmtDate(num(row.dateMillis))]
+        .filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="small note-body">${esc(row.notes)}</div></div>
+      ${count ? `<button class="btn" type="button" data-memory-id="${esc(row.id)}" data-private="${row._private}">Photos (${count})</button>` : ""}</li>`;
+  }).join("") || '<li class="muted">No memories to show in this space.</li>';
+  const list = $("memoryList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function clearMemoryImage() {
+  if (memoryUrl) URL.revokeObjectURL(memoryUrl);
+  memoryUrl = null;
+  const image = $("memoryImage");
+  image.removeAttribute("src");
+  image.alt = "";
+  image.classList.add("hidden");
+}
+
+function clearMemoryViewer() {
+  memoryViewer = null;
+  memoryRequest++;
+  clearMemoryImage();
+  $("memoryHeading").textContent = "Memory photos";
+  $("memoryPhotoState").textContent = "";
+}
+
+async function openMemoryPhoto(index) {
+  const viewer = memoryViewer;
+  if (!viewer || !viewer.photos[index]) return;
+  const request = ++memoryRequest;
+  const isCurrent = () => memoryViewer === viewer && request === memoryRequest &&
+    accountSession.isCurrent(viewer.session) && viewer.familyId === S.familyId &&
+    (viewer.private || canSeeFamilyMemories());
+  viewer.index = index;
+  clearMemoryImage();
+  $("memoryPrev").disabled = index === 0;
+  $("memoryNext").disabled = index === viewer.photos.length - 1;
+  $("memoryPhotoState").textContent = "Loading photo…";
+  const photo = viewer.photos[index];
+  const parent = viewer.private ? ["users", viewer.uid] : ["families", viewer.familyId];
+  try {
+    const parts = await Promise.all(Array.from({ length: attachmentPartCount(photo) }, async (_, part) => {
+      const snapshot = await getDocFromServer(doc(db, ...parent, "memoryParts", photo.id + "_" + part));
+      const data = snapshot.data();
+      if (!snapshot.exists() || data?.memoryId !== viewer.id ||
+          typeof data.data !== "string" || !data.data || data.data.length > 850000) throw new Error("Invalid photo part");
+      return Uint8Array.from(atob(data.data), (character) => character.charCodeAt(0));
+    }));
+    if (!isCurrent()) return;
+    if (parts[0]?.[0] !== 0xff || parts[0]?.[1] !== 0xd8 || parts[0]?.[2] !== 0xff) throw new Error("Invalid JPEG");
+    memoryUrl = URL.createObjectURL(new Blob(parts, { type: "image/jpeg" }));
+    const image = $("memoryImage");
+    image.src = memoryUrl;
+    image.alt = viewer.title + ", photo " + (index + 1);
+    await image.decode();
+    if (!isCurrent()) return;
+    image.classList.remove("hidden");
+    $("memoryPhotoState").textContent = "Photo " + (index + 1) + " of " + viewer.photos.length;
+  } catch {
+    if (isCurrent()) {
+      clearMemoryImage();
+      $("memoryPhotoState").textContent = "Could not load this photo. Check your connection and access.";
+    }
+  }
+}
+
+$("memoryList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-memory-id]");
+  if (!button || !S.user || DEMO) return;
+  const row = visibleMemories().find((record) => record.id === button.dataset.memoryId &&
+    record._private === (button.dataset.private === "true"));
+  if (!row) return;
+  const photos = memoryPhotos(row);
+  if (!photos.length) return;
+  memoryViewer = { id: row.id, private: row._private, title: row.title || "Memory", photos,
+    uid: S.user.uid, familyId: S.familyId, session: accountSession.capture(), index: 0 };
+  $("memoryHeading").textContent = memoryViewer.title;
+  $("memoryDialog").showModal();
+  void openMemoryPhoto(0);
+});
+$("memoryPrev").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index - 1); });
+$("memoryNext").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index + 1); });
+$("memoryClose").addEventListener("click", () => { clearMemoryViewer(); $("memoryDialog").close(); });
+$("memoryDialog").addEventListener("cancel", clearMemoryViewer);
+
 // ---------- install as an app ----------
 let installEvt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("btnInstall").disabled = false; });
 $("btnInstall").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("btnInstall").disabled = true; });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (Object.hasOwn(TITLES, t)) show(t); });
-window.addEventListener("online", () => toast("Back online"));
-window.addEventListener("offline", () => toast("Offline: changes are saved and sent later"));
+window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (Object.hasOwn(TITLES, t) || t.startsWith("records/") && Object.hasOwn(RECORD_SPECS, t.slice(8))) show(t); });
+window.addEventListener("online", () => {
+  if (!DEMO && S.user && S.errors.size) listen();
+  updateSyncStatus(); toast("Back online");
+});
+window.addEventListener("offline", () => { updateSyncStatus(); toast("Offline: changes are saved and sent later"); });
 
 
 // ---------- chat photos, voice messages and files (same format as the phone: ChatMedia.kt) ----------
@@ -1902,95 +2418,183 @@ function endGroupLocal(msg) {
 
 
 // ---------- one editor for app records (same field names as the phone's ModuleDefs.kt) ----------
-const SPECS = {
-  reminder: { col: "items", title: "Reminder", fields: [["title", "Reminder", "text", 1], ["dateMillis", "Date", "date", 1], ["time", "Time", "time"],
-    ["repeat", "Repeat", ["None", "Daily", "Weekly", "Monthly", "Yearly"]], ["category", "Category", ["", "Bills", "Health", "Family", "Work", "Home", "Other"]], ["notes", "Notes", "area"]], snooze: true },
-  document: { col: "items", title: "Document", fields: [["title", "Document name", "text", 1], ["category", "Type", ["Aadhaar", "PAN", "Passport", "Driving licence", "Voter ID", "Vehicle RC", "Health insurance",
-    "Life insurance", "Vehicle insurance", "Vehicle PUC", "Warranty", "Property", "Bank", "Education", "Other"]], ["holder", "Belongs to", "member"], ["number", "Document or policy number"],
-    ["expiryDateMillis", "Expires or renews on", "date"], ["remindBefore", "Remind me", ["", "7 days before", "15 days before", "30 days before", "60 days before", "90 days before"]],
-    ["renewalStatus", "Renewal", ["", "Not started", "In progress", "Renewed", "Not renewing"]], ["notes", "Where the original is kept, other details", "area"]], note: "Details only; files stay on the phone." },
-  account: { col: "items", title: "Bank account", fields: [["title", "Account name (e.g. HDFC savings, Cash)", "text", 1], ["category", "Type", ["Savings", "Salary", "Current", "Joint", "Cash", "Wallet", "Other"]],
-    ["bank", "Bank"], ["last4", "Last 4 digits"], ["openingBalance", "Balance today (₹)", "number"], ["openingDateMillis", "Balance as on", "date"], ["notes", "Notes", "area"]], privateDefault: true },
-  card: { col: "items", title: "Credit card", fields: [["title", "Card name (e.g. HDFC Millennia)", "text", 1], ["bank", "Bank"], ["last4", "Last 4 digits"],
-    ["statementDay", "Statement day (1–31)", "number", 1], ["dueDay", "Payment due day", "number", 1], ["limitInr", "Credit limit (₹)", "number"],
-    ["openingOutstanding", "Amount owed today (₹)", "number"], ["openingDateMillis", "Owed as on", "date"], ["notes", "Notes", "area"]], privateDefault: true },
-  debit_card: { col: "items", title: "Debit card", fields: [["title", "Card name", "text", 1], ["bank", "Bank"], ["last4", "Last 4 digits"], ["notes", "Notes", "area"]], privateDefault: true },
-  subscription: { col: "items", title: "Subscription", fields: [["title", "Name", "text", 1], ["provider", "Provider"], ["status", "Status", ["Active", "Paused", "Cancelled"]],
-    ["category", "Type", ["OTT", "Music", "Software", "Membership", "Gym", "Insurance", "Utility", "Other"]], ["amountInr", "Amount (₹)", "number", 1],
-    ["cycle", "Billing cycle", ["Monthly", "Quarterly", "Yearly"]], ["renewalMillis", "Renews on", "date"], ["notes", "Plan, account, notes", "area"]] },
-  goal: { col: "items", title: "Savings goal", fields: [["title", "Goal", "text", 1], ["amountInr", "Target (₹)", "number", 1], ["savedInr", "Saved so far (₹)", "number"], ["targetMillis", "By", "date"], ["notes", "Notes", "area"]] },
-};
+const SPECS = RECORD_SPECS;
 let recEditing = null;
-const isoDay = (ms) => { if (!ms) return ""; const d = new Date(num(ms)); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const isoDay = (ms) => recordDateInput(num(ms));
+function recordDraftValues() {
+  if (!recEditing) return {};
+  return Object.fromEntries(SPECS[recEditing.type].fields.map(([key, , kind]) => {
+    const input = $("recFields").querySelector(`[data-k="${key}"]`);
+    return [key, kind === "boolean" ? !!input.checked : input.value];
+  }));
+}
+function updateRecordFields() {
+  if (!recEditing) return;
+  const { type, rec } = recEditing, values = recordDraftValues();
+  const editable = canWriteRecord(rec ? !!rec._private : $("recPrivate").checked || !S.familyId, type);
+  for (const [key, , , required] of SPECS[type].fields) {
+    const input = $("recFields").querySelector(`[data-k="${key}"]`), visible = isRecordFieldVisible(type, key, values);
+    input.closest("label").classList.toggle("hidden", !visible);
+    input.required = !!required && visible;
+    input.disabled = !editable;
+  }
+  $("recPrivate").disabled = !editable || !canWriteRecord(false, type);
+  $("recSave").disabled = !editable;
+  $("recDelete").disabled = !editable;
+  $("recExtra").querySelectorAll("button").forEach(button => { button.disabled = !editable; });
+  if (!editable) { $("recError").textContent = "You have view access to this family section."; $("recError").classList.remove("hidden"); }
+}
 function openRecord(type, rec) {
-  const sp = SPECS[type]; recEditing = { type, rec: rec || null };
+  const sp = SPECS[type]; if (!sp) return toast("Open this feature from App Hub.");
+  const name = S.profile?.name || S.user?.displayName || "";
+  const draft = rec || getRecordDefaults(type, { userName: name });
+  recEditing = { type, rec: rec || null, scope: captureMutationScope() };
   $("recHead").textContent = (rec ? "Edit " : "Add ") + sp.title.toLowerCase();
-  const members = (S.members || []).map((m) => m.name).filter(Boolean);
-  $("recFields").innerHTML = sp.fields.map(([k, label, t, req]) => {
-    const v = rec ? rec[k] : (k === "dateMillis" ? Date.now() : "");
-    const cls = t === "area" ? ' class="wide"' : "";
+  $("recError").textContent = ""; $("recError").classList.add("hidden");
+  const members = [...new Set([name, ...(S.members || []).filter(member => member.status === "ACTIVE").map(member => member.name)].filter(Boolean))];
+  const selectedPrivate = rec ? !!rec._private : !S.familyId || sp.privateDefault || S.space === "personal" || !canWriteRecord(false, type);
+  const choices = panelState().items.filter(item => !!item._private === !!selectedPrivate);
+  $("recFields").innerHTML = sp.fields.map(([key, label, kind, required]) => {
+    const value = draft[key], meta = sp.fieldMeta?.[key] || {};
+    const attributes = [meta.min != null ? `min="${meta.min}"` : "", meta.max != null ? `max="${meta.max}"` : "", meta.maxLength != null ? `maxlength="${meta.maxLength}"` : "", meta.pattern ? `pattern="${esc(meta.pattern)}"` : "", meta.inputMode ? `inputmode="${meta.inputMode}"` : "", required ? "required" : ""].join(" ");
     let input;
-    if (Array.isArray(t)) input = `<select data-k="${k}">${t.map((o) => `<option ${String(v ?? "") === o ? "selected" : ""} value="${esc(o)}">${esc(o || "—")}</option>`).join("")}</select>`;
-    else if (t === "member") input = `<input data-k="${k}" list="memberNames" value="${esc(v ?? "")}"><datalist id="memberNames">${members.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
-    else if (t === "date") input = `<input data-k="${k}" type="date" value="${isoDay(v)}" ${req ? "required" : ""}>`;
-    else if (t === "area") input = `<textarea data-k="${k}" rows="2">${esc(v ?? "")}</textarea>`;
-    else input = `<input data-k="${k}" type="${t === "number" ? "number" : t === "time" ? "time" : "text"}" ${t === "number" ? 'step="any"' : ""} value="${esc(v ?? "")}" ${req ? "required" : ""}>`;
-    return `<label${cls}>${esc(label)}${input}</label>`;
-  }).join("") + (sp.note ? `<p class="small muted wide">${esc(sp.note)}</p>` : "");
+    if (Array.isArray(kind)) input = `<select data-k="${key}" ${required ? "required" : ""}>${resolveFieldOptions(type, key, { items: choices, currentValue: value }).map(option => `<option ${String(value ?? "") === option ? "selected" : ""} value="${esc(option)}">${esc(option || "—")}</option>`).join("")}</select>`;
+    else if (kind === "member") input = `<input data-k="${key}" list="recMemberNames" value="${esc(value ?? "")}" ${attributes}>`;
+    else if (kind === "date") input = `<input data-k="${key}" type="date" value="${recordDateInput(value)}" ${attributes}>`;
+    else if (kind === "area") input = `<textarea data-k="${key}" rows="3" ${attributes}>${esc(value ?? "")}</textarea>`;
+    else if (kind === "boolean") input = `<input data-k="${key}" type="checkbox" ${value === true ? "checked" : ""}>`;
+    else input = `<input data-k="${key}" type="${kind === "number" ? "number" : kind === "time" ? "time" : "text"}" ${kind === "number" ? `step="${meta.step ?? "any"}"` : ""} value="${esc(kind === "time" ? normalizeRecordTime(value) : value ?? "")}" ${attributes}>`;
+    return `<label${kind === "area" ? ' class="wide"' : ""}>${esc(label)}${input}</label>`;
+  }).join("") + `<datalist id="recMemberNames">${members.map(member => `<option value="${esc(member)}">`).join("")}</datalist>` + (sp.note ? `<p class="small muted wide editor-note">${esc(sp.note)}</p>` : "");
   $("recPrivateRow").classList.toggle("hidden", !S.familyId);
-  $("recPrivate").checked = rec ? !!rec._private : (sp.privateDefault || S.space === "personal");
+  $("recPrivate").checked = !!selectedPrivate;
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
   $("recExtra").innerHTML = rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
-  $("recDialog").showModal();
+  updateRecordFields(); $("recDialog").showModal();
 }
+$("recFields").addEventListener("input", updateRecordFields);
+$("recPrivate").addEventListener("change", () => {
+  if (!recEditing) return;
+  const { type } = recEditing, choices = panelState().items.filter(item => !!item._private === $("recPrivate").checked);
+  for (const [key, , kind] of SPECS[type].fields) {
+    if (!Array.isArray(kind) || !SPECS[type].fieldMeta?.[key]?.dynamic) continue;
+    const input = $("recFields").querySelector(`[data-k="${key}"]`), value = input.value;
+    input.innerHTML = resolveFieldOptions(type, key, { items: choices }).map(option => `<option value="${esc(option)}">${esc(option || "—")}</option>`).join("");
+    input.value = [...input.options].some(option => option.value === value) ? value : input.options[0]?.value || "";
+  }
+  updateRecordFields();
+});
 const recRef = (col, id, priv, scope = captureMutationScope()) => {
   assertMutationScope(scope);
   return priv ? doc(db, "users", scope.session.uid, col, id) : doc(db, "families", scope.familyId, col, id);
 };
 function recValues() {
-  const sp = SPECS[recEditing.type], out = {};
-  sp.fields.forEach(([k, , t]) => { const el = $("recFields").querySelector(`[data-k="${k}"]`); let v = el.value.trim();
-    if (t === "date") v = v ? noon(v) : null; else if (t === "number") v = v === "" ? null : Number(v); out[k] = v; });
-  return out;
+  return serializeRecordValues(recEditing.type, recordDraftValues(), { existing: recEditing.rec, userName: S.profile?.name || S.user?.displayName || "" });
+}
+async function checkTransactionAccess(transaction, scope, sections) {
+  assertMutationScope(scope);
+  if (!sections.size) return { admin: false };
+  if (!scope.familyId) throw new Error("Choose a family first.");
+  const memberSnap = await transaction.get(doc(db, "families", scope.familyId, "members", scope.session.uid));
+  assertMutationScope(scope);
+  const member = memberSnap.exists() ? memberSnap.data() : null;
+  if (member?.status !== "ACTIVE") throw new Error("Your family access changed. Reopen the page before trying again.");
+  const familySnap = await transaction.get(doc(db, "families", scope.familyId));
+  assertMutationScope(scope);
+  const family = familySnap.exists() ? familySnap.data() : null;
+  if (!family) throw new Error("This family is no longer available.");
+  const admin = family.ownerUid === scope.session.uid || member.isAdmin === true;
+  if (!admin && [...sections].some(section => (member.perms?.[section] ?? "edit") !== "edit")) throw new Error("You do not have edit access to this family section.");
+  return { admin, member, family };
+}
+function recordAudit(scope) { return { updatedAt: Date.now(), updatedByUid: scope.session.uid, updatedByName: S.profile?.name || S.user?.displayName || "" }; }
+function assertUnchangedRecord(type, before, current) {
+  if (!current || current.isDeleted || current.type !== type) throw new Error("This record was removed or changed. Close this form and reopen it.");
+  const changed = num(current.updatedAt) !== num(before.updatedAt) || SPECS[type].fields.some(([key]) => JSON.stringify(current[key] ?? null) !== JSON.stringify(before[key] ?? null));
+  if (changed) throw new Error("This record changed on another device while you were editing. Your draft is still here; reopen the record to use its latest version.");
+}
+async function saveCatalogRecord(editor, values, privateScope) {
+  const { type, rec } = editor, scope = editor.scope || captureMutationScope(), spec = SPECS[type];
+  assertMutationScope(scope);
+  if (!canWriteRecord(privateScope, type) || rec && !canWriteRecord(!!rec._private, type)) throw new Error("You do not have edit access to this record.");
+  const id = rec?.id || newId(), destination = recRef(spec.col, id, privateScope, scope);
+  const audit = recordAudit(scope), shared = !privateScope || rec && !rec._private;
+  await runTransaction(db, async transaction => {
+    assertMutationScope(scope);
+    await checkTransactionAccess(transaction, scope, new Set(shared ? [itemSection(type)] : []));
+    const source = rec ? recRef(spec.col, id, !!rec._private, scope) : destination;
+    const sourceSnap = await transaction.get(source);
+    assertMutationScope(scope);
+    if (rec) {
+      const fresh = sourceSnap.exists() ? sourceSnap.data() : null;
+      assertUnchangedRecord(type, rec, fresh);
+      if (privateScope !== !!rec._private) {
+        const targetSnap = await transaction.get(destination); assertMutationScope(scope);
+        if (targetSnap.exists()) throw new Error("A record with this ID already exists in the destination. No data was overwritten.");
+        const moved = { ...fresh, ...values, ...audit, isDeleted: false };
+        delete moved.id; delete moved._private; delete moved.targetFamilyId;
+        transaction.set(destination, moved);
+        if (rec._private) transaction.delete(source);
+        else transaction.update(source, { ...audit, isDeleted: true, movedToPrivate: true, deletedAt: audit.updatedAt, deletedByUid: scope.session.uid });
+      } else transaction.update(source, { ...values, ...audit });
+    } else {
+      if (sourceSnap.exists()) throw new Error("This record was already saved. Reopen the list before adding another.");
+      transaction.set(destination, { type, ...values, ...audit, isDeleted: false, familyId: scope.familyId, createdByUid: scope.session.uid, createdByName: audit.updatedByName, createdAt: audit.updatedAt, ...(type === "reminder" ? { done: false } : {}) });
+    }
+  });
+  assertMutationScope(scope);
 }
 $("recForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return; e.preventDefault();
   if (DEMO) { $("recDialog").close(); return toast("Demo: nothing is saved"); }
   if (!recEditing) return toast("Reopen the record before saving.");
-  const scope = captureMutationScope();
-  const { type, rec } = recEditing, sp = SPECS[type], vals = recValues(), now = Date.now();
-  const priv = $("recPrivate").checked || !S.familyId;
-  $("recDialog").close(); vibrate();
+  const editor = recEditing;
+  $("recError").classList.add("hidden"); $("recSave").disabled = true;
   try {
-    assertMutationScope(scope);
-    if (rec) {
-      if (priv !== !!rec._private) {
-        const data = { ...rec, ...vals, updatedAt: now }; delete data.id; delete data._private;
-        const source = recRef(sp.col, rec.id, !!rec._private, scope), destination = recRef(sp.col, rec.id, priv, scope);
-        await copyThenRemove(source, destination, data, scope);
-        toast(priv ? "Saved · now Only me" : "Saved · shared with the family");
-      } else { await updateDoc(recRef(sp.col, rec.id, priv, scope), { ...vals, updatedAt: now }); assertMutationScope(scope); toast("Saved"); }
-    } else {
-      const data = { type, ...vals, isDeleted: false, familyId: scope.familyId, createdByUid: scope.session.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: now, updatedAt: now };
-      if (type === "reminder") { data.done = false; data.repeat = data.repeat || "None"; }
-      if (type === "subscription") data.status = data.status || "Active";
-      await setDoc(recRef(sp.col, newId(), priv, scope), data); assertMutationScope(scope); toast(sp.title + " added");
-    }
-  } catch (err) { toast("Could not save: " + mutationMessage(err)); }
+    const values = recValues(), privateScope = $("recPrivate").checked || !S.familyId;
+    await saveCatalogRecord(editor, values, privateScope);
+    if (recEditing === editor) { $("recDialog").close(); recEditing = null; }
+    vibrate(); toast(editor.rec ? "Changes saved" : SPECS[editor.type].title + " added");
+  } catch (error) {
+    if (recEditing === editor) {
+      $("recError").textContent = mutationMessage(error); $("recError").classList.remove("hidden");
+      if (error.field) $("recFields").querySelector(`[data-k="${error.field}"]`)?.focus();
+    } else toast("Could not save: " + mutationMessage(error));
+  } finally { if (recEditing === editor) $("recSave").disabled = !canWriteRecord(editor.rec ? !!editor.rec._private : $("recPrivate").checked, editor.type); }
 });
+async function updateCatalogRecord(type, rec, patch, scope = captureMutationScope()) {
+  assertMutationScope(scope);
+  if (DEMO) return toast("Demo: nothing is saved");
+  if (!canWriteRecord(!!rec._private, type)) throw new Error("You have view access to this section.");
+  await runTransaction(db, async transaction => {
+    await checkTransactionAccess(transaction, scope, new Set(rec._private ? [] : [itemSection(type)]));
+    const ref = recRef("items", rec.id, !!rec._private, scope), snap = await transaction.get(ref);
+    assertMutationScope(scope); assertUnchangedRecord(type, rec, snap.exists() ? snap.data() : null);
+    transaction.update(ref, { ...patch, ...recordAudit(scope) });
+  });
+  assertMutationScope(scope);
+}
 $("recDelete").addEventListener("click", async () => {
-  const b = $("recDelete"); if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
-  const { type, rec } = recEditing, sp = SPECS[type]; $("recDialog").close(); if (DEMO) return toast("Demo: nothing is saved");
-  try { if (rec._private) await deleteDoc(recRef(sp.col, rec.id, true)); else await updateDoc(recRef(sp.col, rec.id, false), { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid }); toast("Deleted"); }
-  catch (err) { toast("Could not delete: " + err.code); }
+  if (!recEditing?.rec) return;
+  const button = $("recDelete"); if (!button.dataset.armed) { button.dataset.armed = "1"; button.textContent = "Tap again to delete"; return; }
+  const editor = recEditing; button.disabled = true;
+  try {
+    await updateCatalogRecord(editor.type, editor.rec, { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid }, editor.scope);
+    if (recEditing === editor) { $("recDialog").close(); recEditing = null; }
+    toast(DEMO ? "Demo: nothing is saved" : "Moved to deleted records");
+  } catch (error) { $("recError").textContent = mutationMessage(error); $("recError").classList.remove("hidden"); }
+  finally { if (recEditing === editor) button.disabled = false; }
 });
 $("recExtra").addEventListener("click", async (e) => {
-  const k = e.target.dataset.snz; if (!k || !recEditing?.rec) return; const r = recEditing.rec; $("recDialog").close(); if (DEMO) return toast("Demo: nothing is saved");
-  const d = new Date(); let upd;
-  if (k === "1h") { d.setHours(d.getHours() + 1); upd = { dateMillis: noon(isoDay(d.getTime())), time: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; }
-  else if (k === "tom") { d.setDate(d.getDate() + 1); upd = { dateMillis: noon(isoDay(d.getTime())), time: "09:00" }; }
-  else { d.setDate(d.getDate() + 7); upd = { dateMillis: noon(isoDay(d.getTime())) }; }
-  try { await updateDoc(recRef("items", r.id, !!r._private), { ...upd, done: false, updatedAt: Date.now() }); toast("Snoozed to " + fmtDate(upd.dateMillis) + (upd.time ? " " + upd.time : "")); } catch (err) { toast("Could not snooze: " + err.code); }
+  const key = e.target.dataset.snz; if (!key || !recEditing?.rec) return;
+  const editor = recEditing, date = new Date(); let patch;
+  if (key === "1h") { date.setHours(date.getHours() + 1); patch = { dateMillis: noon(isoDay(date.getTime())), time: String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0") }; }
+  else if (key === "tom") { date.setDate(date.getDate() + 1); patch = { dateMillis: noon(isoDay(date.getTime())), time: "09:00" }; }
+  else { date.setDate(date.getDate() + 7); patch = { dateMillis: noon(isoDay(date.getTime())) }; }
+  e.target.disabled = true;
+  try { await updateCatalogRecord("reminder", editor.rec, { ...patch, done: false }, editor.scope); if (recEditing === editor) $("recDialog").close(); toast(DEMO ? "Demo: nothing is saved" : "Reminder snoozed"); }
+  catch (error) { $("recError").textContent = mutationMessage(error); $("recError").classList.remove("hidden"); }
+  finally { if (e.target.isConnected) e.target.disabled = false; }
 });
 $("btnAddDoc").addEventListener("click", () => openRecord("document", null));
 // Click a reminder's text (not its tick box) or a document to edit it.
@@ -2075,14 +2679,82 @@ function chatNotify() {
 setInterval(() => { if (!DEMO && S.familyId && S.user && !document.hidden && (location.hash || "") === "#chat" && S.messages.length) {
   const last = num(S.messages[S.messages.length - 1].clientAt); if (last > (S.readMarked || 0)) { S.readMarked = last; setDoc(doc(db, "families", S.familyId, "chats", "family", "reads", S.user.uid), { at: serverTimestamp() }).catch(() => {}); } } }, 4000);
 
-// Backup: everything this account can see right now (family and Only me), as one JSON file. Nothing is uploaded.
-$("btnBackup").addEventListener("click", () => {
-  const strip = (rows) => (rows || []).map((r) => { const o = { ...r }; for (const k in o) if (o[k] && o[k].toMillis) o[k] = o[k].toMillis(); return o; });
-  const fam = S.families.find((x) => x.id === S.familyId) || {};
-  const data = { app: "SARAH AI", format: "FamilyHub web backup v1", exportedAt: new Date().toISOString(), family: { id: S.familyId, name: fam.name || "" },
-    onlyMe: { expenses: strip(S.mine.expenses), items: strip(S.mine.items), events: strip(S.mine.events), tasks: strip(S.mine.tasks), aiConversations: strip(S.aiChats) },
-    family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(S.shared.trips),
-      chatMessages: strip(S.messages).map((m) => ({ ...m, attachment: m.attachment ? { kind: m.attachment.kind, name: m.attachment.name } : undefined })) } };
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
-  a.download = `sarah-ai-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); toast("Backup downloaded (keep it private)");
+// ---------- portable modules and transaction adapters ----------
+// Financial totals and other derived actions start from server data, including
+// tombstones. A cached view is useful for reading but cannot authorize a payment.
+async function freshPanelState(scope, wantedCollections) {
+  assertMutationScope(scope);
+  const snapshot = panelState(), access = S.access;
+  const reads = buildBackupReadPlan({ uid: scope.session.uid, familyId: hasVerifiedFamilyAccess() ? scope.familyId : "" }, { admin: !!access?.admin, perms: access?.perms || {} })
+    .filter(read => wantedCollections.includes(read.collection));
+  if (wantedCollections.includes("activity")) reads.push({ collection: "activity", path: ["users", scope.session.uid, "activity"], private: true });
+  const results = await Promise.all(reads.map(async read => {
+    const ref = collection(db, ...read.path), source = read.types ? query(ref, where("type", "in", read.types)) : ref;
+    const result = await getDocsFromServer(source); assertMutationScope(scope);
+    return { collection: read.collection, records: result.docs.map(row => ({ ...row.data(), id: row.id, _private: !!read.private })) };
+  }));
+  assertMutationScope(scope);
+  for (const name of wantedCollections) snapshot[name] = [...new Map(results.filter(result => result.collection === name).flatMap(result => result.records).map(row => [`${row._private ? "p" : "f"}:${row.id}`, row])).values()];
+  return snapshot;
+}
+const plannedRefKey = reference => `${reference.private ? "p" : "f"}:${reference.collection}:${reference.id}`;
+function validatePlannedReference(reference) {
+  if (!["items", "expenses", "events", "tasks", "activity"].includes(reference.collection) || typeof reference.private !== "boolean" || typeof reference.id !== "string" || !reference.id || reference.id.includes("/") || reference.id === "." || reference.id === "..") throw new Error("Invalid record reference. Reopen this tool.");
+  if (reference.collection === "activity" && !reference.private) throw new Error("Daily activity must remain private.");
+}
+async function commitPanelIntent(intent, scope, planner, overlay, collections) {
+  assertMutationScope(scope);
+  if (DEMO) return { result: "Demo: nothing is saved" };
+  const snapshot = await freshPanelState(scope, collections);
+  const proposed = planner(intent, snapshot);
+  const sections = new Set(proposed.mutations.filter(change => !change.private).map(change => COLLECTION_SECTIONS[change.collection] || itemSection(change.recordType || change.data?.type || snapshot.items.find(row => row.id === change.id && !row._private)?.type)));
+  for (const reference of proposed.reads) validatePlannedReference(reference);
+  const result = await runTransaction(db, async transaction => {
+    assertMutationScope(scope);
+    const authority = await checkTransactionAccess(transaction, scope, sections);
+    const documents = await Promise.all(proposed.reads.map(async reference => {
+      const data = await transaction.get(recRef(reference.collection, reference.id, reference.private, scope));
+      assertMutationScope(scope); return { ...reference, data: data.exists() ? data.data() : null };
+    }));
+    const fresh = overlay({ ...snapshot, admin: authority.admin }, documents), plan = planner(intent, fresh), readKeys = new Set(documents.map(plannedRefKey));
+    if (plan.reads.some(reference => !readKeys.has(plannedRefKey(reference)))) throw new Error("A source record changed while saving. Review the latest values and try again.");
+    for (const change of plan.mutations) {
+      validatePlannedReference(change);
+      if (!readKeys.has(plannedRefKey(change))) throw new Error("This action needs a fresh record check. Reopen it before saving.");
+      const original = documents.find(document => plannedRefKey(document) === plannedRefKey(change));
+      if (change.createOnly && original?.data) throw new Error("This entry already exists. It was not recorded twice.");
+      if (change.op === "update" && !original?.data) throw new Error("This record was removed before the change could be saved.");
+      const section = COLLECTION_SECTIONS[change.collection] || itemSection(change.recordType || change.data?.type || original?.data?.type);
+      if (!change.private && (!sections.has(section) || !canEditSection(section))) throw new Error("Family access changed. Reopen this tool before saving.");
+      assertMutationScope(scope);
+      const ref = recRef(change.collection, change.id, change.private, scope), data = { ...change.data, ...recordAudit(scope) };
+      if (change.op === "set") transaction.set(ref, data);
+      else if (change.op === "update") transaction.update(ref, data);
+      else throw new Error("Unsupported record action.");
+    }
+    return plan;
+  });
+  assertMutationScope(scope); return result;
+}
+recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
+  getState: () => ({ items: allItems() }), canWrite: canWriteRecord, onEdit: openRecord,
+  onToggle: async (type, record, doneKey) => { await updateCatalogRecord(type, record, { [doneKey]: !record[doneKey] }); if (!DEMO) toast(record[doneKey] ? "Marked incomplete" : "Marked complete"); },
+  onError: error => toast(mutationMessage(error))
 });
+financePanel = mountFinancePanel($("financeWorkspace"), {
+  getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")),
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, financePlan, withFinanceDocuments, ["items", "expenses"])
+});
+healthPanel = mountHealthPanel($("healthWorkspace"), {
+  getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  canWrite: canWriteRecord, openRecord,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, healthPlan, withHealthDocuments, ["items", "activity"])
+});
+const lifeAdapter = { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: canWriteRecord,
+  openRecords: type => show(`records/${type}`), commitIntent: (intent, scope) => commitPanelIntent(intent, scope, lifePlan, withLifeDocuments, ["items"]) };
+lifePanel = mountLifePanel($("lifeWorkspace"), lifeAdapter, { mode: "decisions" });
+learningPanel = mountLifePanel($("learningWorkspace"), lifeAdapter, { mode: "study" });
+dataPanel = mountDataPanel($("dataTools"), createDataAdapter({ getState: () => S, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  db, doc, collection, query, where, getDocsFromServer, getDocFromServer, runTransaction, Timestamp, serverTimestamp, demo: DEMO }));
+$("btnBackup").addEventListener("click", () => void dataPanel.download());

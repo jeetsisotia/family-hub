@@ -1,0 +1,324 @@
+/** Manual-health contracts from HealthScreen, PeriodScreen/PeriodMath, HealthMath
+ * and GymScreens. Pure bookkeeping only: no sensors, network, AI or advice. */
+import { recordDateToMillis, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+
+export const HEALTH_DAY = 86400000;
+export const PERIOD_FLOWS = ["Light", "Medium", "Heavy"];
+export const PERIOD_SYMPTOMS = ["Cramps", "Headache", "Mood swings", "Bloating", "Back pain", "Tired", "Acne", "Cravings"];
+const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
+const finite = (value) => typeof value === "number" && Number.isFinite(value);
+const active = (row) => row && !row.isDeleted;
+const validId = (value) => typeof value === "string" && value.length > 0 && value.length <= 700 && !value.includes("/") && value !== "." && value !== "..";
+export const healthRecordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
+export const healthDayKey = (value = Date.now()) => recordDateInput(value).replaceAll("-", "");
+const startOfDay = (value) => { const date = new Date(value); date.setHours(0, 0, 0, 0); return date.getTime(); };
+const calendarDay = (value) => { const date = new Date(value); return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / HEALTH_DAY); };
+const addDays = (value, count) => { const date = new Date(value); date.setDate(date.getDate() + count); return date.getTime(); };
+
+export function healthDayMillis(day) {
+  if (!/^\d{8}$/.test(String(day))) throw new Error("Choose a valid day.");
+  return recordDateToMillis(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`);
+}
+
+export function medicineTimes(text) {
+  return [...new Set(String(text || "").split(/[,;/\n]/).map(normalizeRecordTime).filter(Boolean))].sort();
+}
+
+export function medicineDoses(items, now = Date.now()) {
+  const day = healthDayKey(now), today = startOfDay(now), out = [];
+  for (const medicine of items.filter((row) => active(row) && row.type === "medicine")) {
+    if ((finite(medicine.startMillis) && today < startOfDay(medicine.startMillis)) ||
+        (finite(medicine.endMillis) && today > startOfDay(medicine.endMillis))) continue;
+    for (const time of medicineTimes(medicine.times)) {
+      const [hour, minute] = time.split(":").map(Number), due = new Date(today);
+      due.setHours(hour, minute, 0, 0);
+      const slot = `${day}_${time.replace(":", "")}`;
+      out.push({ medicine, time, slot, dueMillis: due.getTime(), taken: medicine.taken?.[slot] === true });
+    }
+  }
+  return out.sort((a, b) => a.dueMillis - b.dueMillis || String(a.medicine.title).localeCompare(String(b.medicine.title)));
+}
+
+/** Same one-hour grace and denominator as native HealthMath.adherence. */
+export function medicineAdherence(items, now = Date.now(), days = 7) {
+  let scheduled = 0, taken = 0;
+  for (let i = 0; i < days; i++) {
+    const day = addDays(now, -i);
+    for (const dose of medicineDoses(items, day)) {
+      if (dose.dueMillis + 3600000 > now) continue;
+      scheduled++;
+      if (dose.taken) taken++;
+    }
+  }
+  return { scheduled, taken, missed: scheduled - taken, percent: scheduled ? Math.floor((taken * 100 + scheduled / 2) / scheduled) : null };
+}
+
+export function habitStreak(doneDays, now = Date.now()) {
+  const days = new Set(Array.isArray(doneDays) ? doneDays : []);
+  let day = now, total = 0;
+  if (!days.has(healthDayKey(day))) day = addDays(day, -1);
+  while (days.has(healthDayKey(day)) && total < days.size) { total++; day = addDays(day, -1); }
+  return total;
+}
+
+/** Average uses only days with calories entered, never an invented zero-day. */
+export function foodSummary(items, now = Date.now()) {
+  const today = calendarDay(now), byDay = new Map();
+  const rows = items.filter((row) => active(row) && row.type === "food" && finite(row.dateMillis));
+  const todayRows = rows.filter((row) => calendarDay(row.dateMillis) === today);
+  for (const row of rows) {
+    const day = calendarDay(row.dateMillis);
+    if (day >= today - 6 && day <= today && finite(row.kcal) && row.kcal > 0) byDay.set(day, (byDay.get(day) || 0) + row.kcal);
+  }
+  const todayKcal = Math.round(todayRows.reduce((sum, row) => sum + (finite(row.kcal) && row.kcal > 0 ? row.kcal : 0), 0));
+  return {
+    todayKcal, todayRows,
+    todayWithoutKcal: todayRows.filter((row) => !finite(row.kcal) || row.kcal <= 0).length,
+    weekAverageKcal: byDay.size ? Math.round([...byDay.values()].reduce((sum, value) => sum + value, 0) / byDay.size) : null,
+    loggedDays: byDay.size,
+  };
+}
+
+export function periodPrediction(items, now = Date.now()) {
+  const rows = items.filter((row) => active(row) && row.type === "period" && row._private === true && finite(row.startMillis)).sort((a, b) => a.startMillis - b.startMillis);
+  if (!rows.length) return null;
+  const starts = [...new Set(rows.map((row) => startOfDay(row.startMillis)))];
+  const gaps = starts.slice(1).map((value, i) => calendarDay(value) - calendarDay(starts[i])).filter((days) => days >= 18 && days <= 60).slice(-6);
+  const lengths = rows.filter((row) => finite(row.endMillis) && row.endMillis >= row.startMillis)
+    .map((row) => calendarDay(row.endMillis) - calendarDay(row.startMillis) + 1).filter((days) => days >= 1 && days <= 12).slice(-6);
+  const average = (values, fallback) => values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : fallback;
+  const avgCycle = average(gaps, 28), avgLength = average(lengths, 5), lastStart = starts.at(-1);
+  let nextStart = addDays(lastStart, avgCycle);
+  const distance = calendarDay(now) - calendarDay(nextStart);
+  if (distance > 10) nextStart = addDays(nextStart, Math.ceil((distance - 10) / avgCycle) * avgCycle);
+  const ovulation = addDays(nextStart, -14);
+  return { lastStart, avgCycle, avgLength, nextStart, ovulation, fertileStart: addDays(ovulation, -5), fertileEnd: addDays(ovulation, 1),
+    cycleDay: calendarDay(now) - calendarDay(lastStart) + 1, loggedCycles: starts.length, usedDefaultCycle: !gaps.length, usedDefaultLength: !lengths.length };
+}
+
+export function periodDayKind(day, items, prediction = periodPrediction(items, day)) {
+  const value = calendarDay(day);
+  for (const row of items.filter((row) => active(row) && row.type === "period" && row._private === true && finite(row.startMillis))) {
+    const start = calendarDay(row.startMillis), end = finite(row.endMillis) ? calendarDay(row.endMillis) : start + (prediction?.avgLength || 5) - 1;
+    if (value >= start && value <= end) return "period";
+  }
+  if (!prediction) return "";
+  if (value >= calendarDay(prediction.nextStart) && value < calendarDay(prediction.nextStart) + prediction.avgLength) return "predicted";
+  if (value === calendarDay(prediction.ovulation)) return "ovulation";
+  if (value >= calendarDay(prediction.fertileStart) && value <= calendarDay(prediction.fertileEnd)) return "fertile";
+  return "";
+}
+
+export function currentPeriod(items, now = Date.now()) {
+  const today = calendarDay(now);
+  return items.filter((row) => active(row) && row.type === "period" && row._private === true && finite(row.startMillis))
+    .sort((a, b) => b.startMillis - a.startMillis).find((row) => {
+      const start = calendarDay(row.startMillis);
+      return start <= today && today - start < 12 && (!finite(row.endMillis) || calendarDay(row.endMillis) >= today);
+    }) || null;
+}
+
+export const oneRepMax = (weight, reps) => reps <= 1 ? weight : weight * (1 + reps / 30);
+export const gymVolume = (sets) => sets.reduce((sum, set) => sum + set.weight * set.reps, 0);
+export function gymHistory(items) {
+  const history = items.filter((row) => active(row) && row.type === "workout" && Array.isArray(row.gymSets)).sort((a, b) => (b.dateMillis || 0) - (a.dateMillis || 0));
+  const bests = new Map();
+  for (const row of history) for (const set of row.gymSets) {
+    if (!set || !finite(set.weight) || !finite(set.reps) || set.weight <= 0 || set.reps <= 0) continue;
+    const estimate = oneRepMax(set.weight, Math.trunc(set.reps));
+    if (Number.isFinite(estimate)) bests.set(String(set.exercise || "Exercise"), Math.max(bests.get(set.exercise) || 0, estimate));
+  }
+  return { history, bests: [...bests].map(([exercise, value]) => ({ exercise, value: Math.round(value * 10) / 10 })).sort((a, b) => b.value - a.value) };
+}
+
+export function healthOverview(state, now = state.now ?? Date.now()) {
+  const rows = (state.items || []).filter(active), day = healthDayKey(now);
+  const water = (state.activity || []).find((row) => row.id === day && row._private === true);
+  return { day, water: water && finite(water.water) ? { value: water.water, recorded: true } : { value: null, recorded: false },
+    doses: medicineDoses(rows, now), adherence: medicineAdherence(rows, now),
+    habits: rows.filter((row) => row.type === "habit").map((row) => ({ ...row, done: Array.isArray(row.doneDays) && row.doneDays.includes(day), streak: habitStreak(row.doneDays, now) })),
+    food: foodSummary(rows, now), gym: gymHistory(rows), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
+    currentPeriod: currentPeriod(rows, now), prediction: periodPrediction(rows, now),
+    activeMinutes: rows.filter((row) => row.type === "workout" && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
+      .reduce((sum, row) => sum + (finite(row.minutes) && row.minutes > 0 ? row.minutes : 0), 0) };
+}
+
+function reference(collection, id, privateScope) {
+  if (!["items", "activity"].includes(collection) || !validId(id) || typeof privateScope !== "boolean" || (collection === "activity" && !privateScope)) throw new Error("This health record is unavailable.");
+  return { collection, id, private: privateScope };
+}
+const refKey = (ref) => `${ref.collection}:${ref.private ? "private" : "family"}:${ref.id}`;
+const find = (state, ref) => (state[ref.collection] || []).find((row) => row.id === ref.id && !!row._private === ref.private) || null;
+export function withHealthDocuments(state, documents) {
+  const out = { ...state, items: [...(state.items || [])], activity: [...(state.activity || [])] };
+  for (const document of documents) {
+    const ref = reference(document.collection, document.id, document.private);
+    out[ref.collection] = out[ref.collection].filter((row) => !(row.id === ref.id && !!row._private === ref.private));
+    if (document.data != null) out[ref.collection].push({ ...document.data, id: ref.id, _private: ref.private });
+  }
+  return out;
+}
+function validateOperationId(value) {
+  if (!/^[a-zA-Z0-9_-]{8,100}$/.test(String(value || ""))) throw new Error("Reopen the form before saving this log.");
+  return value;
+}
+function validateLoggedDate(value, now) {
+  const millis = recordDateToMillis(value);
+  if (millis == null || calendarDay(millis) > calendarDay(now)) throw new Error("Choose today or an earlier date for a completed log.");
+  return millis;
+}
+function validateSets(sets) {
+  if (!Array.isArray(sets) || !sets.length || sets.length > 500) throw new Error("Log between 1 and 500 sets before saving.");
+  return sets.map((set) => {
+    const exercise = String(set?.exercise || "").trim(), weight = set?.weight, reps = set?.reps;
+    if (!exercise || exercise.length > 160 || !finite(weight) || weight < 0 || !finite(reps) || !Number.isInteger(reps) || reps <= 0 || reps > 100000) throw new Error("Each set needs an exercise, a non-negative weight and a positive whole number of repetitions.");
+    return { exercise, weight, reps };
+  });
+}
+
+/**
+ * Pure plan, compatible with finance: re-read .reads in a Firestore transaction,
+ * overlay via withHealthDocuments, recompute, then apply .mutations atomically.
+ * New period/gym logs and activity are always private. Existing medicine/habit
+ * actions retain the record's intentional scope. canWrite is an adapter gate.
+ */
+export function healthPlan(intent, state) {
+  if (!state.user?.uid) throw new Error("Sign in before saving a health log.");
+  const kinds = ["water", "medicine-taken", "habit-done", "period-save", "period-remove", "gym-save"];
+  if (!intent || !kinds.includes(intent.kind)) throw new Error("Choose a supported health action.");
+  const now = state.now ?? Date.now(), reads = new Map(), mutations = [];
+  const read = (ref) => { reads.set(refKey(ref), ref); return find(state, ref); };
+  const write = (ref, data, type) => { const current = read(ref); mutations.push({ op: current ? "update" : "set", ...ref, data, recordType: type, ...(current ? {} : { createOnly: true }) }); };
+  const finish = (result, alreadyRecorded = false) => ({ reads: [...reads.values()], mutations, result, alreadyRecorded });
+  const audit = { updatedAt: now, updatedByUid: state.user.uid, updatedByName: state.user.name || state.user.displayName || "" };
+  const actor = { ...audit, createdAt: now, createdByUid: state.user.uid, createdByName: audit.updatedByName, isDeleted: false };
+  if (intent.kind === "water") {
+    const op = validateOperationId(intent.operationId), day = intent.day || healthDayKey(now);
+    validateLoggedDate(healthDayMillis(day), now);
+    if (intent.delta !== 1 && intent.delta !== -1) throw new Error("Add or remove one logged glass at a time.");
+    const ref = reference("activity", day, true), current = read(ref);
+    const operations = current?._waterOperations && typeof current._waterOperations === "object" && !Array.isArray(current._waterOperations) ? current._waterOperations : {};
+    if (own(operations, op)) return finish("This glass is already recorded.", true);
+    const previous = finite(current?.water) ? current.water : 0;
+    const water = Math.max(0, Math.min(30, Math.trunc(previous) + intent.delta));
+    if (water === previous && current) return finish(`Water log is already at ${water} glasses.`, true);
+    // One bounded map per day makes retries safe without a new collection/type.
+    const recent = Object.entries(operations).filter(([, value]) => finite(value)).sort((a, b) => a[1] - b[1]).slice(-499);
+    write(ref, { day, water, ...audit, _waterOperations: { ...Object.fromEntries(recent), [op]: now } }, "activity");
+    return finish(`Water saved: ${water} ${water === 1 ? "glass" : "glasses"}.`);
+  }
+  if (intent.kind === "medicine-taken" || intent.kind === "habit-done") {
+    const selected = intent.record, type = intent.kind === "medicine-taken" ? "medicine" : "habit";
+    const ref = reference("items", selected?.id, selected?.private), current = read(ref);
+    if (!active(current) || current.type !== type) throw new Error("This record changed or was removed. Refresh before logging.");
+    const day = intent.day || healthDayKey(now), date = validateLoggedDate(healthDayMillis(day), now);
+    const desired = intent.kind === "medicine-taken" ? intent.taken : intent.done;
+    if (typeof desired !== "boolean") throw new Error("Choose the intended completed state.");
+    if (type === "medicine") {
+      const time = normalizeRecordTime(intent.time);
+      const dose = medicineDoses([current], date).find((row) => row.time === time);
+      if (!dose) throw new Error("That dose is not scheduled on this day.");
+      if (dose.taken === desired) return finish(desired ? "Dose already marked taken." : "Dose already unmarked.", true);
+      const data = { [`taken.${dose.slot}`]: desired, ...audit };
+      if (finite(current.stock)) data.stock = current.stock + (desired ? -1 : 1);
+      write(ref, data, type);
+      return finish(desired ? "Dose marked taken." : "Dose unmarked; stock restored when tracked.");
+    }
+    const days = Array.isArray(current.doneDays) ? current.doneDays.filter((value) => typeof value === "string") : [];
+    if (days.includes(day) === desired) return finish(desired ? "Habit already checked for this day." : "Habit already unchecked.", true);
+    write(ref, { doneDays: desired ? [...new Set([...days, day])] : days.filter((value) => value !== day), ...audit }, type);
+    return finish(desired ? "Habit checked for this day." : "Habit unchecked for this day.");
+  }
+  if (intent.kind === "period-save" || intent.kind === "period-remove") {
+    if (intent.record && intent.record.private !== true) throw new Error("Period logs must remain Only me.");
+    const op = intent.record ? null : validateOperationId(intent.operationId);
+    const ref = reference("items", intent.record?.id || `web_period_${op}`, true), current = read(ref);
+    if (current && (!active(current) || current.type !== "period")) throw new Error("This period log is unavailable.");
+    if (intent.record && !current) throw new Error("This period log was removed. Refresh before saving.");
+    if (!intent.record && current) {
+      if (current._healthOperationId === op) return finish("This period is already recorded.", true);
+      throw new Error("Open a new period form before saving.");
+    }
+    if (intent.kind === "period-remove") {
+      if (!current) throw new Error("Select an existing period log.");
+      write(ref, { isDeleted: true, deletedAt: now, deletedByUid: state.user.uid, ...audit }, "period");
+      return finish("Period log removed.");
+    }
+    const values = intent.values || {}, data = {};
+    if (!current || own(values, "startMillis")) data.startMillis = validateLoggedDate(values.startMillis, now);
+    if (!current || own(values, "endMillis")) data.endMillis = values.endMillis == null || values.endMillis === "" ? null : validateLoggedDate(values.endMillis, now);
+    const start = data.startMillis ?? current?.startMillis, end = own(data, "endMillis") ? data.endMillis : current?.endMillis;
+    if (!finite(start) || (end != null && end < start)) throw new Error("The end date must be on or after the start date.");
+    if (!current || own(values, "flow")) {
+      const flow = String(values.flow || "");
+      if (flow && !PERIOD_FLOWS.includes(flow)) throw new Error("Choose a listed flow or leave it blank.");
+      data.flow = flow;
+    }
+    if (!current || own(values, "symptoms")) {
+      const symptoms = values.symptoms || [];
+      if (!Array.isArray(symptoms) || symptoms.some((value) => !PERIOD_SYMPTOMS.includes(value))) throw new Error("Choose symptoms from the listed options.");
+      data.symptoms = [...new Set(symptoms)];
+    }
+    write(ref, { ...(current ? audit : { ...actor, type: "period", title: "Period", _healthOperationId: op }), ...data }, "period");
+    return finish(current ? "Period log updated." : "Period saved privately.");
+  }
+  const op = validateOperationId(intent.operationId), ref = reference("items", `web_gym_${op}`, true), previous = read(ref);
+  if (previous) {
+    if (previous._healthOperationId === op && previous.type === "workout") return finish("This workout is already recorded.", true);
+    throw new Error("Start a new session before saving.");
+  }
+  const sets = validateSets(intent.sets), minutes = intent.minutes;
+  if (!finite(minutes) || minutes < 1 || minutes > 1440) throw new Error("Enter a workout duration between 1 and 1440 minutes.");
+  const dateMillis = validateLoggedDate(intent.dateMillis, now), volumeKg = gymVolume(sets);
+  if (!Number.isFinite(volumeKg)) throw new Error("The logged set volume is too large.");
+  const planName = String(intent.name || "Gym").trim().slice(0, 160);
+  write(ref, { ...actor, type: "workout", activity: "Gym", minutes, minutesText: `${Math.trunc(minutes)} min`, dateMillis,
+    memberName: actor.createdByName, notes: `${planName}: ${[...new Set(sets.map((set) => set.exercise))].join(", ")}`,
+    gymSets: sets, volumeKg, _healthOperationId: op }, "workout");
+  return finish("Workout saved privately.");
+}
+
+// Existing Android exercise library and preset plans; no generated training advice.
+export const GYM_EXERCISES = [
+  {"name": "Bench press", "muscle": "Chest", "equipment": "Barbell", "how": "Lie on the bench, lower the bar to mid-chest, press up with elbows about 45° from the body."},
+  {"name": "Incline dumbbell press", "muscle": "Chest", "equipment": "Dumbbells", "how": "Bench at 30°, press the dumbbells up and slightly together."},
+  {"name": "Push-up", "muscle": "Chest", "equipment": "Body weight", "how": "Hands under shoulders, body straight, lower the chest to just above the floor."},
+  {"name": "Chest fly", "muscle": "Chest", "equipment": "Dumbbells or cable", "how": "Soft elbows, open the arms wide, squeeze back together."},
+  {"name": "Overhead press", "muscle": "Shoulders", "equipment": "Barbell or dumbbells", "how": "Brace the core, press overhead until arms are straight, head through at the top."},
+  {"name": "Lateral raise", "muscle": "Shoulders", "equipment": "Dumbbells", "how": "Raise to shoulder height with a slight bend in the elbows."},
+  {"name": "Face pull", "muscle": "Shoulders", "equipment": "Cable", "how": "Pull the rope towards the face, elbows high, squeeze the shoulder blades."},
+  {"name": "Pull-up", "muscle": "Back", "equipment": "Bar", "how": "Hang with straight arms, pull until the chin passes the bar."},
+  {"name": "Lat pulldown", "muscle": "Back", "equipment": "Cable", "how": "Pull the bar to the upper chest, keep the chest up."},
+  {"name": "Barbell row", "muscle": "Back", "equipment": "Barbell", "how": "Hinge forward with a flat back, row the bar to the lower ribs."},
+  {"name": "Seated cable row", "muscle": "Back", "equipment": "Cable", "how": "Sit tall, pull the handle to the stomach, shoulders back."},
+  {"name": "Deadlift", "muscle": "Back", "equipment": "Barbell", "how": "Bar over mid-foot, flat back, push the floor away and stand tall."},
+  {"name": "Squat", "muscle": "Legs", "equipment": "Barbell", "how": "Bar on upper back, sit down between the heels, knees track over toes."},
+  {"name": "Goblet squat", "muscle": "Legs", "equipment": "Dumbbell or kettlebell", "how": "Hold the weight at the chest and squat deep with a tall chest."},
+  {"name": "Leg press", "muscle": "Legs", "equipment": "Machine", "how": "Lower until knees are near 90°, press through the whole foot."},
+  {"name": "Romanian deadlift", "muscle": "Legs", "equipment": "Barbell or dumbbells", "how": "Soft knees, push the hips back until hamstrings stretch, stand up."},
+  {"name": "Lunge", "muscle": "Legs", "equipment": "Body weight or dumbbells", "how": "Step forward, lower the back knee towards the floor, push back up."},
+  {"name": "Leg curl", "muscle": "Legs", "equipment": "Machine", "how": "Curl the pad towards you, control it back."},
+  {"name": "Leg extension", "muscle": "Legs", "equipment": "Machine", "how": "Straighten the knees fully, lower slowly."},
+  {"name": "Calf raise", "muscle": "Legs", "equipment": "Machine or body weight", "how": "Rise onto the toes, pause, lower below level."},
+  {"name": "Hip thrust", "muscle": "Glutes", "equipment": "Barbell", "how": "Upper back on a bench, drive the hips up, squeeze at the top."},
+  {"name": "Biceps curl", "muscle": "Arms", "equipment": "Dumbbells or barbell", "how": "Elbows at the sides, curl up, lower slowly."},
+  {"name": "Hammer curl", "muscle": "Arms", "equipment": "Dumbbells", "how": "Palms facing each other, curl without swinging."},
+  {"name": "Triceps pushdown", "muscle": "Arms", "equipment": "Cable", "how": "Elbows fixed at the sides, push down until arms are straight."},
+  {"name": "Dips", "muscle": "Arms", "equipment": "Parallel bars", "how": "Lower until upper arms are level, press back up."},
+  {"name": "Plank", "muscle": "Core", "equipment": "Body weight", "how": "Forearms down, body in a straight line, hold. Log seconds as reps."},
+  {"name": "Hanging knee raise", "muscle": "Core", "equipment": "Bar", "how": "Hang and lift the knees towards the chest without swinging."},
+  {"name": "Crunch", "muscle": "Core", "equipment": "Body weight", "how": "Curl the shoulders off the floor, lower slowly."},
+  {"name": "Russian twist", "muscle": "Core", "equipment": "Body weight or plate", "how": "Lean back slightly and rotate side to side."},
+  {"name": "Kettlebell swing", "muscle": "Full body", "equipment": "Kettlebell", "how": "Hinge and snap the hips forward to swing the bell to chest height."},
+  {"name": "Burpee", "muscle": "Full body", "equipment": "Body weight", "how": "Squat, jump the feet back, push-up, jump the feet in, jump up."},
+  {"name": "Treadmill", "muscle": "Cardio", "equipment": "Machine", "how": "Log minutes as reps and speed as weight if you like."},
+  {"name": "Cycling (stationary)", "muscle": "Cardio", "equipment": "Machine", "how": "Log minutes as reps."},
+  {"name": "Rowing machine", "muscle": "Cardio", "equipment": "Machine", "how": "Legs, then body, then arms; reverse on the way back."},
+];
+export const GYM_PLANS = [
+  {"name": "Beginner full body", "about": "3 days a week. Good first 8 weeks.", "items": [{"exercise": "Goblet squat", "target": "3×10"}, {"exercise": "Push-up", "target": "3×8–12"}, {"exercise": "Lat pulldown", "target": "3×10"}, {"exercise": "Romanian deadlift", "target": "3×10"}, {"exercise": "Plank", "target": "3×30 s"}]},
+  {"name": "Push", "about": "Chest, shoulders, triceps.", "items": [{"exercise": "Bench press", "target": "4×6–8"}, {"exercise": "Overhead press", "target": "3×8"}, {"exercise": "Incline dumbbell press", "target": "3×10"}, {"exercise": "Lateral raise", "target": "3×12–15"}, {"exercise": "Triceps pushdown", "target": "3×12"}]},
+  {"name": "Pull", "about": "Back and biceps.", "items": [{"exercise": "Deadlift", "target": "3×5"}, {"exercise": "Pull-up", "target": "3×AMRAP"}, {"exercise": "Barbell row", "target": "3×8"}, {"exercise": "Face pull", "target": "3×15"}, {"exercise": "Biceps curl", "target": "3×12"}]},
+  {"name": "Legs", "about": "Quads, hamstrings, glutes, calves.", "items": [{"exercise": "Squat", "target": "4×6–8"}, {"exercise": "Romanian deadlift", "target": "3×8"}, {"exercise": "Leg press", "target": "3×10"}, {"exercise": "Leg curl", "target": "3×12"}, {"exercise": "Calf raise", "target": "4×15"}]},
+  {"name": "Home, no equipment", "about": "Anywhere, 25 minutes.", "items": [{"exercise": "Push-up", "target": "4×AMRAP"}, {"exercise": "Lunge", "target": "3×12 each"}, {"exercise": "Burpee", "target": "3×10"}, {"exercise": "Plank", "target": "3×45 s"}, {"exercise": "Crunch", "target": "3×15"}]},
+];

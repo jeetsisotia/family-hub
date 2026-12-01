@@ -7,16 +7,22 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 - **App Hub** groups the existing Android destinations and web views by purpose and lets users search them from Home. The Android view applies the current family section permissions. The web hub links to views available in the PWA.
 - **Private notes on web** support creation, editing and deletion in the existing account-owned notes collection. They appear as **Only me** in Android Family Notes. They are independent of the active family and are excluded from web AI context. Android still supports both shared and private notes.
 
+- **Web trip planner** lets family members with Travel edit access create and edit itinerary, budget and packing details using the same records as Android.
+
+- **Web saved products** lets users manage their private Android wishlist from the PWA, with manual seen and target prices and user-opened HTTPS store links.
+
+- **Web Memories** shows family and private albums, with pictures loaded on demand under the same Firebase access rules as Android.
+
 ## Blueprint coverage and gaps
 
 | Area | Already in SARAH AI | Next improvement |
 | --- | --- | --- |
 | Communication | Family chat, attachments, voice notes and calls on Android and web. Android also has additional chat screens. | Add cross-platform encrypted message storage with a reviewed key/device recovery model, and check call behavior on restrictive networks. |
 | AI and productivity | Assistant, tasks, reminders, documents and private notes on web. Android also has planner, research, meeting notes and study tools. | Add local-only document OCR and searchable text, then expand the web planner and note parity. |
-| Embedded browser | Android browser, saved products and service links. | Add permission-aware wishlist parity on web. Validate Android session isolation and media controls against WebView/website support. |
+| Embedded browser | Android browser, service links and a private wishlist on Android and web. | Add shared wishlist parity using the Home section permissions. Validate Android session isolation and media controls against WebView/website support. |
 | Finance | Transactions, accounts, cards, budgeting and statement tools. Android offers more import and reconciliation tools. | Add browser-local statement import with duplicate review and no bank-credential collection. |
-| Navigation | Android trip planning, saved places and map handoffs. Web can view synced trips. | Add web itinerary editing first. Prototype OpenStreetMap/MapLibre navigation and opt-in GPS tracks separately from shared family location. |
-| Media | Android memories, photos and local capture. | Add a family-permission-aware web album view. Follow with local crop, rotate and export tools. |
+| Navigation | Android trip planning, saved places and map handoffs. Web edits synced trips and itineraries. | Prototype OpenStreetMap/MapLibre navigation and opt-in GPS tracks separately from shared family location. |
+| Media | Android memories, photos and local capture. Web can browse synced albums. | Add local crop, rotate and export tools. |
 | Fitness and health | Android Health Connect, gym logs with estimated 1RM, and private fitness coach on Android and web. | Add a web workout-set editor and consistent strength history. Health Connect stays Android-local. |
 | Family, home and safety | Family permissions, tasks, shopping, calendars, Android safety tools, themes and utilities. | Bring family roles and safety controls to web where supported. Evaluate opt-in local MQTT/Matter separately from vendor-app shortcuts. |
 | Plugins and connectors | Android connected apps and declarative plugins. | Expand the permission-scoped catalog and review a host-controlled, per-call-approved MCP client. OAuth secrets and executable extensions need a dedicated trusted host. |

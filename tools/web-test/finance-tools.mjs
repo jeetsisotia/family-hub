@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
+  addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
+  financeOverview, paise, rupees
+} from "../../web/finance-tools.mjs";
+
+const at = (value) => dateMillis(value);
+const range = (month) => { const first = at(`${month}-01`), last = new Date(first); last.setMonth(last.getMonth() + 1, 0); return [startOfDay(first), endOfDay(last.getTime())]; };
+const actor = { uid: "alice", name: "Alice" };
+const scope = (row) => ({ id: row.id, private: !!row._private });
+const account = { id: "a1", type: "account", title: "HDFC Savings", openingBalance: 50000, openingDateMillis: at("2026-11-01") };
+const cash = { id: "a2", type: "account", title: "Cash", category: "Cash", openingBalance: 2000 };
+const card = { id: "c1", type: "card", title: "HDFC Millennia", statementDay: 5, dueDay: 23, limitInr: 100000 };
+const debit = { id: "d1", type: "debit_card", title: "HDFC Debit", accountId: "a1" };
+const loan = { id: "l1", type: "loan", title: "Car loan", principal: 500000, interestRate: 9, tenureMonths: 60, startMillis: at("2026-06-10") };
+const now = at("2026-11-26");
+// Same scenario and expected totals as tools/ledger-test/LedgerTest.kt.
+const expenses = [
+  { id: "t1", type: "INCOME", amountInr: 100000, dateMillis: at("2026-11-01"), accountId: "a1" },
+  { id: "t2", type: "EXPENSE", amountInr: 3000, dateMillis: at("2026-11-03"), paymentMethod: "UPI", accountId: "a1" },
+  { id: "t3", type: "EXPENSE", amountInr: 8000, dateMillis: at("2026-11-02"), paymentMethod: "Credit card", card: "HDFC Millennia" },
+  { id: "t4", type: "EXPENSE", amountInr: 1500, dateMillis: at("2026-11-20"), paymentMethod: "Credit card", cardId: "c1" },
+  { id: "t5", type: "CARD_PAYMENT", amountInr: 5000, dateMillis: at("2026-11-15"), accountId: "a1", cardId: "c1" },
+  { id: "t6", type: "TRANSFER", amountInr: 4000, dateMillis: at("2026-11-10"), accountId: "a1", toAccountId: "a2" },
+  { id: "t7", type: "EXPENSE", amountInr: 2500, dateMillis: at("2026-11-12"), paymentMethod: "Debit card", card: "HDFC Debit" },
+  { id: "t8", type: "BILL", title: "Electricity", amountInr: 1840, dateMillis: at("2026-11-30"), dueDateMillis: at("2026-11-30"), isPaid: false, accountId: "a1" },
+  ...Array.from({ length: 5 }, (_, index) => ({ id: `e${index + 1}`, type: "EMI", amountInr: 10379, dateMillis: at(`2026-${String(index + 6).padStart(2, "0")}-10`), isPaid: true, loanId: "l1", installmentNo: index + 1, accountId: "a9" })),
+  { id: "t9", type: "EXPENSE", amountInr: 999, dateMillis: at("2026-10-20"), accountId: "a1" },
+  { id: "t10", type: "INCOME", amountInr: 1000, dateMillis: at("2026-11-21"), cardId: "c1", notExpense: true },
+  { id: "t11", type: "EXPENSE", amountInr: 7777, dateMillis: at("2026-11-04"), accountId: "a1", isDeleted: true }
+];
+const base = () => ({ user: actor, familyId: "family", now, items: structuredClone([account, cash, card, debit, loan]), expenses: structuredClone(expenses) });
+const dueFor = (state, key, month = "2026-11") => dues(state, ...range(month), state.now).find((row) => row.key === key);
+function apply(state, plan) {
+  return withFinanceDocuments(state, plan.mutations.map((mutation) => {
+    const existing = state[mutation.collection].find((row) => row.id === mutation.id && !!row._private === mutation.private);
+    assert.ok(mutation.op === "set" ? !existing : !!existing, "a write must respect its read existence");
+    return { ...mutation, data: mutation.op === "update" ? { ...existing, ...mutation.data } : mutation.data };
+  }));
+}
+const pay = (due, amount, paymentAccount = account, op = "payment_0001", date = now) => ({ kind: "pay", due, amount, account: scope(paymentAccount), operationId: op, dateMillis: date });
+
+test("Android fixture: account balances include transfers, card payments and linked debit-card purchases", () => {
+  assert.equal(accountBalance(account, expenses, [debit]).balance, 135500);
+  assert.equal(accountBalance(cash, expenses, [debit]).balance, 6000);
+  assert.equal(accountBalance(account, expenses, [debit], at("2026-11-02")).balance, 150000);
+});
+
+test("Android fixture: statement, refunds, partial card payment and available limit agree", () => {
+  const status = cardStatus(card, expenses, now);
+  assert.equal(status.statementAmount, 8000);
+  assert.equal(status.outstanding, 3500);
+  assert.equal(status.amountDue, 3000);
+  assert.equal(status.minDue, 200);
+  assert.equal(status.available, 96500);
+  assert.equal(dateInput(status.dueMillis), "2026-11-23");
+  assert.equal(status.history.length, 6);
+});
+
+test("Android fixture: EMI schedule preserves instalment numbering and remaining principal", () => {
+  assert.ok(Math.abs(emi(500000, 9, 60) - 10379.18) < 0.01);
+  const status = loanStatus(loan, expenses, now);
+  assert.equal(status.paidCount, 5);
+  assert.equal(status.remaining, 55);
+  assert.equal(status.nextDue.no, 6);
+  assert.equal(status.nextDue.status, "OVERDUE");
+  assert.ok(status.outstandingPrincipal > 460000 && status.outstandingPrincipal < 470000);
+  assert.equal(status.schedule.at(-1).balanceAfter, 0);
+  assert.ok(Math.abs(status.totalInterest - 122750) < 60);
+  const old = loanStatus({ id: "old", title: "Phone", amountInr: 12000, emiAmount: 2000, nextDueMillis: at("2026-12-05") }, [], now);
+  assert.equal(old.tenure, 6);
+  assert.equal(old.emi, 2000);
+});
+
+test("whole-paise totals do not drift and unsafe amounts fail closed", () => {
+  const rows = [0.1, 0.2, -0.3].map((value, index) => ({ id: String(index), type: "ADJUSTMENT", amountInr: value, accountId: "tiny", dateMillis: now }));
+  assert.equal(accountBalance({ id: "tiny", title: "Tiny" }, rows).balance, 0);
+  assert.equal(rupees(paise(12.34)), 12.34);
+  assert.throws(() => paise(Infinity), /supported range/);
+  assert.throws(() => rupees(Number.MAX_SAFE_INTEGER + 1), /supported range/);
+});
+
+test("materialised card bills never charge the card or bank twice", () => {
+  const bill = { id: "saved", type: "BILL", title: "HDFC bill", amountInr: 8000, dateMillis: at("2026-11-23"), dueDateMillis: at("2026-11-23"),
+    isPaid: true, dueKey: "card:c1:2026-11", dueKind: "card", cardId: "c1", notExpense: true, accountId: "a1" };
+  const tx = [...expenses, bill];
+  assert.equal(cardStatus(card, tx, now).outstanding, 3500);
+  assert.equal(accountBalance(account, tx, [debit]).balance, 135500);
+  const ds = dues({ items: [card], expenses: tx }, ...range("2026-11"), now).filter((due) => due.kind === "card");
+  assert.equal(ds.length, 1); assert.equal(ds[0].status, "PAID");
+});
+
+test("private and family rows with colliding IDs never mix balances, cards or due suppression", () => {
+  const shared = { id: "same", title: "Same account", type: "account", openingBalance: 10 };
+  const mine = { ...shared, openingBalance: 20, _private: true };
+  const tx = [{ id: "x", type: "INCOME", amountInr: 5, accountId: "same", dateMillis: now },
+    { id: "x", type: "EXPENSE", amountInr: 2, accountId: "same", dateMillis: now, _private: true }];
+  assert.equal(accountBalance(shared, tx).balance, 15); assert.equal(accountBalance(mine, tx).balance, 18);
+  const sub = { id: "s", title: "Subscription", type: "subscription", amountInr: 100, renewalMillis: at("2026-11-10") };
+  const data = { items: [sub, { ...sub, _private: true }], expenses: [{ id: "skip", type: "BILL", dueKey: "sub:s:2026-11", isDeleted: true }] };
+  const ds = dues(data, ...range("2026-11"), now); assert.equal(ds.length, 1); assert.equal(ds[0]._private, true);
+});
+
+test("month-end dates recover the 31st and invalid calendar dates are rejected", () => {
+  const jan = at("2026-01-31");
+  assert.equal(dateInput(addMonthsKeepingDay(jan, 1)), "2026-02-28");
+  assert.equal(dateInput(addMonthsKeepingDay(jan, 2)), "2026-03-31");
+  assert.equal(dateInput(nextOccurrence(jan, 1, at("2026-03-01"))), "2026-03-31");
+  assert.throws(() => at("2027-02-30"), /valid date/);
+  assert.equal(dateInput(at("2028-02-29")), "2028-02-29");
+  const sub = { id: "monthly", type: "subscription", renewalMillis: jan, amountInr: 99, cycle: "Monthly" };
+  const ds = dues({ items: [sub], expenses: [] }, at("2026-02-01"), endOfDay(at("2026-04-30")), now);
+  assert.deepEqual(ds.map((due) => dateInput(due.dueMillis)), ["2026-02-28", "2026-03-31", "2026-04-30"]);
+});
+
+test("paused subscriptions and already paid numbered loan instalments do not generate payable duplicates", () => {
+  const state = base();
+  state.items.push({ id: "paused", type: "subscription", status: "Paused", renewalMillis: now, amountInr: 99 });
+  const ds = dues(state, ...range("2026-11"), now);
+  assert.ok(!ds.some((due) => due.sourceId === "paused"));
+  state.expenses.push({ id: "paid6", type: "EMI", loanId: "l1", installmentNo: 6, isPaid: true, amountInr: 10379.18, dateMillis: now });
+  const done = dueFor(state, "loan:l1:6"); assert.equal(done.status, "PAID");
+  assert.throws(() => financePlan(pay(done, done.amount), state), /already recorded as paid/);
+});
+
+test("transfer plans use native money-movement fields and retry idempotently", () => {
+  const state = base(), intent = { kind: "transfer", operationId: "transfer_0001", from: scope(account), to: scope(cash), amount: "123.45", dateMillis: now, notes: "ATM" };
+  const plan = financePlan(intent, state), mutation = plan.mutations[0];
+  assert.equal(mutation.data.type, "TRANSFER"); assert.equal(mutation.data.accountId, "a1"); assert.equal(mutation.data.toAccountId, "a2");
+  assert.equal(mutation.data.amountInr, 123.45); assert.equal(mutation.createOnly, true);
+  assert.deepEqual(plan.reads.map((ref) => ref.collection), ["items", "items", "expenses"]);
+  const applied = apply(state, plan), repeat = financePlan(intent, applied);
+  assert.equal(repeat.alreadyRecorded, true); assert.equal(repeat.mutations.length, 0);
+  assert.equal(accountBalance(account, applied.expenses, [debit]).balance, 135376.55);
+});
+
+test("recording a transfer to a credit card produces CARD_PAYMENT, not EXPENSE", () => {
+  const state = base(), plan = financePlan({ kind: "transfer", operationId: "card_move_01", from: scope(account), to: scope(card), amount: 3000, dateMillis: now }, state);
+  const entry = plan.mutations[0].data;
+  assert.equal(entry.type, "CARD_PAYMENT"); assert.equal(entry.cardId, card.id); assert.equal(entry.card, card.title);
+  assert.equal(entry.category, "Credit card"); assert.equal(entry.toAccountId, undefined);
+  assert.equal(cardStatus(card, apply(state, plan).expenses, now).amountDue, 0);
+});
+
+test("invalid, identical-account and cross-space transfers fail before any write", () => {
+  const state = base(); state.items.push({ ...cash, _private: true });
+  const intent = { kind: "transfer", operationId: "transfer_002", from: scope(account), to: scope(cash), amount: 10, dateMillis: now };
+  for (const amount of [0, -1, Infinity, "abc", 0.001]) assert.throws(() => financePlan({ ...intent, amount }, state), /amount|range/);
+  assert.throws(() => financePlan({ ...intent, to: scope(account) }, state), /different destination/);
+  assert.throws(() => financePlan({ ...intent, to: { id: cash.id, private: true } }, state), /same privacy space/);
+  assert.throws(() => financePlan({ ...intent, operationId: undefined }, state), /new form/);
+  assert.throws(() => financePlan(intent, { ...state, familyId: "" }), /Select a family/);
+});
+
+test("a saved unpaid bill is updated in place and retains its original due date", () => {
+  const state = base(), due = dueFor(state, "exp:t8"), intent = pay(due, 1840);
+  const plan = financePlan(intent, state);
+  assert.equal(plan.mutations.length, 1); assert.equal(plan.mutations[0].id, "t8"); assert.equal(plan.mutations[0].op, "update");
+  const applied = apply(state, plan), bill = applied.expenses.find((row) => row.id === "t8");
+  assert.equal(bill.type, "BILL"); assert.equal(bill.isPaid, true); assert.equal(bill.dueDateMillis, at("2026-11-30"));
+  assert.equal(bill.dateMillis, now); assert.equal(bill.accountId, "a1");
+  assert.equal(financePlan(intent, applied).alreadyRecorded, true);
+});
+
+test("generated subscription payment uses a real Android expense and is applied once", () => {
+  const state = base(), sub = { id: "s1", type: "subscription", title: "Music", amountInr: 149, renewalMillis: at("2026-11-20") };
+  state.items.push(sub); const due = dueFor(state, "sub:s1:2026-11"), intent = pay(due, 149);
+  const plan = financePlan(intent, state), entry = plan.mutations[0];
+  assert.equal(entry.id, generatedDueId(due.key)); assert.equal(entry.data.type, "EXPENSE"); assert.equal(entry.data.subscriptionId, sub.id);
+  assert.equal(entry.data.dueKey, due.key); assert.equal(entry.data.isPaid, true);
+  const applied = apply(state, plan); assert.equal(dueFor(applied, due.key).status, "PAID");
+  assert.equal(financePlan(intent, applied).mutations.length, 0);
+  assert.throws(() => financePlan(pay(due, 149, account, "payment_other"), applied), /already recorded as paid/);
+});
+
+test("snoozing and moving generated dues materialises one bill without changing the repeating source", () => {
+  const state = base(), sub = { id: "s", type: "subscription", title: "Gym", amountInr: 300, renewalMillis: at("2026-11-20") };
+  state.items.push(sub); const due = dueFor(state, "sub:s:2026-11");
+  const plan = financePlan({ kind: "snooze", due, dateMillis: now + 2 * DAY }, state);
+  assert.equal(plan.mutations[0].data.type, "BILL"); assert.equal(plan.mutations[0].data.isPaid, false);
+  const snoozed = apply(state, plan); assert.equal(snoozed.items.find((row) => row.id === "s").renewalMillis, sub.renewalMillis);
+  const move = financePlan({ kind: "reschedule", due: dueFor(snoozed, due.key), dateMillis: at("2026-12-02") }, snoozed);
+  assert.equal(move.mutations.length, 1); assert.equal(move.mutations[0].op, "update");
+  const moved = apply(snoozed, move); assert.equal(dueFor(moved, due.key), undefined);
+  assert.equal(dueFor(moved, due.key, "2026-12").dueMillis, at("2026-12-02"));
+});
+
+test("skip preserves a tombstone for only one occurrence and does not cancel the subscription", () => {
+  const state = base(); state.items.push({ id: "s", type: "subscription", title: "Music", amountInr: 99, renewalMillis: at("2026-11-20") });
+  const due = dueFor(state, "sub:s:2026-11"), plan = financePlan({ kind: "skip", due }, state), applied = apply(state, plan);
+  assert.equal(plan.mutations[0].data.isDeleted, true); assert.equal(plan.mutations[0].data.amountInr, 99);
+  assert.equal(dueFor(applied, due.key), undefined); assert.ok(dueFor(applied, "sub:s:2026-12", "2026-12"));
+  assert.throws(() => financePlan(pay(due, 99), applied), /already been skipped/);
+});
+
+test("partial card payments create real CARD_PAYMENT records and update only a nonexpense bill", () => {
+  const state = base(), due = dueFor(state, "card:c1:2026-11");
+  assert.equal(duePaymentInfo(due, state).remaining, 3000);
+  const first = financePlan(pay(due, 1000), state);
+  assert.deepEqual(first.mutations.map((m) => m.data.type), ["CARD_PAYMENT", "BILL"]);
+  const applied = apply(state, first), materialised = dueFor(applied, due.key);
+  assert.equal(materialised.status, "OVERDUE"); assert.equal(duePaymentInfo(materialised, applied).remaining, 2000);
+  const bill = applied.expenses.find((row) => row.id === generatedDueId(due.key));
+  assert.equal(bill.notExpense, true); assert.equal(bill._webPaidAmountInr, 6000); assert.equal(bill.amountInr, 8000);
+  assert.equal(accountBalance(account, applied.expenses, [debit]).balance, 134500);
+  const second = financePlan(pay(materialised, 2000, account, "payment_0002"), applied), settled = apply(applied, second);
+  assert.equal(dueFor(settled, due.key).status, "PAID"); assert.equal(cardStatus(card, settled.expenses, now).amountDue, 0);
+  assert.equal(cardStatus(card, settled.expenses, now).outstanding, 500);
+  assert.equal(financePlan(pay(due, 1000), settled).alreadyRecorded, true);
+});
+
+test("fresh deterministic due read prevents concurrent PWA partial payments from losing the recorded total", () => {
+  const snapshot = base(), due = dueFor(snapshot, "card:c1:2026-11"), first = financePlan(pay(due, 1000), snapshot), firstState = apply(snapshot, first);
+  const markerRef = first.reads.find((ref) => ref.id === generatedDueId(due.key));
+  const freshMarker = firstState.expenses.find((row) => row.id === markerRef.id);
+  // Another tab has not observed the first CARD_PAYMENT collection event yet.
+  const transactionState = withFinanceDocuments(snapshot, [{ ...markerRef, data: freshMarker }]);
+  const second = financePlan(pay(due, 2000, account, "concurrent_02"), transactionState);
+  const markerWrite = second.mutations.find((mutation) => mutation.id === markerRef.id);
+  assert.equal(markerWrite.data._webPaidAmountInr, 8000); assert.equal(markerWrite.data.isPaid, true);
+  assert.throws(() => financePlan(pay(due, 3000, account, "concurrent_03"), transactionState), /exceeds the unrecorded balance/);
+});
+
+test("non-card partial payments and invalid card statement dates are rejected", () => {
+  const state = base(); assert.throws(() => financePlan(pay(dueFor(state, "exp:t8"), 100), state), /full amount/);
+  const due = dueFor(state, "card:c1:2026-11");
+  assert.throws(() => financePlan(pay(due, 500, account, "outside_window", at("2026-11-01")), state), /outside this statement/);
+  assert.throws(() => financePlan({ kind: "snooze", due, dateMillis: now - DAY }, state), /future/);
+});
+
+test("insurance premiums advance atomically with the paid expense and retain the month-end anchor", () => {
+  let state = { user: actor, familyId: "family", now: at("2026-01-31"), items: [account,
+    { id: "p", type: "policy", title: "Health", amountInr: 2500, premiumDueMillis: at("2026-01-31"), premiumCycle: "Monthly" }], expenses: [] };
+  const due = dueFor(state, "policy:p:2026-01", "2026-01"), first = financePlan(pay(due, 2500, account, "premium_001", state.now), state);
+  assert.equal(first.mutations.length, 2); assert.ok(first.reads.some((ref) => ref.collection === "items" && ref.id === "p"));
+  state = apply(state, first); assert.equal(dateInput(state.items.find((row) => row.id === "p").premiumDueMillis), "2026-02-28");
+  state.now = at("2026-02-28"); const next = dueFor(state, "policy:p:2026-02", "2026-02");
+  state = apply(state, financePlan(pay(next, 2500, account, "premium_002", state.now), state));
+  assert.equal(dateInput(state.items.find((row) => row.id === "p").premiumDueMillis), "2026-03-31");
+});
+
+test("credit-card EMI records stay excluded from spending after snooze then payment", () => {
+  const state = base(); state.items = [account, { id: "cl", type: "loan", title: "Card EMI", loanType: "Credit card EMI", principal: 1200, tenureMonths: 12, interestRate: 0, startMillis: at("2026-11-15") }]; state.expenses = [];
+  const due = dueFor(state, "loan:cl:1"), snoozed = apply(state, financePlan({ kind: "snooze", due, dateMillis: now + DAY }, state));
+  const bill = snoozed.expenses[0]; assert.equal(bill.notExpense, true); assert.equal(bill.loanId, "cl"); assert.equal(bill.installmentNo, 1);
+  const paidState = apply(snoozed, financePlan(pay(dueFor(snoozed, due.key), 100), snoozed));
+  assert.equal(paidState.expenses[0].notExpense, true); assert.equal(paidState.expenses[0].isPaid, true);
+});
+
+test("transaction-source deletion, amount changes and private-account mismatch fail closed", () => {
+  const state = base(), due = dueFor(state, "exp:t8"), intent = pay(due, 1840);
+  const deleted = withFinanceDocuments(state, [{ collection: "expenses", id: "t8", private: false, data: null }]);
+  assert.throws(() => financePlan(intent, deleted), /no longer available/);
+  const changed = withFinanceDocuments(state, [{ collection: "expenses", id: "t8", private: false, data: { ...state.expenses.find((row) => row.id === "t8"), amountInr: 1900 } }]);
+  assert.throws(() => financePlan(intent, changed), /amount or date changed/);
+  state.items.push({ ...account, _private: true });
+  assert.throws(() => financePlan({ ...intent, account: { id: account.id, private: true } }, state), /same privacy space/);
+  assert.throws(() => withFinanceDocuments(state, [{ collection: "expenses", id: "t8", private: false }]), /valid record/);
+});
+
+test("plans and overview never mutate their input snapshots", () => {
+  const state = base(), before = structuredClone(state);
+  financeOverview(state, ...range("2026-11"));
+  financePlan(pay(dueFor(state, "exp:t8"), 1840), state);
+  assert.deepEqual(state, before);
+});
+
+test("non-amortising loans show a warning and cannot silently create payment plans", () => {
+  const state = base(); state.items = [account, { id: "bad", type: "loan", title: "Review loan", principal: 100000, interestRate: 12, emiAmount: 500, tenureMonths: 24, startMillis: at("2026-11-10") }]; state.expenses = [];
+  const status = loanStatus(state.items[1], [], now); assert.match(status.warning, /Confirm/);
+  const due = dueFor(state, "loan:bad:1"); assert.throws(() => financePlan(pay(due, due.amount), state), /Confirm/);
+});

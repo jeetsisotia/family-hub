@@ -24,6 +24,8 @@ const state = {
   unsub: [() => {}],
   errors: new Set(["old-family-listener"])
 };
+state.access = { uid: "user-a", familyId: "family-a", verified: true, active: true, admin: true, perms: {} };
+state.activity = [{ id: "20261201", day: "20261201", water: 3, _private: true }];
 
 clearFamilyState(state);
 assert.deepEqual(state.shared, { expenses: [], items: [], events: [], tasks: [], trips: [] });
@@ -35,9 +37,11 @@ assert.deepEqual(state.typing, []);
 assert.deepEqual(state.reads, []);
 assert.equal(state.replyTo, null);
 assert.equal(state.editing, null);
+assert.equal(state.access, null);
 // A family switch must not clear the same account's private ("Only me") records or AI history.
 assert.equal(state.mine.expenses[0].id, "personal-expense");
 assert.equal(state.aiChats[0].id, "chat");
+assert.equal(state.activity[0].water, 3);
 
 clearAccountState(state);
 assert.equal(state.user, null);
@@ -46,6 +50,7 @@ assert.deepEqual(state.families, []);
 assert.equal(state.familyId, "");
 assert.deepEqual(state.mine, { expenses: [], items: [], events: [], tasks: [] });
 assert.deepEqual(state.aiChats, []);
+assert.deepEqual(state.activity, []);
 assert.equal(state.aiCur, null);
 assert.equal(state.aiPending, "");
 assert.equal(state.aiBusy, false);
@@ -59,4 +64,4 @@ assert.equal(shouldFollowRemoteFamily("", "family-a"), true);
 assert.equal(shouldFollowRemoteFamily("family-a", null), false);
 assert.equal(shouldFollowRemoteFamily("family-a", ""), false);
 
-console.log("ALL PASSED (28 web family/session isolation checks)");
+console.log("ALL PASSED (31 web family/session isolation checks)");

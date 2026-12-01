@@ -13,6 +13,7 @@ export function clearFamilyState(state) {
   state.replyTo = null;
   state.editing = null;
   state.lastGateway = null;
+  state.access = null;
 }
 
 export function clearAccountState(state) {
@@ -22,6 +23,7 @@ export function clearAccountState(state) {
   state.families = [];
   state.familyId = "";
   state.mine = { expenses: [], items: [], events: [], tasks: [] };
+  state.activity = [];
   state.aiChats = [];
   state.aiCur = null;
   state.aiPending = "";
