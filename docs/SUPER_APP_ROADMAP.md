@@ -13,6 +13,8 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 
 - **Web Memories** shows family and private albums, with pictures loaded on demand under the same Firebase access rules as Android.
 
+- **Web gym logger** saves private workout sets and shows estimated strength history from the same records as Android Gym History.
+
 ## Blueprint coverage and gaps
 
 | Area | Already in SARAH AI | Next improvement |
@@ -23,7 +25,7 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 | Finance | Transactions, accounts, cards, budgeting and statement tools. Android offers more import and reconciliation tools. | Add browser-local statement import with duplicate review and no bank-credential collection. |
 | Navigation | Android trip planning, saved places and map handoffs. Web edits synced trips and itineraries. | Prototype OpenStreetMap/MapLibre navigation and opt-in GPS tracks separately from shared family location. |
 | Media | Android memories, photos and local capture. Web can browse synced albums. | Add local crop, rotate and export tools. |
-| Fitness and health | Android Health Connect, gym logs with estimated 1RM, and private fitness coach on Android and web. | Add a web workout-set editor and consistent strength history. Health Connect stays Android-local. |
+| Fitness and health | Android Health Connect, gym logs with estimated 1RM, and private fitness coach on Android and web. | Add workout editing and progression charts across both platforms. Health Connect stays Android-local. |
 | Family, home and safety | Family permissions, tasks, shopping, calendars, Android safety tools, themes and utilities. | Bring family roles and safety controls to web where supported. Evaluate opt-in local MQTT/Matter separately from vendor-app shortcuts. |
 | Plugins and connectors | Android connected apps and declarative plugins. | Expand the permission-scoped catalog and review a host-controlled, per-call-approved MCP client. OAuth secrets and executable extensions need a dedicated trusted host. |
 

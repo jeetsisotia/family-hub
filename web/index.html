@@ -249,6 +249,23 @@
         <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
           <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARAH AI never diagnoses; ask a doctor about readings.</p></div>
         <div class="card">
+          <h3>Gym workout</h3>
+          <p class="small muted">Log sets in kilograms. Your workout syncs privately to Android Gym History.</p>
+          <form id="gymSetForm" class="row wrap">
+            <label>Exercise<input id="gymExercise" required maxlength="120"></label>
+            <label>Weight (kg)<input id="gymWeight" type="number" min="0" max="5000" step="0.01" required></label>
+            <label>Reps<input id="gymReps" type="number" min="1" max="1000" step="1" required></label>
+            <button id="gymAdd" class="btn" type="submit">Add set</button>
+          </form>
+          <ul id="gymSets" class="list"></ul>
+          <div class="row wrap">
+            <label>Duration (minutes)<input id="gymMinutes" type="number" min="1" max="1440" step="1" value="30"></label>
+            <button id="gymSave" class="btn primary" type="button" disabled>Save workout</button>
+          </div>
+          <p id="gymStatus" class="small muted" role="status"></p>
+          <h4>Personal strength history</h4><ul id="gymHistory" class="list"></ul>
+        </div>
+        <div class="card">
           <h3>Personal fitness coach</h3>
           <p class="small muted">Build a plan for your goals, experience, schedule, location and equipment. Your coach profile is saved only in this browser. It is not sent to an AI model.</p>
           <form id="fitnessForm" class="grid two">
@@ -502,6 +519,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=182"></script>
+  <script type="module" src="app.js?v=183"></script>
 </body>
 </html>

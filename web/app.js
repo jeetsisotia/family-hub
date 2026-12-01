@@ -317,6 +317,8 @@ function resetRealtimeSession() {
   delete $("privateNotes").dataset.rendered;
   $("appSearch").value = "";
   renderAppDirectory();
+  resetGymDraft();
+  $("gymHistory").replaceChildren();
   $("fitnessForm")?.reset();
   $("fitnessPlan")?.replaceChildren();
   $("aiText").value = ""; $("aiFind").value = "";
@@ -514,6 +516,7 @@ function doRender() {
   if (tab === "notes") renderPrivateNotes();
   if (tab === "products") renderProducts();
   if (tab === "memories") renderMemories();
+  if (tab === "health") renderGym();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -893,6 +896,115 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
     coachGoal:p?.goal||"",coachSession:session.title,createdAt:Date.now(),createdByUid:S.user.uid};
   try { await setDoc(doc(db,"users",S.user.uid,"items",id),data); toast("Workout saved to your personal Health records and synced to your phone."); b.textContent="Logged ✓"; }
   catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
+});
+
+let gymSets = [];
+let gymSaving = false;
+const workoutNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+function gymEstimate(weight, reps) { return reps <= 1 ? weight : weight * (1 + reps / 30); }
+
+function resetGymDraft() {
+  gymSets = [];
+  gymSaving = false;
+  $("gymSetForm").reset();
+  $("gymMinutes").value = "30";
+  $("gymStatus").textContent = "";
+  $("gymSets").replaceChildren();
+  $("gymSave").disabled = true;
+  $("gymAdd").disabled = false;
+}
+
+function gymSetRow(set) {
+  if (typeof set?.exercise !== "string" || !set.exercise.trim()) return null;
+  const { exercise, weight, reps } = set;
+  if (typeof weight !== "number" || !Number.isFinite(weight) || weight < 0 ||
+      !Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(gymEstimate(weight, reps))) return null;
+  return { exercise: exercise.trim(), weight, reps };
+}
+
+function renderGym() {
+  $("gymSave").disabled = gymSaving || DEMO || !gymSets.length;
+  $("gymAdd").disabled = gymSaving || DEMO || gymSets.length >= 100;
+  $("gymSets").innerHTML = gymSets.map((set, index) =>
+    `<li><div><b>${esc(set.exercise)}</b>
+      <div class="small muted">${workoutNumber.format(set.weight)} kg × ${set.reps}${set.weight > 0 ?
+        " · Est. 1RM " + workoutNumber.format(gymEstimate(set.weight, set.reps)) + " kg" : ""}</div></div>
+      <button class="btn" type="button" data-gym-remove="${index}" ${gymSaving ? "disabled" : ""}>Remove set</button></li>`).join("");
+
+  const best = new Map();
+  for (const workout of S.mine.items) {
+    if (workout.type !== "workout" || workout.isDeleted || !Array.isArray(workout.gymSets)) continue;
+    for (const entry of workout.gymSets) {
+      const set = gymSetRow(entry);
+      if (!set || set.weight <= 0) continue;
+      const estimate = gymEstimate(set.weight, set.reps);
+      const key = set.exercise.toLowerCase();
+      if (estimate > (best.get(key)?.estimate || 0)) best.set(key, { exercise: set.exercise, estimate });
+    }
+  }
+  $("gymHistory").innerHTML = [...best.values()].sort((a, b) => a.exercise.localeCompare(b.exercise)).map(({ exercise, estimate }) =>
+    `<li><b>${esc(exercise)}</b><span class="small muted">Best est. 1RM ${workoutNumber.format(estimate)} kg</span></li>`).join("")
+    || '<li class="small muted">No weighted sets logged yet.</li>';
+  if (DEMO) $("gymStatus").textContent = "Sign in to save workouts.";
+}
+
+$("gymSetForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!S.user || gymSaving || DEMO || gymSets.length >= 100) return;
+  const rawWeight = $("gymWeight").value;
+  const set = gymSetRow({ exercise: $("gymExercise").value, weight: Number(rawWeight), reps: Number($("gymReps").value) });
+  if (!rawWeight || !set || set.exercise.length > 120 || set.weight > 5000 || set.reps > 1000) {
+    $("gymStatus").textContent = "Enter an exercise, weight and whole number of reps.";
+    return;
+  }
+  gymSets.push(set);
+  $("gymStatus").textContent = gymSets.length === 100 ? "This workout has reached 100 sets." : "";
+  renderGym();
+});
+
+$("gymSets").addEventListener("click", (event) => {
+  if (gymSaving) return;
+  const button = event.target.closest("[data-gym-remove]");
+  if (!button) return;
+  gymSets.splice(Number(button.dataset.gymRemove), 1);
+  $("gymStatus").textContent = "";
+  renderGym();
+});
+
+$("gymSave").addEventListener("click", async () => {
+  if (!S.user || gymSaving || DEMO || !gymSets.length) return;
+  const minutes = Number($("gymMinutes").value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    $("gymStatus").textContent = "Enter a duration from 1 to 1,440 minutes.";
+    return;
+  }
+  const session = accountSession.capture();
+  const uid = S.user.uid;
+  const sets = [...gymSets];
+  const data = {
+    type: "workout", activity: "Gym", gymSets: sets,
+    volumeKg: sets.reduce((total, set) => total + set.weight * set.reps, 0),
+    notes: "Gym: " + [...new Set(sets.map((set) => set.exercise))].join(", "),
+    minutes, minutesText: minutes + " min", dateMillis: noon(todayStr()),
+    memberName: S.profile?.name || S.user.displayName || "", createdAt: Date.now(), createdByUid: uid
+  };
+  gymSaving = true;
+  $("gymStatus").textContent = "Saving workout…";
+  renderGym();
+  try {
+    await setDoc(doc(collection(db, "users", uid, "items")), data);
+    if (!accountSession.isCurrent(session)) return;
+    resetGymDraft();
+    $("gymStatus").textContent = "Workout saved.";
+    renderGym();
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      gymSaving = false;
+      $("gymStatus").textContent = "Could not save your workout. Try again.";
+      renderGym();
+    }
+  }
 });
 
 let tripEditor = null;

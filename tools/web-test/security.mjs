@@ -239,6 +239,24 @@ test("memory photos validate ownership, format, and account boundaries", async (
   assert.deepEqual(h.revoked, ["blob:https://app.test/safe"]);
 });
 
+test("web gym logs the same private set data and 1RM as Android", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.node("gymExercise").value = "Squat";
+  h.node("gymWeight").value = "100";
+  h.node("gymReps").value = "6";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(h.run("gymEstimate(100, 1)"), 100);
+  assert.equal(h.run("gymEstimate(100, 6)"), 120);
+  h.node("gymMinutes").value = "30";
+  await h.node("gymSave").handlers.get("click")();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "workout");
+  assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
+  assert.equal(h.writes[0].data.volumeKg, 600);
+  assert.equal(h.run("gymSets.length"), 0);
+});
+
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
   const h = appHarness(), response = deferred();
   await h.state.authCallback(user("alice"));
