@@ -135,13 +135,14 @@ try {
   await open("home");
   assert.equal(await page.locator("#homeTodayCards .today-item").count(), 4);
   assert.equal(await page.locator("#sideNav .nav[data-tab='money'] svg.sarah-glyph").count(), 1);
-  // Signature Suite: every existing feature view receives the same design language.
-  assert.equal(
-    await page.locator('.view:not([data-view="home"]) .suite-masthead').count(),
-    (await page.locator('.view:not([data-view="home"])').count()),
-    "One premium masthead must exist for every app category"
-  );
-  assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').count(), 1);
+  // Every data view uses one unified product interface. No old competing hero is visible.
+  assert.equal(await page.locator("body.sarah-v2 #s2GlobalNav").count(), 1);
+  assert.equal(await page.locator(".s2-launcher-item").count(), 23,
+    "All 23 existing views must be reachable from the new launcher");
+  assert.equal(await page.locator(".s2-category-hero").count(), 21,
+    "All content views except Home and Chat must have a product scene");
+  assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').isVisible(), false);
+  assert.equal(await page.locator(".sarah-cinema").count(), 0, "Old stock-photo banners must be removed");
   await page.locator(".luxury-menu summary").click();
   await page.locator('.luxury-menu [data-luxury-choice="champagne"]').click();
   assert.equal(await page.locator("html").getAttribute("data-luxury"), "champagne");
@@ -154,16 +155,17 @@ try {
   await page.locator("#suiteCommandInput").fill("health");
   await page.locator("#suiteCommandInput").press("Enter");
   await waitForRoute("health", "Health");
-  assert.equal(await page.locator('.view[data-view="health"] .suite-masthead').isVisible(), true);
+  assert.equal(await page.locator('.view[data-view="health"] .s2-category-hero').isVisible(), true);
   await open("home");
   assert.equal(await page.locator(".product-launchpad .product-app").count(), 8, "Home should offer eight clickable app icons");
   assert.equal(await page.locator(".product-actionbar .product-action").count(), 5, "Quick dock should expose five functional actions");
-  const heroHeight = (await page.locator(".sarah-hero").boundingBox()).height;
-  assert.ok(heroHeight < 360, "Hero should no longer consume most of the desktop viewport");
+  const heroHeight = (await page.locator("#s2HomeHero").boundingBox()).height;
+  assert.ok(heroHeight > 550 && heroHeight < 1200,
+    "Desktop needs an immersive Apple-like first-screen product hero");
   await page.locator('.product-app[aria-label="Open Money"]').click();
   await waitForRoute("money", "Money");
-  assert.ok((await page.locator('.view[data-view="money"] .suite-masthead').boundingBox()).height < 145,
-    "Category headers should look like toolbars, not report covers");
+  assert.ok((await page.locator('.view[data-view="money"] .s2-category-hero').boundingBox()).height > 280,
+    "Money page must have a proper editorial product introduction");
   await open("home");
   findings.push({ check: "All categories styled; theme switching, launcher, quick dock and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
@@ -184,10 +186,9 @@ try {
   await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
   await expectAppearance("black-gold","dark","dark");
   assert.equal(await page.locator(".product-app[data-app]").count(),8);
-  assert.equal(await page.locator("#sarahUniverse .sarah-universe-chapter").count(),4);
-  assert.equal(await page.locator('.view[data-view] .sarah-cinema').count(),
-    await page.locator('.view[data-view]').count(),"All actual Web pages need category visuals");
-  assert.equal(await page.locator("#sarahScrollStory").count(),0,"The old iPhone story should be removed");
+  assert.equal(await page.locator("#s2Story .s2-story-chapter").count(),3);
+  assert.equal(await page.locator("#sarahUniverse").count(),0,"Retired orbit scene must not load");
+  assert.equal(await page.locator("#sarahScrollStory").count(),0,"Retired iPhone mockup must not load");
   assert.equal(await page.locator("#sarahVoiceWelcome").count(),1,"A voice welcome toggle should be accessible");
   assert.equal(await page.locator("#sarahVoiceWelcome").getAttribute("aria-pressed"),"false");
   assert.equal(await page.locator("#main").count(),1,"Original main ID must remain available to app layout");
@@ -202,31 +203,33 @@ try {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   async function centerChapter(stageNumber) {
     await page.evaluate((number) => {
-      const element = document.querySelectorAll(".sarah-universe-chapter")[number];
+      const element = document.querySelectorAll("#s2Story .s2-story-chapter")[number];
       const box = element.getBoundingClientRect();
-      const desired = window.scrollY + box.top + box.height / 2 - window.innerHeight * .5;
-      window.scrollTo({ top: desired, behavior: "instant" });
+      window.scrollTo({ top: window.scrollY + box.top + box.height / 2 - innerHeight / 2, behavior:"instant" });
     },stageNumber);
   }
   await centerChapter(0);
-  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "apps");
+  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "0");
   await centerChapter(1);
-  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "money");
-  await viewportScreenshot("desktop-scroll-universe");
-  await centerChapter(3);
-  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "ai");
+  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "1");
+  await viewportScreenshot("desktop-scroll-story");
+  await centerChapter(2);
+  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "2");
   await page.evaluate(() => scrollTo(0,0));
-  findings.push({ check:"Theme-responsive category photography and scroll-linked interactive SARAH universe",passed:true });
+  findings.push({ check:"Original motion-led product story with live route actions and three chapters",passed:true });
   await page.setViewportSize({ width: 1440, height: 620 });
-  const brandBefore = await page.locator("#side .brand").boundingBox();
-  const navBox = await page.locator("#sideNav").boundingBox();
-  await page.mouse.move(navBox.x + navBox.width / 2, navBox.y + navBox.height / 2);
-  await page.mouse.wheel(0, 1600);
-  await page.waitForFunction(() => document.querySelector("#sideNav").scrollTop > 40);
-  const brandAfter = await page.locator("#side .brand").boundingBox();
-  assert.ok(Math.abs(brandBefore.y - brandAfter.y) < 1, "Logo/brand moved with the category list");
-  findings.push({ check: "Mouse wheel scrolls categories while branding stays fixed", passed: true });
-  await page.locator('#sideNav [data-tab="money"]').click();
+  // Global navigation replaces the old independently scrolling sidebar.
+  const navBefore = await page.locator("#s2GlobalNav").boundingBox();
+  await page.mouse.move(950,480); await page.mouse.wheel(0,1200);
+  await page.waitForFunction(() => scrollY>100);
+  const navAfter = await page.locator("#s2GlobalNav").boundingBox();
+  assert.ok(Math.abs(navBefore.y-navAfter.y)<1,"Global navigation must remain fixed");
+  await page.locator(".s2-global-more").click();
+  assert.equal(await page.locator("#s2Launcher").isVisible(),true);
+  await page.locator(".s2-launcher-search").fill("family");
+  assert.ok(await page.locator("#s2Launcher .s2-launcher-item:not(.hidden)").count()>=1);
+  await page.locator("#s2Launcher .s2-launcher-close").click();
+  await page.locator('.s2-global-link[data-sarah-route="money"]').click();
   await waitForRoute("money", "Money");
   const headerBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(1050, 400); await page.mouse.wheel(0, 1700);
@@ -273,27 +276,28 @@ try {
   await screenshot("mobile-sync-center");
   await open("home");
   assert.equal(await page.locator(".product-launchpad .product-app").count(),8);
-  assert.ok((await page.locator(".sarah-hero").boundingBox()).height < 320, "Mobile hero should leave room for apps");
+  assert.ok((await page.locator("#s2HomeHero").boundingBox()).height > 400,
+    "Mobile home must retain a full-screen cinematic experience");
   await noOverflow("Mobile Home");
   await viewportScreenshot("mobile-home-viewport");
   await screenshot("mobile-home");
   await centerChapter(1);
-  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "money");
-  await noOverflow("Mobile scroll-responsive universe");
-  await viewportScreenshot("mobile-scroll-universe");
+  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "1");
+  await noOverflow("Mobile scroll-linked product story");
+  await viewportScreenshot("mobile-scroll-story");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.equal(await page.locator(".sarah-universe-globe").evaluate(n => getComputedStyle(n).transitionDuration), "0s",
-    "Reduce Motion must disable orbit motion");
+  assert.equal(await page.locator("#s2HomeHero .s2-crystal").evaluate(n => getComputedStyle(n).animationName), "none",
+    "Reduce Motion must disable visual motion");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  assert.ok((await page.locator(".sarah-universe-globe").boundingBox()).width <= 190,
-    "The orbital scene must fit the phone viewport");
+  assert.ok((await page.locator("#s2Story .s2-story-device").boundingBox()).width <= 240,
+    "The product showcase must fit the phone viewport");
   await page.evaluate(() => scrollTo(0,0));
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
   await page.waitForFunction(() => scrollY > 30);
   const mobileHeaderAfter = await page.locator("header.top").boundingBox();
   assert.ok(Math.abs(mobileHeaderBefore.y - mobileHeaderAfter.y) < 1, "Mobile page controls moved on scroll");
-  assert.equal(await page.locator(".mobile-brand").isVisible(), true);
+  assert.equal(await page.locator(".s2-brand").isVisible(), true);
   assert.equal(await page.locator("#space").isVisible(), true);
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
@@ -353,7 +357,7 @@ try {
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
   await open("home"); await noOverflow("Narrow 320px Home and preview");
-  assert.ok(await page.locator("#sarahUniverse").count() === 1, "Orbit showcase should remain in narrow layouts");
+  assert.equal(await page.locator("#s2HomeHero").count(),1,"New cinematic home hero must survive 320px layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
   assert.equal(await page.locator("#chatText").isVisible(),true);
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
@@ -361,7 +365,7 @@ try {
   assert.deepEqual(errors, [], "Browser runtime errors");
   findings.push({ check: "37 discoverable modules, responsive dialogs and no horizontal overflow at 320px/390px/1440px", passed: true });
   await writeFile(path.join(artifacts, "results.json"), JSON.stringify({ findings, errors, productionWrites: writes }, null, 2));
-  console.log("ALL PASSED: fixed brand, sticky controls, record routes, responsive forms and demo isolation.");
+  console.log("ALL PASSED: cinematic product UI, 23 category routes, sticky controls, editors, mobile chat and demo isolation.");
 } finally {
   await writeFile(path.join(artifacts, "browser-errors.json"), JSON.stringify(errors, null, 2));
   await browser.close(); await new Promise(resolve => server.close(resolve));
