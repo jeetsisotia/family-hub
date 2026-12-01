@@ -4,6 +4,8 @@ Reviewed on 1 December 2026 against executable Android screens, schemas and repo
 
 This feature integration retains the expanded PWA workflows and layout while reconciling main through `0b70dcd`, including the encrypted credential revisions, cross-tab invalidation and native free-only policy. Verification of the exact integrated commit remains a release gate.
 
+The existing published web baseline (PR #53, PWA v193) remains distinct from this unreleased feature. PR #56 native planner/approval security changes are included in the reconciliation; CI, signed APK and live-account release gates remain separate.
+
 Android and web use the same Firebase project and compatible record paths. A new mobile feature still needs a browser screen, its specialist actions, access checks and validation. The pairing gates now expose omissions: [record schema coverage](../tools/web-test/record-catalog.mjs) and [feature route coverage](../tools/web-test/feature-coverage.mjs). The latter accounts for **77 distinct native HubItem routes and 17 native utilities** in [WEB_FEATURE_COVERAGE.json](WEB_FEATURE_COVERAGE.json). [AGENTS.md](../AGENTS.md) requires future user-facing Android and web changes to be paired when browser capabilities allow it.
 
 ## Reading the coverage

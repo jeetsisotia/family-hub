@@ -998,3 +998,42 @@ test('approvals: an approved request cannot complete after its deciding guardian
   });
   await assertFails(updateDoc(doc(as('kid'), `families/${F}/approvals/stale-decision`), { status: 'done' }));
 });
+
+test('approvals: revoked authority aborts both completion and a private output in one atomic commit', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, `families/${F}/approvals/atomic-revoked`), req({ status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+    await updateDoc(doc(db, `families/${F}/members/kid`), { guardians: [] });
+  });
+  const db = as('kid'), output = doc(db, 'users/kid/items/native-approval-output');
+  const batch = writeBatch(db);
+  batch.set(output, { type: 'reminder', title: 'Previously approved request' });
+  batch.update(doc(db, `families/${F}/approvals/atomic-revoked`), { status: 'done' });
+  await assertFails(batch.commit());
+  const saved = await assertSucceeds(getDoc(output));
+  if (saved.exists()) throw new Error('A revoked approval left a partial private output');
+});
+
+test('approvals: a different account cannot commit the requester output or completion', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), `families/${F}/approvals/account-bound`), req({ status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+  });
+  const db = as('aunt'), batch = writeBatch(db);
+  batch.set(doc(db, 'users/kid/items/native-approval-output'), { type: 'reminder', title: 'Request from another account' });
+  batch.update(doc(db, `families/${F}/approvals/account-bound`), { status: 'done' });
+  await assertFails(batch.commit());
+  const request = await assertSucceeds(getDoc(doc(as('kid'), `families/${F}/approvals/account-bound`)));
+  if (request.data().status !== 'approved') throw new Error('Another account completed the request');
+});
+
+test('approvals: active guardians cannot decide for a removed requester', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, `families/${F}/approvals/removed-requester`), req());
+    await updateDoc(doc(db, `families/${F}/members/kid`), { status: 'REMOVED' });
+  });
+  await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/removed-requester`), { status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+});
