@@ -232,7 +232,9 @@ function story(){
     article.append(open);chapters.append(article);
   }
   layout.append(visual,chapters);wrap.append(intro,layout);
-  const anchor=home.querySelector(".product-actionbar")||home.querySelector(".product-launchpad")||home.querySelector(".sarah-hero");
+  // Real family/day data is more important than the optional product narrative.
+  // Keep functional dashboard content immediately after the app launcher.
+  const anchor=home.querySelector("#homeQuickTools")||home.querySelector(".home-columns")||home.querySelector(".product-actionbar")||home.querySelector(".product-launchpad");
   if(anchor)anchor.insertAdjacentElement("afterend",wrap);
   else home.append(wrap);
   const chapterNodes=[...chapters.children];let frame=0;
