@@ -128,7 +128,7 @@ object Hubs {
 
     /** The super-app side: browser, services, AI tasks, tools, planner and shopping. */
     val apps = Hub(
-        "apps_hub", "App Hub", "Find your SARAH AI tools and workspaces", Icons.Outlined.Apps,
+        "apps_hub", "App Hub", "Existing tools, thoughtfully grouped by what you want to do", Icons.Outlined.Apps,
         listOf(
             HubItem("connectors", "Connected apps", Icons.Outlined.Link),
             HubItem("browser", "Browser", Icons.Outlined.Language),
@@ -325,24 +325,82 @@ fun HubTiles(all: List<HubItem>, onOpen: (String) -> Unit, counts: (String) -> I
 }
 
 private val AppHubSections = listOf(
-    "Communication & family" to listOf(
-        HubItem("chats", "Family chat", Icons.Outlined.ChatBubbleOutline),
+    "SARAH AI & agents" to listOf(
+        HubItem("assistant", "Ask SARAH AI", Icons.Outlined.AutoAwesome),
+        HubItem("agent", "AI tasks", Icons.Outlined.AutoAwesome),
+        HubItem("agent_tasks", "Agent task history", Icons.Outlined.EventNote),
+        HubItem("omni", "AI command center", Icons.Outlined.SpaceDashboard),
+        HubItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
+        HubItem("model_lab", "Model lab", Icons.Outlined.Science),
+        HubItem("ai_providers", "AI providers", Icons.Outlined.Tune),
+        HubItem("automations", "Automations", Icons.Outlined.AutoAwesome)
+    ),
+    "Chats & family" to listOf(
+        HubItem("chats", "Messages", Icons.Outlined.ChatBubbleOutline),
+        HubItem("calls", "Calls", Icons.Outlined.Call),
         HubItem("family", "Family", Icons.Outlined.Groups),
-        HubItem("safety", "Family safety", Icons.Outlined.Shield),
-        HubItem("shopping", "Shopping lists", Icons.Outlined.ShoppingCart)
+        HubItem("family_inbox", "Family inbox", Icons.Outlined.Inbox),
+        HubItem("decisions", "Family decisions", Icons.Outlined.HowToVote),
+        HubItem("safety", "Family safety", Icons.Outlined.Shield)
     ),
-    "Productivity & AI" to listOf(
-        HubItem("assistant", "AI Assistant", Icons.Outlined.AutoAwesome),
+    "Plans, work & documents" to listOf(
+        HubItem("planner", "Daily planner", Icons.Outlined.Today),
+        HubItem("calendar", "Calendar", Icons.Outlined.CalendarMonth),
+        HubItem("reminders_hub", "Reminders", Icons.Outlined.Alarm),
         HubItem("notes", "Family notes", Icons.Outlined.StickyNote2),
-        HubItem("documents", "Documents", Icons.Outlined.Description)
+        HubItem("documents", "Documents", Icons.Outlined.Description),
+        HubItem("meeting_notes", "Meeting notes", Icons.Outlined.Groups),
+        HubItem("projects", "Projects", Icons.Outlined.AccountTree),
+        HubItem("capture_inbox", "Captured items", Icons.Outlined.Inbox)
     ),
-    "Money, health & travel" to listOf(
-        HubItem("finance", "Money", Icons.Outlined.AccountBalanceWallet),
+    "Learn, code & research" to listOf(
+        HubItem("study", "Learning", Icons.Outlined.School),
+        HubItem("flashcards", "Flashcards", Icons.Outlined.Style),
+        HubItem("research", "Research studio", Icons.Outlined.TravelExplore),
+        HubItem("knowledge", "Knowledge vault", Icons.Outlined.AutoStories),
+        HubItem("agent_jobs", "Job applications", Icons.Outlined.Work),
+        HubItem("career_profile", "Career profile", Icons.Outlined.Badge)
+    ),
+    "Money & business" to listOf(
+        HubItem("finance", "Money dashboard", Icons.Outlined.AccountBalanceWallet),
+        HubItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
+        HubItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
+        HubItem("due_calendar", "Bills due", Icons.Outlined.EventNote),
+        HubItem("reports", "Finance reports", Icons.Outlined.Description),
+        HubItem("budget_planner", "Budgets", Icons.Outlined.Savings),
+        HubItem("money_intel", "Money insights", Icons.Outlined.PieChart)
+    ),
+    "Health & wellbeing" to listOf(
+        HubItem("health_hub", "Health & fitness", Icons.Outlined.FavoriteBorder),
         HubItem("gym", "Gym & fitness coach", Icons.Outlined.FitnessCenter),
-        HubItem("travel", "Trips", Icons.Outlined.FlightTakeoff)
+        HubItem("medicines", "Medicines", Icons.Outlined.Medication),
+        HubItem("vitals", "Vitals", Icons.Outlined.MonitorHeart)
     ),
-    "Media" to listOf(HubItem("memories", "Photo memories", Icons.Outlined.PhotoLibrary)),
-    "Browser, tools & connectors" to Hubs.apps.items
+    "Travel & places" to listOf(
+        HubItem("travel", "Trips", Icons.Outlined.FlightTakeoff),
+        HubItem("agent_trip", "Plan a trip", Icons.Outlined.FlightTakeoff),
+        HubItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi),
+        HubItem("places", "Saved places", Icons.Outlined.Place)
+    ),
+    "Home, shopping & memories" to listOf(
+        HubItem("home_hub", "Home & living", Icons.Outlined.HomeWork),
+        HubItem("shopping", "Shopping lists", Icons.Outlined.ShoppingCart),
+        HubItem("wishlist", "Saved products", Icons.Outlined.FavoriteBorder),
+        HubItem("orders", "Orders & returns", Icons.Outlined.LocalShipping),
+        HubItem("life_hub", "Family life", Icons.Outlined.FamilyRestroom),
+        HubItem("memories", "Photo memories", Icons.Outlined.PhotoLibrary)
+    ),
+    "Apps, services & privacy" to listOf(
+        HubItem("browser", "Browser", Icons.Outlined.Language),
+        HubItem("services", "Services", Icons.Outlined.GridView),
+        HubItem("tools", "Utilities", Icons.Outlined.Handyman),
+        HubItem("connectors", "Connected apps", Icons.Outlined.Link),
+        HubItem("plugins", "Plugins", Icons.Outlined.Extension),
+        HubItem("themes", "Themes", Icons.Outlined.Palette),
+        HubItem("app_design", "App design", Icons.Outlined.Apps),
+        HubItem("privacy", "Privacy center", Icons.Outlined.Lock),
+        HubItem("approvals", "Approvals", Icons.Outlined.Shield)
+    )
 )
 
 /** A hub's own screen: a short intro and a grouped list of its screens. */
@@ -378,7 +436,7 @@ fun HubScreen(hub: Hub, env: AppEnv) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Search apps and tools") },
+                    label = { Text("Search all existing apps and tools") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }
