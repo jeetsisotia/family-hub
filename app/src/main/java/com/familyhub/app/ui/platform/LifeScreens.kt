@@ -51,7 +51,9 @@ private val DAYF = SimpleDateFormat("EEE d MMM", Locale.getDefault())
 
 @Composable
 fun CommandCentreScreen(env: AppEnv) {
-    val approvals by remember(env.familyId, env.uid) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    val approvals by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val now = System.currentTimeMillis()
     val today = startOfDay(now)
     val events = env.data["events"].orEmpty().filter { !it.bool("isDeleted") && (it.lng("startTimeMillis") ?: 0L) in today until today + 86_400_000L }
@@ -104,8 +106,12 @@ fun CommandCentreScreen(env: AppEnv) {
 
 @Composable
 fun FamilyInboxScreen(env: AppEnv) {
-    val approvals by remember(env.familyId, env.uid) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
-    val shared by remember(env.familyId, env.uid) { env.repo.observeSharedCopies(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    val approvals by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
+    val shared by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeSharedCopies(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val now = System.currentTimeMillis()
     data class InboxRow(val at: Long, val kind: String, val title: String, val sub: String, val route: String)
     val rows = remember(env.data, approvals, shared) {

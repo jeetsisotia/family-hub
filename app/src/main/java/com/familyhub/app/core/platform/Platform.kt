@@ -180,6 +180,8 @@ object AutomationEngine {
 
     fun run(ctx: Context, data: Map<String, List<Rec>>, actor: PermissionEngine.Actor, space: PermissionEngine.Space, now: Long = System.currentTimeMillis()) {
         if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != actor.uid) return
+        val focusStore = PlannerFocusStore(ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE))
+        val focusLease = focusStore.bind(actor.uid, com.familyhub.app.ui.modules.startOfDay(now))
         AutomationStore.load(ctx)
         if (!Plugins.enabled(ctx, "automations")) return
         val rules = AutomationStore.rules.value
@@ -204,13 +206,13 @@ object AutomationEngine {
         val day = now / 86_400_000L
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         for (r in rules.filter { Automations.dailyDue(it, AutomationStore.lastDaily(ctx, it.id), now, hour) }) {
+            if (!focusStore.isCurrent(focusLease)) break
             AutomationStore.markDaily(ctx, r.id, day)
             if (stop) { AuditLog.add(ctx, "Automation: ${r.name}", "Daily run", "Not run: emergency stop"); continue }
             val due = items(data).filter { it.dueMillis != null && !it.done && it.dueMillis in (now - 86_400_000L)..(now + 86_400_000L) }
             val text = if (due.isEmpty()) "Nothing due today." else "Due today: " + due.take(6).joinToString(", ") { it.title }
-            val prefs = ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE)
-            val k = ApprovalExecutionRules.focusKey(actor.uid, com.familyhub.app.ui.modules.startOfDay(now))
-            if (prefs.getString(k, "").isNullOrBlank()) prefs.edit().putString(k, text).apply()
+            if (focusStore.read(focusLease).isBlank() && !focusStore.write(focusLease, text)) continue
+            if (!focusStore.isCurrent(focusLease)) break
             AuditLog.add(ctx, "Automation: ${r.name}", "Day focus", text)
         }
     }

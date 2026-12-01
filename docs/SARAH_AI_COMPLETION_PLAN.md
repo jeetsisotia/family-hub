@@ -1,6 +1,6 @@
 # SARAH AI completion and release checklist
 
-Updated 1 December 2026 for the integrated release candidate. Verification entries below retain their recorded dates; a new release must pass its own source-specific checks.
+Updated 1 December 2026 after [PR #53](https://github.com/jeetsisotia/family-hub/pull/53) and PWA v193 were published. The stylesheet/cache follow-up from [PR #55](https://github.com/jeetsisotia/family-hub/pull/55) is also published at main commit `00736ef`. The latest verified published Android release is [build 203](https://github.com/jeetsisotia/family-hub/releases/tag/build-203). [Build APK #213](https://github.com/jeetsisotia/family-hub/actions/runs/46658660640), from the earlier `0b70dcdf` source, was cancelled before completing the full smoke/publication gates and superseded by the native account and approval hardening below. Its checks do not validate this follow-up candidate. Each new release must pass its own source-specific checks.
 
 This document separates work that is implemented in the repository from steps that require a real device, owner-controlled credentials, or a paid external service. A screen or connector is not described as fully live until its external setup and end-to-end test have passed.
 
@@ -12,17 +12,26 @@ This document separates work that is implemented in the repository from steps th
 - A personal fitness coach is available in Android Gym & Fitness and the web Health page. It builds offline weekly routines from age, optional measurements, goals, experience, location, schedule, equipment and movement limitations. It provides alternatives, recovery and general nutrition guidance. Coach profiles stay in device/browser-local storage; completed workouts and user-selected weekly workout reminders are stored as owner-only records and sync to the other signed-in devices.
 - Fitness profile and injury details are not sent to Gemini, OpenAI, Anthropic or another AI provider. Health Connect readings remain on the Android device and are not supplied to the coach.
 - Web shell assets and service-worker cache have been versioned so the new fitness screen and brand changes are not hidden behind an old PWA cache.
+- The native hardening candidate scopes planner focus by account and day across direct edits, automation and approval writers. Family approval decisions/execution recheck the current account, family and authority; supported cloud outputs use atomic, retry-safe completion. Shared-copy and family-approval views wait for server-confirmed data. These source changes still require their own APK release; the active rules readback is recorded below. See [Native account and approval boundaries](NATIVE_ACCOUNT_AND_APPROVALS.md).
 
-## CI and release verification still required
+## Published integration evidence
 
-- [x] Android/plain-Kotlin unit suites, including offline fitness coach tests (Unit Tests #362 passed on 30 Nov 2026).
-- [x] Web unit suites, including fitness plan generation, family/session isolation and money rules (Unit Tests #362 passed on 30 Nov 2026).
-- [x] Web Pages deployment (Deploy web app #64 passed on 30 Nov 2026). PWA install/offline behaviour still needs a real-browser/device check.
-- [x] Android APK compilation with the existing CI signing key, standard and SMS-enabled editions (Build APK #201 build job passed on 30 Nov 2026).
-- [x] APK permission/signature audit (Build APK #201 passed).
-- [ ] Android emulator smoke test and final screenshot review. Build APK #201 found a stale assertion: the Gym screen correctly opens on the Coach tab, while the test looked for a preset plan that appears on the Plans tab. The smoke-test workflow has been corrected to check both tabs; rerun and screenshot review are still required.
-- [x] Android 9 compatibility check (Build APK #201 passed).
+- [x] Android/plain-Kotlin and web unit suites, including offline fitness, family/session isolation and money rules ([Unit tests #487](https://github.com/jeetsisotia/family-hub/actions/runs/46666397466) passed on 1 Dec 2026 for `00736ef`). These results precede the native hardening changes.
+- [x] Reconciled desktop/mobile browser checks and nine account-isolation scenarios ([Web preview checks #16](https://github.com/jeetsisotia/family-hub/actions/runs/46655576226) passed on reviewed commit `165519fa`). These fixtures do not verify live provider billing or physical-device behavior.
+- [x] PWA v193 publication ([Deploy web app #71](https://github.com/jeetsisotia/family-hub/actions/runs/46657477326), `0b70dcdf`) and the subsequent stylesheet/cache publication ([Deploy web app #72](https://github.com/jeetsisotia/family-hub/actions/runs/46666398092), `00736ef`). Installed-PWA and real-device checks remain below.
+
+## Native hardening verification and release gates
+
+- [x] Twelve focused planner storage/session cases, including previous known-owner focus retention, explicit clearing and fallback-read account changes, passed locally on 1 Dec 2026 for the reconciled PR #48 source. A temporary fallback-removal negative control failed as intended.
+- [x] Seventy-five production approval/session/listener helper checks passed locally on 1 Dec 2026.
+- [x] Sixty-seven production approval-lifetime checks passed for the reconciled PR #48 source, preserving all earlier cases and exercising the actual local-completion helper with concurrent family invalidation and durable owner receipts.
+- [x] All 143 Firestore emulator test cases passed locally on 1 Dec 2026 for the follow-up rules. The [technical note](NATIVE_ACCOUNT_AND_APPROVALS.md) records commands, coverage and limits.
+- [ ] Hosted unit, rules, security and Android checks for the exact final hardening commit. Earlier integration and Build APK #213 results do not satisfy this gate.
+- [ ] Compile and sign the candidate's standard and SMS-enabled APKs with the existing app identity and signing key.
+- [ ] Run the candidate APK permission/signature audit, full Android emulator smoke test and Android 9 compatibility check.
 - [ ] Inspect final emulator screenshots and check for any failed or skipped test, not only a green compile.
+- [x] Read back the active Firestore rules on 1 Dec 2026. The console version shown as 8:20 PM Asia/Calcutta matches the tested 543-line file, SHA-256 `dec6dd436706893ceb0fcb08558d4d55ef0ab540362532693b72ff401c75b470`. No production changes were made by this verification and this exact revision needs no additional rules deployment. An APK install does not deploy rules.
+- [ ] Publish the Android release only after its gates pass. The [Build APK workflow](../.github/workflows/build-apk.yml) publishes from main only after the full smoke-test and Android 9 jobs succeed. A reserved tag or uploaded workflow artifact is not a published release.
 
 ## Owner-controlled setup and real-device gates
 

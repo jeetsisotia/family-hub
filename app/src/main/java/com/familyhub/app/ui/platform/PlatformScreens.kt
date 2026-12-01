@@ -41,6 +41,7 @@ import com.familyhub.app.core.platform.AutomationStore
 import com.familyhub.app.core.platform.Automations
 import com.familyhub.app.core.platform.EmergencyStop
 import com.familyhub.app.core.platform.PermissionEngine
+import com.familyhub.app.core.platform.PlannerFocusStore
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.model.FamilyRole
 import com.familyhub.app.data.remote.PRIVATE_FLAG
@@ -376,6 +377,9 @@ fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardi
     }
     val now = System.currentTimeMillis()
     val day = p.dueMillis?.let { startOfDay(it) + 12 * 3_600_000L - 86_400_000L }?.coerceAtLeast(noonToday()) ?: noonToday()
+    val focusStore = if (p.act == Automations.Act.ADD_TO_PLANNER)
+        PlannerFocusStore(ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE)) else null
+    val focusLease = focusStore?.bind(env.uid, startOfDay(now))
     env.scope.launch {
         try {
             if (!sameAccount()) return@launch
@@ -386,8 +390,10 @@ fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardi
                     mapOf("type" to "TASK", "title" to p.title, "isCompleted" to false, "status" to "Pending", "dueDateMillis" to (p.dueMillis ?: day), "createdAt" to now, "source" to "automation"), true)
                 Automations.Act.NOTIFY -> check(AutomationEngine.notify(ctx, p.ruleName, p.title)) { "Notifications are disabled or could not be shown." }
                 Automations.Act.ADD_TO_PLANNER -> {
-                    val pr = ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE); val k = ApprovalExecutionRules.focusKey(env.uid, startOfDay(now))
-                    pr.edit().putString(k, (pr.getString(k, "").orEmpty() + "\n• " + p.title).trim()).apply()
+                    if (focusStore?.append(focusLease, "• " + p.title) != true) {
+                        if (focusStore?.isCurrent(focusLease) != true) return@launch
+                        error("Could not save planner focus")
+                    }
                 }
             }
             if (!sameAccount()) return@launch

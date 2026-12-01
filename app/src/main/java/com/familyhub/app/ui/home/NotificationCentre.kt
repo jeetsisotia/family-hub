@@ -35,7 +35,9 @@ fun NotificationCentreScreen(env: AppEnv) {
     val pending by AutomationStore.pending.collectAsState()
     val tasks by AgentStore.tasks(env.uid).collectAsState()
     val audit by AuditLog.entries.collectAsState()
-    val approvals by remember(env.familyId) { env.repo.observeRecords(env.familyId, "approvals") }.collectAsState(initial = emptyList())
+    val approvals by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val now = System.currentTimeMillis()
     val df = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     val notes = remember(env.data, pending, tasks, audit, approvals) {

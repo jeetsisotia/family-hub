@@ -290,6 +290,75 @@ private suspend fun cancelledEffectKeepsMarker() = coroutineScope {
     verify("Cancelled local work does not start cloud completion", completed.get() == 0)
 }
 
+/** Exercises the reconciled notification path: the production receipt helper runs under the
+ * production lifetime lock, then the broader auth/view checkpoint suppresses stale completion.
+ */
+private suspend fun completionHelperUnderLifetimeLock() = coroutineScope {
+    val fixture = Fixture()
+    val lease = fixture.scope.lease()
+    val effectStarted = CountDownLatch(1)
+    val effectMayFinish = CountDownLatch(1)
+    val transitionStarted = CountDownLatch(1)
+    val transitionFinished = CountDownLatch(1)
+    val contextActive = AtomicBoolean(true)
+    val effects = AtomicInteger()
+    val commits = AtomicInteger()
+    val completions = AtomicInteger()
+    val receipts = ConcurrentHashMap<String, String>()
+    val marker = ApprovalExecutionRules.localMarker("alice", "f1", "helper-request")
+    val signature = "fixture-helper-signature"
+    val operation = async(Dispatchers.Default) {
+        runCatching {
+            lease.execute<Outcome>(
+                assertContext = { check(contextActive.get()) },
+                preflight = { Outcome() },
+                isCompleted = { it.completed },
+                localEffectAndMarker = {
+                    ApprovalExecutionRules.completeLocal(signature,
+                        savedSignature = { receipts[marker] },
+                        perform = {
+                            check(contextActive.get())
+                            effects.incrementAndGet()
+                            effectStarted.countDown()
+                            check(effectMayFinish.await(5, TimeUnit.SECONDS)) { "Helper fixture timed out" }
+                        },
+                        commitReceipt = { commits.incrementAndGet(); receipts[marker] = signature; true },
+                        assertScope = lease::requireCurrent)
+                },
+                completeLocal = { completions.incrementAndGet() })
+        }
+    }
+    check(withContext(Dispatchers.IO) { effectStarted.await(5, TimeUnit.SECONDS) }) { "Helper effect did not start" }
+    val transition = thread(name = "approval-helper-family-transition") {
+        transitionStarted.countDown()
+        fixture.lifetime.observeFamily(fixture.account, "f2")
+        transitionFinished.countDown()
+    }
+    try {
+        check(transitionStarted.await(5, TimeUnit.SECONDS))
+        verify("Receipt helper and family invalidation share the lifetime lock", !transitionFinished.await(250, TimeUnit.MILLISECONDS))
+        contextActive.set(false)
+    } finally {
+        effectMayFinish.countDown()
+    }
+    val result = operation.await()
+    check(withContext(Dispatchers.IO) { transitionFinished.await(5, TimeUnit.SECONDS) }) { "Helper transition did not finish" }
+    transition.join(5000)
+    verify("Receipt helper retains the initiating owner's performed effect", effects.get() == 1 && receipts[marker] == signature && commits.get() == 1)
+    verify("Broader context loss still prevents family completion after the receipt", result.isFailure && completions.get() == 0)
+    verify("Receipt helper does not revive the old family lease", runCatching { lease.requireCurrent() }.isFailure)
+
+    fixture.lifetime.observeFamily(fixture.account, "f1")
+    contextActive.set(true)
+    val retry = fixture.lifetime.capture(fixture.account, "f1").lease()
+    retry.execute<Outcome>({ check(contextActive.get()) }, { Outcome() }, { it.completed }, {
+        ApprovalExecutionRules.completeLocal(signature, { receipts[marker] }, { effects.incrementAndGet() },
+            { commits.incrementAndGet(); receipts[marker] = signature; true }, retry::requireCurrent)
+    }, { completions.incrementAndGet() })
+    verify("Receipt helper retry after F1-F2-F1 never repeats the effect", effects.get() == 1)
+    verify("Receipt helper retry reacknowledges durability before completion", commits.get() == 2 && completions.get() == 1)
+}
+
 fun main() = runBlocking {
     withTimeout(30_000L) {
         pausedPreflight("F1 to F2") { it.lifetime.observeFamily(it.account, "f2") }
@@ -313,6 +382,7 @@ fun main() = runBlocking {
         cancellationAndCompletion()
         serializedMarker()
         cancelledEffectKeepsMarker()
+        completionHelperUnderLifetimeLock()
     }
     println("Approval lifetime regression checks passed: ${checks.get()}")
 }

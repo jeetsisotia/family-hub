@@ -4,7 +4,9 @@
 
 The web app uses the same Google sign-in and family data as Android through Firestore, with live updates and offline caching. GitHub Pages hosts the web app and the Firebase Spark plan stores the app data.
 
-This guide describes the current branch. The broader web parity integration remains under review until its pull request is approved and published; the published address may still show the preceding release.
+The PWA v193 integration was published on 1 December 2026 from main commit `0b70dcdf` after [PR #53](https://github.com/jeetsisotia/family-hub/pull/53) merged, by [Deploy web app #71](https://github.com/jeetsisotia/family-hub/actions/runs/46657477326). The subsequent stylesheet and cache update in [PR #55](https://github.com/jeetsisotia/family-hub/pull/55) was published from `00736ef` by [Deploy web app #72](https://github.com/jeetsisotia/family-hub/actions/runs/46666398092); the application module remains v193. The platform and device limitations below still apply.
+
+This feature branch includes additional workflows and account-isolation fixes under [draft PR #48](https://github.com/jeetsisotia/family-hub/pull/48). Those additions remain unpublished until that PR is reviewed, approved and deployed. The historical v193 deployment above does not establish that the expanded implementation is live; [WEB_APP_PARITY.md](WEB_APP_PARITY.md) records the branch's actual coverage and remaining boundaries.
 
 ## What works on the web
 

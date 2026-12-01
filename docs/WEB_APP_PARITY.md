@@ -2,7 +2,7 @@
 
 Reviewed on 1 December 2026 against executable Android screens, schemas and repositories, including the super-app hub introduced at `1c06b51`, and the browser implementation in this change. “Delivered” here describes implemented source; it does not claim that the change is already deployed or installed on every device.
 
-This feature integration retains the expanded PWA workflows and layout while reconciling main through `0b70dcd`, including the encrypted credential revisions, cross-tab invalidation and native free-only policy. Verification of the exact integrated commit remains a release gate.
+This feature integration retains the expanded PWA workflows and layout while reconciling main through `a23a183`, including the encrypted credential revisions, cross-tab invalidation, native free-only policy, updated shell styles and native planner/approval account protections. Verification of the exact integrated commit remains a release gate. The earlier mainline release from [PR #53](https://github.com/jeetsisotia/family-hub/pull/53) was published as PWA v193 by [Deploy web app #71](https://github.com/jeetsisotia/family-hub/actions/runs/46657477326); that historical deployment does not establish deployment of this expanded feature branch. Its earlier browser checks are recorded in [Web preview checks #16](https://github.com/jeetsisotia/family-hub/actions/runs/46655576226).
 
 Android and web use the same Firebase project and compatible record paths. A new mobile feature still needs a browser screen, its specialist actions, access checks and validation. The pairing gates now expose omissions: [record schema coverage](../tools/web-test/record-catalog.mjs) and [feature route coverage](../tools/web-test/feature-coverage.mjs). The latter accounts for **77 distinct native HubItem routes and 17 native utilities** in [WEB_FEATURE_COVERAGE.json](WEB_FEATURE_COVERAGE.json). [AGENTS.md](../AGENTS.md) requires future user-facing Android and web changes to be paired when browser capabilities allow it.
 
@@ -44,6 +44,8 @@ Private defaults and forced privacy are different. Health-related records, accou
 
 If a rules update is needed, retain a copy of the active rules for rollback and publish the tested file through the project's authorized Firebase rules process. Repository contents, emulator results and historical publishing notes do not establish which rules are currently active; confirm the deployed rules/version directly. Without compatible rules, restricted shared creation, shared-copy reads or approval transitions may fail or retain older authorization behavior. The GitHub Pages workflow deploys only web files. Its source commit identifies the published build, but an installed PWA may still have an older service worker; confirm the loaded app/module versions and active worker before live account-switch verification.
 
+The active rules were read back on 1 December 2026 from the console version shown as **8:20 PM Asia/Calcutta**. They match the tested 543-line file exactly after line-ending normalization, SHA-256 `dec6dd436706893ceb0fcb08558d4d55ef0ab540362532693b72ff401c75b470`; this exact revision needs no further deployment. The readback made no production changes. See [the recorded native/rules verification](NATIVE_ACCOUNT_AND_APPROVALS.md).
+
 ### Specialist mappings retained
 
 | Feature | Native storage | Browser implementation |
@@ -83,6 +85,8 @@ The native water fix addresses an actual cross-device conflict. Previously the s
 [`family-tools.mjs`](../web/family-tools.mjs)/[panel](../web/family-panel.mjs) implement create/join, pending approval/rejection, switch/leave, member removal, owner-controlled admins, section access, profile name/existing-photo sharing and monthly/yearly budgets. Shared writes recheck server membership/ownership. An owner cannot leave without valid handover; the audited native UI also lacks a complete visible handover action, so this is not misreported as an existing-mobile-only feature. New local profile-photo authoring remains a portable media task; existing synced thumbnails can be used.
 
 [`planner-tools.mjs`](../web/planner-tools.mjs)/[panel](../web/planner-panel.mjs) implement native task/shopping fields, multiple lists, quantity/price/category/assignee, unavailable/bought state, event editing, month/week/agenda, repeat anchors, participants, birthdays and conflicts. Reminders retain interval, early alert and member fields. Saved alert preferences are distinct from background delivery after closing a browser.
+
+The native phone-local focus store now binds each edit and approval append to an exact account session. Existing known-owner focus is retained; ownerless historical drafts are not assigned to a new account. Browser planner records retain their own account/family scope and do not import phone preferences or approval receipts. See [native account and approval protections](NATIVE_ACCOUNT_AND_APPROVALS.md). Broader signed-in browser and physical-device verification remains required beyond the earlier published integration checks.
 
 Memory authoring preserves native photo/chunk contracts and bounds, operation identity and comment/reaction/photo lifetime scope. Albums, editing and on-this-day views supplement the existing gallery. Phone-local receipt/payment images have a different contract: preserving a path does not make its file browser-readable.
 

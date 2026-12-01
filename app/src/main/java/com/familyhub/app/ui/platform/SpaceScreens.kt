@@ -20,6 +20,7 @@ import com.familyhub.app.core.platform.AutomationEngine
 import com.familyhub.app.core.platform.AutomationStore
 import com.familyhub.app.core.platform.Automations
 import com.familyhub.app.core.platform.PermissionEngine
+import com.familyhub.app.core.platform.PlannerFocusStore
 import com.familyhub.app.core.platform.EmergencyStop
 import com.familyhub.app.core.security.BrowserSessions
 import com.familyhub.app.core.theme.GlassCard
@@ -33,7 +34,10 @@ import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Personal-to-Family sharing. You choose sections (Finance, Health, Documents…) to share with the current family;
@@ -156,7 +160,9 @@ fun SharingScreen(env: AppEnv) {
 
 @Composable
 fun SharedWithFamilyScreen(env: AppEnv) {
-    val copies by remember(env.familyId, env.uid) { env.repo.observeSharedCopies(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    val copies by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeSharedCopies(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val others = copies.filter { !it.bool("isDeleted") && it.str("ownerUid") != env.uid }.groupBy { it.str("ownerUid") }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Shared by members", env.onBack)
@@ -220,7 +226,16 @@ fun ChildrenScreen(env: AppEnv) {
 @Composable
 fun FamilyApprovals(env: AppEnv) {
     val ctx = LocalContext.current
-    val list by remember(env.familyId, env.uid) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    val currentEnv by rememberUpdatedState(env)
+    val activeView = remember(env.uid, env.familyId) { AtomicBoolean(true) }
+    DisposableEffect(activeView) { onDispose { activeView.set(false) } }
+    val viewCurrent = {
+        activeView.get() && currentEnv.uid == env.uid && currentEnv.familyId == env.familyId &&
+            currentEnv.members.any { it.uid == env.uid && it.status == "ACTIVE" }
+    }
+    val list by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val me = env.members.firstOrNull { it.uid == env.uid }
     val open = list.filter { it.str("status") == "pending" || (it.str("requesterUid") == env.uid && it.str("status") == "approved") }
         .sortedByDescending { (it["createdAt"] as? Number)?.toLong() ?: 0L }
@@ -239,23 +254,41 @@ fun FamilyApprovals(env: AppEnv) {
                     style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     if (!mine && can && r.str("status") == "pending") {
-                        Button(onClick = { decide(ctx, env, r, "approved") }) { Text("Approve") }
-                        OutlinedButton(onClick = { decide(ctx, env, r, "declined") }) { Text("Decline") }
+                        Button(onClick = { decide(ctx, env, r, "approved", viewCurrent) }) { Text("Approve") }
+                        OutlinedButton(onClick = { decide(ctx, env, r, "declined", viewCurrent) }) { Text("Decline") }
                     }
                     if (mine && r.str("status") == "pending") OutlinedButton(onClick = { env.scope.launch { runCatching { env.repo.updateApproval(env.familyId, r.str("id"), mapOf("status" to "cancelled")) } } }) { Text("Cancel") }
-                    if (mine && r.str("status") == "approved") Button(onClick = { runApproved(ctx, env, r) }) { Text("Do it now") }
+                    if (mine && r.str("status") == "approved") Button(onClick = { runApproved(ctx, env, r, viewCurrent) }) { Text("Do it now") }
                 }
             } }
         }
     }
 }
 
-private fun decide(ctx: Context, env: AppEnv, r: Rec, status: String) {
+private fun approvalSession(env: AppEnv): () -> Unit {
+    val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+    val approvalLease = env.approvalScope.lease()
+    val session = ApprovalExecutionRules.Session(env.uid, auth.currentUser, { it.uid }, { auth.currentUser },
+        BrowserSessions.status.value.generation, { BrowserSessions.status.value.generation }, { env.scope.isActive })
+    return {
+        approvalLease.requireCurrent()
+        check(approvalLease.uid == env.uid && approvalLease.familyId == env.familyId) { "The selected family changed. Review this request again." }
+        session.assertCurrent()
+    }
+}
+
+private fun decide(ctx: Context, env: AppEnv, r: Rec, status: String, viewCurrent: () -> Boolean) {
+    val session = approvalSession(env)
     env.scope.launch {
+        val operation = currentCoroutineContext()
+        fun checkScope() { operation.ensureActive(); session(); check(viewCurrent()) { "The family view changed. Review the request again." } }
         try {
-            env.repo.updateApproval(env.familyId, r.str("id"), mapOf("status" to status, "decidedByUid" to env.uid, "decidedByName" to env.profile.name, "decidedAt" to System.currentTimeMillis()))
+            checkScope()
+            env.repo.decideApproval(env.familyId, env.uid, r.str("id"), ApprovalExecutionRules.signature(r),
+                status, env.profile.name, System.currentTimeMillis(), ::checkScope)
+            checkScope()
             AuditLog.add(ctx, "You", (if (status == "approved") "Approved " else "Declined ") + r.str("title") + " for " + r.str("requesterName"), "Done")
-        } catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
+        } catch (e: Exception) { if (runCatching { checkScope() }.isSuccess) Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -265,16 +298,13 @@ private val approvedActionsInFlight = ConcurrentHashMap.newKeySet<String>()
  * before completing the request, so a lost response cannot append focus twice.
  * Unknown payloads stay approved and produce a visible error.
  */
-private fun runApproved(ctx: Context, env: AppEnv, r: Rec) {
-    val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
-    val account = auth.currentUser
-    val generation = BrowserSessions.status.value.generation
+private fun runApproved(ctx: Context, env: AppEnv, r: Rec, viewCurrent: () -> Boolean) {
     val approvalLease = env.approvalScope.lease()
+    val session = approvalSession(env)
     fun checkScope() {
         approvalLease.requireCurrent()
-        check(approvalLease.uid == env.uid && approvalLease.familyId == env.familyId) { "The selected family changed. Review this request again." }
-        check(account != null && account.uid == env.uid && auth.currentUser === account &&
-            BrowserSessions.status.value.generation == generation && env.scope.isActive) { "The account session changed. Review this request again." }
+        session()
+        check(viewCurrent()) { "The family view changed. Review the request again." }
         check(!EmergencyStop.on.value) { "Paused by the emergency stop." }
     }
     val review = runCatching {
@@ -297,21 +327,38 @@ private fun runApproved(ctx: Context, env: AppEnv, r: Rec) {
                     val action = result.action
                     val prefs = ctx.applicationContext.getSharedPreferences("fh_planner", Context.MODE_PRIVATE)
                     synchronized(prefs) {
-                        if (ApprovalExecutionRules.requiresLocalRun(signature, prefs.getString(marker, null))) {
-                            val editor = prefs.edit()
-                            when (action.act) {
-                                Automations.Act.NOTIFY -> check(AutomationEngine.notify(ctx, action.ruleName.ifBlank { "Approved request" }, action.title)) {
-                                    "Notifications are disabled or could not be shown. The request remains approved."
+                        when (action.act) {
+                            Automations.Act.NOTIFY -> ApprovalExecutionRules.completeLocal(signature,
+                                savedSignature = { prefs.getString(marker, null) },
+                                perform = {
+                                    checkScope()
+                                    check(AutomationEngine.notify(ctx, action.ruleName.ifBlank { "Approved request" }, action.title)) {
+                                        "Notifications are disabled or could not be shown. The request remains approved."
+                                    }
+                                },
+                                commitReceipt = { prefs.edit().putString(marker, signature).commit() },
+                                // execute holds the lifecycle lock. Once notify succeeds, its initiating-owner
+                                // receipt must survive a later auth/view change; the outer checkpoint then stops completion.
+                                assertScope = approvalLease::requireCurrent)
+                            Automations.Act.ADD_TO_PLANNER -> {
+                                checkScope()
+                                if (!ApprovalExecutionRules.requiresLocalRun(signature, prefs.getString(marker, null))) {
+                                    // Preserve acknowledged or in-memory receipts from the previous account-scoped
+                                    // planner writer. Recommit durability instead of appending the action again.
+                                    check(prefs.edit().putString(marker, signature).commit()) {
+                                        "The phone could not save this action's completion. The request remains approved."
+                                    }
+                                } else {
+                                    val store = PlannerFocusStore(prefs)
+                                    val focusLease = store.bind(env.uid, ApprovalExecutionRules.startOfDay(now))
+                                        ?: error("The account session changed. Review this request again.")
+                                    checkScope()
+                                    check(store.appendOnce(focusLease, "• ${action.title}", marker, signature)) {
+                                        "The phone could not save this action's completion. The request remains approved."
+                                    }
                                 }
-                                Automations.Act.ADD_TO_PLANNER -> {
-                                    val key = ApprovalExecutionRules.focusKey(env.uid, ApprovalExecutionRules.startOfDay(now))
-                                    editor.putString(key, (prefs.getString(key, "").orEmpty() + "\n• " + action.title).trim())
-                                }
-                                else -> error("This local action is unsupported.")
                             }
-                            // The lifecycle lock keeps invalidation outside this effect + marker pair.
-                            // Persist the initiating owner's marker even if auth changes after a notification ran.
-                            check(editor.putString(marker, signature).commit()) { "The phone could not save this action's completion. The request remains approved." }
+                            else -> error("This local action is unsupported.")
                         }
                     }
                 },
@@ -336,12 +383,17 @@ private fun runApproved(ctx: Context, env: AppEnv, r: Rec) {
 /** Sends a child's request to their guardians. */
 fun askGuardian(ctx: Context, env: AppEnv, title: String, detail: String, kind: String, payload: Map<String, Any?>) {
     val me = env.members.firstOrNull { it.uid == env.uid }
+    val session = approvalSession(env)
     env.scope.launch {
+        val operation = currentCoroutineContext()
+        fun checkScope() { operation.ensureActive(); session() }
         try {
+            checkScope()
             env.repo.addApproval(env.familyId, mapOf("requesterUid" to env.uid, "requesterName" to env.profile.name, "title" to title, "detail" to detail,
                 "kind" to kind, "payload" to payload, "status" to "pending", "createdAt" to System.currentTimeMillis(), "guardians" to me?.guardians.orEmpty()))
+            checkScope()
             Toast.makeText(ctx, "Sent to your parent or guardian", Toast.LENGTH_LONG).show()
             AuditLog.add(ctx, "You", "Asked a guardian: $title", "Waiting")
-        } catch (e: Exception) { Toast.makeText(ctx, "Could not send: ${e.message}", Toast.LENGTH_LONG).show() }
+        } catch (e: Exception) { if (runCatching { checkScope() }.isSuccess) Toast.makeText(ctx, "Could not send: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 }
