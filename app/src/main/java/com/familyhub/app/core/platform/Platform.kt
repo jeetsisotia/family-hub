@@ -179,6 +179,8 @@ object AutomationEngine {
     }
 
     fun run(ctx: Context, data: Map<String, List<Rec>>, actor: PermissionEngine.Actor, space: PermissionEngine.Space, now: Long = System.currentTimeMillis()) {
+        val focusStore = PlannerFocusStore(ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE))
+        val focusLease = focusStore.bind(actor.uid, com.familyhub.app.ui.modules.startOfDay(now))
         AutomationStore.load(ctx)
         if (!Plugins.enabled(ctx, "automations")) return
         val rules = AutomationStore.rules.value
@@ -203,28 +205,32 @@ object AutomationEngine {
         val day = now / 86_400_000L
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         for (r in rules.filter { Automations.dailyDue(it, AutomationStore.lastDaily(ctx, it.id), now, hour) }) {
+            if (!focusStore.isCurrent(focusLease)) break
             AutomationStore.markDaily(ctx, r.id, day)
             if (stop) { AuditLog.add(ctx, "Automation: ${r.name}", "Daily run", "Not run: emergency stop"); continue }
             val due = items(data).filter { it.dueMillis != null && !it.done && it.dueMillis in (now - 86_400_000L)..(now + 86_400_000L) }
             val text = if (due.isEmpty()) "Nothing due today." else "Due today: " + due.take(6).joinToString(", ") { it.title }
-            val prefs = ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE)
-            val k = "focus_" + com.familyhub.app.ui.modules.startOfDay(now)
-            if (prefs.getString(k, "").isNullOrBlank()) prefs.edit().putString(k, text).apply()
+            if (focusStore.read(focusLease).isBlank() && !focusStore.write(focusLease, text)) continue
+            if (!focusStore.isCurrent(focusLease)) break
             AuditLog.add(ctx, "Automation: ${r.name}", "Day focus", text)
         }
     }
 
     private fun sectionFor(a: Automations.Act) = when (a) { Automations.Act.CREATE_TASK -> "tasks"; Automations.Act.CREATE_REMINDER -> "tasks"; else -> null }
 
-    fun notify(ctx: Context, title: String, text: String) {
+    fun notify(ctx: Context, title: String, text: String): Boolean =
         runCatching {
             Notifier.ensureChannels(ctx)
+            val manager = NotificationManagerCompat.from(ctx)
+            if (!manager.areNotificationsEnabled()) return@runCatching false
+            if (android.os.Build.VERSION.SDK_INT >= 26 && ctx.getSystemService(android.app.NotificationManager::class.java)
+                    ?.getNotificationChannel(Notifier.CH_GENERAL)?.importance == android.app.NotificationManager.IMPORTANCE_NONE) return@runCatching false
             val n = NotificationCompat.Builder(ctx, Notifier.CH_GENERAL)
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setContentTitle(title).setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true).build()
-            NotificationManagerCompat.from(ctx).notify((title + text).hashCode(), n)
-        }
-    }
+            manager.notify((title + text).hashCode(), n)
+            true
+        }.getOrDefault(false)
 }

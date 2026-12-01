@@ -188,7 +188,9 @@ jobs:
     needs: build
     if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    # The complete suite took 52m33s before bounded App Hub scrolling was added.
+    # Leave room for that navigation and emulator variance without relaxing any assertion.
+    timeout-minutes: 65
     steps:
       - name: Download APK
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

@@ -51,7 +51,9 @@ private val DAYF = SimpleDateFormat("EEE d MMM", Locale.getDefault())
 
 @Composable
 fun CommandCentreScreen(env: AppEnv) {
-    val approvals by remember(env.familyId) { env.repo.observeRecords(env.familyId, "approvals") }.collectAsState(initial = emptyList())
+    val approvals by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val now = System.currentTimeMillis()
     val today = startOfDay(now)
     val events = env.data["events"].orEmpty().filter { !it.bool("isDeleted") && (it.lng("startTimeMillis") ?: 0L) in today until today + 86_400_000L }
@@ -104,8 +106,12 @@ fun CommandCentreScreen(env: AppEnv) {
 
 @Composable
 fun FamilyInboxScreen(env: AppEnv) {
-    val approvals by remember(env.familyId) { env.repo.observeRecords(env.familyId, "approvals") }.collectAsState(initial = emptyList())
-    val shared by remember(env.familyId) { env.repo.observeRecords(env.familyId, "shared") }.collectAsState(initial = emptyList())
+    val approvals by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeFamilyApprovals(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
+    val shared by key(env.uid, env.familyId) {
+        remember(env.repo) { env.repo.observeSharedCopies(env.familyId, env.uid) }.collectAsState(initial = emptyList())
+    }
     val now = System.currentTimeMillis()
     data class InboxRow(val at: Long, val kind: String, val title: String, val sub: String, val route: String)
     val rows = remember(env.data, approvals, shared) {
@@ -115,7 +121,7 @@ fun FamilyInboxScreen(env: AppEnv) {
         env.data["items"].orEmpty().filter { it.str("type") == "notice" && !it.bool("isDeleted") }
             .forEach { out.add(InboxRow(it.lng("createdAt") ?: 0L, "Notice", it.str("title"), it.str("notes").take(80), "notices")) }
         approvals.filter { it.str("status") == "pending" }.forEach { out.add(InboxRow((it["createdAt"] as? Number)?.toLong() ?: 0L, "Request", it.str("title"), "From " + it.str("requesterName"), "approvals")) }
-        shared.filter { it.str("ownerUid") != env.uid }.take(20).forEach { out.add(InboxRow((it["createdAt"] as? Number)?.toLong() ?: 0L, "Shared", it.str("title").ifBlank { it.str("type") }, "By " + it.str("ownerName"), "shared_with_me")) }
+        shared.filter { !it.bool("isDeleted") && it.str("ownerUid") != env.uid }.take(20).forEach { out.add(InboxRow((it["createdAt"] as? Number)?.toLong() ?: 0L, "Shared", it.str("title").ifBlank { it.str("type") }, "By " + it.str("ownerName"), "shared_with_me")) }
         env.members.filter { it.status == "PENDING_APPROVAL" }.forEach { out.add(InboxRow(now, "Invitation", it.name.ifBlank { "Someone" } + " wants to join", "Approve in Members", "family")) }
         out.sortedWith(compareBy<InboxRow>({ it.kind != "Overdue" }, { it.kind != "Request" }, { -it.at }))
     }
