@@ -24,6 +24,10 @@ The full implementation contract and MA01–MA09 acceptance checks are in [SARAH
 
 This is planned UX and architecture, not implemented yet. Current PR #48 gate remains mandatory.
 
+## Visual Intelligence Suite and prebuilt capture/edit flows
+
+The uploaded [Visual Intelligence Blueprint Integration](SARAH_AI_VISUAL_INTELLIGENCE_BLUEPRINT_INTEGRATION.md) is included in Studio as **AI Image Studio**, **AI Video Studio** and flagship **AI Camera Pro**. Confirmed product choices are **free-only**, **AI Auto + Professional Manual**, **inside the current SARAH AI app**, reuse existing photo picker/assistant, and preserve original media. Visible starter cards include **Take a Great Photo**, **Make My Photo Better**, **Change My Outfit** (only if supported free model), **Make a Short Reel**, **Remove Background**, **Scan Document**, **Blur Private Details**, **Best Shot Picker**, and **Design My App Theme**. All workflows stay within SARAH AI under Studio/Creative Projects; users may pin shortcuts into My Apps. No independent APK or external editor is required for supported local tools. Provider-dependent effects must show unavailable honestly. Physical-camera/hardware and integration gates remain required.
+
 ## First-screen Studio experience
 
 - Top: **What would you like to create?** prompt with voice (when supported), import and start-from-template options.
