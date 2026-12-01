@@ -413,7 +413,8 @@ jobs:
           # ---- Phase 4: the family planner in the assistant (answered on the phone) and the weekly brief ----
           askq() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route ask --es ask "$1" >/dev/null 2>&1; sleep 8; shot "demo_ask_$2"; screen_text "ask_$2"; adb shell am force-stop $PKG; }
           # ---- Universal search and Liquid Glass (27 Nov 22:38) ----
-          srch() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "$1" --es ask "$2" >/dev/null 2>&1; sleep 8; shot "demo_$3"; screen_text "$3"; adb shell am force-stop $PKG; }
+          open_demo_screen() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "$1" --es ask "$2" >/dev/null 2>&1; sleep 8; shot "demo_$3"; screen_text "$3"; }
+          srch() { open_demo_screen "$@"; adb shell am force-stop $PKG; }
           srch home none home_search; seen 'Search or ask' home_search "home: the search bar is on Home"
           # Card and account tagging: unlinked bank entries are found, and every entry can be tagged by hand.
           srch accuracy none acc_link; seen 'not linked to their card' acc_link "accuracy: a bank entry not linked to its card is found"
@@ -521,8 +522,16 @@ jobs:
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
           srch agent_jobs none sa_jobs; seen 'never applies by itself' sa_jobs "jobs: never applies by itself"; seen 'Track a job' sa_jobs "jobs: tracker"
           srch career_profile none sa_career; seen 'encrypted on this phone' sa_career "career profile: stays encrypted on the phone"
-          srch gym none sa_gym; seen 'Your personal fitness coach' sa_gym "gym: coach tab opens by default"; seen 'Build my personal plan' sa_gym "gym: coach plan action is available"; seen 'Exercises' sa_gym "gym: exercise library tab"
+          open_demo_screen gym none sa_gym; seen 'Your personal fitness coach' sa_gym "gym: coach tab opens by default"; seen 'Exercises' sa_gym "gym: exercise library tab"
+          for attempt in {1..12}; do
+            adb shell input swipe $((SW / 2)) $((SH * 8 / 10)) $((SW / 2)) $((SH * 3 / 10)) 450
+            sleep 1
+            screen_text sa_gym_action
+            grep -q 'Build my personal plan' shots/sa_gym_action.xml && break
+          done
+          seen 'Build my personal plan' sa_gym_action "gym: coach plan action is available"
           tap_text Plans gym_plans; sleep 2; screen_text sa_gym_plans; seen 'Beginner full body' sa_gym_plans "gym: preset workout plans are available"
+          adb shell am force-stop $PKG
           srch tools none sa_tools; seen 'Calculator' sa_tools "tools: calculator listed"; seen 'Stopwatch' sa_tools "tools: stopwatch listed"
           srch tool:calculator none sa_calc; seen 'Scientific' sa_calc "tools: calculator opens with scientific mode"
           srch tool:converter none sa_conv; seen '1 mm = 0.1 cm' sa_conv "tools: unit converter converts"
@@ -563,7 +572,7 @@ jobs:
           srch decisions none az_dec; seen 'Propose something' az_dec "decision board"
           srch study none az_study; seen 'Learning' az_study "learning: flashcard study"
           srch research none az_res2; seen 'Research studio' az_res2 "research studio opens"
-          srch capture_inbox none az_cap; seen 'Save to ALZ' az_cap "capture inbox: share target explained"
+          srch capture_inbox none az_cap; seen 'Save to SARAH AI' az_cap "capture inbox: share target explained"
           srch projects none az_proj; seen 'Projects' az_proj "projects module opens"
           srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----

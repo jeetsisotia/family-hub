@@ -1,6 +1,6 @@
 # SARAH AI completion and release checklist
 
-Updated 30 November 2026 against the current main branch.
+Updated 1 December 2026 after reviewing the Android emulator results.
 
 This document separates work that is implemented in the repository from steps that require a real device, owner-controlled credentials, or a paid external service. A screen or connector is not described as fully live until its external setup and end-to-end test have passed.
 
@@ -20,9 +20,9 @@ This document separates work that is implemented in the repository from steps th
 - [x] Web Pages deployment (Deploy web app #64 passed on 30 Nov 2026). PWA install/offline behaviour still needs a real-browser/device check.
 - [x] Android APK compilation with the existing CI signing key, standard and SMS-enabled editions (Build APK #201 build job passed on 30 Nov 2026).
 - [x] APK permission/signature audit (Build APK #201 passed).
-- [ ] Android emulator smoke test and final screenshot review. Build APK #201 found a stale assertion: the Gym screen correctly opens on the Coach tab, while the test looked for a preset plan that appears on the Plans tab. The smoke-test workflow has been corrected to check both tabs; rerun and screenshot review are still required.
-- [x] Android 9 compatibility check (Build APK #201 passed).
-- [ ] Inspect final emulator screenshots and check for any failed or skipped test, not only a green compile.
+- [ ] Rerun the Android emulator smoke test after correcting three assertions. [Build APK #203](https://github.com/jeetsisotia/family-hub/actions/runs/46490133473) published successfully, but its smoke report recorded 183 passes and three failures. The coach action was below the visible area, the test stopped the app before opening Plans, and the capture inbox assertion used the old share-target name.
+- [x] Android 9 compatibility job passed in Build APK #203.
+- [ ] Review the next smoke report and screenshots for the coach action, preset workout plans and capture inbox before closing verification.
 
 ## Owner-controlled setup and real-device gates
 
