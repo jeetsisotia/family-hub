@@ -278,3 +278,40 @@
   .sarah-hero .hero-description, .sarah-hero h3 { color: #000; }
   .hero-art, .luxury-menu, .home-scroll-guide { display: none !important; }
 }
+
+
+/* Public welcome: same signature finish, without access to signed-in data. */
+[data-luxury] #signin {
+  position: relative; overflow: hidden; isolation: isolate;
+  background: radial-gradient(ellipse at 70% 20%, var(--luxury-ambient), transparent 50%), var(--bg);
+  padding: clamp(20px, 5vw, 60px);
+}
+[data-luxury] #signin::before {
+  content: ""; position: absolute; width: min(85vw, 760px); aspect-ratio: 1; border-radius: 50%;
+  right: -15%; top: -42%; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle at 32% 27%, rgba(255,255,255,.72), rgba(123,184,223,.4) 20%, rgba(34,59,111,.34) 47%, transparent 69%);
+  filter: blur(4px);
+}
+[data-luxury] #signin .hero {
+  max-width: 760px; width: 100%; margin: 0; padding: clamp(42px, 6vw, 86px) clamp(24px, 7vw, 86px);
+  background: var(--card); border-radius: 36px;
+  border: 1px solid var(--line); box-shadow: 0 45px 115px rgba(15,33,66,.14);
+  backdrop-filter: blur(34px) saturate(1.2);
+}
+[data-luxury] #signin .logo { height: 84px; width: 84px; border-radius: 24px; box-shadow: 0 18px 45px rgba(13,29,63,.16); }
+[data-luxury] #signin h1 { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 1.1rem; letter-spacing: .13em; font-weight: 780; }
+[data-luxury] #signin .signin-editorial {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: clamp(2.5rem, 5.5vw, 4.8rem); font-weight: 780; letter-spacing: -.078em;
+  line-height: 1.07; margin: 27px auto 24px; color: var(--fg);
+}
+[data-luxury] #signin .signin-editorial em { font-style: normal; color: var(--accent); }
+[data-luxury] #signin .btn.primary { padding: 15px 27px; margin-top: 16px; font-size: .87rem; }
+[data-luxury] #signin .small { max-width: 390px; line-height: 1.65; margin: 20px auto 0; }
+.signin-luxury-choices { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 20px 0 8px; }
+.signin-luxury-choices button {
+  border-radius: 50%; width: 36px; height: 36px; display: grid; place-items: center;
+  background: transparent; border: 1px solid transparent; cursor: pointer;
+}
+.signin-luxury-choices button[aria-pressed="true"] { border-color: var(--accent); }
+@media (max-width: 760px) { [data-luxury] #signin .hero { border-radius: 27px; } }
