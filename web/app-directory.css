@@ -52,8 +52,19 @@
   outline: 2px solid var(--accent, currentColor);
   outline-offset: 3px;
 }
+[data-view="apps"] .directory-intro {
+  margin: 28px 0 4px;
+}
+[data-view="apps"] .directory-intro .section-kicker {
+  margin-bottom: 4px;
+}
+[data-view="apps"] .directory-intro h3 {
+  margin: 0;
+  font-size: 1.06rem;
+}
+[data-view="apps"] .directory-intro[hidden] { display: none; }
 [data-view="apps"] #recordDirectory {
-  margin-top: 18px;
+  margin-top: 6px;
 }
 [data-view="apps"] .directory-group {
   margin: 22px 0;
