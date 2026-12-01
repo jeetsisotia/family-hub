@@ -95,7 +95,9 @@ function applyActiveView() {
     if(pane && spec) {
       const photo=pane.querySelector(".sarah-cinema-photo");
       // Only the visited section downloads an image. No account data is sent.
-      photo.style.backgroundImage='linear-gradient(90deg,rgba(7,8,13,.94),rgba(7,8,13,.25)),url("https://images.unsplash.com/'+spec[2]+'?auto=format&fit=crop&w=1800&q=78")';
+      const imageUrl="https://images.unsplash.com/"+spec[2]+"?auto=format&fit=crop&w=1800&q=78";
+      photo.style.backgroundImage='linear-gradient(90deg,rgba(7,8,13,.94),rgba(7,8,13,.25)),url("'+imageUrl+'")';
+      view.style.setProperty("--sarah-page-photo",'url("'+imageUrl+'")');
       view.classList.remove("sarah-entering");
       void view.offsetWidth;
       view.classList.add("sarah-entering");
