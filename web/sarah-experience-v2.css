@@ -394,7 +394,7 @@ body.sarah-v2 .product-action svg{width:17px!important;height:17px!important}
   background:radial-gradient(circle,rgba(221,163,74,.22),transparent 64%);
   border:1px solid color-mix(in srgb,var(--accent) 15%,transparent);
   box-shadow:inset 0 0 120px color-mix(in srgb,var(--accent) 6%,transparent);
-  transform:rotate(calc(var(--s2-story-progress)*100deg))
+  transform:rotate(var(--s2-story-rotate,0deg))
 }
 .s2-device-orbit::before,.s2-device-orbit::after{
   content:"";position:absolute;inset:13%;border:1px solid color-mix(in srgb,var(--accent) 14%,transparent);
@@ -407,7 +407,7 @@ body.sarah-v2 .product-action svg{width:17px!important;height:17px!important}
   border:7px solid #2d2926;border-radius:42px;padding:9px;
   color:#f6f0e5;background:#080a0e;
   box-shadow:0 0 0 1px #b28a50,0 35px 110px rgba(0,0,0,.37),inset 0 0 0 1px rgba(255,238,194,.18);
-  transform:perspective(1200px) rotateY(calc(-8deg + var(--s2-story-progress)*14deg)) rotateX(4deg);
+  transform:perspective(1200px) rotateY(var(--s2-device-tilt,-8deg)) rotateX(4deg);
   transition:box-shadow .3s ease
 }
 .s2-device-header{
@@ -739,3 +739,12 @@ html[data-luxury="champagne"] body.sarah-v2 .s2-global-nav{background:color-mix(
   body.sarah-v2 #app{padding:0!important}
   body.sarah-v2 #main{padding:0!important}
 }
+
+/* Experience 02 intentionally retires decorative backdrops and duplicate App Hub introductions. */
+body.sarah-v2 #aurora{display:none!important}
+body.sarah-v2 .view[data-view="apps"]>.page-intro{display:none!important}
+html[data-luxury="black-gold"] body.sarah-v2 .s2-brand-icon{filter:grayscale(.75) sepia(.45) saturate(1.5) brightness(1.07)}
+html[data-luxury="pearl"] body.sarah-v2 .s2-brand-icon{filter:hue-rotate(160deg) saturate(.82) brightness(1.12)}
+html[data-luxury="champagne"] body.sarah-v2 .s2-brand-icon{filter:sepia(.18) saturate(.87) brightness(1.05)}
+html[data-luxury="obsidian"] body.sarah-v2 .s2-brand-icon{filter:grayscale(.75) brightness(.99)}
+html[data-luxury="sapphire"] body.sarah-v2 .s2-brand-icon{filter:saturate(1.3) brightness(.95)}
