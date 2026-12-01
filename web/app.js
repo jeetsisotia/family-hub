@@ -580,6 +580,7 @@ $("sync").addEventListener("click", () => {
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
   }));
 });
+updateSyncStatus();
 
 function stopSharedListening() {
   sharedGeneration++;
