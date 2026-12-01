@@ -2,7 +2,9 @@
 
 This change addresses specific repository, Android, web and Firestore weaknesses found in a defensive review. No system can be guaranteed impossible to hack. Passing these checks does not establish that the deployed app, the owner's account or every existing database record is secure.
 
-The implementation preserves the Android application ID `com.familyhub.app`, the Firebase project and existing family records. It does not change app-signing identity, merge other feature work, deploy rules or publish an app release.
+Repository protections and the Firebase changes described below are live. The Android APK and PWA source fixes still await an approved merge and release. PR #25 remains on a separate security branch, and `main` is unchanged at `1fbcb32ad4e85e6a04eda42bf03e901d961ececa`. The owner's explicit approval is still required before merging `main`.
+
+The implementation preserves the Android application ID `com.familyhub.app`, the Firebase project and existing family records. No app-signing identity was changed, no production records were written during the live checks, and no app release was published.
 
 ## Repository protections already active
 
@@ -11,7 +13,7 @@ The following settings were saved and checked on GitHub for `jeetsisotia/family-
 | Protection | Verified state |
 | --- | --- |
 | Default-branch ruleset | Active; pull requests required; unresolved conversations block merging. |
-| Required check | GitHub Actions `tests`; branch must be up to date before merging. |
+| Required checks | GitHub Actions `tests` and `rules`; branch must be up to date before merging. The `rules` job includes emulator tests and the high/critical npm audit gate. |
 | Force pushes and deletion | Blocked for the default branch. |
 | Ruleset bypass | No bypass actors configured. |
 | Review count | Zero required approvals, so a sole maintainer is not prevented from merging their own reviewed PR. This does not enforce owner-only approval. |
@@ -21,10 +23,32 @@ The following settings were saved and checked on GitHub for `jeetsisotia/family-
 | Dependency protection | Dependency graph, Dependabot alerts and security updates enabled; malware alerts enabled. |
 | Secret protection | Secret scanning and push protection enabled. |
 | Vulnerability reports | Private vulnerability reporting enabled. |
+| Direct collaborators | The latest GitHub collaborators view showed zero direct collaborators. |
 
 The repository remains public. Public visibility permits reading and forking; it does not itself grant write permission. Changing visibility was not part of this patch because GitHub Pages and plan-dependent features need checking first. Forks and prior copies would not be recalled by a visibility change.
 
-An initial account inventory of sessions, applications, tokens and SSH keys has now been read. Access ownership, revocation decisions, authentication enrollment and recovery verification still need owner participation. Collaborator access management remains blocked by GitHub's owner identity confirmation, and repository deploy keys still need review. An administrator can also change repository rules; branch protection is not a substitute for account security.
+A read-only account access inventory has been completed. Access ownership, any revocations, authentication and recovery actions still need owner participation; repository deploy keys also remain to be reviewed. An administrator can change repository rules, so branch protection is not a substitute for account security.
+
+## Live Firebase rollout
+
+The following state was observed in the Firebase and Google Cloud consoles on 1 December 2026:
+
+| Control or check | Observed state |
+| --- | --- |
+| Firestore rules | Published through the Firebase console at **14:02 IST**. Readback exactly matched the tested target rules. |
+| Live Rules Playground | A signed-out family read was denied; an authenticated owner family read was allowed. No production record writes were performed. |
+| Authentication | Google was the only enabled sign-in provider. |
+| Project access | One human Firebase owner was observed. The `firebase-adminsdk` service account had no listed keys. |
+| Browser Firebase API key | Website restrictions were saved for the exact origins and `/*` variants of `https://jeetsisotia.github.io` and `https://family-hub-1465f.firebaseapp.com`. The existing allowlist of 25 APIs was retained; it does not include the Generative Language API. |
+| Android Firebase API key | The same 25-API allowlist is present. Application restrictions remain unset while compatibility is assessed. |
+| Live web compatibility | Reloading the deployed app with its existing session returned “Up to date” with no console errors. A fresh sign-in was not exercised. |
+| App Check | Android and web apps are not registered. Registration and enforcement remain staged work after compatible clients are available. |
+
+No Firebase client API key was rotated. These console checks verify the listed settings and narrow read cases; they do not certify every production membership record or client flow.
+
+Android application restrictions are deferred because the checked-in Android OAuth certificate differs from the APK workflow's expected certificate, AAB/Play signing identities have not been verified, and no device was available for validation. Before restricting the key, verify the signing inventory and test fresh login, token refresh, Firestore, Firebase Installations and FCM on a signed build. The existing Firebase API allowlist remains in place.
+
+The deployed rules' SHA-256 is `0a8f2e58366fd021a28f64fa33afcf51aaf7550e8505d77e8cfa70cc76ed293a`. The previous deployed source matched the rules on `main` and is retained in repository history; its SHA-256 is `3d0ead14b4279c9c428db17511e62fadfe268ff233a4a2300f2158246ec36bde`.
 
 ## Source changes in this pull request
 
@@ -56,7 +80,7 @@ See [Android details and device checks](ANDROID_SECURITY_HARDENING.md).
 - Keep the Gemini key in tab memory and remove its old unowned local-storage entry.
 - Bind async profile loads, snapshots, AI replies, attachments and multi-step record moves to their initiating account/family session. A late response cannot populate the newly selected account.
 - Validate attachment types and bounds, prevent active HTML/SVG previews, release stale object URLs, and stop media capture on session changes.
-- Limit service-worker caching to the known static application shell, avoid redirected/private response caching, and set a no-referrer policy.
+- Limit service-worker caching to the known static application shell and avoid redirected/private response caching. Use `strict-origin` referrers to hide page paths/query strings while preserving the origin required by Firebase browser-key website restrictions.
 
 See [web details and remaining browser-storage limits](WEB_SECURITY_HARDENING.md).
 
@@ -67,9 +91,9 @@ See [web details and remaining browser-storage limits](WEB_SECURITY_HARDENING.md
 - Prevent an existing invite code from being reassigned to a different family.
 - Update the Firebase CLI and targeted vulnerable HTTP/gRPC dependencies. The final online audit of the locked test-tool dependency tree found **zero critical, zero high and 14 moderate dependency findings**. Those 14 entries arise from four underlying advisories and their dependent packages; they remain documented rather than suppressed.
 
-See [rules coverage and dependency advisory details](../firebase/rules-test/README.md). These are local rules changes; the production deployment and existing membership records still require review.
+See [rules coverage and dependency advisory details](../firebase/rules-test/README.md). The tested rules are now deployed, with the readback and live checks recorded above. Existing privileged membership records still require review.
 
-## Verification completed before opening the pull request
+## Verification completed
 
 | Check | Observed result |
 | --- | --- |
@@ -83,21 +107,22 @@ See [rules coverage and dependency advisory details](../firebase/rules-test/READ
 | Repository guard diagnostic redaction | Synthetic matches for all four detection patterns rejected with only path, line and fixed diagnostics; clean fixture passed. |
 | Repository guard, workflow YAML, JavaScript syntax and whitespace checks | Passed locally. |
 | Locked dependency install and online audit | Fresh install passed; zero high/critical findings; moderate findings remain. |
+| GitHub-hosted PR #25 checks at `fd5a551` | All six checks passed: `tests`, `rules`, the three CodeQL language scans and the aggregate CodeQL result. No new CodeQL alerts were reported. |
 
-GitHub-hosted PR checks provide the integration result for the submitted commit. Local compilation and pure tests do not verify Android platform behavior, production authentication or a phone's update/signing compatibility. No production penetration test was performed.
+The hosted checks above apply to the specified PR commit; later revisions require their own CI results. Local compilation and pure tests do not verify Android platform behavior, fresh production sign-in or a phone's update/signing compatibility. The Firebase readback, Rules Playground and existing-session checks provide the limited live evidence described above. No production penetration test was performed.
 
 A read-only credential-pattern scan inspected 894 reachable commits and 2,488 blobs in the fetched repository history. It found no matches for the high-confidence private-key/token patterns checked and no tracked signing-key files. This is a limited scan, not proof that credentials have never been exposed.
 
-Three existing GitHub secret-scanning alerts identify Google-format API keys in the Android/web Firebase client configuration. They remain open. Firebase client API keys are designed to appear in apps, but Google Cloud API/application restrictions and separate non-Firebase credentials must be checked before deciding whether any key should be rotated or an alert closed. No key value is reproduced in this report.
+Three existing GitHub secret-scanning alerts identify Google-format API keys in the Android/web Firebase client configuration. They remain open. Firebase client API keys are designed to appear in apps; the browser restrictions and both API allowlists have now been checked as described above. Android application restrictions, client compatibility and any separate non-Firebase credential use still need assessment before deciding whether to rotate a key or close an alert. No key value is reproduced in this report.
 
 ## Upgrade effects and remaining work
 
-1. **Owner account verification:** complete GitHub's identity confirmation, verify ownership of the inventoried sessions, applications, tokens and SSH keys, and review collaborators and repository deploy keys. Confirm a passkey or strong two-factor authentication and recovery methods. Remove access only after identifying it; the patch does not silently revoke working integrations.
-2. **Review and merge:** the owner's existing instruction requires explicit approval before merging `main`. This patch remains on a separate security branch. Reconcile overlapping account-isolation changes in PR #24 before merging both; do not restore legacy unowned-vault adoption.
-3. **Firebase deployment:** inspect live rules, existing privileged memberships, Authentication settings, API restrictions, IAM and App Check. Deploy the tested rules through an authorized Firebase connection and verify them. Repository CI does not prove the live database uses these rules.
+1. **Owner account actions:** verify ownership of inventoried access and review repository deploy keys. Confirm strong authentication and recovery methods with the owner. Remove access only after identifying it; the patch does not silently revoke working integrations.
+2. **Review and merge:** the owner's existing instruction requires explicit approval before merging `main`. PR #25 remains on a separate security branch, and the APK/PWA source fixes have not been released. Reconcile overlapping account-isolation changes in PR #24 before merging both; do not restore legacy unowned-vault adoption.
+3. **Firebase follow-up:** review existing privileged memberships and exercise fresh sign-in. Complete the Android signing inventory and signed-build checks described above before applying application restrictions. Register compatible Android and web clients for App Check before enabling enforcement. The tested rules and browser key restrictions are already live; retain their verification evidence when making further changes.
 4. **Release testing:** test app lock, account switching, permission prompts, WebView cleanup/fallback and website sign-in on a device/emulator. Resolve the existing release smoke-test failures. Move the debuggable/debug-signed publication pipeline to a verified production build while preserving installed-app update compatibility.
-5. **One-time re-entry:** old Android AI/provider keys, personal connector tokens and the locally stored career profile lack trustworthy owner metadata and are retired. Users must enter them again. Hash-based AI preferences start from defaults. In-app websites require sign-in after the first cleanup and after account changes. Web Gemini keys must be re-entered after a tab reload/sign-out.
-6. **Local-data limitations:** local-only Android data no longer transfers through general Android backups; export what is needed before replacing a phone. Browser bookmarks/download metadata remain device-wide, private tabs share their current account's cookie profile, and pending Google/Microsoft OAuth callbacks need further isolation review. Persistent web Firestore cache is retained to preserve queued offline writes; a shared browser profile is not an isolation boundary against a person controlling that profile.
+5. **One-time re-entry after release:** old Android AI/provider keys, personal connector tokens and the locally stored career profile lack trustworthy owner metadata and will be retired by the source changes. Users must enter them again. Hash-based AI preferences start from defaults. In-app websites require sign-in after the first cleanup and after account changes. Web Gemini keys must be re-entered after a tab reload/sign-out.
+6. **Local-data limitations after release:** local-only Android data will no longer transfer through general Android backups; export what is needed before replacing a phone. Browser bookmarks/download metadata remain device-wide, private tabs share their current account's cookie profile, and pending Google/Microsoft OAuth callbacks need further isolation review. Persistent web Firestore cache is retained to preserve queued offline writes; a shared browser profile is not an isolation boundary against a person controlling that profile.
 7. **Ongoing maintenance:** resolve the remaining moderate dependency advisories through tested upgrades, respond to security alerts, and review new access/dependency changes. Security controls reduce specific risks; they require continuing maintenance.
 
 ## Primary references
@@ -106,4 +131,6 @@ Three existing GitHub secret-scanning alerts identify Google-format API keys in 
 - [GitHub Actions secure use](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions)
 - [GitHub repository visibility implications](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
 - [Firebase API keys and restrictions](https://firebase.google.com/docs/projects/api-keys)
+- [Google API key website restrictions](https://docs.cloud.google.com/docs/authentication/api-keys#http_referrers)
+- [Referrer-Policy behavior](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy)
 - [GitHub passkeys](https://docs.github.com/en/authentication/authenticating-with-a-passkey/about-passkeys)

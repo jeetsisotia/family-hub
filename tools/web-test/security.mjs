@@ -216,9 +216,10 @@ test("failed copy retains the original; failed removal reports an incomplete mov
   await assert.rejects(h.run('moveTx({ id: "two", _private: false }, true)'), /copy was saved, but the original could not be removed/);
 });
 
-test("service worker caches only its static shell and never gives HTML to missing scripts", async () => {
+test("cached shell preserves origin-only referrers and never substitutes HTML for missing scripts", async () => {
   const handlers = {}, writes = [], cache = new Map(), scope = "https://app.test/family-hub/";
-  let network = async () => new Response("shell", { status: 200 });
+  const html = readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
+  let network = async () => new Response(html, { status: 200 });
   const context = vm.createContext({ URL, Response, location: { origin: "https://app.test" },
     self: { registration: { scope }, addEventListener: (name, fn) => { handlers[name] = fn; } },
     caches: { open: async () => ({ put: async (key, response) => { writes.push(key); cache.set(key, response); } }), match: async (key) => cache.get(key) },
@@ -234,6 +235,13 @@ test("service worker caches only its static shell and never gives HTML to missin
   assert.equal(event("https://other.test/private"), undefined);
   await event("?account=alice", "navigate");
   assert.equal(writes[0], `${scope}index.html`);
+  const cachedHtml = await cache.get(`${scope}index.html`).text();
+  const referrerMetas = [...cachedHtml.matchAll(/<meta\b[^>]*\bname=["']referrer["'][^>]*>/gi)];
+  assert.equal(referrerMetas.length, 1, "the cached document must have one explicit referrer policy");
+  assert.equal(referrerMetas[0][0].match(/\bcontent=["']([^"']+)["']/i)?.[1], "strict-origin",
+    "Firebase website restrictions need an origin, while paths and queries must stay private");
+  assert.ok(referrerMetas[0].index < cachedHtml.search(/<(?:link|script)\b/i),
+    "the policy must apply before the document starts loading resources");
   network = async () => { throw new Error("offline"); };
   const response = await event("session-security.mjs");
   assert.equal(response.type, "error", "a module cache miss must not return the app's HTML");
