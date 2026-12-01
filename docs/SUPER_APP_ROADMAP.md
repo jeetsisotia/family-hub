@@ -1,0 +1,24 @@
+# SARAH AI super-app roadmap
+
+SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work extends the existing Kotlin/Compose, web and Firebase code, alongside the current Google sign-in, Android package identity, and family data. New features use existing records when their access and sync models fit. Shared and private data continue to use their existing Firestore paths.
+
+## First delivery
+
+- **App Hub** groups the existing Android destinations and web views by purpose and lets users search them. The Android view applies the current family section permissions. The web hub links to views available in the PWA.
+- **Private notes on web** support creation, editing and deletion in the existing account-owned notes collection. They appear as **Only me** in Android Family Notes. They are independent of the active family and are excluded from web AI context. Android still supports both shared and private notes.
+
+## Blueprint coverage and gaps
+
+| Area | Already in SARAH AI | Next improvement |
+| --- | --- | --- |
+| Communication | Family chat, attachments, voice notes and calls on Android and web. Android also has additional chat screens. | Add cross-platform encrypted message storage with a reviewed key/device recovery model, and check call behavior on restrictive networks. |
+| AI and productivity | Assistant, tasks, reminders, documents and private notes on web. Android also has planner, research, meeting notes and study tools. | Add local-only document OCR and searchable text, then expand the web planner and note parity. |
+| Embedded browser | Android browser, saved products and service links. | Add permission-aware wishlist parity on web. Validate Android session isolation and media controls against WebView/website support. |
+| Finance | Transactions, accounts, cards, budgeting and statement tools. Android offers more import and reconciliation tools. | Add browser-local statement import with duplicate review and no bank-credential collection. |
+| Navigation | Android trip planning, saved places and map handoffs. Web can view synced trips. | Add web itinerary editing first. Prototype OpenStreetMap/MapLibre navigation and opt-in GPS tracks separately from shared family location. |
+| Media | Android memories, photos and local capture. | Add a family-permission-aware web album view. Follow with local crop, rotate and export tools. |
+| Fitness and health | Android Health Connect, gym logs with estimated 1RM, and private fitness coach on Android and web. | Add a web workout-set editor and consistent strength history. Health Connect stays Android-local. |
+| Family, home and safety | Family permissions, tasks, shopping, calendars, Android safety tools, themes and utilities. | Bring family roles and safety controls to web where supported. Evaluate opt-in local MQTT/Matter separately from vendor-app shortcuts. |
+| Plugins and connectors | Android connected apps and declarative plugins. | Expand the permission-scoped catalog and review a host-controlled, per-call-approved MCP client. OAuth secrets and executable extensions need a dedicated trusted host. |
+
+The first delivery requires no new dependency, service or paid API. Future work should fit the existing Firebase Spark limits and prefer on-device or self-hosted open-source tools where a free tier cannot support the feature. Device permissions, provider quotas and release prerequisites are tracked in [the completion checklist](SARAH_AI_COMPLETION_PLAN.md).

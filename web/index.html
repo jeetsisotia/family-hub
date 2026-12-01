@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=173">
+  <link rel="stylesheet" href="styles.css?v=174">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -50,6 +50,7 @@
     <nav id="side" aria-label="Main">
       <div class="brand"><img src="icon-192.png" alt=""><span>SARAH AI</span></div>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
+      <button data-tab="apps" class="nav"><span>▦</span>App Hub</button>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="insights" class="nav"><span>◔</span>Insights</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
@@ -58,6 +59,7 @@
       <button data-tab="trips" class="nav"><span>✈</span>Travel</button>
       <button data-tab="family" class="nav"><span>♥</span>Family</button>
       <button data-tab="health" class="nav"><span>✚</span>Health</button>
+      <button data-tab="notes" class="nav"><span>▣</span>Private notes</button>
       <button data-tab="docs" class="nav"><span>▤</span>Documents</button>
       <button data-tab="ai" class="nav"><span>✦</span>Assistant</button>
       <button data-tab="search" class="nav"><span>⌕</span>Search</button>
@@ -78,8 +80,32 @@
         </div>
       </header>
 
+      <section data-view="apps" class="view hidden">
+        <label class="app-search">Search apps and tools<input type="search" id="appSearch"></label>
+        <div id="appDirectory" class="grid two"></div>
+        <p id="appDirectoryStatus" class="small muted" role="status"></p>
+      </section>
+
+      <section data-view="notes" class="view hidden">
+        <div class="card">
+          <h3 id="noteEditorTitle">New note</h3>
+          <p class="small muted">These notes sync to Family Notes on Android under Only me.</p>
+          <form id="noteForm" class="note-form" aria-labelledby="noteEditorTitle">
+            <label>Title<input id="noteTitle" required></label>
+            <label>Note<textarea id="noteBody" rows="5"></textarea></label>
+            <div class="row wrap">
+              <button class="btn primary" id="noteSave" type="submit">Save note</button>
+              <button class="btn hidden" id="noteCancel" type="button">Cancel edit</button>
+            </div>
+          </form>
+          <p id="noteStatus" class="small muted" role="status"></p>
+        </div>
+        <div class="card"><h3>Your notes</h3><ul id="privateNotes" class="list"></ul></div>
+      </section>
+
       <!-- Home -->
       <section data-view="home" class="view">
+        <button class="btn" id="homeAppHub" type="button">Explore App Hub</button>
         <div class="grid">
           <div class="card stat"><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
           <div class="card stat"><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div></div>
@@ -408,6 +434,6 @@
     <button type="button" data-m="edit" class="mine">✎ Edit</button><button type="button" data-m="del" class="mine danger">🗑 Delete for everyone</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=178"></script>
+  <script type="module" src="app.js?v=179"></script>
 </body>
 </html>

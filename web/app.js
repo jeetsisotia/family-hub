@@ -105,9 +105,10 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   if (tab === "more") tab = "settings";
+  if (!Object.hasOwn(TITLES, tab)) tab = "home";
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab || (tab === "settings" && b.dataset.tab === "more")));
   $("title").textContent = TITLES[tab] || "";
@@ -125,11 +126,35 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["apps", "notes", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
 }, true);
+
+const APP_DIRECTORY = [
+  ["Communication & family", ["chat", "family", "tasks"]],
+  ["Productivity & AI", ["ai", "notes", "plan", "docs", "search"]],
+  ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Settings", ["settings"]]
+];
+function renderAppDirectory() {
+  const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const sections = APP_DIRECTORY.flatMap(([title, tabs]) => {
+    const matches = tabs.filter((tab) => {
+      const text = (title + " " + TITLES[tab]).toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+    return matches.length ? [[title, matches]] : [];
+  });
+  $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
+    `<section class="card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
+      `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
+  $("appDirectoryStatus").textContent = sections.length ? "" : "No apps or tools match your search.";
+}
+$("appSearch").addEventListener("input", renderAppDirectory);
+$("homeAppHub").addEventListener("click", () => show("apps"));
+renderAppDirectory();
 
 // ---------- welcome (once per browser session) ----------
 const splashFull = !sessionStorage.getItem("sara_welcome") && !DEMO_QUICK();
@@ -230,7 +255,7 @@ function startDemo() {
   hideSplash(); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
   $("greet").textContent = "Demo · nothing is saved"; $("who").textContent = "Demo mode";
   $("family").innerHTML = `<option value="demo">Demo family</option>`; $("family").classList.add("hidden");
-  show((location.hash || "#home").slice(1) in TITLES ? location.hash.slice(1) : "home");
+  show((location.hash || "#home").slice(1));
 }
 // In demo, writes are not sent anywhere.
 const demoGuard = (e) => { if (!DEMO) return false; e.preventDefault(); e.stopImmediatePropagation(); toast("Demo: nothing is saved"); if (e.target.closest("dialog")) e.target.closest("dialog").close(); return true; };
@@ -265,6 +290,12 @@ function resetRealtimeSession() {
   if (profileUnsub) { profileUnsub(); profileUnsub = null; }
   lastActive = null;
   clearAccountState(S);
+  resetNoteEditor();
+  privateItemsReady = false;
+  $("privateNotes").replaceChildren();
+  delete $("privateNotes").dataset.rendered;
+  $("appSearch").value = "";
+  renderAppDirectory();
   $("fitnessForm")?.reset();
   $("fitnessPlan")?.replaceChildren();
   $("aiText").value = ""; $("aiFind").value = "";
@@ -326,7 +357,7 @@ onAuthStateChanged(auth, async (user) => {
   // Follow the phone's active family if this browser had a different one remembered.
   if (S.profile.activeFamilyId && S.profile.activeFamilyId !== S.familyId && S.families.some((f) => f.id === S.profile.activeFamilyId)) { S.familyId = S.profile.activeFamilyId; sel.value = S.familyId; }
   listen(); watchProfile(user.uid);
-  show((location.hash || "#home").slice(1) in TITLES ? location.hash.slice(1) : "home");
+  show((location.hash || "#home").slice(1));
 });
 // One active family for the account: switching here switches the phone app too, and the other way round
 // (users/{uid}.activeFamilyId, which the Android app already follows live).
@@ -398,7 +429,8 @@ function listen() {
   $("sync").classList.remove("pending"); $("sync").title = "Connecting…";
   const uid = S.user.uid, f = S.familyId;
   watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
-  watch(collection(db, "users", uid, "items"), (r) => (S.mine.items = r), "my items");
+  privateItemsReady = false;
+  watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; }, "my items");
   watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
   watch(collection(db, "users", uid, "tasks"), (r) => (S.mine.tasks = r), "my tasks");
   watch(collection(db, "users", uid, "aiChats"), (r) => { S.aiChats = r; aiSynced = true; }, "AI conversations");
@@ -456,6 +488,7 @@ function doRender() {
   if (tab === "chat") renderChat();
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
+  if (tab === "notes") renderPrivateNotes();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -877,7 +910,7 @@ function renderSearch() {
   const out = [];
   allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
   S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
-  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
+  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
   allEvents().filter((e) => hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
   $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
 }
@@ -1367,12 +1400,116 @@ $("aiForm").addEventListener("submit", async (e) => {
   await aiSave(c, session); if (accountSession.isCurrent(session)) renderAi();
 });
 
+// Private notes use the same owner-only items collection and fields as Android Family Notes.
+let privateItemsReady = false;
+let noteEditing = null;
+let notePending = false;
+const privateNotes = () => S.mine.items
+  .filter((row) => row.type === "note" && !row.isDeleted)
+  .sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
+
+function renderPrivateNotes() {
+  const rows = privateNotes();
+  $("noteSave").disabled = notePending || DEMO;
+  if (DEMO) $("noteStatus").textContent = "Sign in to save private notes.";
+  let html = rows.map((row) => `<li><div><b>${esc(row.title)}</b>
+    <div class="small note-body">${esc(row.notes)}</div></div>
+    <div class="row"><button type="button" class="btn" data-note-edit="${esc(row.id)}">Edit</button>
+    <button type="button" class="btn" data-note-delete="${esc(row.id)}">Delete</button></div></li>`).join("");
+  if (!html) {
+    const message = S.errors.has("my items") ? "Could not load private notes." :
+      privateItemsReady || DEMO ? "No private notes to show." : "Loading private notes…";
+    html = `<li class="muted">${message}</li>`;
+  }
+  const list = $("privateNotes");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function resetNoteEditor() {
+  noteEditing = null;
+  notePending = false;
+  $("noteForm").reset();
+  $("noteEditorTitle").textContent = "New note";
+  $("noteCancel").classList.add("hidden");
+  $("noteStatus").textContent = "";
+  $("noteSave").disabled = false;
+}
+
+async function writePrivateNote({ id, title, body, remove = false }) {
+  const uid = S.user?.uid;
+  if (DEMO || !uid || notePending) return;
+  const session = accountSession.capture();
+  const existing = id ? privateNotes().find((row) => row.id === id) : null;
+  if (id && !existing) {
+    $("noteStatus").textContent = "This note is unavailable. Wait for sync or cancel the edit.";
+    return;
+  }
+  const notes = collection(db, "users", uid, "items");
+  const ref = id ? doc(notes, id) : doc(notes);
+  notePending = true;
+  $("noteSave").disabled = true;
+  $("noteStatus").textContent = remove ? "Deleting…" : "Saving…";
+  try {
+    if (remove) await deleteDoc(ref);
+    else if (existing) await updateDoc(ref, { title, notes: body });
+    else await setDoc(ref, {
+      type: "note", title, notes: body, category: "Other",
+      createdAtMillis: Date.now(), createdByUid: uid,
+      createdByName: S.profile?.name || S.user.displayName || ""
+    });
+    if (!accountSession.isCurrent(session)) return;
+    if (!remove || noteEditing === id) resetNoteEditor();
+    $("noteStatus").textContent = remove ? "Note deleted." : "Note saved.";
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      $("noteStatus").textContent = remove ? "Could not delete the note. Try again." : "Could not save the note. Try again.";
+    }
+  } finally {
+    if (accountSession.isCurrent(session)) {
+      notePending = false;
+      render();
+    }
+  }
+}
+
+$("noteForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const title = $("noteTitle").value.trim();
+  if (!title) {
+    $("noteStatus").textContent = "Enter a title.";
+    return;
+  }
+  void writePrivateNote({ id: noteEditing, title, body: $("noteBody").value });
+});
+$("noteCancel").addEventListener("click", () => { if (!notePending) resetNoteEditor(); });
+$("privateNotes").addEventListener("click", (event) => {
+  if (DEMO || notePending) return;
+  const edit = event.target.closest("[data-note-edit]");
+  const remove = event.target.closest("[data-note-delete]");
+  const row = privateNotes().find(({ id }) => id === (edit?.dataset.noteEdit || remove?.dataset.noteDelete));
+  if (!row) return;
+  if (edit) {
+    noteEditing = row.id;
+    $("noteTitle").value = row.title || "";
+    $("noteBody").value = row.notes || "";
+    $("noteEditorTitle").textContent = "Edit note";
+    $("noteCancel").classList.remove("hidden");
+    $("noteStatus").textContent = "";
+    $("noteTitle").focus();
+  } else if (confirm("Permanently delete this private note from all your devices?")) {
+    void writePrivateNote({ id: row.id, remove: true });
+  }
+});
+
 // ---------- install as an app ----------
 let installEvt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("btnInstall").disabled = false; });
 $("btnInstall").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("btnInstall").disabled = true; });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (t in TITLES) show(t); });
+window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (Object.hasOwn(TITLES, t)) show(t); });
 window.addEventListener("online", () => toast("Back online"));
 window.addEventListener("offline", () => toast("Offline: changes are saved and sent later"));
 

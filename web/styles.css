@@ -254,3 +254,14 @@ table.dt input { width: 100%; min-width: 60px; }
 .msg { cursor: pointer; }
 
 .span2 { grid-column: 1 / -1; }
+
+.app-search { display: grid; gap: 6px; max-width: 32rem; margin-bottom: 16px; }
+.app-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-links a { text-decoration: none; }
+.note-form { display: grid; gap: 12px; }
+.note-form label { display: grid; gap: 5px; }
+.note-form textarea { width: 100%; resize: vertical; }
+#privateNotes li { flex-wrap: wrap; }
+#privateNotes li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+.note-body { white-space: pre-wrap; }
+#homeAppHub { margin-bottom: 16px; }
