@@ -79,6 +79,12 @@ Official reference snapshots:
 9. **Fraud safety dashboard:** suspicious duplicates, phishing warnings and statement anomaly triage without declaring confirmed fraud.
 10. **Explainable assistant action log:** what source triggered an action, which credential/consent was used, and how to stop/revert.
 
+## SARAH AI Studio — user-generated features and mini-apps
+
+Track **S: AI Feature Builder**, fully specified in [SARAH_AI_STUDIO_ROADMAP.md](SARAH_AI_STUDIO_ROADMAP.md). Proposed (not implemented): user describes a mini-app, AI returns a validated declarative manifest; isolated synthetic-data preview, local deterministic checks, explicit permissions, install, versioning, export and rollback. Twenty buildable templates (S01–S20) cover custom trackers, finance views, forms, planners, inventory, calculators, reports, personal agents, approval workflows and opt-in sharing.
+
+**Required order:** strict schema validator and sandboxed renderer first; then private per-account local storage and feature versioning; then reviewed automation/connectors; native extensions only through audited releases. Generated code is never executed dynamically. Do not introduce paid APIs or cross-account data access. This is planning work on the protected branch while G0/PR #48 remains blocked.
+
 ## Delivery sequence and acceptance gates
 
 **G0 — Current gate, BLOCKED:** PR #48 must be reconciled with the newer `main` source; all conflicts resolved and exact-head Android compile/lint, unit, Firestore rules, CodeQL and Playwright account/family switching/browser tests green. Physical-device approval/session transitions remain required for release.
