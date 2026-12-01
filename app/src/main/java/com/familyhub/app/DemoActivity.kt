@@ -551,6 +551,8 @@ object DemoData {
             repo = repo,
             familyRepository = families,
             scope = scope,
+            // Demo data has no authenticated approval lifetime.
+            approvalScope = com.familyhub.app.core.platform.ApprovalExecutionLifetime().capture(null, FAMILY),
             onBack = {},
             navigate = {}
         )

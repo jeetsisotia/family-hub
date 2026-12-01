@@ -42,6 +42,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.familyhub.app.core.CrashLog
 import com.familyhub.app.core.security.AppLock
+import com.familyhub.app.core.platform.ApprovalExecutionLifetime
+import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.ExtraRoute
 import com.familyhub.app.ui.isExtraRoute
@@ -71,6 +73,8 @@ import com.familyhub.app.ui.ai.AiBriefCard
 import com.familyhub.app.data.model.FamilyGroup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -147,6 +151,10 @@ class MainActivity : FragmentActivity() {
             FamilyHubTheme {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
+                val approvalLifetime = remember { ApprovalExecutionLifetime() }
+                DisposableEffect(approvalLifetime) {
+                    onDispose { approvalLifetime.dispose() }
+                }
                 var lastCrash by remember { mutableStateOf(CrashLog.read(context)) }
                 var showIntro by rememberSaveable { mutableStateOf(true) }
                 // Authentication is process-local; never restore an unlocked state from saved instance state.
@@ -166,7 +174,14 @@ class MainActivity : FragmentActivity() {
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
-                val firebaseUser by authRepository.authStateFlow.collectAsState(initial = null)
+                // Advance the approval lifetime before Compose can coalesce account observations.
+                val approvalAuthFlow = remember(approvalLifetime) {
+                    authRepository.authStateFlow.map { state ->
+                        Triple(state.user, approvalLifetime.observeAccount(state.user?.uid, state.user), state.callAccount)
+                    }
+                }
+                val approvalAuthState by approvalAuthFlow.collectAsState(initial = Triple(null, null, null))
+                val firebaseUser = approvalAuthState.first
                 var isLoading by remember { mutableStateOf(false) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
                 var selectedTab by remember(firebaseUser?.uid) { mutableStateOf(PrimaryTab.HOME) }
@@ -225,7 +240,14 @@ class MainActivity : FragmentActivity() {
                         try { com.familyhub.app.work.ChatWorker.schedule(context) } catch (e: Exception) { }
                     }
 
-                    val profileFlow = remember(uid) { authRepository.observeUserProfile(uid) }
+                    val approvalAccount = approvalAuthState.second
+                    val callAccount = approvalAuthState.third
+                    val callLease by CallSessions.leases.collectAsState()
+                    val profileFlow = remember(uid, approvalAccount) {
+                        authRepository.observeUserProfile(uid).onEach { observed ->
+                            approvalAccount?.let { approvalLifetime.observeFamily(it, observed?.activeFamilyId.orEmpty()) }
+                        }
+                    }
                     val storedProfile by profileFlow.collectAsState(initial = null)
                     val profile = storedProfile ?: UserProfile(
                         uid = uid,
@@ -235,6 +257,7 @@ class MainActivity : FragmentActivity() {
                     )
 
                     val activeFamilyId = profile.activeFamilyId
+                    val approvalScope = approvalLifetime.capture(approvalAccount, activeFamilyId)
                     val familyFlow = remember(activeFamilyId) { familyRepository.observeFamily(activeFamilyId) }
                     val membersFlow = remember(activeFamilyId) { familyRepository.observeMembers(activeFamilyId) }
                     val eventsFlow = remember(activeFamilyId) { familyRepository.observeEvents(activeFamilyId) }
@@ -446,6 +469,8 @@ class MainActivity : FragmentActivity() {
                         navigate("assistant_family")
                     }
                     val signOut: () -> Unit = {
+                        approvalLifetime.observeAccount(null, null)
+                        CallSessions.invalidateAccount()
                         com.familyhub.app.core.ai.AiSession.signOut()
                         scope.launch { authRepository.signOutAndSwitchAccount(context) }
                     }
@@ -487,6 +512,7 @@ class MainActivity : FragmentActivity() {
                         repo = recordRepository,
                         familyRepository = familyRepository,
                         scope = scope,
+                        approvalScope = approvalScope,
                         onBack = goBack,
                         navigate = navigate
                     )
@@ -556,7 +582,16 @@ class MainActivity : FragmentActivity() {
                                 PendingApprovalScreen(
                                     familyName = currentFamily.name,
                                     status = myStatus,
-                                    onLeave = { scope.launch { familyRepository.switchActiveFamily(uid, "") } },
+                                    onLeave = { scope.launch {
+                                        try {
+                                            approvalScope.changingFamily { familyRepository.switchActiveFamily(uid, "") }
+                                        } catch (error: Exception) {
+                                            if (error is kotlinx.coroutines.CancellationException) throw error
+                                            if (runCatching { approvalScope.lease().requireCurrent() }.isSuccess) {
+                                                Toast.makeText(context, "Could not leave: ${error.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    } },
                                     onSignOut = signOut
                                 )
                             } else if (route == "alerts") {
@@ -663,13 +698,12 @@ class MainActivity : FragmentActivity() {
 
                     }
                     // Voice and video calls (Beta): they ring and run above every screen while the app is open.
-                    LaunchedEffect(activeFamilyId, uid, myStatus, profile.name) {
-                        if (activeFamilyId.isNotBlank() && uid.isNotBlank() && myStatus == "ACTIVE") {
-                            com.familyhub.app.calling.CallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" })
-                            com.familyhub.app.calling.GroupCallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" })
-                        } else com.familyhub.app.calling.CallManager.detach()
+                    LaunchedEffect(callLease, callAccount, activeFamilyId, uid, profile.name) {
+                        val lease = callLease?.takeIf { it === CallSessions.capture(callAccount, activeFamilyId) } ?: return@LaunchedEffect
+                        com.familyhub.app.calling.CallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" }, lease)
+                        com.familyhub.app.calling.GroupCallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" }, lease)
                     }
-                    DisposableEffect(uid) { onDispose { com.familyhub.app.calling.CallManager.detach() } }
+                    // Process auth/family/access observations end calls. Recomposition, backgrounding and PiP do not.
                     com.familyhub.app.ui.calls.CallOverlay(family?.let { envFor(it) })
                     // ALZÉRA: keeps Personal sharing and automations up to date while the app is open.
                     if (myStatus == "ACTIVE") family?.let { com.familyhub.app.ui.platform.PlatformBackground(envFor(it)) }

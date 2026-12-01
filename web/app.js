@@ -17,6 +17,30 @@ import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
 import { mountLifePanel } from "./life-panel.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
+import { plannerPlan, withPlannerDocuments } from "./planner-tools.mjs";
+import { mountPlannerPanel } from "./planner-panel.mjs";
+import { createMemoryService } from "./memory-tools.mjs";
+import { mountMemoryPanel } from "./memory-panel.mjs";
+import { coordinationPlan, withCoordinationDocuments } from "./coordination-tools.mjs";
+import { mountCoordinationPanel } from "./coordination-panel.mjs";
+import { transactionSources, transactionSourceKey, transactionPaymentFields, transactionCategoryChoices, transactionDate } from "./transaction-tools.mjs";
+import { createRecycleService } from "./recycle-tools.mjs";
+import { mountRecyclePanel } from "./recycle-panel.mjs";
+import { importPlan, withImportDocuments } from "./import-tools.mjs";
+import { mountImportPanel } from "./import-panel.mjs";
+import { mountUtilityPanel } from "./utility-panel.mjs";
+import { financeInsightsPlan, withFinanceInsightsDocuments } from "./finance-insights.mjs";
+import { mountFinanceInsightsPanel } from "./finance-insights-panel.mjs";
+import { knowledgePlan, withKnowledgeDocuments } from "./knowledge-tools.mjs";
+import { mountKnowledgePanel } from "./knowledge-panel.mjs";
+import { createProviderService } from "./provider-tools.mjs";
+import { mountProviderPanel } from "./provider-panel.mjs";
+import { mountVitalTrends } from "./vital-trends.mjs";
+import { mountServicesPanel } from "./services-panel.mjs";
+import { automationPlan, withAutomationDocuments } from "./automation-tools.mjs";
+import { mountAutomationPanel } from "./automation-panel.mjs";
+import { balancePlan, withBalanceDocuments } from "./balance-tools.mjs";
+import { mountBalancePanel } from "./balance-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -106,7 +130,9 @@ const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - 
 const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
-let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null, plannerPanel = null, taskPanel = null, memoryPanel = null, coordinationPanel = null, importPanel = null, recyclePanel = null, utilityPanel = null;
+let financeInsightsPanel = null, knowledgePanel = null, providerPanel = null, providerService = null, vitalPanel = null, servicesPanel = null;
+let automationPanel = null, balancePanel = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -129,7 +155,7 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", imports: "Import & accuracy", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", together: "Family overview", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Capture & research", services: "Open websites", automations: "Automations & approvals", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
@@ -137,6 +163,7 @@ function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
+  if (tab === "tools") utilityPanel?.show(); else utilityPanel?.hide();
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
@@ -171,9 +198,9 @@ more.addEventListener("click", (e) => {
 }, true);
 
 const APP_DIRECTORY = [
-  ["Communication & family", ["chat", "family", "tasks", "decisions"]],
-  ["Productivity & AI", ["ai", "notes", "plan", "docs", "learning", "tools", "search"]],
-  ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Communication & family", ["chat", "family", "together", "tasks", "decisions"]],
+  ["Productivity & AI", ["ai", "studio", "automations", "services", "notes", "plan", "docs", "learning", "tools", "search"]],
+  ["Money, health & travel", ["money", "insights", "imports", "health", "trips"]],
   ["Shopping", ["products"]],
   ["Media", ["memories"]],
   ["Settings", ["settings"]]
@@ -303,14 +330,18 @@ function startDemo() {
     { id: "g1", type: "goal", title: "Summer holiday", amountInr: 150000, savedInr: 64000, targetMillis: now + 180 * d },
     { id: "r1", type: "reminder", title: "Pay HDFC card bill", dateMillis: now + d, time: "10:00", repeat: "Monthly", done: false },
     { id: "r2", type: "reminder", title: "Car service", dateMillis: now + 6 * d, time: "", repeat: "None", done: false },
-    { id: "doc1", type: "document", title: "Car insurance", category: "Insurance", expiryMillis: now + 20 * d },
-    { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryMillis: now + 900 * d }
+    { id: "doc1", type: "document", title: "Car insurance", category: "Insurance", expiryDateMillis: now + 20 * d },
+    { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryDateMillis: now + 900 * d },
+    { id: "vital-family", type: "vital", title: "Temperature", kind: "Temperature", value: "36.8 °C", memberName: "Priya", dateMillis: now - d, notes: "Sample reading" }
   ];
   S.mine.items = [
     { id: "med1", type: "medicine", title: "Daily supplement", memberName: "Demo User", times: "09:00", frequency: "Daily", stock: 24, taken: {}, createdAt: now - 7 * d },
     { id: "habit1", type: "habit", title: "Evening walk", memberName: "Demo User", goal: "20 minutes", doneDays: [], createdAt: now },
     { id: "work1", type: "workout", title: "Morning walk", category: "Walking", minutes: 25, minutesText: "25 min", dateMillis: now, memberName: "Demo User" },
     { id: "food1", type: "food", title: "Oats and fruit", meal: "Breakfast", dateMillis: now, kcal: 320, kcalText: "320 kcal", memberName: "Demo User" },
+    { id: "vital-1", type: "vital", title: "Blood pressure", kind: "Blood pressure", value: "120/80", memberName: "Demo User", dateMillis: now - 6 * d, notes: "Sample reading" },
+    { id: "vital-2", type: "vital", title: "Blood pressure", kind: "Blood pressure", value: "118/78", memberName: "Demo User", dateMillis: now - 3 * d, notes: "Sample reading" },
+    { id: "vital-3", type: "vital", title: "Blood pressure", kind: "Blood pressure", value: "121/79", memberName: "Demo User", dateMillis: now, notes: "Sample reading" },
     { id: "flash1", type: "flashcard", deck: "Everyday Spanish", title: "How do you say hello?", question: "How do you say hello?", answer: "Hola", memberName: "Demo User", box: 0, nextReviewMillis: now - d },
     { id: "note1", type: "note", title: "Weekend ideas", notes: "Visit the park, try a new recipe, and plan the next family trip.", category: "Personal", createdAt: now, updatedAt: now }
   ];
@@ -341,12 +372,15 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  aiRequestController?.abort(); aiRequestController = null;
+  S.aiBusy = false; S.aiPending = ""; $("aiIncludeContext").checked = false; $("geminiKey").value = "";
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
   resetTripEditor();
+  resetGymDraft();
   $("tripNew").classList.add("hidden");
   productEditor = null;
   $("productForm").reset();
@@ -357,11 +391,16 @@ function closeFamilyUi() {
   $("tripList").replaceChildren();
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
-  recEditing = null; editing = null; editingSrc = null; menuFor = null;
-  [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel].forEach(panel => panel?.reset?.());
+  recEditing = null; editing = null; txEditorScope = null; editingSrc = null; menuFor = null;
+  $("txForm").reset(); $("txPaid").replaceChildren(); $("txError").textContent = "";
+  [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel, plannerPanel, taskPanel, memoryPanel, coordinationPanel, importPanel, recyclePanel, utilityPanel].forEach(panel => panel?.reset?.());
+  [financeInsightsPanel, knowledgePanel, providerPanel, vitalPanel, servicesPanel, automationPanel, balancePanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
   $("moreSheet")?.remove();
+  // A scope reset erases drafts, then restores only this account's masked vault
+  // control. Otherwise a fast credential load can be hidden by a later listener reset.
+  syncKeyUi();
 }
 
 function resetRealtimeSession() {
@@ -384,6 +423,8 @@ function resetRealtimeSession() {
   delete $("privateNotes").dataset.rendered;
   $("appSearch").value = "";
   renderAppDirectory();
+  resetGymDraft();
+  $("gymHistory").replaceChildren();
   $("fitnessForm")?.reset();
   $("fitnessPlan")?.replaceChildren();
   $("aiText").value = ""; $("aiFind").value = "";
@@ -457,8 +498,8 @@ function switchFamily(id, fromOtherDevice) {
   if (CALL.id && CALL.f !== id) void endCall(true);
   if ((GC.id && GC.f !== id) || GC.ringing) void leaveGroup(false);
   S.familyId = id; localStorage.setItem("fh_family", id); $("family").value = id;
-  aiRequestController?.abort(); aiRequestController = null;
-  S.aiBusy = false; S.aiPending = ""; listen(); render();
+  aiRequestController?.abort(); aiRequestController = null; S.aiBusy = false;
+  S.aiPending = ""; listen(); render();
   if (fromOtherDevice) toast(id ? "Switched to " + (S.families.find((f) => f.id === id)?.name || "family") + " (updated for this account)" : "Family cleared. Your personal records are still available.");
   else if (!DEMO) updateDoc(doc(db, "users", S.user.uid), { activeFamilyId: id }).catch(() => {});
 }
@@ -507,11 +548,13 @@ function watchProfile(uid) {
     if (!current()) return;
     $("family").innerHTML = S.families.map(family => `<option value="${esc(family.id)}">${esc(family.name || "Family")}</option>`).join("") || '<option value="">No family yet</option>';
     $("family").classList.remove("hidden");
+    // Revoke the old selection even when the replacement family is unavailable.
+    if (S.familyId && (!ids.includes(S.familyId) || !S.families.some(family => family.id === S.familyId))) switchFamily("", true);
     if (active !== (lastActive || "")) {
       lastActive = active || null;
       if (active) await followRemoteFamily(active, uid);
       else switchFamily("", true);
-    } else if (S.familyId && !ids.includes(S.familyId)) switchFamily("", true);
+    }
     if (!current()) return;
     $("family").value = S.familyId;
     familyPanel?.refresh?.(); render();
@@ -583,11 +626,9 @@ function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = fal
 }
 
 function watch(ref, onRows, tag, options = {}) {
-  return subscribeRealtime(ref, (snap) => onRows(snap.docs.map((row) => ({ ...row.data(), id: row.id })), snap.metadata || {}), tag,
-    { ...options, onError: (error) => {
-      if (options.shared || error.code === "permission-denied") onRows([], { fromCache: true, hasPendingWrites: false });
-      options.onError?.(error);
-    } });
+  const config = typeof options === "function" ? { onError: options } : options;
+  return subscribeRealtime(ref, snap => onRows(snap.docs.map(row => ({ ...row.data(), id: row.id })), snap.metadata), tag,
+    { ...config, onError: error => { if (config.shared || error.code === "permission-denied") onRows([], { fromCache: true, hasPendingWrites: false }); config.onError?.(error); } });
 }
 
 function hasVerifiedFamilyAccess() {
@@ -701,6 +742,20 @@ function doRender() {
   if (tab === "family") familyPanel?.render();
   if (tab === "decisions") lifePanel?.render();
   if (tab === "learning") learningPanel?.render();
+  if (tab === "plan") plannerPanel?.render();
+  if (tab === "tasks") taskPanel?.render();
+  if (tab === "memories") memoryPanel?.render();
+  if (tab === "together") coordinationPanel?.render();
+  if (tab === "imports") importPanel?.render();
+  if (tab === "settings") recyclePanel?.render();
+  if (tab === "tools") utilityPanel?.render();
+  if (tab === "health") vitalPanel?.render();
+  if (tab === "insights") financeInsightsPanel?.render();
+  if (tab === "studio") knowledgePanel?.render();
+  if (tab === "settings") providerPanel?.render();
+  if (tab === "services") servicesPanel?.render();
+  if (tab === "automations") automationPanel?.render();
+  if (tab === "money") balancePanel?.render();
   const ex = allExpenses();
   const mk = monthKey(Date.now());
   const thisMonth = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
@@ -735,6 +790,7 @@ function doRender() {
   if (tab === "notes") renderPrivateNotes();
   if (tab === "products") renderProducts();
   if (tab === "memories") renderMemories();
+  if (tab === "health") renderGym();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -766,6 +822,7 @@ function bars(el, pairs) {
 }
 // Same matching as the phone (Ledger.touchesCard / touchesAccount): by saved id first, then by name.
 function touches(t, item) {
+  if (!!t._private !== !!item._private) return false;
   if (item.type === "account") return (t.accountId && t.accountId === item.id) || (!!item.title && t.account === item.title);
   const ref = t.cardId || t.card;
   return !!ref && ref !== "None" && (ref === item.id || ref === item.title);
@@ -798,8 +855,8 @@ function renderMoney(ex) {
   $("srcList").innerHTML = src.map((r) => {
     const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
     const used = ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
-    return `<li data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
-  }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
+    return `<li data-id="${esc(r.id)}" data-private="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}${r._private ? " · Only me" : " · Family"}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
+  }).join("") || `<li class="muted">Add an account or card using the money shortcuts above.</li>`;
 }
 ["txFilter", "txMonth", "txSource"].forEach((id) => $(id).addEventListener("input", render));
 
@@ -1135,6 +1192,122 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
   catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
 });
 
+let gymSets = [];
+let gymSaving = false;
+let gymRevision = 0;
+const workoutNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+function gymEstimate(weight, reps) { return reps <= 1 ? weight : weight * (1 + reps / 30); }
+
+function resetGymDraft() {
+  gymRevision++;
+  gymSets = [];
+  gymSaving = false;
+  $("gymSetForm").reset();
+  $("gymMinutes").value = "30";
+  $("gymStatus").textContent = "";
+  $("gymSets").replaceChildren();
+  $("gymSave").disabled = true;
+  $("gymAdd").disabled = false;
+}
+
+function gymSetRow(set) {
+  if (typeof set?.exercise !== "string" || !set.exercise.trim()) return null;
+  const { exercise, weight, reps } = set;
+  if (typeof weight !== "number" || !Number.isFinite(weight) || weight < 0 ||
+      !Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(gymEstimate(weight, reps))) return null;
+  return { exercise: exercise.trim(), weight, reps };
+}
+
+function renderGym() {
+  $("gymSave").disabled = gymSaving || DEMO || !gymSets.length;
+  $("gymAdd").disabled = gymSaving || DEMO || gymSets.length >= 100;
+  $("gymSets").innerHTML = gymSets.map((set, index) =>
+    `<li><div><b>${esc(set.exercise)}</b>
+      <div class="small muted">${workoutNumber.format(set.weight)} kg × ${set.reps}${set.weight > 0 ?
+        " · Est. 1RM " + workoutNumber.format(gymEstimate(set.weight, set.reps)) + " kg" : ""}</div></div>
+      <button class="btn" type="button" data-gym-remove="${index}" ${gymSaving ? "disabled" : ""}>Remove set</button></li>`).join("");
+
+  const best = new Map();
+  for (const workout of S.mine.items) {
+    if (workout.type !== "workout" || workout.isDeleted || !Array.isArray(workout.gymSets)) continue;
+    for (const entry of workout.gymSets) {
+      const set = gymSetRow(entry);
+      if (!set || set.weight <= 0) continue;
+      const estimate = gymEstimate(set.weight, set.reps);
+      const key = set.exercise.toLowerCase();
+      if (estimate > (best.get(key)?.estimate || 0)) best.set(key, { exercise: set.exercise, estimate });
+    }
+  }
+  $("gymHistory").innerHTML = [...best.values()].sort((a, b) => a.exercise.localeCompare(b.exercise)).map(({ exercise, estimate }) =>
+    `<li><b>${esc(exercise)}</b><span class="small muted">Best est. 1RM ${workoutNumber.format(estimate)} kg</span></li>`).join("")
+    || '<li class="small muted">No weighted sets logged yet.</li>';
+  if (DEMO) $("gymStatus").textContent = "Sign in to save workouts.";
+}
+
+$("gymSetForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!S.user || gymSaving || DEMO || gymSets.length >= 100) return;
+  const rawWeight = $("gymWeight").value;
+  const set = gymSetRow({ exercise: $("gymExercise").value, weight: Number(rawWeight), reps: Number($("gymReps").value) });
+  if (!rawWeight || !set || set.exercise.length > 120 || set.weight > 5000 || set.reps > 1000) {
+    $("gymStatus").textContent = "Enter an exercise, weight and whole number of reps.";
+    return;
+  }
+  gymSets.push(set);
+  $("gymStatus").textContent = gymSets.length === 100 ? "This workout has reached 100 sets." : "";
+  renderGym();
+});
+
+$("gymSets").addEventListener("click", (event) => {
+  if (gymSaving) return;
+  const button = event.target.closest("[data-gym-remove]");
+  if (!button) return;
+  gymSets.splice(Number(button.dataset.gymRemove), 1);
+  $("gymStatus").textContent = "";
+  renderGym();
+});
+
+$("gymSave").addEventListener("click", async () => {
+  if (!S.user || gymSaving || DEMO || !gymSets.length) return;
+  const minutes = Number($("gymMinutes").value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    $("gymStatus").textContent = "Enter a duration from 1 to 1,440 minutes.";
+    return;
+  }
+  const session = accountSession.capture();
+  const scope = captureMutationScope(), revision = gymRevision;
+  const current = () => {
+    if (revision !== gymRevision || !accountSession.isCurrent(session)) return false;
+    try { assertMutationScope(scope); return true; } catch { return false; }
+  };
+  const uid = S.user.uid;
+  const sets = [...gymSets];
+  const data = {
+    type: "workout", activity: "Gym", gymSets: sets,
+    volumeKg: sets.reduce((total, set) => total + set.weight * set.reps, 0),
+    notes: "Gym: " + [...new Set(sets.map((set) => set.exercise))].join(", "),
+    minutes, minutesText: minutes + " min", dateMillis: noon(todayStr()),
+    memberName: S.profile?.name || S.user.displayName || "", createdAt: Date.now(), createdByUid: uid
+  };
+  gymSaving = true;
+  $("gymStatus").textContent = "Saving workout…";
+  renderGym();
+  try {
+    await setDoc(doc(collection(db, "users", uid, "items")), data);
+    if (!current()) return;
+    resetGymDraft();
+    $("gymStatus").textContent = "Workout saved.";
+    renderGym();
+  } catch {
+    if (current()) {
+      gymSaving = false;
+      $("gymStatus").textContent = "Could not save your workout. Try again.";
+      renderGym();
+    }
+  }
+});
+
 let tripEditor = null;
 const tripFields = {
   destination: "tripDestination", travellers: "tripTravellers", documentsNeeded: "tripDocuments",
@@ -1153,7 +1326,7 @@ function canReadTrips() {
 function canSeeTrips() { return S.space !== "personal" && canReadTrips(); }
 
 function canEditTrips() {
-  if (DEMO || !canSeeTrips()) return false;
+  if (DEMO || S.space === "personal" || !S.familyId || !S.user || !canReadTrips()) return false;
   return canEditSection("travel");
 }
 
@@ -1308,41 +1481,57 @@ $("q").addEventListener("input", render);
 $("qList").addEventListener("click", (e) => { const li = e.target.closest("[data-go]"); if (li) show(li.dataset.go); });
 
 // ---------- add, edit and delete transactions ----------
-$("txCategory").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
 let editing = null; // the transaction being edited, or null when adding
-function paidOptions() {
+let txEditorScope = null;
+function paidOptions(privateScope) {
   return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
-    itemsOf(FIN_TYPES).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
+    transactionSources(panelState().items, privateScope).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
+}
+function updateTransactionCategories(category = $("txCategory").value, subcategory = $("txSubcategory").value) {
+  const choices = transactionCategoryChoices(panelState().items, $("txPrivate").checked || !S.familyId, CATEGORIES, category, subcategory);
+  $("txCategory").innerHTML = choices.categories.map(value => `<option>${esc(value)}</option>`).join("");
+  $("txCategory").value = category || "Groceries";
+  $("txSubcategory").innerHTML = choices.subcategories.map(value => `<option>${esc(value)}</option>`).join("");
+  $("txSubcategory").value = subcategory || "None";
 }
 function openTx(rec) {
+  const privateScope = rec ? !!rec._private : S.space === "personal" || !S.familyId;
+  if (!DEMO && !S.user) return;
+  if (!privateScope && !canEditSection("finance")) { toast("You can view this family's money records, but cannot edit them."); return; }
   editing = rec || null;
-  $("txPaid").innerHTML = paidOptions();
-  const cats = new Set(CATEGORIES); if (rec && rec.category && !cats.has(rec.category)) $("txCategory").insertAdjacentHTML("beforeend", `<option>${esc(rec.category)}</option>`);
+  txEditorScope = captureMutationScope();
+  $("txError").textContent = ""; $("txSave").disabled = false; $("txDelete").disabled = false;
+  $("txPaid").innerHTML = paidOptions(privateScope);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
   $("txPrivateRow").classList.toggle("hidden", !S.familyId);
-  $("txPrivate").checked = rec ? !!rec._private : S.space === "personal";
+  $("txPrivate").checked = privateScope;
+  $("txPrivate").disabled = !DEMO && !canEditSection("finance");
   const t = rec ? T(rec) : "EXPENSE";
+  $("txAmount").min = t === "ADJUSTMENT" ? "" : "0.01";
   $("txKindRow").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
-  $("txCategory").value = rec ? (rec.category || "Other") : "Groceries";
-  let paid = "UPI|";
-  if (rec) {
-    const item = itemsOf(FIN_TYPES).find((it) => touches(rec, it));
-    if (item) paid = item.type + "|" + item.id;
-    else if (["Cash", "Wallet", "FASTag"].includes(rec.paymentMethod)) paid = rec.paymentMethod + "|";
-  }
+  updateTransactionCategories(rec?.category || "Groceries", rec?.subcategory || "None");
+  const paid = transactionSourceKey(rec, panelState().items, privateScope);
   $("txPaid").value = paid; if (!$("txPaid").value) $("txPaid").value = "UPI|";
   $("txPaid").dataset.initial = $("txPaid").value;
   // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   $("txDialog").showModal(); $("txTitle").focus();
 }
+$("txCategory").addEventListener("change", () => updateTransactionCategories($("txCategory").value, "None"));
+$("txPrivate").addEventListener("change", () => {
+  try { assertMutationScope(txEditorScope); } catch { return; }
+  $("txPaid").innerHTML = paidOptions($("txPrivate").checked || !S.familyId);
+  $("txPaid").value = "UPI|";
+  updateTransactionCategories("Groceries", "None");
+  $("txError").textContent = "Choose a payment source and category in this space before saving.";
+});
 $("btnAddTx").addEventListener("click", () => openTx(null));
 $("txList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
@@ -1351,7 +1540,7 @@ $("txList").addEventListener("click", (e) => {
 });
 function captureMutationScope() { return { session: accountSession.capture(), familyId: S.familyId, generation: listenerGeneration, accessGeneration: sharedGeneration }; }
 function isMutationScopeCurrent(scope) {
-  return accountSession.isCurrent(scope.session) && scope.session.uid === S.user?.uid &&
+  return !!scope && accountSession.isCurrent(scope.session) && scope.session.uid === S.user?.uid &&
     scope.familyId === S.familyId && scope.generation === listenerGeneration && scope.accessGeneration === sharedGeneration;
 }
 function assertMutationScope(scope) {
@@ -1387,55 +1576,101 @@ async function copyThenRemove(source, destination, data, scope, tombstone = {}) 
   }
   assertMutationScope(scope);
 }
+const TX_EDIT_FIELDS = ["title", "type", "amountInr", "category", "subcategory", "dateMillis", "account", "accountId", "card", "cardId", "paymentMethod", "toAccount", "toAccountId"];
+function assertUnchangedTransaction(before, fresh) {
+  if (!fresh || fresh.isDeleted) throw new Error("This transaction was removed. Close this form and reopen the list.");
+  if (num(before.updatedAt) !== num(fresh.updatedAt) || TX_EDIT_FIELDS.some(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(fresh[key] ?? null))) {
+    throw new Error("This transaction changed on another device. Your draft is still here; reopen the record to use its latest version.");
+  }
+}
+async function saveTransactionRecord(rec, patch, privateScope, scope, paymentKey = null) {
+  assertMutationScope(scope);
+  if (DEMO) return;
+  if ((!privateScope || rec && !rec._private) && !canEditSection("finance")) throw new Error("You do not have edit access to family money.");
+  const id = rec?.id || newId(), destination = recRef("expenses", id, privateScope, scope);
+  const source = rec ? txRef(rec, scope) : destination;
+  await runTransaction(db, async transaction => {
+    await checkTransactionAccess(transaction, scope, new Set(!privateScope || rec && !rec._private ? ["finance"] : []));
+    const original = await transaction.get(source); assertMutationScope(scope);
+    const fresh = original.exists() ? original.data() : null;
+    if (rec) assertUnchangedTransaction(rec, fresh);
+    else if (fresh) throw new Error("This transaction is already saved.");
+    if (rec && !!rec._private !== privateScope) {
+      const target = await transaction.get(destination); assertMutationScope(scope);
+      if (target.exists()) throw new Error("A transaction with this ID already exists in that space. No data was overwritten.");
+    }
+    const data = { ...patch, ...recordAudit(scope) };
+    if (paymentKey !== null) {
+      const [type, sourceId] = paymentKey.split("|");
+      let freshItems = [];
+      if (sourceId) {
+        const instrument = await transaction.get(recRef("items", sourceId, privateScope, scope)); assertMutationScope(scope);
+        if (!instrument.exists()) throw new Error("This payment source was removed. Choose another source.");
+        const item = { ...instrument.data(), id: sourceId, _private: privateScope };
+        if (item.type !== type || item.isDeleted) throw new Error("This payment source changed. Choose it again.");
+        freshItems.push(item);
+        if (item.type === "debit_card" && item.accountId) {
+          const account = await transaction.get(recRef("items", item.accountId, privateScope, scope)); assertMutationScope(scope);
+          if (account.exists()) freshItems.push({ ...account.data(), id: item.accountId, _private: privateScope });
+        } else if (item.type === "debit_card" && item.account && item.account !== "None") {
+          const legacy = transactionSources(panelState().items, privateScope).find(row => row.type === "account" && row.title === item.account);
+          if (legacy) {
+            const account = await transaction.get(recRef("items", legacy.id, privateScope, scope)); assertMutationScope(scope);
+            if (account.exists()) freshItems.push({ ...account.data(), id: legacy.id, _private: privateScope });
+          }
+        }
+      }
+      Object.assign(data, transactionPaymentFields(paymentKey, freshItems, privateScope, fresh));
+    }
+    assertMutationScope(scope);
+    if (!rec) transaction.set(destination, { ...data, isDeleted: false, isPaid: true, familyId: scope.familyId,
+      memberUid: scope.session.uid, memberName: S.profile?.name || S.user.displayName || "", createdByUid: scope.session.uid,
+      createdByName: S.profile?.name || S.user.displayName || "", createdAt: Date.now() });
+    else if (!!rec._private !== privateScope) {
+      transaction.set(destination, { ...fresh, ...data, familyId: scope.familyId, isDeleted: false });
+      if (rec._private) transaction.delete(source);
+      else transaction.update(source, { isDeleted: true, movedToPrivate: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...recordAudit(scope) });
+    } else transaction.update(source, data);
+  });
+  assertMutationScope(scope);
+}
 $("txDelete").addEventListener("click", async () => {
-  const b = $("txDelete");
-  if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
-  const rec = editing; $("txDialog").close(); vibrate();
-  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const button = $("txDelete"), rec = editing, scope = txEditorScope;
+  if (!rec || !scope) return;
+  try { assertMutationScope(scope); } catch { return; }
+  if (!button.dataset.armed) { button.dataset.armed = "1"; button.textContent = "Tap again to delete"; return; }
+  button.disabled = true;
   try {
-    // Same as the phone: "Only me" entries go at once; family entries are hidden (admins can restore them).
-    if (rec._private) await deleteDoc(txRef(rec));
-    else await updateDoc(txRef(rec), { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid });
-    toast("Deleted");
-  } catch (err) { toast("Could not delete: " + err.code); }
+    await saveTransactionRecord(rec, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid }, !!rec._private, scope);
+    if (txEditorScope === scope) { $("txDialog").close(); txEditorScope = null; editing = null; }
+    toast(DEMO ? "Demo: nothing is saved" : "Moved to deleted records");
+  } catch (error) { if (txEditorScope === scope) $("txError").textContent = mutationMessage(error); }
+  finally { if (txEditorScope === scope) button.disabled = false; }
 });
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
-  const amt = Number($("txAmount").value);
-  if (!(amt > 0)) { toast("Enter an amount"); return; }
-  const kind = document.querySelector('input[name="kind"]:checked').value;
-  const [ptype, pref] = $("txPaid").value.split("|");
-  const item = itemsOf(FIN_TYPES).find((r) => r.id === pref);
-  const cat = $("txCategory").value;
-  const data = {
-    title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, dateMillis: noon($("txDate").value), updatedAt: Date.now(),
-    account: "None", card: "None", accountId: "", cardId: "", paymentMethod: "UPI"
-  };
-  if (!editing || T(editing) === "EXPENSE" || T(editing) === "INCOME") data.type = kind;
-  if (item && item.type === "card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Credit card"; }
-  else if (item && item.type === "debit_card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Debit card"; }
-  else if (item && item.type === "account") { data.account = item.title; data.accountId = item.id; data.paymentMethod = editing && editing.paymentMethod && !["Credit card", "Debit card", "Cash"].includes(editing.paymentMethod) ? editing.paymentMethod : "UPI"; }
-  else if (["Cash", "Wallet", "FASTag"].includes(ptype)) data.paymentMethod = ptype;
-  if (editing && ($("txPaid").value === $("txPaid").dataset.initial || $("txPaid").classList.contains("hidden"))) {
-    ["account", "card", "accountId", "cardId", "paymentMethod"].forEach((k) => delete data[k]);
-  }
-  $("txDialog").close(); vibrate();
+  const scope = txEditorScope, rec = editing;
+  if (!scope) return;
   try {
-    if (editing) {
-      const wantPriv = $("txPrivate").checked || !S.familyId;
-      if (wantPriv !== !!editing._private) { await moveTx(editing, wantPriv, data); toast(wantPriv ? "Saved · now Only me" : "Saved · now shared with the family"); return; }
-      await updateDoc(txRef(editing), data); toast("Saved"); return;
-    }
-    Object.assign(data, {
-      isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
-      createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now()
-    });
-    const priv = $("txPrivate").checked || !S.familyId;
-    const id = newId();
-    await setDoc(priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), data);
-    toast("Saved");
-  } catch (err) { toast("Could not save: " + mutationMessage(err)); }
+    assertMutationScope(scope);
+    const amount = Number($("txAmount").value), type = rec ? T(rec) : "EXPENSE";
+    if (!Number.isFinite(amount) || (type === "ADJUSTMENT" ? amount === 0 : amount <= 0)) throw new Error("Enter a valid amount.");
+    const privateScope = $("txPrivate").checked || !S.familyId, moving = rec && privateScope !== !!rec._private;
+    const ordinary = !rec || ["EXPENSE", "INCOME"].includes(type);
+    if (moving && !ordinary) throw new Error("Keep transfers and bill payments in the space containing their linked accounts. Create a new transfer there if needed.");
+    const category = $("txCategory").value;
+    const data = { title: $("txTitle").value.trim() || category, amountInr: amount, category,
+      subcategory: $("txSubcategory").value || "None", dateMillis: transactionDate($("txDate").value) };
+    if (ordinary) data.type = document.querySelector('input[name="kind"]:checked').value;
+    const paymentKey = ordinary && (!rec || moving || $("txPaid").value !== $("txPaid").dataset.initial) ? $("txPaid").value : null;
+    if (paymentKey !== null) transactionPaymentFields(paymentKey, panelState().items, privateScope, moving ? null : rec);
+    $("txSave").disabled = true; $("txError").textContent = "";
+    await saveTransactionRecord(rec, data, privateScope, scope, paymentKey);
+    if (txEditorScope === scope) { $("txDialog").close(); txEditorScope = null; editing = null; }
+    vibrate(); toast(DEMO ? "Demo: nothing is saved" : "Transaction saved");
+  } catch (error) { if (txEditorScope === scope) $("txError").textContent = mutationMessage(error); }
+  finally { if (txEditorScope === scope) $("txSave").disabled = false; }
 });
 
 // Moves a transaction between "Only me" (users/{uid}/expenses) and the family (families/{f}/expenses), keeping its id,
@@ -1455,13 +1690,8 @@ async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope
 let editingSrc = null;
 $("srcList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
-  editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id); if (!editingSrc) return;
-  $("srcHead").textContent = editingSrc.title;
-  const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && r.last4 && r.last4 === editingSrc.last4);
-  $("srcInfo").textContent = (editingSrc.bank ? editingSrc.bank + " · " : "") + (editingSrc.last4 ? "ending " + editingSrc.last4 : "") +
-    (same.length ? ` · also saved with the same last 4 digits: ${same.map((r) => r.title).join(", ")}` : "");
-  $("srcType").value = editingSrc.type;
-  $("srcDialog").showModal();
+  const rec = itemsOf(FIN_TYPES).find(row => row.id === li.dataset.id && String(!!row._private) === li.dataset.private);
+  if (rec) openRecord(rec.type, rec);
 });
 $("srcForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
@@ -1767,6 +1997,7 @@ function stopCloudAnswers() {
   if (S.user) renderAi();
 }
 function pauseCloudCredential() {
+  providerService?.invalidateCredentials();
   if (accountSession.isCurrent(accountSession.capture())) accountSession.setKey(accountSession.getKey());
   stopCloudAnswers(); aiNote();
 }
@@ -1779,6 +2010,7 @@ function syncKeyUi() {
   $("geminiKey").disabled = disabled;
   $("geminiFreeTierConfirmed").disabled = disabled;
   aiNote();
+  providerPanel?.render();
 }
 
 async function restoreAiCredentials(session) {
@@ -1796,13 +2028,17 @@ async function restoreAiCredentials(session) {
   }
 }
 
-async function saveAiCredential() {
+async function persistAiCredential(value, confirmed, scope = captureMutationScope()) {
   const session = accountSession.capture();
-  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid || DEMO || aiCredentialBusy) return;
-  const entered = $("geminiKey").value.trim(), value = entered === "••••••••" ? accountSession.getKey() : entered;
-  const confirmed = !!value && $("geminiFreeTierConfirmed").checked && aiConfirmationKey === value;
+  assertMutationScope(scope);
+  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid || DEMO || aiCredentialBusy) throw new Error("Wait for this account's key settings to finish loading or saving.");
+  if (typeof value !== "string" || value.length > 4096 || (value && !/^[\x21-\x7e]+$/.test(value))) throw new Error("Enter the provider API key without spaces or line breaks.");
+  confirmed = !!value && confirmed === true;
   const operation = ++aiCredentialOperation;
-  const current = () => accountSession.isCurrent(session) && operation === aiCredentialOperation;
+  const current = () => {
+    if (!accountSession.isCurrent(session) || operation !== aiCredentialOperation) return false;
+    try { assertMutationScope(scope); return true; } catch { return false; }
+  };
   // A failed revocation/replacement must not restore an older confirmed record
   // after an account round trip. Only a later successful owner save clears it.
   aiCredentialSaveBlocks.set(session.uid, operation);
@@ -1813,11 +2049,17 @@ async function saveAiCredential() {
     if (!current()) return;
     accountSession.setKey(value, confirmed, credential.revision);
     toast(value ? (confirmed ? "Key and your free-tier confirmation saved" : "Key saved. Cloud AI is paused until you confirm its free-tier configuration.") : "Key removed");
-  } catch {
+  } catch (error) {
     if (current()) toast("Could not save these settings. Cloud AI stays paused in this tab; retry before changing billing or reloading.");
+    throw error;
   } finally {
-    if (current()) { aiCredentialBusy = false; syncKeyUi(); }
+    if (accountSession.isCurrent(session) && operation === aiCredentialOperation) { aiCredentialBusy = false; syncKeyUi(); }
   }
+}
+async function saveAiCredential() {
+  const entered = $("geminiKey").value.trim(), value = entered === "••••••••" ? accountSession.getKey() : entered;
+  const confirmed = !!value && $("geminiFreeTierConfirmed").checked && aiConfirmationKey === value;
+  try { await persistAiCredential(value, confirmed); } catch { /* The owner-scoped save remains paused and reports its failure. */ }
 }
 $("btnSaveKey").addEventListener("click", saveAiCredential);
 $("geminiKey").addEventListener("input", () => {
@@ -1835,12 +2077,45 @@ $("geminiFreeTierConfirmed").addEventListener("change", async () => {
 });
 
 function aiNote() {
+  const configuration = providerService?.getConfiguration();
   const enabled = !!accountSession.getCloudKey() && !aiCredentialBusy;
-  $("aiNote").textContent = enabled ? "Cloud answers use your saved key and your free-tier confirmation. Only a short summary of your data is sent." :
-    "Cloud AI is paused. Save a key and confirm its free-tier configuration in Settings. Money questions still work locally.";
+  $("aiNote").textContent = configuration?.ready.length
+    ? "AI uses only the free models and confirmed keys selected in Settings. Your question and conversation history are sent; money and reminders are included only when selected and permitted. Web search and paid tools are disabled."
+    : "Cloud AI is paused. Save a key and confirm its free-tier configuration in Settings. Simple money and reminder questions are answered on this device.";
   $("geminiKeyStatus").textContent = aiCredentialBusy ? "Saving or loading your account settings. Cloud AI is paused." : enabled
     ? "Cloud AI enabled by your confirmation. Provider billing has not been verified by the app."
     : "Cloud AI paused. Existing keys need confirmation; local assistance remains available.";
+}
+function captureGeminiCredential() {
+  const cloud = accountSession.captureCloud();
+  return Object.freeze({ key: accountSession.getKey(), freeTierConfirmed: !!cloud.key && !aiCredentialBusy,
+    revision: JSON.stringify([cloud.revision, cloud.credentialGeneration]), cloud });
+}
+async function verifyGeminiCredential(credential, scope) {
+  const current = () => {
+    try { assertMutationScope(scope); return !aiCredentialBusy && accountSession.isCloudCurrent(credential.cloud); } catch { return false; }
+  };
+  if (!current()) return false;
+  try {
+    const stored = await loadGeminiCredential(scope.session.uid);
+    if (!current()) return false;
+    if (stored.freeTierConfirmed && stored.key === credential.key && stored.revision && stored.revision === credential.cloud.revision) return true;
+  } catch { /* Changed, pending or unreadable encrypted credentials fail closed. */ }
+  if (current()) {
+    aiCredentialSaveBlocks.set(scope.session.uid, "changed");
+    pauseCloudCredential(); syncKeyUi();
+    toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
+  }
+  return false;
+}
+async function requestResearch(request, scope) {
+  assertMutationScope(scope);
+  if (DEMO) return { text: "This is a preview of the research workspace. In your account, Research sends your question to the provider you choose. Review its answer and returned sources, then save it to your personal Knowledge vault.", model: "Preview · no provider contacted", searched: false, sources: [] };
+  const lease = providerService.captureRequest(scope);
+  const result = await providerService.request({ messages: [{ role: "user", content: request.topic }], system: request.system,
+    webSearch: request.webSearch === true, signal: request.signal, contextSections: [] }, scope, lease);
+  const assertCurrent = () => { assertMutationScope(scope); providerService.assertRequest(lease, scope); };
+  assertCurrent(); return { ...result, assertCurrent };
 }
 syncKeyUi();
 observeGeminiCredentialChanges((uid) => {
@@ -1857,7 +2132,7 @@ observeGeminiCredentialChanges((uid) => {
 // (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
 // ({me, x text, md model, l handled without AI, e error, s sources, ac action cards}). Start on one device, continue on the other.
 S.aiChats = []; S.aiCur = null; // the open conversation: {id, t, u, p, ar, msgs}
-function aiParse(r) { let m = []; try { m = JSON.parse(r.m || "[]"); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
+function aiParse(r) { let m = []; try { const parsed = JSON.parse(r.m || "[]"); if (Array.isArray(parsed)) m = parsed.filter(message => message && typeof message === "object" && typeof message.x === "string").slice(-200); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
 function aiList() { return S.aiChats.filter((r) => !r.del).map(aiParse); }
 function aiSave(c, session = accountSession.capture()) {
   // Async network callbacks may outlive sign-out or a switch to another account.
@@ -1888,12 +2163,22 @@ function aiDelete(id, session) {
 }
 function aiMsgEl(m) {
   const d = document.createElement("div"); d.className = "msg " + (m.me ? "me" : ""); d.textContent = m.x || "";
-  if (!m.me && m.s?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Sources: " + m.s.map((x) => x.t || x.u).join(" · "); d.appendChild(s); }
+  if (!m.me && Array.isArray(m.s)) {
+    const sources = document.createElement("div"); sources.className = "src";
+    for (const source of m.s.slice(0, 30)) {
+      try { const url = new URL(source.u); if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) continue;
+        const link = document.createElement("a"); link.href = url.href; link.textContent = source.t || url.hostname; link.target = "_blank"; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer";
+        sources.appendChild(link); sources.appendChild(document.createTextNode?.(" · ") || document.createElement("span"));
+      } catch { /* Invalid historical source URLs are not clickable. */ }
+    }
+    d.appendChild(sources);
+  }
   if (!m.me && m.ac?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Action card: open on the phone to run or undo."; d.appendChild(s); }
   return d;
 }
 function renderAi() {
   if (!$("aiConvs")) return;
+  $("aiCancel").hidden = !S.aiBusy;
   const all = aiList(); const showAr = $("aiArchived").checked; const f = $("aiFind").value.trim().toLowerCase();
   if (S.aiCur) { const live = all.find((c) => c.id === S.aiCur.id); if (live && live.u > S.aiCur.u && !S.aiBusy) S.aiCur = live;
     if (!live && S.aiChats.some((r) => r.id === S.aiCur.id && r.del)) S.aiCur = null; }
@@ -2019,68 +2304,77 @@ async function gatewayRun(q) {
 }
 $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const session = accountSession.capture(), generation = listenerGeneration;
-  const current = () => accountSession.isCurrent(session) && session.uid === S.user?.uid && generation === listenerGeneration;
-  if (!current()) return;
+  const session = accountSession.capture();
+  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid) return;
+  const scope = captureMutationScope();
   const q = $("aiText").value.trim(); if (!q || S.aiBusy) return;
+  const providerLease = providerService.captureRequest(scope);
+  // Own the submission before any save/action awaits. Cancelling or changing
+  // scope invalidates this controller, including replies still waiting to save.
+  const controller = new AbortController(); aiRequestController = controller;
+  S.aiBusy = true; S.aiPending = "Working…";
+  const current = () => {
+    if (controller.signal.aborted || aiRequestController !== controller) return false;
+    try { assertMutationScope(scope); return providerService.isRequestCurrent(providerLease, scope); } catch { return false; }
+  };
   $("aiText").value = "";
   const c = S.aiCur || { id: crypto.randomUUID(), t: "", u: 0, p: false, ar: false, msgs: [] };
-  S.aiCur = c;
-  if (/^undo\b/i.test(q) && S.lastGateway) { const u = S.lastGateway; S.lastGateway = null; await u().catch(() => {});
-    if (!current()) return;
-    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true }); await aiSave(c, session); if (current()) renderAi(); return; }
-  const g = await gatewayRun(q).catch((err) => "Could not change reminders: " + (err.code || err.message));
-  if (!current()) return;
-  if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c, session); if (current()) renderAi(); return; }
-  const cloud = accountSession.captureCloud(), key = cloud.key;
-  const cloudCurrent = () => current() && !aiCredentialBusy && accountSession.isCloudCurrent(cloud);
-  const vaultCurrent = async () => {
-    if (!cloudCurrent()) return false;
-    try {
-      const credential = await loadGeminiCredential(session.uid);
-      if (!cloudCurrent()) return false;
-      if (credential.freeTierConfirmed && credential.key === key && credential.revision && credential.revision === cloud.revision) return true;
-    } catch { /* Unreadable or changed credentials fail closed. */ }
-    if (cloudCurrent()) {
-      aiCredentialSaveBlocks.set(session.uid, "changed");
-      pauseCloudCredential(); syncKeyUi();
-      toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
+  S.aiCur = c; renderAi();
+  try {
+    if (/^undo\b/i.test(q) && S.lastGateway) {
+      const undo = S.lastGateway; S.lastGateway = null;
+      await undo(); if (!current()) return;
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true });
+      await aiSave(c, session); return;
     }
-    return false;
-  };
-  const local = localAnswer(q);
-  if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
-    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Cloud AI is paused. Save a key and confirm in Settings that its Gemini project uses the Free tier with billing disabled. Local assistance remains available.", l: true });
-    await aiSave(c, session); if (current()) renderAi(); return;
-  }
-  c.msgs.push({ me: true, x: q });
-  await aiSave(c, session); // persist the question before the network request, so a tab close cannot lose it
-  if (!cloudCurrent()) return;
-  const controller = new AbortController(); aiRequestController = controller;
-  S.aiBusy = true; S.aiPending = "…"; renderAi();
-  // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
-  const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
-  const contents = turns.map((m, i) => ({ role: m.me ? "user" : "model", parts: [{ text: i === turns.length - 1 ? context() + "\n\nQuestion: " + m.x : m.x }] }));
-  const body = { systemInstruction: { parts: [{ text: "You are SARAH AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
-  let answer = null, model = "", err = "";
-  for (const m of ["gemini-3.5-flash-lite", "gemini-3.6-flash"]) {
-    if (!await vaultCurrent() || controller.signal.aborted) return;
+    const gateway = await gatewayRun(q).catch(error => "Could not change reminders: " + (error.code || error.message));
+    if (!current()) return;
+    if (gateway) {
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: gateway, l: true });
+      await aiSave(c, session); return;
+    }
+    const configured = providerService.getConfiguration().ready.length > 0;
+    const local = localAnswer(q);
+    if (DEMO || !configured || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || (DEMO ? "Preview: connect your own provider after signing in to ask this question. Nothing is sent to an AI service here." : "Cloud AI is paused. Save a key and confirm its free, unbilled account configuration in Settings. Local assistance remains available."), l: true });
+      await aiSave(c, session); return;
+    }
+    const includeContext = $("aiIncludeContext").checked;
+    const sections = new Set(includeContext ? ["family", "finance"] : []);
+    c.msgs.filter(message => !message.l && !message.e).slice(-11).forEach(message => (Array.isArray(message.webContextSections) ? message.webContextSections : []).forEach(section => {
+      if (["family", "finance", "health"].includes(section)) sections.add(section);
+    }));
+    const contextSections = [...sections];
+    c.msgs.push({ me: true, x: q, webContextSections: contextSections });
+    await aiSave(c, session); if (!current()) return;
+    S.aiPending = "Thinking…"; renderAi();
+    const turns = c.msgs.filter(message => !message.l && !message.e).slice(-12);
+    const messages = turns.map((message, index) => ({ role: message.me ? "user" : "assistant",
+      content: includeContext && index === turns.length - 1 ? context() + "\n\nQuestion: " + message.x : message.x }));
+    let result = null, errorMessage = "";
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: controller.signal, redirect: "error"
-      });
-      const j = await r.json();
-      if (!await vaultCurrent() || controller.signal.aborted) return;
-      if (!r.ok) { err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break; }
-      answer = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer."; model = m; break;
-    } catch (ex) { err = "Could not reach Gemini: " + ex.message; }
+      result = await providerService.request({ messages, system: "You are SARAH AI, a warm, concise family assistant. Use only the records provided, if any. Use ₹ and Indian number formatting when relevant. Never invent transactions or claim to have performed an action.",
+        webSearch: false, contextSections, signal: controller.signal }, scope, providerLease);
+      if (result.searchSuggestions?.html) throw new Error("This reply needs the search-result display. Ask it in Research studio to see the grounded result and Search suggestions together.");
+    } catch (error) { result = null; errorMessage = error.message || "The provider could not answer. Try again or review AI settings."; }
+    if (!current()) return;
+    if (result) c.msgs.push({ me: false, x: result.text, md: result.model, s: result.sources.map(source => ({ t: source.title, u: source.url })), webContextSections: contextSections });
+    else c.msgs.push({ me: false, x: errorMessage, e: true });
+    S.aiPending = "Saving…"; renderAi();
+    await aiSave(c, session);
+  } catch (error) {
+    if (current()) toast(error.message || "The request could not be completed. Try again.");
+  } finally {
+    // A cancelled request must not clear a newer request's busy state.
+    if (aiRequestController === controller) {
+      aiRequestController = null; S.aiBusy = false; S.aiPending = "";
+      if (accountSession.isCurrent(session)) renderAi();
+    }
   }
-  if (!await vaultCurrent() || controller.signal.aborted) return;
-  if (aiRequestController === controller) aiRequestController = null;
-  S.aiBusy = false; S.aiPending = "";
-  if (answer) c.msgs.push({ me: false, x: answer, md: model });
-  else c.msgs.push({ me: false, x: local || err || "Gemini is busy right now. Try again in a minute.", e: !local, l: !!local });
-  await aiSave(c, session); if (cloudCurrent()) renderAi();
+});
+
+$("aiCancel").addEventListener("click", () => {
+  aiRequestController?.abort(); aiRequestController = null; S.aiBusy = false; S.aiPending = ""; renderAi(); toast("Request cancelled");
 });
 
 // Private notes use the same owner-only items collection and fields as Android Family Notes.
@@ -2187,115 +2481,97 @@ $("privateNotes").addEventListener("click", (event) => {
   }
 });
 
-// Saved Products is private by default in the Android app.
+// Saved products share the native wishlist contract; new records default to Only me.
 let productEditor = null;
-const productFields = { title: "productTitle", store: "productStore", link: "productLink", notes: "productNotes",
-  price: "productPrice", targetPrice: "productTarget" };
+const productFields = { title: "productTitle", store: "productStore", memberName: "productFor", link: "productLink", notes: "productNotes", price: "productPrice", targetPrice: "productTarget" };
 const productCurrency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-const products = () => S.mine.items.filter((row) => row.type === "product" && !row.isDeleted)
-  .sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
-
+const products = () => allItems().filter(row => row.type === "product").sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
 function productHttpsUrl(value) {
   if (!value) return "";
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
-  } catch { return ""; }
+  try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? url.href : ""; } catch { return ""; }
 }
-
 function renderProducts() {
-  $("productNew").disabled = DEMO;
-  const html = products().map((row) => {
-    const price = row.price === null || row.price === undefined ? "" : "Seen " + productCurrency.format(num(row.price));
-    const target = row.targetPrice === null || row.targetPrice === undefined ? "" : "Target " + productCurrency.format(num(row.targetPrice));
-    const link = productHttpsUrl(row.link);
-    return `<li><div><b>${esc(row.title)}</b><div class="small muted">${[row.store, price, target].filter(Boolean).map(esc).join(" · ")}</div>
-      <div class="small note-body">${esc(row.notes)}</div></div>
-      <div class="row">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}
-        <button class="btn" type="button" data-product-edit="${esc(row.id)}">Edit</button>
-        <button class="btn" type="button" data-product-delete="${esc(row.id)}">Remove</button></div></li>`;
-  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." :
-    privateItemsReady || DEMO ? "No saved products to show." : "Loading saved products…"}</li>`;
-  const list = $("productList");
-  if (list.dataset.rendered !== html) {
-    list.innerHTML = html;
-    list.dataset.rendered = html;
-  }
+  $("productNew").disabled = !S.user;
+  const html = products().map(row => {
+    const price = row.price == null ? "" : "Seen " + productCurrency.format(num(row.price));
+    const target = row.targetPrice == null ? "" : "Target " + productCurrency.format(num(row.targetPrice));
+    const link = productHttpsUrl(row.link), editable = canWriteRecord(!!row._private, "product");
+    return `<li><div><b>${esc(row.title)}</b> <span class="tag">${row._private ? "Only me" : "Family"}</span><div class="small muted">${[row.store, row.memberName && `For ${row.memberName}`, price, target].filter(Boolean).map(esc).join(" · ")}</div><div class="small note-body">${esc(row.notes)}</div></div><div class="row wrap">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}<button class="btn" type="button" data-product-edit="${esc(row.id)}" data-product-private="${row._private ? "1" : "0"}" ${editable ? "" : "disabled"}>Edit</button><button class="btn" type="button" data-product-delete="${esc(row.id)}" data-product-private="${row._private ? "1" : "0"}" ${editable ? "" : "disabled"}>Remove</button></div></li>`;
+  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." : privateItemsReady || DEMO ? "No saved products in this space." : "Loading saved products…"}</li>`;
+  if ($("productList").dataset.rendered !== html) { $("productList").innerHTML = html; $("productList").dataset.rendered = html; }
 }
-
 function openProductEditor(row = null) {
-  if (DEMO || !S.user) return;
-  $("productForm").reset();
-  $("productHeading").textContent = row ? "Edit product" : "Save a product";
-  $("productSave").disabled = false;
-  $("productStatus").textContent = "";
-  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? "";
-  productEditor = { id: row?.id, uid: S.user.uid, session: accountSession.capture() };
+  if (!S.user || row && !canWriteRecord(!!row._private, "product")) return;
+  $("productForm").reset(); $("productHeading").textContent = row ? "Edit product" : "Save a product";
+  $("productSave").disabled = false; $("productStatus").textContent = "";
+  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? (key === "memberName" ? S.profile?.name || S.user.displayName || "" : "");
+  $("productPrivate").checked = row ? !!row._private : true;
+  $("productPrivate").disabled = !S.familyId || !canWriteRecord(false, "product");
+  productEditor = { id: row?.id, rec: row, uid: S.user.uid, session: accountSession.capture(), scope: captureMutationScope() };
   $("productDialog").showModal();
 }
-const productEditorIsCurrent = (editor) => productEditor === editor && accountSession.isCurrent(editor.session);
+const productEditorIsCurrent = editor => productEditor === editor && accountSession.isCurrent(editor.session) && editor.scope.familyId === S.familyId && editor.scope.generation === listenerGeneration && editor.scope.accessGeneration === sharedGeneration;
 $("productNew").addEventListener("click", () => openProductEditor());
 $("productCancel").addEventListener("click", () => { productEditor = null; $("productDialog").close(); });
 $("productDialog").addEventListener("cancel", () => { productEditor = null; });
-$("productList").addEventListener("click", async (event) => {
-  if (DEMO || !S.user) return;
-  const edit = event.target.closest("[data-product-edit]");
-  const remove = event.target.closest("[data-product-delete]");
-  const row = products().find((product) => product.id === (edit?.dataset.productEdit || remove?.dataset.productDelete));
-  if (!row) return;
-  if (edit) {
-    openProductEditor(row);
-    return;
-  }
-  if (!confirm("Remove this saved product from all your devices?")) return;
-  const session = accountSession.capture();
-  const ref = doc(db, "users", S.user.uid, "items", row.id);
-  remove.disabled = true;
+$("productList").addEventListener("click", async event => {
+  if (!S.user) return;
+  const edit = event.target.closest("[data-product-edit]"), remove = event.target.closest("[data-product-delete]"), button = edit || remove;
+  if (!button) return;
+  const row = products().find(product => product.id === (button.dataset.productEdit || button.dataset.productDelete) && !!product._private === (button.dataset.productPrivate === "1"));
+  if (!row || !canWriteRecord(!!row._private, "product")) return;
+  if (edit) return openProductEditor(row);
+  if (!confirm("Remove this saved product from your selected space?")) return;
+  if (DEMO) return toast("Demo: nothing is saved");
+  const scope = captureMutationScope(); remove.disabled = true;
   try {
-    await deleteDoc(ref);
-    if (accountSession.isCurrent(session)) toast("Product removed.");
-  } catch {
-    if (accountSession.isCurrent(session)) {
-      remove.disabled = false;
-      toast("Could not remove this product. Try again.");
-    }
-  }
+    await runTransaction(db, async transaction => {
+      await checkTransactionAccess(transaction, scope, new Set(row._private ? [] : ["home"]));
+      const ref = recRef("items", row.id, !!row._private, scope), snap = await transaction.get(ref); assertMutationScope(scope);
+      if (!snap.exists() || snap.data().type !== "product") throw new Error("This product is no longer available.");
+      if (row._private) transaction.delete(ref); else transaction.update(ref, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...recordAudit(scope) });
+    });
+    assertMutationScope(scope); toast("Product removed.");
+  } catch (error) { toast(mutationMessage(error)); if (remove.isConnected) remove.disabled = false; }
 });
-$("productForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const editor = productEditor;
+$("productForm").addEventListener("submit", async event => {
+  event.preventDefault(); const editor = productEditor;
   if (!editor || !productEditorIsCurrent(editor) || $("productSave").disabled) return;
-  const { title, store, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } =
-    Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
-  const link = productHttpsUrl(rawLink);
-  const price = rawPrice === "" ? null : Number(rawPrice);
-  const targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
-  if (!title || (rawLink && !link) || [price, targetPrice].some((n) => n !== null && (!Number.isFinite(n) || n < 0))) {
-    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices.";
-    return;
+  const { title, store, memberName, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } = Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
+  const link = productHttpsUrl(rawLink), price = rawPrice === "" ? null : Number(rawPrice), targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
+  if (!title || rawLink && !link || [price, targetPrice].some(value => value !== null && (!Number.isFinite(value) || value < 0))) {
+    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices."; return;
   }
-  if (editor.id && !products().some((row) => row.id === editor.id)) {
-    $("productStatus").textContent = "This product is unavailable. Wait for sync or cancel the edit.";
-    return;
-  }
-  const data = { title, store, link, notes, price, targetPrice,
-    priceText: price === null ? "" : inr(price) };
-  $("productSave").disabled = true;
-  $("productStatus").textContent = "Saving product…";
-  const items = collection(db, "users", editor.uid, "items");
+  const privateScope = $("productPrivate").checked || !S.familyId;
+  if (!canWriteRecord(privateScope, "product") || editor.rec && !canWriteRecord(!!editor.rec._private, "product")) { $("productStatus").textContent = "You do not have edit access to this space."; return; }
+  if (DEMO) { $("productDialog").close(); return toast("Demo: nothing is saved"); }
+  const data = { title, store, memberName, link, notes, price, targetPrice, priceText: price === null ? "" : inr(price) }, scope = editor.scope;
+  $("productSave").disabled = true; $("productStatus").textContent = "Saving product…";
   try {
-    if (editor.id) await updateDoc(doc(items, editor.id), data);
-    else await setDoc(doc(items), { ...data, type: "product", createdAtMillis: Date.now(), createdByUid: editor.uid,
-      createdByName: S.profile?.name || S.user.displayName || "" });
+    const destination = editor.id ? recRef("items", editor.id, privateScope, scope) : doc(collection(db, privateScope ? "users" : "families", privateScope ? scope.session.uid : scope.familyId, "items"));
+    await runTransaction(db, async transaction => {
+      await checkTransactionAccess(transaction, scope, new Set(!privateScope || editor.rec && !editor.rec._private ? ["home"] : []));
+      const source = editor.rec ? recRef("items", editor.id, !!editor.rec._private, scope) : destination;
+      const original = await transaction.get(source); assertMutationScope(scope);
+      const fresh = original.exists() ? original.data() : null;
+      if (editor.rec) {
+        if (!fresh || fresh.type !== "product" || fresh.isDeleted) throw new Error("This product was removed. Reopen the wishlist.");
+        if (num(fresh.updatedAt) !== num(editor.rec.updatedAt) || Object.keys(productFields).some(key => JSON.stringify(fresh[key] ?? null) !== JSON.stringify(editor.rec[key] ?? null))) throw new Error("This product changed on another device. Reopen it before saving.");
+        if (privateScope !== !!editor.rec._private) {
+          const target = await transaction.get(destination); assertMutationScope(scope);
+          if (target.exists()) throw new Error("A product with this ID already exists in that space. No data was overwritten.");
+          transaction.set(destination, { ...fresh, ...data, ...recordAudit(scope) });
+          if (editor.rec._private) transaction.delete(source); else transaction.update(source, { isDeleted: true, movedToPrivate: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...recordAudit(scope) });
+        } else transaction.update(source, { ...data, ...recordAudit(scope) });
+      } else {
+        if (fresh) throw new Error("This product is already saved.");
+        transaction.set(destination, { ...data, type: "product", isDeleted: false, createdAtMillis: Date.now(), createdByUid: scope.session.uid, createdByName: S.profile?.name || S.user.displayName || "", ...recordAudit(scope) });
+      }
+    });
     if (!productEditorIsCurrent(editor)) return;
-    productEditor = null;
-    $("productDialog").close();
-    toast("Product saved.");
-  } catch {
-    if (productEditorIsCurrent(editor)) {
-      $("productSave").disabled = false;
-      $("productStatus").textContent = "Could not save the product. Try again.";
-    }
+    productEditor = null; $("productDialog").close(); toast("Product saved.");
+  } catch (error) {
+    if (productEditorIsCurrent(editor)) { $("productSave").disabled = false; $("productStatus").textContent = mutationMessage(error); }
   }
 });
 
@@ -2324,7 +2600,7 @@ function memoryPhotos(row) {
 
 function renderMemories() {
   const memories = visibleMemories();
-  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private)) {
+  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private && memoryPhotos(row).some(photo => photo.id === memoryViewer.photos[memoryViewer.index || 0]?.id))) {
     clearMemoryViewer();
     const dialog = $("memoryDialog");
     if (dialog.open) dialog.close();
@@ -2401,11 +2677,9 @@ async function openMemoryPhoto(index) {
   }
 }
 
-$("memoryList").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-memory-id]");
-  if (!button || !S.user || DEMO) return;
-  const row = visibleMemories().find((record) => record.id === button.dataset.memoryId &&
-    record._private === (button.dataset.private === "true"));
+function openMemoryAlbum(selected) {
+  if (!S.user || DEMO) return;
+  const row = visibleMemories().find(record => record.id === selected.id && !!record._private === !!selected._private);
   if (!row) return;
   const photos = memoryPhotos(row);
   if (!photos.length) return;
@@ -2414,6 +2688,10 @@ $("memoryList").addEventListener("click", (event) => {
   $("memoryHeading").textContent = memoryViewer.title;
   $("memoryDialog").showModal();
   void openMemoryPhoto(0);
+}
+$("memoryList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-memory-id]");
+  if (button) openMemoryAlbum({ id: button.dataset.memoryId, _private: button.dataset.private === "true" });
 });
 $("memoryPrev").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index - 1); });
 $("memoryNext").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index + 1); });
@@ -3150,6 +3428,7 @@ async function freshPanelState(scope, wantedCollections) {
   const results = await Promise.all(reads.map(async read => {
     const ref = collection(db, ...read.path), source = read.types ? query(ref, where("type", "in", read.types)) : ref;
     const result = await getDocsFromServer(source); assertMutationScope(scope);
+    if (result.metadata?.fromCache || result.metadata?.hasPendingWrites) throw new Error("Some records are still syncing. Wait for sync to finish before recording this action.");
     return { collection: read.collection, records: result.docs.map(row => ({ ...row.data(), id: row.id, _private: !!read.private })) };
   }));
   assertMutationScope(scope);
@@ -3216,8 +3495,40 @@ const lifeAdapter = { getState: panelState, captureScope: captureMutationScope, 
 lifePanel = mountLifePanel($("lifeWorkspace"), lifeAdapter, { mode: "decisions" });
 learningPanel = mountLifePanel($("learningWorkspace"), lifeAdapter, { mode: "study" });
 const familyState = () => ({ ...panelState(), demo: DEMO });
+balancePanel = mountBalancePanel($("balanceWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")), openTransaction: openTx,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, balancePlan, withBalanceDocuments, ["items", "expenses"]) });
+automationPanel = mountAutomationPanel($("automationWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, automationPlan, withAutomationDocuments, ["items", "tasks", "expenses"]) });
+financeInsightsPanel = mountFinanceInsightsPanel($("financeInsightsWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: canWriteRecord,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, financeInsightsPlan, withFinanceInsightsDocuments, ["items", "expenses"]) });
+vitalPanel = mountVitalTrends($("vitalTrendsWorkspace"), { getState: panelState });
+servicesPanel = mountServicesPanel($("servicesWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+providerService = createProviderService({ getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  geminiCredential: { capture: captureGeminiCredential, save: persistAiCredential, verify: verifyGeminiCredential, pause: pauseCloudCredential },
+  fetch: (...args) => { if (DEMO) throw new Error("Preview does not contact AI providers."); return fetch(...args); } });
+providerPanel = mountProviderPanel($("providerWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, service: providerService, onChange: aiNote });
+knowledgePanel = mountKnowledgePanel($("knowledgeWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  research: requestResearch, commitIntent: (intent, scope) => commitPanelIntent(intent, scope, knowledgePlan, withKnowledgeDocuments, []),
+  openVault: () => show("records/knowledge"), openSettings: () => show("settings") });
+utilityPanel = mountUtilityPanel($("utilityWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, isActive: () => location.hash === "#tools" });
+const recycleService = createRecycleService({ db, firestore: { doc, collection, query, where, getDocFromServer, getDocsFromServer, runTransaction, deleteField }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+recyclePanel = mountRecyclePanel($("recycleWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, load: recycleService.load, restore: recycleService.restore });
+importPanel = mountImportPanel($("importWorkspace"), {
+  getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")),
+  openTransaction: openTx, openInstrument: row => openRecord(row.type, row), openRecords: type => show(`records/${type}`),
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, importPlan, withImportDocuments, ["items", "expenses"])
+});
 const familyService = createFamilyService({ db, firestore: { doc, collection, getDocFromServer, runTransaction, serverTimestamp, arrayUnion, arrayRemove, deleteField }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
 familyPanel = mountFamilyPanel($("familyWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, commitIntent: familyService.execute, loadFamilies: familyService.loadFamilies });
+const plannerAdapter = { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  canWrite: (privateScope, type) => !!S.user && (privateScope || DEMO || canEditSection(type === "event" ? "calendar" : "tasks")),
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, plannerPlan, withPlannerDocuments, ["events", "tasks", "items"]) };
+plannerPanel = mountPlannerPanel($("plannerWorkspace"), plannerAdapter, { mode: "calendar" });
+taskPanel = mountPlannerPanel($("taskWorkspace"), plannerAdapter, { mode: "tasks" });
+const memoryService = createMemoryService({ db, firestore: { doc, collection, getDocFromServer, getDocsFromServer, query, where, runTransaction, serverTimestamp, onSnapshot }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+memoryPanel = mountMemoryPanel($("memoryWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, commitIntent: memoryService.execute, loadNotes: memoryService.loadNotes, watchNotes: memoryService.watchNotes, openPhotos: openMemoryAlbum });
+coordinationPanel = mountCoordinationPanel($("coordinationWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: canWriteRecord, openRecord, commitIntent: (intent, scope) => commitPanelIntent(intent, scope, coordinationPlan, withCoordinationDocuments, ["items"]) });
 dataPanel = mountDataPanel($("dataTools"), createDataAdapter({ getState: () => S, captureScope: captureMutationScope, assertScope: assertMutationScope,
   db, doc, collection, query, where, getDocsFromServer, getDocFromServer, runTransaction, Timestamp, serverTimestamp, demo: DEMO }));
 $("btnBackup").addEventListener("click", () => void dataPanel.download());

@@ -1,6 +1,7 @@
 package com.familyhub.app.ui
 
 import androidx.compose.runtime.Composable
+import com.familyhub.app.core.platform.ApprovalExecutionLifetime
 import com.familyhub.app.data.model.FamilyGroup
 import com.familyhub.app.data.model.FamilyMember
 import com.familyhub.app.data.model.UserProfile
@@ -44,6 +45,7 @@ data class AppEnv(
     val repo: RecordRepository,
     val familyRepository: FamilyRepository,
     val scope: CoroutineScope,
+    val approvalScope: ApprovalExecutionLifetime.Scope,
     val onBack: () -> Unit,
     val navigate: (String) -> Unit
 ) {
@@ -100,14 +102,21 @@ fun ExtraRoute(route: String, env: AppEnv) {
             familyIds = env.familyIds,
             repo = env.repo,
             scope = env.scope,
-            onSwitch = { id -> env.familyRepository.switchActiveFamily(env.uid, id) },
+            approvalScope = env.approvalScope,
+            onSwitch = { id -> env.approvalScope.changingFamily { env.familyRepository.switchActiveFamily(env.uid, id) } },
             onCreate = { name ->
-                env.familyRepository.createFamilyGroup(env.profile.copy(familyIds = env.familyIds), name)
-                    .fold(onSuccess = { null }, onFailure = { it.message ?: "Could not create the family." })
+                runCatching {
+                    env.approvalScope.changingFamily {
+                        env.familyRepository.createFamilyGroup(env.profile.copy(familyIds = env.familyIds), name).getOrThrow()
+                    }
+                }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not create the family." })
             },
             onJoin = { code ->
-                env.familyRepository.joinFamilyByCode(env.profile.copy(familyIds = env.familyIds), code, "Family Member")
-                    .fold(onSuccess = { null }, onFailure = { it.message ?: "Could not join with that code." })
+                runCatching {
+                    env.approvalScope.changingFamily {
+                        env.familyRepository.joinFamilyByCode(env.profile.copy(familyIds = env.familyIds), code, "Family Member").getOrThrow()
+                    }
+                }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not join with that code." })
             },
             onBack = env.onBack
         )

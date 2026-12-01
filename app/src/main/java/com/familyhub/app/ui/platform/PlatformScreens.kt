@@ -35,6 +35,7 @@ import com.familyhub.app.core.ai.KeyVault
 import com.familyhub.app.core.brand.Brand
 import com.familyhub.app.core.platform.AiRouting
 import com.familyhub.app.core.platform.AuditLog
+import com.familyhub.app.core.platform.ApprovalExecutionRules
 import com.familyhub.app.core.platform.AutomationEngine
 import com.familyhub.app.core.platform.AutomationStore
 import com.familyhub.app.core.platform.Automations
@@ -361,6 +362,10 @@ private fun PendingCard(env: AppEnv, p: AutomationStore.Pending) {
 }
 
 fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardianApproved: Boolean = false) {
+    val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+    val account = auth.currentUser
+    fun sameAccount() = account != null && account.uid == env.uid && auth.currentUser === account
+    if (!sameAccount()) { Toast.makeText(ctx, "The signed-in account changed", Toast.LENGTH_LONG).show(); return }
     val d = PermissionEngine.decide(actorFor(env), familySpace(env), if (p.act == Automations.Act.NOTIFY || p.act == Automations.Act.ADD_TO_PLANNER) null else "tasks",
         PermissionEngine.Op.WRITE, EmergencyStop.on.value)
     if (!d.allowed) { Toast.makeText(ctx, d.reason, Toast.LENGTH_LONG).show(); return }
@@ -377,12 +382,13 @@ fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardi
     val focusLease = focusStore?.bind(env.uid, startOfDay(now))
     env.scope.launch {
         try {
+            if (!sameAccount()) return@launch
             when (p.act) {
                 Automations.Act.CREATE_REMINDER -> env.repo.saveScoped(env.familyId, env.uid, "items", null,
                     mapOf("type" to "reminder", "title" to p.title, "dateMillis" to day, "time" to "09:00", "repeat" to "Once", "createdAt" to now, "createdByUid" to env.uid, "source" to "automation"), true)
                 Automations.Act.CREATE_TASK -> env.repo.saveScoped(env.familyId, env.uid, "tasks", null,
                     mapOf("type" to "TASK", "title" to p.title, "isCompleted" to false, "status" to "Pending", "dueDateMillis" to (p.dueMillis ?: day), "createdAt" to now, "source" to "automation"), true)
-                Automations.Act.NOTIFY -> AutomationEngine.notify(ctx, p.ruleName, p.title)
+                Automations.Act.NOTIFY -> check(AutomationEngine.notify(ctx, p.ruleName, p.title)) { "Notifications are disabled or could not be shown." }
                 Automations.Act.ADD_TO_PLANNER -> {
                     if (focusStore?.append(focusLease, "• " + p.title) != true) {
                         if (focusStore?.isCurrent(focusLease) != true) return@launch
@@ -390,10 +396,12 @@ fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardi
                     }
                 }
             }
+            if (!sameAccount()) return@launch
             AutomationStore.resolve(ctx, p.key)
             AuditLog.add(ctx, "Automation: ${p.ruleName}", p.act.label + ": " + p.title, "Approved and done")
             Toast.makeText(ctx, "Done", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
+            if (!sameAccount()) return@launch
             AuditLog.add(ctx, "Automation: ${p.ruleName}", p.title, "Failed: ${e.message?.take(80)}")
             Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show()
         }

@@ -11,7 +11,7 @@ function harness(mode = "study") {
       replaceChildren() { this.innerHTML = ""; }, reset() { for (const name of ["title", "options", "details"]) node(name).value = ""; } });
     return nodes.get(name);
   };
-  const container = { dataset: {}, innerHTML: "", querySelector(selector) { return node(selector.match(/"([^"]+)"/)[1]); }, replaceChildren() {} };
+  const container = { dataset: {}, innerHTML: "", querySelector(selector) { return node(selector.match(/"([^"]+)"/)?.[1] || "reveal"); }, replaceChildren() {} };
   const state = { user: { uid: "alice", name: "Alice" }, familyId: "family", space: "all", now: 1700000000000, generation: 1,
     items: [{ id: "card", type: "flashcard", _private: true, deck: "Test", front: "<script>Question</script>", back: "Answer <b>text</b>", box: 1, nextReview: 0 }] };
   const intents = [];

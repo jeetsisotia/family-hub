@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=182">
+  <link rel="stylesheet" href="styles.css?v=185">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -98,8 +98,12 @@
 
       <section data-view="records" class="view hidden"><div id="recordsWorkspace"></div></section>
       <section data-view="decisions" class="view hidden"><div id="lifeWorkspace"></div></section>
+      <section data-view="together" class="view hidden"><div id="coordinationWorkspace"></div></section>
       <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
       <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
+      <section data-view="studio" class="view hidden"><div id="knowledgeWorkspace"></div></section>
+      <section data-view="services" class="view hidden"><div id="servicesWorkspace"></div></section>
+      <section data-view="automations" class="view hidden"><div id="automationWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -121,13 +125,14 @@
       <section data-view="products" class="view hidden">
         <div class="card">
           <div class="row wrap"><h3 class="grow">Your wishlist</h3><button id="productNew" class="btn primary" type="button">Save a product</button></div>
-          <p class="small muted">Private products sync with Saved Products on Android. Prices are entered manually.</p>
+          <p class="small muted">Keep a personal wishlist or share products with your family. Prices and links sync with Saved Products on Android.</p>
           <ul id="productList" class="list"></ul>
         </div>
       </section>
 
       <section data-view="memories" class="view hidden">
-        <div class="card"><h3>Photo albums</h3><ul id="memoryList" class="list"></ul></div>
+        <div id="memoryWorkspace"></div>
+        <div class="card hidden" aria-hidden="true"><h3>Photo albums</h3><ul id="memoryList" class="list"></ul></div>
       </section>
 
       <!-- Home -->
@@ -148,9 +153,11 @@
       <section data-view="money" class="view hidden">
         <div class="module-shortcuts" data-record-group="money"></div>
         <div id="financeWorkspace"></div>
+        <details class="card"><summary><strong>Match a bank balance &amp; account history</strong></summary><div id="balanceWorkspace"></div></details>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
-          <button class="btn" id="statementOpen" type="button">Import CSV</button>
+          <a class="btn" href="#imports">Import &amp; accuracy</a>
+          <button class="btn" id="statementOpen" type="button">Quick personal CSV</button>
           <input id="txFilter" type="search" placeholder="Search transactions" aria-label="Search transactions">
           <select id="txMonth" aria-label="Month"></select>
           <select id="txSource" aria-label="Card or account"><option value="">All cards and accounts</option></select>
@@ -207,6 +214,8 @@
 
       <!-- Tasks and shopping (same records as the phone: families/{f}/tasks and users/{uid}/tasks) -->
       <section data-view="tasks" class="view hidden">
+        <div id="taskWorkspace"></div>
+        <div class="hidden" aria-hidden="true">
         <form id="taskForm" class="card row wrap">
           <select id="taskType" aria-label="Kind"><option value="TASK">Task</option><option value="SHOPPING">Shopping item</option></select>
           <input id="taskTitle" placeholder="What needs doing or buying" required aria-label="Title">
@@ -219,14 +228,17 @@
           <div class="card"><h3>Tasks</h3><ul id="taskList" class="list"></ul></div>
           <div class="card"><h3>Shopping</h3><ul id="shopList" class="list"></ul></div>
         </div>
+        </div>
       </section>
 
       <!-- Insights: forecast, usual month, savings, category trends, what-if, debt payoff and goal planner -->
+      <section data-view="imports" class="view hidden"><div id="importWorkspace"></div></section>
       <section data-view="insights" class="view hidden">
+        <div id="financeInsightsWorkspace"></div>
         <div class="card"><h3>This month</h3><div id="insKpis" class="kpis"></div><p class="small muted" id="insNote"></p></div>
         <div class="grid two">
           <div class="card"><h3>Health check</h3><div id="insParts"></div>
-            <p class="small muted">From your transactions only. Emergency fund, debt load and card use need bank balances, loans and card limits: see Financial health in the app.</p></div>
+            <p class="small muted">This compact view uses transactions only. The Financial health view above also uses your recorded accounts, savings, loans and card limits.</p></div>
           <div class="card"><h3>Categories: this month vs a usual month</h3><table class="dt" id="insCats"></table></div>
         </div>
         <div class="grid two">
@@ -249,6 +261,7 @@
 
       <!-- Family: members, roles, invite code, budget and savings goals -->
       <section data-view="family" class="view hidden">
+        <div class="module-shortcuts"><a href="#together">Family brief, savings &amp; settlements</a><a href="#decisions">Family decisions</a></div>
         <div id="familyWorkspace"></div>
         <div class="module-shortcuts" data-record-group="family"></div>
         <div class="grid two hidden" aria-hidden="true">
@@ -264,6 +277,7 @@
       <!-- Health: medicines, vitals, workouts (Only me unless shared); steps and Health Connect stay on the phone -->
       <section data-view="health" class="view hidden">
         <div id="healthWorkspace"></div>
+        <div id="vitalTrendsWorkspace"></div>
         <div class="module-shortcuts" data-record-group="health"></div>
         <div class="grid two">
           <div class="card"><h3>Medicines</h3><ul id="medList" class="list"></ul></div>
@@ -271,6 +285,23 @@
         </div>
         <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
           <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARAH AI never diagnoses; ask a doctor about readings.</p></div>
+        <details class="card">
+          <summary><strong>Quick custom workout</strong></summary>
+          <p class="small muted">Log sets in kilograms. Your workout syncs privately to Android Gym History.</p>
+          <form id="gymSetForm" class="row wrap">
+            <label>Exercise<input id="gymExercise" required maxlength="120"></label>
+            <label>Weight (kg)<input id="gymWeight" type="number" min="0" max="5000" step="0.01" required></label>
+            <label>Reps<input id="gymReps" type="number" min="1" max="1000" step="1" required></label>
+            <button id="gymAdd" class="btn" type="submit">Add set</button>
+          </form>
+          <ul id="gymSets" class="list"></ul>
+          <div class="row wrap">
+            <label>Duration (minutes)<input id="gymMinutes" type="number" min="1" max="1440" step="1" value="30"></label>
+            <button id="gymSave" class="btn primary" type="button" disabled>Save workout</button>
+          </div>
+          <p id="gymStatus" class="small muted" role="status"></p>
+          <h4>Personal strength history</h4><ul id="gymHistory" class="list"></ul>
+        </details>
         <div class="card">
           <h3>Personal fitness coach</h3>
           <p class="small muted">Build a plan for your goals, experience, schedule, location and equipment. Your coach profile is saved only in this browser. It is not sent to an AI model.</p>
@@ -312,7 +343,8 @@
           <button class="btn primary" type="submit">Add</button>
         </form>
         <div class="card"><h3>Reminders</h3><ul id="remList" class="list"></ul></div>
-        <form id="evForm" class="card row wrap" aria-label="Add a calendar event">
+        <div id="plannerWorkspace"></div>
+        <div class="hidden" aria-hidden="true"><form id="evForm" class="card row wrap" aria-label="Add a calendar event">
           <input id="evTitle" placeholder="Event (e.g. Parent-teacher meeting)" required aria-label="Event">
           <input id="evDate" type="date" required aria-label="Date"><input id="evTime" type="time" value="18:00" aria-label="Start time">
           <select id="evDur" aria-label="Length"><option value="30">30 min</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="1440">All day</option></select>
@@ -320,6 +352,7 @@
           <button class="btn primary" type="submit">Add event</button>
         </form>
         <div class="card"><h3>Calendar events</h3><ul id="evList" class="list"></ul></div>
+        </div>
       </section>
 
       <!-- Documents -->
@@ -352,6 +385,7 @@
             <input id="aiText" autocomplete="off" placeholder="Ask about your money, reminders or anything" aria-label="Ask the assistant">
             <button class="btn primary" type="submit">Ask</button>
           </form>
+          <div class="row wrap small"><label class="check"><input id="aiIncludeContext" type="checkbox"> Include money and reminders</label><button class="btn small" id="aiCancel" type="button" hidden>Cancel request</button><a href="#studio">Research with sources</a></div>
           <p class="small muted" id="aiNote"></p>
         </div>
         </div>
@@ -366,6 +400,8 @@
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
         <div id="dataTools"></div>
+        <div id="recycleWorkspace"></div>
+        <div id="providerWorkspace"></div>
         <div class="card">
           <h3>Account</h3>
           <p id="who" class="muted"></p>
@@ -434,8 +470,10 @@
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
       <input id="txDate" type="date" required aria-label="Date">
       <select id="txCategory" aria-label="Category"></select>
+      <select id="txSubcategory" aria-label="Subcategory"></select>
       <select id="txPaid" aria-label="Paid from"></select>
       <label class="check" id="txPrivateRow"><input id="txPrivate" type="checkbox"> Only me</label>
+      <p class="small warn" id="txError" role="status" aria-live="polite"></p>
       <div class="row end"><button class="btn danger hidden" type="button" id="txDelete">Delete</button><span class="grow"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="txSave" value="save">Save</button></div>
     </form>
   </dialog>
@@ -507,12 +545,14 @@
       <h3 id="productHeading">Save a product</h3>
       <label>Product<input id="productTitle" required></label>
       <label>Store<input id="productStore"></label>
+      <label>For<input id="productFor" placeholder="Family member (optional)"></label>
       <div class="grid two">
         <label>Price seen (₹)<input id="productPrice" type="number" min="0" step="0.01"></label>
         <label>Target price (₹)<input id="productTarget" type="number" min="0" step="0.01"></label>
       </div>
       <label>Product URL<input id="productLink" type="url" placeholder="https://"></label>
       <label>Notes<textarea id="productNotes" rows="3"></textarea></label>
+      <label class="check"><input id="productPrivate" type="checkbox" checked> Only me</label>
       <p id="productStatus" class="small muted" role="status"></p>
       <div class="row wrap">
         <button class="btn" type="button" id="productCancel">Cancel</button>
@@ -544,6 +584,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=193"></script>
+  <script type="module" src="app.js?v=194"></script>
 </body>
 </html>
