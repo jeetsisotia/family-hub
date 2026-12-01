@@ -299,7 +299,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 [data-theme="light"] .tagline { color: rgba(15,23,42,.7); }
 
 /* Assistant: conversations synced with the Android app */
-.ai-wrap { display: grid; grid-template-columns: 260px 1fr; gap: 12px; }
+.ai-wrap { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 12px; }
+.ai-wrap > .card { min-width: 0; }
 .ai-side { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 150px); overflow: hidden; }
 .ai-convs { overflow-y: auto; flex: 1; margin: 0; }
 .ai-convs li { cursor: pointer; padding: 8px 6px; border-radius: 10px; display: flex; gap: 6px; align-items: center; }
@@ -308,13 +309,14 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 .ai-convs li .d { font-size: .7rem; opacity: .6; }
 .ai-head { align-items: center; gap: 6px; margin-bottom: 4px; }
 .ai-head .grow { flex: 1; }
+#aiTitle { min-width: 0; overflow-wrap: anywhere; }
 .chat { position: relative; }
 .menu { position: absolute; right: 12px; top: 48px; z-index: 5; display: flex; flex-direction: column; background: var(--card, #fff); border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent); border-radius: 12px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
 .menu button { background: none; border: 0; color: inherit; text-align: left; padding: 8px 14px; border-radius: 8px; cursor: pointer; font: inherit; }
 .menu button:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .menu .danger { color: #e5484d; }
 .msg .src { font-size: .72rem; opacity: .7; margin-top: 4px; }
-@media (max-width: 800px) { .ai-wrap { grid-template-columns: 1fr; } .ai-side { max-height: 240px; } }
+@media (max-width: 800px) { .ai-wrap { grid-template-columns: minmax(0, 1fr); } .ai-side { max-height: 240px; } }
 
 .grid.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 800px) { .grid.two { grid-template-columns: 1fr; } }
@@ -395,6 +397,27 @@ table.dt input { width: 100%; min-width: 60px; }
 
 #tripList li { align-items: flex-start; }
 .trip-summary { min-width: 0; overflow-wrap: anywhere; }
+
+/* Keep narrow layouts usable without clipping financial values or chat controls. */
+@media (max-width: 640px) {
+  #debtTable { display: block; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+}
+@media (max-width: 480px) {
+  .chat-head { flex-wrap: wrap; }
+  .chat-head > .grow { flex-basis: 100%; }
+  .chat-head > .btn { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: .75rem; }
+  #chatForm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+    grid-template-areas: "stickers attach mic" "message message send"; }
+  #btnStickers { grid-area: stickers; }
+  #btnAttach { grid-area: attach; }
+  #btnMic { grid-area: mic; }
+  #chatText { grid-area: message; width: 100%; }
+  #chatForm > button[type="submit"] { grid-area: send; padding-inline: 6px; }
+  #recBar { grid-column: 1 / -1; flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  [data-view="money"] > .grid:not(.two) { grid-template-columns: minmax(0, 1fr); }
+}
 .trip-summary p { white-space: pre-wrap; }
 #tripDialog { max-height: calc(100dvh - 24px); }
 #tripForm textarea { width: 100%; resize: vertical; }

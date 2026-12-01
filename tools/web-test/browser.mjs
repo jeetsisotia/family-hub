@@ -85,7 +85,16 @@ async function open(route) {
   await topOfPage();
 }
 async function noOverflow(label) {
-  const dimensions = await page.evaluate(() => ({ viewport: innerWidth, page: document.documentElement.scrollWidth }));
+  const dimensions = await page.evaluate(() => {
+    const viewport = innerWidth, width = document.documentElement.scrollWidth;
+    const offenders = width > viewport + 1 ? [...document.querySelectorAll("#main *")].flatMap(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width && rect.right > viewport + 1 ? [{ element: element.tagName.toLowerCase() + (element.id ? "#" + element.id : ""),
+        className: String(element.className || "").slice(0, 100), width: Math.round(rect.width), right: Math.round(rect.right),
+        text: (element.textContent || "").trim().slice(0, 100) }] : [];
+    }).sort((a, b) => b.right - a.right).slice(0, 25) : [];
+    return { viewport, page: width, offenders };
+  });
   if (dimensions.page > dimensions.viewport + 1) {
     layoutFailures.push({ label, ...dimensions });
     await screenshot("overflow-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
