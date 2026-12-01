@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="styles.css?v=182">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
+  <link rel="stylesheet" href="sarah-next.css?v=1">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -61,6 +62,8 @@
       <nav id="sideNav" class="side-nav" aria-label="Main" tabindex="0">
       <p class="nav-group">Overview</p>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
+      <button data-tab="today" class="nav"><span>◷</span>Today</button>
+      <button data-tab="inbox" class="nav"><span>▧</span>Family Inbox</button>
       <button data-tab="apps" class="nav"><span>▦</span>App Hub</button>
       <p class="nav-group">Your everyday</p>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
@@ -94,6 +97,7 @@
           <label class="context-picker"><span>Family</span><select id="family" aria-label="Family"></select></label>
           <details class="luxury-menu"><summary aria-label="Choose luxury theme" title="Choose luxury theme">◐ <span>Theme</span></summary>
             <div class="luxury-menu-panel"><strong>Your look</strong><p>Choose a signature finish.</p><div class="luxury-choices">
+              <button type="button" data-luxury-choice="black-gold"><span class="finish-dot finish-black-gold"></span>Black &amp; Gold</button>
               <button type="button" data-luxury-choice="pearl"><span class="finish-dot finish-pearl"></span>Pearl</button>
               <button type="button" data-luxury-choice="champagne"><span class="finish-dot finish-champagne"></span>Champagne</button>
               <button type="button" data-luxury-choice="obsidian"><span class="finish-dot finish-obsidian"></span>Obsidian</button>
@@ -146,6 +150,22 @@
         <div class="card"><h3>Photo albums</h3><ul id="memoryList" class="list"></ul></div>
       </section>
 
+      <!-- Action-first summaries reuse current signed-in personal/family records. -->
+      <section data-view="today" class="view hidden">
+        <div class="today-hub">
+          <div class="today-heading"><div><p class="kicker">Your command center</p><h3>Your day, beautifully organized.</h3><p>Only information you are allowed to see. No sample figures.</p></div><div class="today-actions"><button type="button" data-today-go="plan">Calendar</button><button type="button" data-today-go="tasks">New task</button></div></div>
+          <div id="todayCards" class="today-grid" aria-live="polite"></div>
+          <div class="card"><h3>Coming up</h3><ul id="todayItems" class="list"></ul></div>
+        </div>
+      </section>
+      <section data-view="inbox" class="view hidden">
+        <div class="today-hub">
+          <div class="today-heading"><div><p class="kicker">One place for attention</p><h3>Family Inbox</h3><p>Upcoming reminders, tasks, events and the latest family conversation. Open a source page to take action.</p></div><div class="today-actions"><button type="button" data-today-go="chat">Open chat</button><button type="button" data-today-go="plan">Calendar</button></div></div>
+          <div id="inboxCards" class="today-grid" aria-live="polite"></div>
+          <div class="card"><h3>Items requiring a look</h3><ul id="inboxItems" class="list"></ul></div>
+        </div>
+      </section>
+
       <!-- Home -->
       <section data-view="home" class="view">
         <div class="home-intro sarah-hero">
@@ -164,6 +184,10 @@
           </div>
         </div>
         <div class="home-scroll-guide" aria-label="Explore your dashboard sections"><span>EXPLORE YOUR SPACE</span><button type="button" data-scroll-home="home-overview">Overview ↓</button><button type="button" data-scroll-home="home-money">Money & plans ↓</button><button type="button" data-scroll-home="home-shortcuts">Quick access ↓</button></div>
+        <div class="today-hub" id="homeToday">
+          <div class="today-heading"><div><p class="kicker">Daily brief</p><h3>What matters today</h3><p>Your upcoming items from this workspace, with direct links to take action.</p></div><div class="today-actions"><button type="button" data-today-go="today">Open Today</button><button type="button" data-today-go="inbox">Family Inbox</button></div></div>
+          <div class="today-grid" id="homeTodayCards"></div>
+        </div>
         <div class="grid stat-grid" id="home-overview">
           <div class="card stat"><span class="stat-mark blue" aria-hidden="true">₹</span><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
           <div class="card stat"><span class="stat-mark green" aria-hidden="true">↙</span><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div><div class="stat-caption">Your incoming funds</div></div>
@@ -406,6 +430,7 @@
           <h3>Appearance</h3>
           <p class="small muted">Choose your signature luxury finish. Your selection stays in this browser and never changes family records.</p>
           <div class="luxury-setting-choices" role="group" aria-label="Luxury finishes">
+            <button type="button" data-luxury-choice="black-gold"><span class="finish-dot finish-black-gold"></span>Black &amp; Gold</button>
             <button type="button" data-luxury-choice="pearl"><span class="finish-dot finish-pearl"></span>Pearl</button>
             <button type="button" data-luxury-choice="champagne"><span class="finish-dot finish-champagne"></span>Champagne</button>
             <button type="button" data-luxury-choice="obsidian"><span class="finish-dot finish-obsidian"></span>Obsidian</button>
@@ -450,7 +475,7 @@
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
-      <button data-tab="ai" class="nav"><span>✦</span>AI</button>
+      <button data-tab="tasks" class="nav"><span>✓</span>Tasks</button>
       <button data-tab="more" class="nav"><span>⋯</span>More</button>
     </nav>
   </div>
@@ -582,8 +607,9 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=193"></script>
-  <script type="module" src="luxury-ui.mjs?v=2"></script>
-  <script type="module" src="signature-suite.mjs?v=1"></script>
+  <script type="module" src="app.js?v=194"></script>
+  <script type="module" src="luxury-ui.mjs?v=3"></script>
+  <script type="module" src="signature-suite.mjs?v=2"></script>
+  <script type="module" src="sarah-next.mjs?v=1"></script>
 </body>
 </html>

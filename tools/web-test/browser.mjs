@@ -73,15 +73,17 @@ async function systemAppearance(colorScheme) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 try {
-  // A fresh browser defaults to Automatic, including a cold load on a dark OS.
+  // New installations use Black & Gold, without modifying existing saved preferences.
   await page.emulateMedia({ colorScheme: "dark" });
   await open("settings");
-  await expectAppearance("obsidian", "dark", "auto");
-  await systemAppearance("light"); await expectAppearance("pearl", "light", "auto");
-  await systemAppearance("dark"); await expectAppearance("obsidian", "dark", "auto");
+  await expectAppearance("black-gold", "dark", "dark");
+  await systemAppearance("light"); await expectAppearance("black-gold", "dark", "dark");
+  await page.locator('input[name="theme"][value="auto"]').check();
+  await expectAppearance("pearl", "light", "auto");
+  await systemAppearance("dark"); await expectAppearance("black-gold", "dark", "auto");
   for (const [finish, theme, opposite, fallback] of [
     ["sapphire", "dark", "light", "pearl"],
-    ["champagne", "light", "dark", "obsidian"]
+    ["champagne", "light", "dark", "black-gold"]
   ]) {
     await page.locator(`.luxury-setting-choices [data-luxury-choice="${finish}"]`).click();
     await expectAppearance(finish, theme, theme);
@@ -98,17 +100,29 @@ try {
   }
   // The original Light/Dark radios remain manual choices too.
   await page.locator('input[name="theme"][value="dark"]').check();
-  await expectAppearance("obsidian", "dark", "dark");
+  await expectAppearance("black-gold", "dark", "dark");
   await systemAppearance("dark"); await systemAppearance("light");
-  await expectAppearance("obsidian", "dark", "dark");
+  await expectAppearance("black-gold", "dark", "dark");
   await page.locator('input[name="theme"][value="light"]').check();
   await expectAppearance("pearl", "light", "light");
   await systemAppearance("dark"); await expectAppearance("pearl", "light", "light");
   await systemAppearance("light");
   await page.locator('input[name="theme"][value="auto"]').check();
   await expectAppearance("pearl", "light", "auto");
-  findings.push({ check: "Automatic follows OS on cold load and live changes; explicit finishes survive OS roundtrips and reloads; manual choices stay fixed", passed: true });
+  findings.push({ check: "Black & Gold default, explicit finishes, automatic OS appearance and stored theme preferences", passed: true });
+  await open("today");
+  assert.equal(await page.locator("#todayCards .today-item").count(), 4);
+  assert.equal(await page.locator('html').getAttribute("data-luxury"), "pearl");
+  await noOverflow("Today desktop");
+  await screenshot("desktop-today");
+  await open("inbox");
+  assert.equal(await page.locator("#inboxCards .today-item").count(), 4);
+  assert.ok(await page.locator("#inboxItems li").count() >= 1);
+  await noOverflow("Family Inbox desktop");
+  await screenshot("desktop-family-inbox");
   await open("home");
+  assert.equal(await page.locator("#homeTodayCards .today-item").count(), 4);
+  assert.equal(await page.locator("#sideNav .nav[data-tab='money'] svg.sarah-glyph").count(), 1);
   // Signature Suite: every existing feature view receives the same design language.
   assert.equal(
     await page.locator('.view:not([data-view="home"]) .suite-masthead').count(),
@@ -182,6 +196,27 @@ try {
   assert.equal(await page.locator(".mobile-brand").isVisible(), true);
   assert.equal(await page.locator("#space").isVisible(), true);
   assert.equal(await page.locator("#family").isVisible(), true);
+  await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
+  await open("chat"); await noOverflow("Mobile family chat");
+  assert.equal(await page.locator("body.sarah-chat-view").count(), 1);
+  assert.equal(await page.locator("#bottom").isVisible(), false);
+  assert.equal(await page.locator("#chatText").isVisible(), true);
+  const chatGeometry = await page.evaluate(() => {
+    const messages=document.getElementById("msgs"), input=document.getElementById("chatText");
+    for(let i=0;i<24;i++) {
+      const item=document.createElement("div");
+      item.className="msg"; item.textContent="Sample fixture message "+i;
+      messages.append(item);
+    }
+    const box=input.getBoundingClientRect();
+    return { scrollable: messages.scrollHeight > messages.clientHeight + 10,
+      inputBottom:box.bottom, height:visualViewport?.height||innerHeight,
+      keyboardSafe:box.bottom <= (visualViewport?.height||innerHeight)+1 };
+  });
+  assert.ok(chatGeometry.scrollable,"Mobile messages should scroll independently");
+  assert.ok(chatGeometry.keyboardSafe, "Mobile message composer should remain inside visual viewport");
+  await screenshot("mobile-chat");
+  findings.push({ check:"Today, Inbox, premium icons and mobile keyboard-safe chat layout",passed:true });
   await open("money"); await noOverflow("Mobile Money"); await screenshot("mobile-money");
   await open("records/card"); await page.locator('[data-record-action="add"]').first().click();
   await page.locator("#recDialog").waitFor({ state: "visible" });
@@ -194,6 +229,8 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
+  await open("chat"); await noOverflow("Narrow 320px Chat");
+  assert.equal(await page.locator("#chatText").isVisible(),true);
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
   assert.deepEqual(errors, [], "Browser runtime errors");
