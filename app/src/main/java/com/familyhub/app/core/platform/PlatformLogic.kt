@@ -196,7 +196,7 @@ object AiRouting {
         connected: Set<String>,
         fallbackAllowed: Set<String>,
         price: Map<String, Double>,
-        freeOnly: Boolean = false
+        freeOnly: Boolean = true // Fail closed: omission must never enable paid routes.
     ): List<String> {
         val eligible = if (freeOnly) connected intersect FREE_TIER_PROVIDERS else connected
         val selected = if (freeOnly) chosen.takeIf { it in FREE_TIER_PROVIDERS } else chosen
