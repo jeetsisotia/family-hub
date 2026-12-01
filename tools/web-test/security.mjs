@@ -99,6 +99,9 @@ function appHarness(credentialStore = new Map()) {
     ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
+    // The actual foreground timer is tested in its own Node and Playwright suites.
+    // This no-side-effect adapter keeps account/security tests focused on app lifetimes.
+    mountIntervalTimer: () => ({ pause() {}, reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
     createFamilyService: () => ({ execute() {}, loadFamilies() {} }), mountFamilyPanel: () => ({ render() {}, reset() {}, refresh() {} }),
     createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
