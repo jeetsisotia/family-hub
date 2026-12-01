@@ -40,10 +40,20 @@ await context.route("**/*", async route => {
 });
 const page = await context.newPage(), errors = [], findings = [];
 page.on("pageerror", error => errors.push(error.message));
+async function waitForRoute(route, title = null) {
+  await page.waitForFunction(({ route, title }) => {
+    const recordType = route.startsWith("records/") ? route.slice(8) : null;
+    const view = document.querySelector(`[data-view="${recordType ? "records" : route}"]`);
+    return location.hash === `#${route}` && view?.getClientRects().length > 0 &&
+      (title === null || document.querySelector("#title")?.textContent === title) &&
+      (!recordType || document.querySelector("#recordsWorkspace")?.dataset.recordType === recordType);
+  }, { route, title });
+}
 async function open(route) {
   await page.goto(`${origin}/?demo&nowelcome#${route}`);
   await page.locator("#app").waitFor({ state: "visible" });
   await page.locator("#loading").waitFor({ state: "hidden" });
+  await waitForRoute(route);
 }
 async function noOverflow(label) {
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, page: document.documentElement.scrollWidth }));
@@ -65,6 +75,7 @@ try {
   assert.ok(Math.abs(brandBefore.y - brandAfter.y) < 1, "Logo/brand moved with the category list");
   findings.push({ check: "Mouse wheel scrolls categories while branding stays fixed", passed: true });
   await page.locator('#sideNav [data-tab="money"]').click();
+  await waitForRoute("money", "Money");
   const headerBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(1050, 400); await page.mouse.wheel(0, 1700);
   await page.waitForFunction(() => scrollY > 100);
@@ -78,7 +89,8 @@ try {
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
   await page.locator("#appSearch").fill("loans");
   await page.locator('#recordDirectory a[href="#records/loan"]').click();
-  assert.equal(await page.locator("#title").textContent(), "Loans");
+  await waitForRoute("records/loan", "Loans & EMIs");
+  assert.equal(await page.locator("#title").textContent(), "Loans & EMIs");
   await page.locator('[data-record-action="add"]').first().click();
   await page.locator("#recDialog").waitFor({ state: "visible" });
   assert.equal(await page.locator('#recFields [data-k="principal"]').count(), 1);
@@ -101,6 +113,7 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("money"); await noOverflow("Mobile Money"); await screenshot("mobile-money");
   await open("records/card"); await page.locator('[data-record-action="add"]').first().click();
+  await page.locator("#recDialog").waitFor({ state: "visible" });
   await noOverflow("Mobile card form"); await screenshot("mobile-card-editor");
   const mobileDialog = await page.locator("#recDialog").evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth }));
   assert.ok(mobileDialog.content <= mobileDialog.width + 1, "Mobile editor overflows");
