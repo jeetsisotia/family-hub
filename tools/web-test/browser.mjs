@@ -60,7 +60,54 @@ async function noOverflow(label) {
   assert.ok(dimensions.page <= dimensions.viewport + 1, `${label}: horizontal page overflow ${JSON.stringify(dimensions)}`);
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
+async function expectAppearance(finish, theme, preference) {
+  await page.waitForFunction(({ finish, theme, preference }) =>
+    document.documentElement.dataset.luxury === finish &&
+    document.documentElement.dataset.theme === theme &&
+    document.querySelector('input[name="theme"]:checked')?.value === preference,
+  { finish, theme, preference });
+}
+async function systemAppearance(colorScheme) {
+  await page.emulateMedia({ colorScheme });
+  // Flush the media-change listeners and paint before checking an unchanged manual finish.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
 try {
+  // A fresh browser defaults to Automatic, including a cold load on a dark OS.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open("settings");
+  await expectAppearance("obsidian", "dark", "auto");
+  await systemAppearance("light"); await expectAppearance("pearl", "light", "auto");
+  await systemAppearance("dark"); await expectAppearance("obsidian", "dark", "auto");
+  for (const [finish, theme, opposite, fallback] of [
+    ["sapphire", "dark", "light", "pearl"],
+    ["champagne", "light", "dark", "obsidian"]
+  ]) {
+    await page.locator(`.luxury-setting-choices [data-luxury-choice="${finish}"]`).click();
+    await expectAppearance(finish, theme, theme);
+    await systemAppearance(theme); await expectAppearance(finish, theme, theme);
+    await systemAppearance(opposite); await expectAppearance(finish, theme, theme);
+    await open("settings"); await expectAppearance(finish, theme, theme);
+    await page.locator('input[name="theme"][value="auto"]').check();
+    await expectAppearance(fallback, opposite, "auto");
+    await systemAppearance(theme); await expectAppearance(finish, theme, "auto");
+    await systemAppearance(opposite); await expectAppearance(fallback, opposite, "auto");
+    // Automatic must retain the explicit finish across both OS changes and reloads.
+    await open("settings"); await expectAppearance(fallback, opposite, "auto");
+    await systemAppearance(theme); await expectAppearance(finish, theme, "auto");
+  }
+  // The original Light/Dark radios remain manual choices too.
+  await page.locator('input[name="theme"][value="dark"]').check();
+  await expectAppearance("obsidian", "dark", "dark");
+  await systemAppearance("dark"); await systemAppearance("light");
+  await expectAppearance("obsidian", "dark", "dark");
+  await page.locator('input[name="theme"][value="light"]').check();
+  await expectAppearance("pearl", "light", "light");
+  await systemAppearance("dark"); await expectAppearance("pearl", "light", "light");
+  await systemAppearance("light");
+  await page.locator('input[name="theme"][value="auto"]').check();
+  await expectAppearance("pearl", "light", "auto");
+  findings.push({ check: "Automatic follows OS on cold load and live changes; explicit finishes survive OS roundtrips and reloads; manual choices stay fixed", passed: true });
   await open("home");
   // Signature Suite: every existing feature view receives the same design language.
   assert.equal(
