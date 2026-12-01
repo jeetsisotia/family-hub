@@ -56,7 +56,7 @@ fun GroupCallOverlay(env: AppEnv?) {
 private fun GroupRinging(ui: GroupUi, me: String) {
     // The other people invited (not the host, who is named above, and not me).
     val others = ui.invited.filter { it != me && it != ui.hostUid }.mapNotNull { ui.names[it] }
-    val start = rememberCallStarter { _, _, _ -> GroupCallManager.accept() }
+    val start = rememberCallStarter()
     Column(
         Modifier.fillMaxSize().background(CallBg).systemBarsPadding().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -75,7 +75,10 @@ private fun GroupRinging(ui: GroupUi, me: String) {
         Spacer(Modifier.weight(2f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             RoundButton(Icons.Outlined.CallEnd, "Decline", Color(0xFFFF3B30)) { GroupCallManager.decline() }
-            RoundButton(if (ui.video) Icons.Outlined.Videocam else Icons.Outlined.Call, "Join", Color(0xFF34C759)) { start(ui.video, "", "") }
+            RoundButton(if (ui.video) Icons.Outlined.Videocam else Icons.Outlined.Call, "Join", Color(0xFF34C759)) {
+                val callId = ui.callId
+                start(ui.video) { lease -> GroupCallManager.accept(callId, lease) }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -214,9 +217,13 @@ fun GroupCallStartDialog(env: AppEnv, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val others = env.members.filter { it.uid != env.uid && it.status == "ACTIVE" }
     var picked by remember { mutableStateOf(setOf<String>()) }
-    val start = rememberCallStarter { video, _, _ ->
-        val err = GroupCallManager.start(others.filter { it.uid in picked }.associate { it.uid to it.name }, video)
-        if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() else onDismiss()
+    val requestPermissions = rememberCallStarter()
+    val start: (Boolean) -> Unit = { video ->
+        val invited = others.filter { it.uid in picked }.associate { it.uid to it.name }
+        requestPermissions(video) { lease ->
+            val err = GroupCallManager.start(invited, video, lease)
+            if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() else onDismiss()
+        }
     }
     GlassDialog(
         onDismissRequest = onDismiss,
@@ -243,8 +250,8 @@ fun GroupCallStartDialog(env: AppEnv, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Row {
-                TextButton(enabled = picked.isNotEmpty(), onClick = { start(false, "", "") }) { Icon(Icons.Outlined.Call, null); Spacer(Modifier.width(4.dp)); Text("Voice") }
-                TextButton(enabled = picked.isNotEmpty(), onClick = { start(true, "", "") }) { Icon(Icons.Outlined.Videocam, null); Spacer(Modifier.width(4.dp)); Text("Video") }
+                TextButton(enabled = picked.isNotEmpty(), onClick = { start(false) }) { Icon(Icons.Outlined.Call, null); Spacer(Modifier.width(4.dp)); Text("Voice") }
+                TextButton(enabled = picked.isNotEmpty(), onClick = { start(true) }) { Icon(Icons.Outlined.Videocam, null); Spacer(Modifier.width(4.dp)); Text("Video") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

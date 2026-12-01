@@ -1,6 +1,7 @@
 package com.familyhub.app.data.remote
 
 import android.util.Log
+import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.core.platform.ApprovalExecutionRules
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -14,6 +15,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
@@ -530,12 +532,42 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     suspend fun leaveFamily(uid: String, familyId: String, remaining: List<String>, newActive: String) {
-        try {
-            familyRef(familyId).collection("members").document(uid).delete().await()
-        } catch (e: Exception) {
-            Log.w("RecordRepository", "could not remove member card", e)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val account = CallSessions.currentAccount()?.takeIf { it.uid == uid }
+            ?: throw kotlinx.coroutines.CancellationException("The family selection account changed.")
+        // Leaving another family must not stop a call in the unchanged active family.
+        val retainedFamily = if (familyId != newActive) CallSessions.capture(account, newActive) else null
+        val pending = if (retainedFamily == null) {
+            CallSessions.invalidateFamily(account)
+                ?: throw kotlinx.coroutines.CancellationException("The family selection account changed.")
+        } else null
+        fun checkSelection() {
+            if (!CallSessions.isCurrentAccount(account) ||
+                (retainedFamily != null && CallSessions.capture(account, newActive) !== retainedFamily)
+            ) throw kotlinx.coroutines.CancellationException("The family selection changed.")
+            pending?.requireCurrent()
         }
-        userRef(uid).set(mapOf("familyIds" to remaining, "activeFamilyId" to newActive), SetOptions.merge()).await()
+        var membershipRemoved = false
+        try {
+            checkSelection()
+            try {
+                familyRef(familyId).collection("members").document(uid).delete().await()
+                membershipRemoved = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("RecordRepository", "could not remove member card", e)
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            checkSelection()
+            userRef(uid).set(mapOf("familyIds" to remaining, "activeFamilyId" to newActive), SetOptions.merge()).await()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (!CallSessions.isCurrentAccount(account)) throw kotlinx.coroutines.CancellationException("The family selection account changed.")
+        } catch (error: Throwable) {
+            // A deleted membership must never be revived just because updating the profile then failed.
+            if (!membershipRemoved && pending != null) CallSessions.restoreFamily(pending)
+            throw error
+        }
     }
 
     // ---------- membership ----------

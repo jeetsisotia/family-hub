@@ -83,6 +83,21 @@ jobs:
           run "Universal search (search-test)" $W/search.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
+          if bash tools/call-test/run-session-isolation.sh; then
+            echo "PASS Native call account and family lifetime"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/call-test/run-auth-isolation.sh; then
+            echo "PASS Native call authentication and membership callbacks"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/call-test/run-cleanup-isolation.sh; then
+            echo "PASS Native call repository cleanup account isolation"
+          else
+            fails=$((fails+1))
+          fi
           (cd tools/perms-test && kotlinc $A/family/Permissions.kt PermsTest.kt -include-runtime -d $W/perms.jar 2>&1 | grep -v warning || true)
           run "Section access (perms-test)" $W/perms.jar $PWD/firebase/firestore.rules
           (cd tools/update-test && kotlinc $A/update/UpdateMath.kt UpdateTest.kt -include-runtime -d $W/upd.jar 2>&1 | grep -v warning || true)
