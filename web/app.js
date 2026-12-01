@@ -4,6 +4,7 @@ import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } f
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { mountIntervalTimer } from "./interval-timer.mjs";
 import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
@@ -108,6 +109,7 @@ const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+let intervalTimer = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -136,6 +138,7 @@ function show(tab) {
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
   if (recordType && Object.hasOwn(RECORD_SPECS, recordType)) tab = "records";
   if (tab === "more") tab = "settings";
+  if (tab !== "health") intervalTimer?.pause();
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
@@ -347,6 +350,7 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  intervalTimer?.reset(); // No interval session can survive account/family logout.
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
@@ -3340,6 +3344,10 @@ financePanel = mountFinancePanel($("financeWorkspace"), {
   getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
   canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")),
   commitIntent: (intent, scope) => commitPanelIntent(intent, scope, financePlan, withFinanceDocuments, ["items", "expenses"])
+});
+intervalTimer = mountIntervalTimer($("intervalTimerWorkspace"), {
+  captureScope: captureMutationScope,
+  isCurrent: isMutationScopeCurrent
 });
 healthPanel = mountHealthPanel($("healthWorkspace"), {
   getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
