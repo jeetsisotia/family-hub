@@ -599,10 +599,10 @@ html[data-luxury="champagne"] body.sarah-v2 .s2-global-nav{background:color-mix(
   body.sarah-v2 #sync{
     width:22px;min-width:22px!important;max-width:22px;height:22px;min-height:22px!important;
     padding:0!important;border-radius:50%!important;overflow:hidden;
-    font-size:0!important;color:transparent!important;
-    background:var(--accent)!important
+    font-size:0!important;
+    background:var(--s2-soft)!important;border:1px solid currentColor!important
   }
-  body.sarah-v2 #sync::after{content:"";display:block;width:7px;height:7px;border-radius:50%;background:var(--on-accent);position:relative;margin:auto}
+  body.sarah-v2 #sync::after{content:"";display:block;width:7px;height:7px;border-radius:50%;background:currentColor;position:relative;margin:auto}
   body.sarah-v2 .luxury-menu>summary{height:33px;min-height:33px!important;padding:5px 8px!important}
   body.sarah-v2 .luxury-menu>summary span{display:none}
   body.sarah-v2 .luxury-menu-panel{right:0;max-width:calc(100vw - 30px)}
