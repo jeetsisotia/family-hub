@@ -795,10 +795,31 @@ jobs:
           adb logcat -c
           dump() {
             # A failed capture must not reuse an earlier screen and accidentally pass a check.
-            rm -f "a9/$1.xml" "a9/$1.png"
-            adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 &&
-              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
-              adb pull /sdcard/ui.xml "a9/$1.xml" >/dev/null 2>&1 || rm -f "a9/$1.xml"
+            local name="$1" attempt captured=0
+            rm -f "a9/$name.xml" "a9/$name.png" || exit 1
+            : > "a9/$name.capture.log"
+            # UIAutomator can briefly fail to produce a hierarchy even when the screen is ready.
+            # Retry capture only; keep the same screen and retain each attempt's diagnostics.
+            for attempt in 1 2 3; do
+              printf 'Hierarchy capture attempt %s\n' "$attempt" >> "a9/$name.capture.log"
+              if {
+                rm -f "a9/$name.xml.pending" &&
+                  adb shell rm -f /sdcard/ui.xml &&
+                  adb shell uiautomator dump /sdcard/ui.xml &&
+                  adb pull /sdcard/ui.xml "a9/$name.xml.pending" &&
+                  test -s "a9/$name.xml.pending" &&
+                  mv "a9/$name.xml.pending" "a9/$name.xml"
+              } >> "a9/$name.capture.log" 2>&1; then
+                captured=1
+                break
+              fi
+              rm -f "a9/$name.xml.pending" || exit 1
+              if [ "$attempt" -lt 3 ]; then sleep 1; fi
+            done
+            if [ "$captured" -eq 0 ]; then
+              echo "::warning::No fresh hierarchy for $name after three attempts; its UI checks will fail."
+              cat "a9/$name.capture.log"
+            fi
             adb shell rm -f /sdcard/s.png >/dev/null 2>&1 &&
               adb shell screencap -p /sdcard/s.png >/dev/null 2>&1 &&
               adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1 || rm -f "a9/$1.png"
