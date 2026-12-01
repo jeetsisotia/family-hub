@@ -50,6 +50,7 @@ import com.familyhub.app.core.ai.AiSession
 import com.familyhub.app.core.ai.GeminiClient
 import com.familyhub.app.core.ai.GoogleLinks
 import com.familyhub.app.core.ai.KeyVault
+import com.familyhub.app.core.ai.ProviderKeys
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
@@ -498,6 +499,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         activeRequest = requestId
         job = scope.launch {
             try {
+                val lease = AiSession.leaseFor(env.uid) ?: throw AiException("The signed-in account changed.")
                 // Only the recent turns go to the model, to keep requests small.
                 val history = msgs.filter { !it.error && !it.local }.takeLast(MAX_CONTEXT_TURNS)
                 val turns = history.mapIndexed { idx, m ->
@@ -517,7 +519,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                     basic.copy(system = universalSystem(family) + memory, messages = turns).takeIf { it != basic }
                 } else null
                 partial = ""
-                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, basic, familyRequest) { t ->
+                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, basic, familyRequest, lease) { t ->
                     if (activeRequest == requestId && accountActive()) partial = t
                 }
                 // A reply that arrives after Stop is ignored.
@@ -914,12 +916,13 @@ fun AiSettingsScreen(env: AppEnv) {
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = keyInput.length >= 20 && !working, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@Button
+                            val candidate = keyInput
                             working = true; status = "Testing the key…"
                             scope.launch {
                                 status = try {
-                                    val m = GeminiClient.test(keyInput)
-                                    AiSession.setKey(context, keyInput)
-                                    keyInput = ""
+                                    val m = ProviderKeys.connect(context, lease, "gemini", candidate)
+                                    if (keyInput == candidate) keyInput = ""
                                     connected = true
                                     "Connected. Google answered with $m."
                                 } catch (e: AiException) {
@@ -931,14 +934,22 @@ fun AiSettingsScreen(env: AppEnv) {
                             }
                         }) { Text(if (connected) "Test and update" else "Test and connect") }
                         if (connected) OutlinedButton(enabled = !working, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@OutlinedButton
                             working = true; status = "Testing…"
                             scope.launch {
-                                status = try { "Working: " + GeminiClient.test(AiSession.key) + " answered." } catch (e: Exception) { "Problem: ${e.message}" }
+                                status = try { "Working: " + GeminiClient.test(AiSession.keyFor(lease)) + " answered." } catch (e: Exception) { "Problem: ${e.message}" }
                                 working = false
                             }
                         }) { Text("Test") }
                     }
-                    if (connected) TextButton(onClick = { AiSession.setKey(context, null); connected = false; status = "Disconnected. The key was removed from this phone." }) {
+                    if (connected) TextButton(enabled = !working, onClick = {
+                        val lease = AiSession.leaseFor(env.uid) ?: return@TextButton
+                        status = try {
+                            ProviderKeys.disconnect(context, lease, "gemini")
+                            connected = false
+                            "Disconnected. The key was removed from this phone."
+                        } catch (e: Exception) { "Could not remove the key: ${e.message}" }
+                    }) {
                         Text("Disconnect", color = Color(0xFFFF453A))
                     }
                     status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

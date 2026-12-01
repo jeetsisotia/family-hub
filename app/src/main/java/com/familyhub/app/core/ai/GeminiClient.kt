@@ -48,6 +48,7 @@ object AiSession {
     val key: String get() = current()?.key.orEmpty()
 
     fun lease() = current()?.lease ?: throw AiException("Sign in to use the assistant.")
+    fun leaseFor(uid: String): Lease? = current()?.lease?.takeIf { it.uid == uid }
     fun requireActive(lease: Lease) { keyFor(lease) }
 
     fun keyFor(lease: Lease): String = current()?.takeIf { it.lease == lease }?.key
@@ -63,8 +64,9 @@ object AiSession {
     }
 
     @Synchronized
-    fun setKey(ctx: Context, newKey: String?) {
-        val account = current() ?: return
+    internal fun setKey(ctx: Context, lease: Lease, newKey: String?) {
+        val account = current()?.takeIf { it.lease == lease }
+            ?: throw AiException("The signed-in account changed.")
         val value = newKey?.trim().orEmpty()
         if (value.isBlank()) KeyVault.clearBlob(ctx, "ai_key_gemini", account.lease.uid)
         else KeyVault.saveBlob(ctx, "ai_key_gemini", account.lease.uid, value)
@@ -319,8 +321,7 @@ object GeminiClient : AiProvider {
      * Like [chat], but the answer arrives piece by piece: [onText] gets the text so far. Cancelling the calling
      * coroutine (Stop) closes the connection at once.
      */
-    suspend fun chatStream(req: ChatRequest, onText: (String) -> Unit): Reply {
-        val lease = AiSession.lease()
+    suspend fun chatStream(req: ChatRequest, lease: AiSession.Lease, onText: (String) -> Unit): Reply {
         return withContext(Dispatchers.IO) {
             val key = AiSession.keyFor(lease)
             if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")

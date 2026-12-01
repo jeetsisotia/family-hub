@@ -93,6 +93,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
         val wv = tab.view ?: return
         val owner = FirebaseAuth.getInstance().currentUser?.uid ?: return
         if (uid != owner || !BrowserSessions.isReadyFor(owner)) return
+        val lease = com.familyhub.app.core.ai.AiSession.leaseFor(owner) ?: return
         if (EmergencyStop.on.value) { log("Paused by the emergency stop (You → Privacy centre).", "stop"); return }
         if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Plugins.", "stop"); return }
         if (!AiRouter.anyConnected(ctx)) { log("Add your free Gemini key (You → AI) so the agent can think.", "stop"); return }
@@ -122,7 +123,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
                         AiRouter.chatStream(ctx, GeminiClient.ChatRequest(
                             "You are SARAH AI's careful web agent. Answer with one JSON object only.",
                             listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = BrowserAgentLogic.prompt(goal, url, snap.optString("t"), elements, text, history))))),
-                            json = true, temperature = 0.2)) { }
+                            json = true, temperature = 0.2), lease = lease) { }
                     } catch (e: Exception) { log("AI: ${e.message?.take(140)}", "stop"); break }
                     val a = BrowserAgentLogic.parse(reply.text)
                     if (a.kind == Kind.NAVIGATE && !WebUrlPolicy.isHttpsUrl(a.text.ifBlank { a.target })) {

@@ -24,15 +24,37 @@ object ProviderKeys {
         val uid = AiSession.uid
         if (uid.isBlank() || id !in ALL) return ""
         return if (id == "gemini") AiSession.key
-        else runCatching { KeyVault.loadBlob(ctx, "ai_key_$id", uid) }.getOrNull().orEmpty()
+        else loadKey(ctx, id, uid)
     }
 
-    fun setKey(ctx: Context, id: String, k: String?) {
-        val uid = AiSession.uid
-        if (uid.isBlank() || id !in ALL) return
-        if (id == "gemini") { AiSession.setKey(ctx, k); return }
-        if (k.isNullOrBlank()) KeyVault.clearBlob(ctx, "ai_key_$id", uid)
-        else KeyVault.saveBlob(ctx, "ai_key_$id", uid, k.trim())
+    internal fun keyFor(ctx: Context, id: String, lease: AiSession.Lease): String {
+        val geminiKey = AiSession.keyFor(lease)
+        return when (id) {
+            "gemini" -> geminiKey
+            in ALL -> loadKey(ctx, id, lease.uid)
+            else -> ""
+        }
+    }
+
+    private fun loadKey(ctx: Context, id: String, uid: String): String =
+        runCatching { KeyVault.loadBlob(ctx, "ai_key_$id", uid) }.getOrNull().orEmpty()
+
+    suspend fun connect(ctx: Context, lease: AiSession.Lease, id: String, key: String): String {
+        AiSession.requireActive(lease)
+        val candidate = key.trim()
+        val model = AiRouter.provider(id).test(candidate)
+        setKey(ctx, lease, id, candidate)
+        return model
+    }
+
+    fun disconnect(ctx: Context, lease: AiSession.Lease, id: String) = setKey(ctx, lease, id, null)
+
+    private fun setKey(ctx: Context, lease: AiSession.Lease, id: String, key: String?) {
+        AiSession.requireActive(lease)
+        if (id !in ALL) throw AiException("This provider is disabled in free-only mode.")
+        if (id == "gemini") { AiSession.setKey(ctx, lease, key); return }
+        if (key == null) KeyVault.clearBlob(ctx, "ai_key_$id", lease.uid)
+        else KeyVault.saveBlob(ctx, "ai_key_$id", lease.uid, key)
     }
 
     fun connected(ctx: Context): Set<String> = ALL.filter { key(ctx, it).isNotBlank() && (it == "gemini" || com.familyhub.app.core.platform.Plugins.enabled(ctx, it)) }.toSet()
@@ -119,7 +141,7 @@ open class OpenAiCompat(
         return withContext(Dispatchers.IO) {
             AiSession.requireActive(lease)
             val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-            val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
+            val key = ProviderKeys.keyFor(ctx, id, lease).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
             AiSession.limitMessage()?.let { throw AiException(it) }
             val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).takeIf(modelOk) ?: DEFAULT_MODEL
             requireFreeModel(id, model)
@@ -138,12 +160,11 @@ open class OpenAiCompat(
     }
 
     /** Streams the answer as it is written (OpenAI chat completions with stream=true). */
-    suspend fun chatStream(req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply {
-        val lease = AiSession.lease()
+    suspend fun chatStream(req: GeminiClient.ChatRequest, lease: AiSession.Lease, onText: (String) -> Unit): GeminiClient.Reply {
         return withContext(Dispatchers.IO) {
             AiSession.requireActive(lease)
             val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-            val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
+            val key = ProviderKeys.keyFor(ctx, id, lease).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
             AiSession.limitMessage()?.let { throw AiException(it) }
             val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).takeIf(modelOk) ?: DEFAULT_MODEL
             requireFreeModel(id, model)
@@ -325,9 +346,10 @@ object AiRouter {
         ctx: Context,
         req: GeminiClient.ChatRequest,
         familyRequest: GeminiClient.ChatRequest? = null,
+        lease: AiSession.Lease = AiSession.lease(),
         onText: (String) -> Unit
     ): GeminiClient.Reply {
-        val lease = AiSession.lease()
+        AiSession.requireActive(lease)
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
             if (ProviderKeys.connected(ctx).isEmpty()) "Connect a free-tier Gemini, Groq or OpenRouter key in AI settings → Providers."
@@ -347,9 +369,9 @@ object AiRouter {
                     }
                 )
                 val r = when (id) {
-                    "gemini" -> GeminiClient.chatStream(r2, onText)
-                    "openrouter" -> OpenRouterClient.chatStream(r2, onText)
-                    "groq" -> GroqClient.chatStream(r2, onText)
+                    "gemini" -> GeminiClient.chatStream(r2, lease, onText)
+                    "openrouter" -> OpenRouterClient.chatStream(r2, lease, onText)
+                    "groq" -> GroqClient.chatStream(r2, lease, onText)
                     else -> throw AiException("This provider is disabled in free-only mode.")
                 }
                 AiSession.requireActive(lease)

@@ -30,6 +30,7 @@ import com.familyhub.app.core.ai.OpenAiClient
 import com.familyhub.app.core.ai.ProviderKeys
 import com.familyhub.app.core.ai.ProviderSettings
 import com.familyhub.app.core.ai.AiRouter
+import com.familyhub.app.core.ai.AiSession
 import com.familyhub.app.core.ai.KeyVault
 import com.familyhub.app.core.brand.Brand
 import com.familyhub.app.core.platform.AiRouting
@@ -470,6 +471,7 @@ fun AiProvidersScreen(env: AppEnv) {
             listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient).forEach { (id, client) ->
                 var key by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("") }
+                var checkingKey by remember { mutableStateOf(false) }
                 var model by remember { mutableStateOf(ProviderSettings.model(ctx, id)) }
                 val has = id in connected
                 GlassCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -483,14 +485,30 @@ fun AiProvidersScreen(env: AppEnv) {
                     OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to update)" else "Paste your ${ProviderKeys.label(id)} API key") }, singleLine = true)
                     OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model (blank = ${(client as? com.familyhub.app.core.ai.OpenAiCompat)?.DEFAULT_MODEL ?: AnthropicClient.DEFAULT_MODEL})") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = key.isNotBlank(), onClick = {
+                        Button(enabled = key.isNotBlank() && !checkingKey, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@Button
+                            val candidate = key
+                            checkingKey = true
                             status = "Checking…"
                             scope.launch {
-                                status = try { client.test(key.trim()); ProviderKeys.setKey(ctx, id, key.trim()); key = ""; tick++; "Connected ✓" } catch (e: Exception) { e.message ?: "That key didn't work." }
+                                status = try {
+                                    ProviderKeys.connect(ctx, lease, id, candidate)
+                                    if (key == candidate) key = ""
+                                    tick++
+                                    "Connected ✓"
+                                } catch (e: Exception) { e.message ?: "That key didn't work." }
+                                checkingKey = false
                             }
                         }) { Text("Test and connect") }
                         OutlinedButton(onClick = { ProviderSettings.setModel(ctx, id, model); status = "Model saved" }) { Text("Save model") }
-                        if (has) TextButton(onClick = { ProviderKeys.setKey(ctx, id, null); tick++; status = "Key removed" }) { Text("Remove") }
+                        if (has) TextButton(enabled = !checkingKey, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@TextButton
+                            status = try {
+                                ProviderKeys.disconnect(ctx, lease, id)
+                                tick++
+                                "Key removed"
+                            } catch (e: Exception) { "Could not remove the key: ${e.message}" }
+                        }) { Text("Remove") }
                     }
                     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
