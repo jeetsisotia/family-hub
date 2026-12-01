@@ -17,9 +17,9 @@ if(root&&area){
   top.textContent="↑";top.setAttribute("aria-label","Return to top of current page");
   top.addEventListener("click",()=>window.scrollTo({top:0,behavior:reduced.matches?"instant":"smooth"}));
   const skip=document.createElement("a");
-  skip.className="sarah-skip-link";skip.href="#sarahMainContent";skip.textContent="Skip to page content";
-  area.id="sarahMainContent";area.setAttribute("tabindex","-1");
-  skip.addEventListener("click",()=>{requestAnimationFrame(()=>area.focus({preventScroll:true}))});
+  skip.className="sarah-skip-link";skip.href="#main";skip.textContent="Skip to page content";
+  area.setAttribute("tabindex","-1");
+  skip.addEventListener("click",(event)=>{event.preventDefault();area.focus({preventScroll:true});area.scrollIntoView({block:"start",behavior:"instant"})});
   root.prepend(skip);
   area.prepend(progress);
   area.append(top);
