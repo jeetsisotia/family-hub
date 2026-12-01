@@ -193,11 +193,7 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                         onOpenLegalDoc = { doc ->
-                            errorMessage = if (doc == "privacy") {
-                                "SARAH AI keeps family data isolated per group and never exposes private vault items publicly."
-                            } else {
-                                "SARAH AI Terms: Use with authorised family members under shared group permissions."
-                            }
+                            context.startActivity(com.familyhub.app.LegalActivity.intent(context, doc))
                         }
                     )
                 } else androidx.compose.runtime.key(fbUser.uid) {

@@ -247,7 +247,9 @@ function hideSplash() {
 }
 
 // ---------- sign in ----------
+$("legalAccepted").addEventListener("change", () => { $("btnSignIn").disabled = !$("legalAccepted").checked; });
 $("btnSignIn").addEventListener("click", async () => {
+  if (!$("legalAccepted").checked) return;
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try { await signInWithPopup(auth, provider); }

@@ -143,6 +143,8 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <activity android:name=".LegalActivity" android:exported="false" android:theme="@style/Theme.FamilyHub" />
+
         <!-- Explains to Health Connect why steps are read (required to ask for the permission). -->
         <activity
             android:name=".HealthPermissionsActivity"

@@ -57,6 +57,7 @@ fun LoginScreen(
         delay(startDelay.toLong())
         started = true
     }
+    var legalAccepted by remember { mutableStateOf(false) }
     val float = rememberInfiniteTransition(label = "float")
     val bob = float.animateFloat(
         initialValue = -6f,
@@ -168,8 +169,12 @@ fun LoginScreen(
                     }
                 }
 
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Checkbox(checked = legalAccepted, onCheckedChange = { legalAccepted = it })
+                    Text("I agree to the Terms & Conditions and acknowledge the Privacy Notice. Optional AI and device permissions are separate.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                }
                 AccentCard(
-                    onClick = { if (!isLoading) onGoogleSignInClick() },
+                    onClick = { if (!isLoading && legalAccepted) onGoogleSignInClick() },
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth().height(60.dp)
                 ) {

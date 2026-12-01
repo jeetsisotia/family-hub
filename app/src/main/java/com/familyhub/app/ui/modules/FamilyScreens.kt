@@ -520,6 +520,16 @@ fun SettingsScreen(
                     }
                 }
             }
+            item {
+                com.familyhub.app.core.theme.GroupedSection(title = "Legal & safety") {
+                    val legalDocs = listOf("Legal centre" to "index", "Terms & Conditions" to "terms", "Privacy Notice" to "privacy", "AI & professional disclaimers" to "disclaimer", "Community & children safety" to "safety", "Permissions & cookies" to "permissions", "Data rights & deletion" to "deletion", "Contact & grievances" to "contact")
+                    legalDocs.forEachIndexed { idx, pair ->
+                        com.familyhub.app.core.theme.GroupedRow(title = pair.first, note = if (idx == 0) "Available offline. Draft pending operator/legal approval." else null, icon = Icons.Outlined.Gavel, tile = idx % 7, divider = idx != legalDocs.lastIndex) {
+                            ctx.startActivity(com.familyhub.app.LegalActivity.intent(ctx, pair.second))
+                        }
+                    }
+                }
+            }
             item { com.familyhub.app.update.UpdateSection() }
             item {
                 com.familyhub.app.core.theme.GroupedSection(title = "Family") {
