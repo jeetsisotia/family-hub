@@ -285,3 +285,17 @@
 @media (prefers-reduced-motion:reduce) {
   .product-app {transition:none;}
 }
+
+/* Black & Gold must not inherit the former sapphire-blue hero decoration. */
+[data-luxury="black-gold"] .view[data-view="home"] .sarah-hero .hero-sphere {
+  background:radial-gradient(circle at 29% 22%,
+    #fff9e6 0%,#ffe7b0 6%,#e8bb70 17%,#bc853b 30%,
+    #79502b 42%,#392615 61%,#14100c 79%,#070707 96%);
+  box-shadow:inset -23px -23px 43px rgba(0,0,0,.48),
+    inset 10px 13px 27px rgba(255,231,185,.16),
+    0 16px 45px rgba(0,0,0,.35),0 0 30px rgba(235,188,111,.19);
+}
+[data-luxury="black-gold"] .view[data-view="home"] .sarah-hero .hero-orbit {
+  border-color:rgba(237,191,111,.39);
+  box-shadow:0 0 19px rgba(239,198,128,.09);
+}
