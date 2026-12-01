@@ -103,7 +103,7 @@
     radial-gradient(circle at 74% 27%,color-mix(in srgb,var(--accent) 23%,transparent),transparent 28%),
     radial-gradient(circle at 15% 72%,color-mix(in srgb,var(--accent2) 16%,transparent),transparent 36%),
     url("signature-landscape.svg") center / cover no-repeat;
-  opacity:.27;
+  opacity:.15;
   transform:translate3d(0,var(--story-shift),0) scale(1.10);
   will-change:transform;
 }
@@ -140,7 +140,7 @@
   min-height:370px;display:flex;flex-direction:column;
   align-items:flex-start;justify-content:center;
   padding:25px 4px 30px;
-  opacity:.53;transition:opacity .22s ease;
+  opacity:.74;transition:opacity .22s ease;
   scroll-margin-top:calc(var(--header-height) + 32px);
 }
 .story-chapter[data-current="true"] {opacity:1;}
