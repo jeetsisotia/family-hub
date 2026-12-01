@@ -2,6 +2,7 @@
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { parseStatementCsv, statementId, statementSignature } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -9,7 +10,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
-  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
+  collection, query, orderBy, limit, onSnapshot, writeBatch, runTransaction, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
@@ -110,6 +111,7 @@ function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
+  if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
@@ -286,6 +288,7 @@ function closeFamilyUi() {
   $("tripNew").classList.add("hidden");
   productEditor = null;
   $("productForm").reset();
+  clearStatement();
   clearMemoryViewer();
   $("memoryList").replaceChildren();
   delete $("memoryList").dataset.rendered;
@@ -1385,6 +1388,139 @@ function download(name, text, type) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
+// Parse and review statement rows locally. Only the selected records reach Firestore.
+let statementDraft = null;
+const statementCurrent = (draft) => draft && draft === statementDraft && accountSession.isCurrent(draft.session);
+function clearStatement() {
+  statementDraft = null;
+  $("statementFile").value = "";
+  $("statementFile").disabled = false;
+  $("statementRows").replaceChildren();
+  $("statementStatus").textContent = "";
+  $("statementSave").disabled = true;
+}
+
+function statementExistingSignature(record) {
+  const day = tripInputDate(num(record.dateMillis));
+  const minor = Math.round(num(record.amountInr) * 100);
+  return statementSignature(day, record.title || "", T(record), minor);
+}
+
+$("statementOpen").addEventListener("click", () => {
+  if (DEMO || !S.user) return;
+  clearStatement();
+  statementDraft = { session: accountSession.capture(), uid: S.user.uid, rows: [], request: 0, saving: false };
+  $("statementDialog").showModal();
+});
+$("statementDialog").addEventListener("cancel", (event) => {
+  if (statementDraft?.saving) event.preventDefault();
+  else clearStatement();
+});
+$("statementClose").addEventListener("click", () => {
+  if (statementDraft?.saving) return;
+  clearStatement();
+  $("statementDialog").close();
+});
+$("statementFile").addEventListener("change", async () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  const request = ++draft.request;
+  const isCurrent = () => statementCurrent(draft) && request === draft.request;
+  const file = $("statementFile").files[0];
+  draft.rows = [];
+  $("statementRows").replaceChildren();
+  $("statementSave").disabled = true;
+  $("statementStatus").textContent = "";
+  if (!file) return;
+  if (file.size > 1024 * 1024) {
+    $("statementStatus").textContent = "Choose a CSV file no larger than 1 MB.";
+    return;
+  }
+  try {
+    const parsed = parseStatementCsv(await file.text());
+    if (!isCurrent()) return;
+    const existing = new Map();
+    for (const record of S.mine.expenses) {
+      if (record.isDeleted) continue;
+      const signature = statementExistingSignature(record);
+      const references = existing.get(signature) || new Set();
+      references.add(record.statementReference || "");
+      existing.set(signature, references);
+    }
+    const ids = new Set();
+    const rows = await Promise.all(parsed.map(async (row) => row.error ? row : { ...row, id: await statementId(row) }));
+    if (!isCurrent()) return;
+    draft.rows = rows.map((row) => {
+      if (row.error) return row;
+      const refs = existing.get(statementSignature(row.day, row.title, row.type, row.minor));
+      const duplicate = ids.has(row.id) || (refs && (!row.reference || refs.has("") || refs.has(row.reference)));
+      ids.add(row.id);
+      return { ...row, duplicate };
+    });
+    $("statementRows").innerHTML = draft.rows.map((row, index) => {
+      if (row.error) return `<li class="small muted">Row ${row.number} · ${esc(row.error)}</li>`;
+      const title = `${esc(row.title)} · ${row.day} · ${row.type === "EXPENSE" ? "Debit" : "Credit"} ${productCurrency.format(row.minor / 100)}`;
+      return row.duplicate ? `<li class="small muted">${title} · Possible duplicate</li>`
+        : `<li><label><input type="checkbox" data-statement-row="${index}" checked><span>${title}</span></label></li>`;
+    }).join("");
+    $("statementSave").disabled = !draft.rows.some((row) => row.id && !row.duplicate);
+    $("statementStatus").textContent = draft.rows.length
+      ? "Review the rows. Uncheck transfers, card payments, or entries you already recorded."
+      : "The CSV has no transaction rows.";
+  } catch (error) {
+    if (isCurrent()) $("statementStatus").textContent = error instanceof Error ? error.message : "Could not read the CSV.";
+  }
+});
+
+$("statementSave").addEventListener("click", async () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  const selected = [...$("statementRows").querySelectorAll("[data-statement-row]:checked")]
+    .map((input) => draft.rows[Number(input.dataset.statementRow)])
+    .filter((row) => row?.id && !row.duplicate);
+  if (!selected.length) {
+    $("statementStatus").textContent = "Select at least one transaction.";
+    return;
+  }
+  draft.saving = true;
+  $("statementSave").disabled = true;
+  $("statementFile").disabled = true;
+  $("statementStatus").textContent = "Saving selected transactions…";
+  const name = S.profile?.name || S.user.displayName || "";
+  const entries = selected.map((row) => ({
+    ref: doc(db, "users", draft.uid, "expenses", row.id),
+    data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
+      statementReference: row.reference, source: "statement_csv", paymentMethod: "Bank statement",
+      memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
+      createdAt: Date.now(), isPaid: true, isDeleted: false }
+  }));
+  try {
+    const saved = await runTransaction(db, async (transaction) => {
+      if (!statementCurrent(draft)) throw new Error("Import context changed.");
+      const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
+      if (!statementCurrent(draft)) throw new Error("Import context changed.");
+      let savedCount = 0;
+      for (let i = 0; i < entries.length; i++) {
+        if (snapshots[i].exists()) continue;
+        transaction.set(entries[i].ref, entries[i].data);
+        savedCount++;
+      }
+      return savedCount;
+    });
+    if (!statementCurrent(draft)) return;
+    clearStatement();
+    $("statementDialog").close();
+    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved.`);
+  } catch {
+    if (statementCurrent(draft)) {
+      draft.saving = false;
+      $("statementFile").disabled = false;
+      $("statementSave").disabled = false;
+      $("statementStatus").textContent = "Could not save this import. Check your connection and try again.";
+    }
+  }
+});
+
 const csvCell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t; };
 function exportRows() { return (S.shownTx || []).map((r) => ({ date: new Date(num(r.dateMillis)).toISOString().slice(0, 10), type: T(r), title: r.title || "", category: r.category || "",
   amount: num(r.amountInr), paidFrom: sourceOf(r), paymentMethod: r.paymentMethod || "", onlyMe: !!r._private, notes: r.notes || "" })); }

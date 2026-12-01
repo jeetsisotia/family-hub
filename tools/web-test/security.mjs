@@ -4,6 +4,7 @@ import vm from "node:vm";
 import test from "node:test";
 import * as sessionSecurity from "../../web/session-security.mjs";
 import * as syncState from "../../web/sync-state.mjs";
+import * as statementCsv from "../../web/statement-csv.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -62,10 +63,11 @@ function appHarness() {
   }
   const state = { authCallback: null, read: async () => ({ exists: () => false, data: () => ({}) }),
     write: async () => {}, remove: async () => {}, update: async () => {},
+    transact: async (callback) => callback({ get: async () => ({ exists: () => false }), set: (ref, data) => writes.push({ path: ref.path, data }) }),
     fetch: async () => { throw new Error("unexpected fetch"); } };
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...syncState, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
     crypto: { randomUUID: () => "test-conversation" },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
@@ -76,7 +78,7 @@ function appHarness() {
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame() {},
     initializeApp: () => ({}), getAuth: () => ({}), initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = fn; },
-    signOut: async () => state.authCallback(null),
+    signOut: async () => state.authCallback(null), runTransaction: (_, callback) => state.transact(callback),
     doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
     getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => state.read(ref),
     setDoc: async (ref, data) => { writes.push({ path: ref.path, data }); return state.write(ref, data); },
@@ -255,6 +257,44 @@ test("web gym logs the same private set data and 1RM as Android", async () => {
   assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
   assert.equal(h.writes[0].data.volumeKg, 600);
   assert.equal(h.run("gymSets.length"), 0);
+});
+
+test("statement CSV handles quotes, exact INR amounts, invalid rows and stable import IDs", async () => {
+  const rows = statementCsv.parseStatementCsv([
+    "\uFEFFDate,Description,Debit,Credit,Reference",
+    '02/03/2027,"Groceries, market","1,234.09",,A',
+    '2027-03-02,"Salary ""March""",,"1,23,456.78",B',
+    "2027-02-30,Impossible,12,,C",
+    "2027-03-03,Ambiguous,12,14,D",
+    "2027-03-04,Precision,12.005,,E"
+  ].join("\r\n"));
+  assert.equal(rows[0].day, "2027-03-02");
+  assert.equal(rows[0].minor, 123409);
+  assert.equal(rows[1].title, 'Salary "March"');
+  assert.equal(rows[1].minor, 12345678);
+  assert.ok(rows.slice(2).every((row) => row.error));
+  assert.equal(await statementCsv.statementId(rows[0]), await statementCsv.statementId({ ...rows[0], title: "GROCERIES,   MARKET" }));
+  assert.notEqual(await statementCsv.statementId(rows[0]), await statementCsv.statementId({ ...rows[0], reference: "Other" }));
+  assert.throws(() => statementCsv.parseStatementCsv('Date,Description,Debit,Credit\n2027-01-01,"unfinished'), /quoted field/);
+});
+
+test("statement import writes only selected owner records and retains existing rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; statementDraft = { uid: "alice", session: accountSession.capture(), rows: [' +
+    '{ id: "statement_a", day: "2027-03-02", title: "Existing", type: "EXPENSE", minor: 145, reference: "" },' +
+    '{ id: "statement_b", day: "2027-03-02", title: "New", type: "INCOME", minor: 305, reference: "ref" },' +
+    '{ id: "statement_c", day: "2027-03-02", title: "Unselected", type: "EXPENSE", minor: 10, reference: "" }] };');
+  h.node("statementRows").querySelectorAll = () => [0, 1].map((index) => ({ dataset: { statementRow: String(index) } }));
+  h.state.transact = (callback) => callback({
+    get: async (ref) => ({ exists: () => ref.path.at(-1) === "statement_a" }),
+    set: (ref, data) => h.writes.push({ path: ref.path, data })
+  });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/statement_b");
+  assert.equal(h.writes[0].data.amountInr, 3.05);
+  assert.equal(h.writes[0].data.type, "INCOME");
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {

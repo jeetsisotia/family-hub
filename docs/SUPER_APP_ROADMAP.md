@@ -15,6 +15,8 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 
 - **Web gym logger** saves private workout sets and shows estimated strength history from the same records as Android Gym History.
 
+- **Web statement import** previews supported INR CSVs locally and saves selected, deduplicated transactions to **Only me** without bank credentials.
+
 ## Blueprint coverage and gaps
 
 | Area | Already in SARAH AI | Next improvement |
@@ -22,7 +24,7 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 | Communication | Family chat, attachments, voice notes and calls on Android and web. Android also has additional chat screens. | Add cross-platform encrypted message storage with a reviewed key/device recovery model, and check call behavior on restrictive networks. |
 | AI and productivity | Assistant, tasks, reminders, documents and private notes on web. Android also has planner, research, meeting notes and study tools. | Add local-only document OCR and searchable text, then expand the web planner and note parity. |
 | Embedded browser | Android browser, service links and a private wishlist on Android and web. | Add shared wishlist parity using the Home section permissions. Validate Android session isolation and media controls against WebView/website support. |
-| Finance | Transactions, accounts, cards, budgeting and statement tools. Android offers more import and reconciliation tools. | Add browser-local statement import with duplicate review and no bank-credential collection. |
+| Finance | Transactions, accounts, cards, budgeting and statement tools. Android offers broader import and reconciliation tools. Web imports supported INR CSVs with duplicate review. | Expand browser-local statement formats and reconciliation. |
 | Navigation | Android trip planning, saved places and map handoffs. Web edits synced trips and itineraries. | Prototype OpenStreetMap/MapLibre navigation and opt-in GPS tracks separately from shared family location. |
 | Media | Android memories, photos and local capture. Web can browse synced albums. | Add local crop, rotate and export tools. |
 | Fitness and health | Android Health Connect, gym logs with estimated 1RM, and private fitness coach on Android and web. | Add workout editing and progression charts across both platforms. Health Connect stays Android-local. |
