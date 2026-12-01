@@ -12,7 +12,7 @@ MainActivity (string routes, back stack)
 Data:   RecordRepository (Firestore, merges families/{f}/… with users/{uid}/… for "Only me")
         ChatRepository, CallRepository, GroupCallRepository, MemoryRepository, FamilyRepository, AuthRepository
 Access: family/Permissions.kt + AccessState (client); firestore.rules typesFor/itemOk (server)
-AI:     core/ai: GeminiClient (AiProvider), AiSession, AiLimiter, KeyVault, GoogleLinks, FamilyAiAssistant
+AI:     core/ai: GeminiClient (AiProvider), AiSession, AiLimiter, KeyVault, GoogleLinks
         ui/ai: UniversalChat, AiActions, FamilyActionsAi, AppCommands, MoneyAnswers, PlannerAnswers
 Agent:  core/agent: AgentLogic (pure) + AgentStore (local)
 Work:   WorkManager (ReminderWorker, ChatWorker, LowBatteryWorker), AlarmScheduler

@@ -111,7 +111,7 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           FH_BUILD_NUMBER: ${{ github.run_number }}
         # The standard APK, and the opt-in "with SMS reading" edition (same app and key, plus READ_SMS).
-        run: gradle assembleDebug assembleSmsDebug --no-daemon --stacktrace
+        run: gradle assembleDebug assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
 
 
       - name: Verify signing key and Web client ID
