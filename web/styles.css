@@ -15,7 +15,7 @@ body { -webkit-font-smoothing: antialiased; }
 #aurora { position: fixed; inset: -20%; z-index: -1; pointer-events: none;
   background: radial-gradient(40% 35% at 20% 10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
               radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--accent2) 16%, transparent), transparent 70%); filter: blur(30px); }
-.hidden { display: none !important; }
+[hidden], .hidden { display: none !important; }
 h1, h2, h3 { margin: 0 0 .4em; letter-spacing: -.01em; }
 h1 { font-family: Georgia, "Times New Roman", serif; letter-spacing: .12em; font-weight: 500; }
 h3 { font-size: 1rem; }

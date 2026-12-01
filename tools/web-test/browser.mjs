@@ -10,9 +10,20 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(
 const root = path.resolve("web"), artifacts = path.resolve(process.env.WEB_UI_ARTIFACTS || ".artifacts/web-ui");
 await mkdir(artifacts, { recursive: true });
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+let refusedServiceWorkerScripts = 0;
 const server = createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    // The application catches registration failure. A fresh test origin never
+    // receives its worker script, so it cannot install a worker or bypass the
+    // inert network routes. Do not use Playwright's serviceWorkers:"block": its
+    // injected per-frame script reads navigator.serviceWorker inside opaque
+    // suggestion iframes and raises a SecurityError unrelated to the app.
+    if (pathname === "/sw.js") {
+      refusedServiceWorkerScripts++;
+      response.writeHead(404, { "Content-Type": "text/javascript", "Cache-Control": "no-store" }).end("Service workers are unavailable in this UI fixture.");
+      return;
+    }
     const file = path.resolve(root, "." + (pathname === "/" ? "/index.html" : pathname));
     if (!file.startsWith(root + path.sep)) { response.writeHead(403).end(); return; }
     response.writeHead(200, { "Content-Type": mime[path.extname(file)] || "application/octet-stream" });
@@ -31,7 +42,7 @@ const stub = `
   export const serverTimestamp=()=>0,arrayUnion=(...v)=>v,arrayRemove=(...v)=>v,deleteField=()=>null,Timestamp={fromMillis:value=>({toMillis:()=>value})};
 `;
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
-const context = await browser.newContext({ viewport: { width: 1440, height: 850 }, reducedMotion: "reduce", colorScheme: "light", serviceWorkers: "block" });
+const context = await browser.newContext({ viewport: { width: 1440, height: 850 }, reducedMotion: "reduce", colorScheme: "light" });
 const blockedNetwork = [], suggestionProbeRequests = [];
 await context.route("**/*", async route => {
   const url = route.request().url(), parsed = new URL(url);
@@ -42,7 +53,7 @@ await context.route("**/*", async route => {
   } else if (parsed.origin === origin) await route.continue();
   else { blockedNetwork.push(url); await route.abort(); }
 });
-const page = await context.newPage(), errors = [], findings = [];
+const page = await context.newPage(), errors = [], findings = [], layoutFailures = [];
 let productionCalls = 0, navigationId = 0;
 page.on("pageerror", error => errors.push(error.stack || error.message));
 async function routeReady(route, title = null) {
@@ -75,7 +86,10 @@ async function open(route) {
 }
 async function noOverflow(label) {
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, page: document.documentElement.scrollWidth }));
-  assert.ok(dimensions.page <= dimensions.viewport + 1, `${label}: horizontal page overflow ${JSON.stringify(dimensions)}`);
+  if (dimensions.page > dimensions.viewport + 1) {
+    layoutFailures.push({ label, ...dimensions });
+    await screenshot("overflow-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+  }
 }
 async function screenshot(name, { fullPage = true, fromTop = true } = {}) {
   if (fromTop) await topOfPage();
@@ -133,7 +147,9 @@ try {
   await page.locator('#plannerWorkspace [data-p="dialog"]').waitFor({ state: "visible" });
   await noOverflow("Calendar editor"); await screenshot("desktop-calendar-editor");
   await open("tasks");
+  assert.equal(await page.locator('#taskWorkspace [data-p="listLabel"]').isVisible(), false, "The shopping-list filter must be visually hidden in TASK mode");
   await page.locator('#taskWorkspace [data-kind="SHOPPING"]').click();
+  assert.equal(await page.locator('#taskWorkspace [data-p="listLabel"]').isVisible(), true, "The shopping-list filter must be visible in SHOPPING mode");
   await page.locator('#taskWorkspace [data-p="add"]').click();
   assert.ok((await page.locator('#taskWorkspace [data-p="fields"]').textContent()).includes("Estimated price"));
   await noOverflow("Shopping editor"); await screenshot("desktop-shopping-editor");
@@ -374,15 +390,19 @@ try {
   await open("plan"); await screenshot("dark-calendar");
   const writes = productionCalls + await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
+  const serviceWorkerRegistrations = await page.evaluate(async () => "serviceWorker" in navigator ? (await navigator.serviceWorker.getRegistrations()).map(registration => registration.scope) : []);
+  assert.deepEqual(serviceWorkerRegistrations, [], "A service worker must not control the inert browser fixture");
+  assert.ok(refusedServiceWorkerScripts > 0, "The fixture must reject the application's real service-worker registration attempt");
   assert.deepEqual(suggestionProbeRequests, [], "A hostile provider suggestion attempted a resource request");
   assert.deepEqual(blockedNetwork, [], "Preview unexpectedly attempted an external network request");
   assert.deepEqual(errors, [], "Browser runtime errors");
+  assert.deepEqual(layoutFailures, [], "Every reviewed viewport must fit without horizontal page overflow");
   findings.push({ check: "37 discoverable modules, responsive dialogs and no horizontal overflow at 320px/390px/1440px", passed: true });
-  await writeFile(path.join(artifacts, "results.json"), JSON.stringify({ findings, errors, productionWrites: writes, blockedNetwork, suggestionProbeRequests }, null, 2));
+  await writeFile(path.join(artifacts, "results.json"), JSON.stringify({ findings, errors, productionWrites: writes, blockedNetwork, suggestionProbeRequests, serviceWorkerRegistrations, refusedServiceWorkerScripts }, null, 2));
   console.log("ALL PASSED: fixed branding, sticky controls, native workflows, safe provider suggestions, responsive routes and demo isolation.");
 } catch (error) {
   await screenshot("failure", { fullPage: false, fromTop: false });
-  await writeFile(path.join(artifacts, "failure.json"), JSON.stringify({ message: error.message, route: page.url(), viewport: page.viewportSize(), blockedNetwork, suggestionProbeRequests }, null, 2));
+  await writeFile(path.join(artifacts, "failure.json"), JSON.stringify({ message: error.message, route: page.url(), viewport: page.viewportSize(), blockedNetwork, suggestionProbeRequests, layoutFailures }, null, 2));
   throw error;
 } finally {
   await writeFile(path.join(artifacts, "browser-errors.json"), JSON.stringify(errors, null, 2));
