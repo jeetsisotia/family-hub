@@ -3,7 +3,7 @@
 **Baseline date:** 2026-12-02  
 **Status:** Architecture and execution baseline; not a statement that planned features are implemented.  
 **Repository:** `jeetsisotia/family-hub`  
-**Non-negotiables:** Keep Kotlin/Jetpack Compose Android, existing Web/PWA, Firebase project/configuration/rules and user records, app ID `com.familyhub.app`, signing compatibility and current branding/user preferences. Free-only providers, no unauthorized paid usage. Do not merge `main`, publish APK/PWA, deploy rules, or invoke production writes without owner approval.
+**Non-negotiables:** Keep Kotlin/Jetpack Compose Android, existing Web/PWA, Firebase project/configuration/rules and user records, app ID `com.familyhub.app`, signing compatibility and current branding/user preferences. **Strict zero-cost only for both app users and development/operation: no paid providers, fees, subscriptions, charges, paid fallbacks, credit-card-backed infrastructure, or automatic upgrades; if a feature cannot be implemented and operated for $0 within verified limits, do not enable it.** Do not merge `main`, publish APK/PWA, deploy rules, or invoke production writes without owner approval.
 
 ## Product promise
 
@@ -18,7 +18,7 @@ One conversational SARAH assistant for practical needs across home, work, study,
 | Personal Panels & Projects | Natural-language mini-app Panels, conversational Panel edits, chart/dashboard widgets, long-lived Projects with files, scoped memory and reusable Specialties (HK-04/05/08/09) | P1/P2 |
 | Web Agent & Connected Services | User-permitted Handoff browser/isolated-compute contract, Google Workspace/Microsoft 365/Slack integrations, sourced research, safe form actions, encrypted vault and action approvals (HK-13–25) | P0/P1/P2 |
 | Messaging surfaces | In-app agent statuses and rich previews, optional RCS/iMessage provider bridges with user permission and platform feasibility, persistent cross-channel thread (HK-34/35/36) | P1/P2 |
-| Verified commerce & regulated wallet | Shopping, bookings, returns, bills, refunds and approvals; read-only expense ledger, partner-gated virtual cards/rewards/auto-funding **not** part of free-only launch (HK-26–33, HK-42–45) | P1/P2/P3 conditional |
+| Verified commerce & regulated wallet | $0 shopping comparisons, booking preparation, refund/cancellation instructions, read-only financial records, receipts and budgeting; **no SARAH payment processing, card issuance, money movement, paid merchant APIs or promised rewards** (HK-26–33, HK-42–45) | P1/P2; regulated paid functions excluded |
 | Messenger & Calling | 1:1/group/family chat, voice notes, files, camera, gallery, contact cards, expiring location sharing, message states, reactions, search, optional translation, voice/video calls; reviewed E2EE and recovery design before claiming E2EE | P0/P1 |
 | Phone Agent | Supported Android assistant role, app launch, call/dialer handoff, reminders, navigation, camera, notifications with separate permission, user-invoked screen context; no arbitrary stealth Accessibility automation | P1 |
 | Smart Keyboard | Optional Android IME; English/Hindi/Hinglish transliteration, multilingual prediction, dictation, local dictionary, correction, rewrite, privacy mode; Web in-app composer only | P1 |
@@ -39,6 +39,28 @@ One conversational SARAH assistant for practical needs across home, work, study,
 
 Student, teacher, salaried professional, job seeker, freelancer, shopkeeper, entrepreneur, accountant, developer, lawyer/client, parent, caregiver, senior, farmer, driver, creator, researcher, NGO and general household users. Workspaces are optional personalized views, not separate insecure data silos.
 
+
+
+## ZERO-COST CONTRACT — mandatory for every roadmap item
+
+**User mandate (2026-12-02): SARAH AI and all deployed features must cost $0.** This requirement overrides any competitor parity item, earlier P1/P2/P3 description, implementation suggestion or future conditional licensing language. **No assumption of permission to spend, trial, subscribe, enable billing, accept future charges or provision paid infrastructure is allowed.** A feature cannot be marked Available or included in a release unless this gate is satisfied.
+
+| Dimension | Required rule and release test |
+| --- | --- |
+| AI chat, image, audio, vision and video | Prefer local/offline/open-source models where the target device supports them; use only independently verified no-billing free-tier hosted endpoints with strict quotas and no paid fallback. Confirm that advanced video/large-model functions are not automatically free merely because planned. |
+| Cloud computer, agents, coding and builders | First use the user's already available phone/desktop/browser or a genuinely $0 sandbox. No metered servers, paid browser automation, hidden VM costs, credit-card trial or compute auto-upgrade. Suspend safely if capacity is unavailable. |
+| Firebase/database, files, storage and notifications | Remain within **verified** free limits; instrument storage, read/write, bandwidth and usage caps, account-level rate limiting and retention. A free-tier account with active billing is not proof a bill cannot arise; require fail-closed safeguards before release. |
+| Office, PDF, presentations, spreadsheets, coding and learning | Use free/local/open-source generation/conversion and software licenses that permit intended use, or available no-charge APIs. No paid document engines or premium fonts/assets. |
+| Communication and Hark parity messaging | SARAH's own in-app family chat on existing free-compatible infrastructure. RCS/SMS/iMessage gateways, phone calls, email send quotas and media delivery are **not included** unless a permitted, truly zero-charge native/device or existing service path is verified; no fee-bearing phone-number or messaging provider. |
+| Maps, photo, video, weather and media | Device permission-based, local or free/public-data first; observe API limits and license terms. Do not assume maps, AI generation, copyrighted assets, stock footage or GPU time are free at scale. |
+| Shopping, banking, tax, law and payments | Free calculations, official-source guidance, comparison, drafting and user-controlled links. No SARAH transaction fees, charged merchant integrations, funded wallets, issuer accounts or auto payment; never claim that an underlying real-world product/service has no price. |
+| Free quota exhaustion | Show transparent **Limited / Quota reached / Unavailable**; queue only where safely free, or use offline/manual fallback. **Never reroute to billed or card-backed provider**. |
+| Dependency/CI/security | New packages and APIs must have free-use license checks, cost/no-billing review, security/privacy tests, hard-deny regression coverage and no production migrations without separate review. |
+| Proof for 'Available' | For each capability record provider/license, billing-required flag, verified $0 limit, rate guard, zero-cost fallback, platform, realistic usage and test evidence. 'Free at registration' is insufficient if fees occur after trial/overage. |
+
+**Strict exclusions under current scope:** paid Hark Pro subscription features; rented cloud browser/virtual computer; fee-based voice/SMS/RCS/iMessage integration; paid API quotas/credits; paywalled model, video or premium data; platform fees where legally required; issuing virtual cards, cashback payout/funding or merchant payments. Keep the comparable user goal via free local/manual alternatives wherever possible. If no safe legal free substitute exists, leave the capability explicitly Unavailable and explain why rather than simulate it.
+
+**Conflict resolution:** Privacy/security requirements still apply, even if free alternatives are unsafe. Cost-free is not permission for prohibited or unsafe device access, credential harvesting, pirated software, unlicensed assets or pretending tests passed. Any future change from the $0 contract is a **separate user-requested scope change**, not an automatic escalation for an automation or pull request.
 
 ## Hark Pro documented capability coverage — incorporated 2026-12-02
 
@@ -105,7 +127,7 @@ Student, teacher, salaried professional, job seeker, freelancer, shopkeeper, ent
 | HK-38 | Free tier with feature usage caps; larger optional paid usage tiers | SARAH remains **free-only**: transparent rate limits, bounded retries, hard-deny paid fallbacks and fair usage; no hidden payment or auto-renew | P0; quotas and provider billability test |
 | HK-39 | Encrypted credential/card vault, personal data ownership, deletion, privacy assurances | Account/family-isolated secrets, export/forget/delete, data minimization, encrypted transit and storage with a reviewed threat model; do **not** claim E2EE without independent evidence | P0/P1; negative access tests and security review |
 | HK-40 | No-ad experience, feedback/support access and user-controllable notification preferences | Clean UI, settings/feedback, explicit opt-in notification sources, pause, suppress and delete controls, accessible privacy description | P1; UX and opt-in tests |
-| HK-41 | Limits, metered usage top-ups and user-defined spend ceilings | Implement **free resource budgets** and quota visibility first; paid credits/auto-top-up are excluded under free-only rules unless separately authorized in the future | P2 conditional; maximum-amount and no-charge guarantees |
+| HK-41 | Limits, metered usage top-ups and user-defined spend ceilings | Implement **$0 resource budgets**, local usage counters, warnings and hard stop at provider quota; **no top-ups, paid credits, plan upgrades, background charges or billing prompts** | P0/P1; prove no-cost on every route |
 
 ### E. Hark Card and wallet equivalent — strictly regulated and separate
 
@@ -114,9 +136,9 @@ Hark announced a US invitation-only prepaid/virtual **Hark Card** with a wallet,
 | ID | Competitive function | SARAH AI permitted target | Gate / target |
 | --- | --- | --- | --- |
 | HK-42 | Wallet, transaction/receipt dashboard and spend intelligence | Read-only records, CSV imports and authorized aggregator data, merchant categorization, budgets, spending limit *advice* and refund/cancellation links | P1; existing Money Hub and per-account audit |
-| HK-43 | Single-use/merchant-specific virtual cards and exact-amount funding | **Research/partner feasibility only**; no issuance, tokenized card number, money movement or custody without regulated partner and explicit owner approval | P3 conditional; financial-regulator and partner requirements |
-| HK-44 | Cash back/rewards tiers and monthly earning caps | Model rewards comparison/calculator for users, clearly external; do not promise SARAH-owned cashback, credit or guarantees | P3 conditional; audited terms and legal review |
-| HK-45 | Auto funding, payment assistant and checkout controls | Simulated/test transaction plan with per-merchant limits, charge preview and user confirmation; any real payment requires provider availability, approval, audit and partner | P2/P3 conditional; reject unexpected spend |
+| HK-43 | Single-use/merchant-specific virtual cards and exact-amount funding | **Excluded from implementation** under the $0 policy. Offer deterministic merchant-budget/virtual-envelope planning and manual payment-provider handoff only; no issuance, money movement, custody or paid issuer integration | Excluded; free budgeting substitute only |
+| HK-44 | Cash back/rewards tiers and monthly earning caps | Free, offline rewards comparison/calculator using user-provided public terms; **no SARAH-issued points, funded cash back, paid affiliate infrastructure or payout promises** | P1 read-only calculator; rewards service excluded |
+| HK-45 | Auto funding, payment assistant and checkout controls | Offline/manual spending-plan preview and user-controlled open-in-external-app link; **no SARAH charge, card storage, auto-funding or payment execution** | P1 planning only; financial action excluded |
 
 ### Implementation architecture — bind Hark-like abilities to existing SARAH, not duplicate apps
 
@@ -125,7 +147,7 @@ Hark announced a US invitation-only prepaid/virtual **Hark Card** with a wallet,
 - **Panel contract:** Every Panel has owner scope, declared inputs/source permissions, data freshness, safe renderer/template, editable description, version number, refresh policy, export/delete and a natural-language Reply follow-up. Do not execute arbitrary LLM-generated JavaScript with account credentials.
 - **Project contract:** Each Project has scoped files, message thread, memory links, task/agent activity, collaboration ACL, retention/export/delete and recoverable failed-run status.
 - **Automation/Specialty contract:** A workflow is a versioned DAG of typed steps with authenticated triggers, schedule timezone, dry-run, manual approval for third-party side effects, idempotency, quotas and safe stop/retry.
-- **Free-compute policy:** No invisible paid cloud VM, browser service, model inference, messaging gateway or card API. Prefer user-owned browser, local device, open protocols and limited free quotas where compliant; if infrastructure is unavailable, show honest manual handoff or Planned/Limited status.
+- **Strict $0 compute/integration policy:** No paid cloud VMs, browser-computer subscriptions, model inference, messaging/SMS/RCS gateways, transaction/card API, ads-funded dependency, paid maps, paid storage, premium SDK, paid app-store/dev-account requirement or trial requiring a credit card. Prefer on-device/offline, open-source and verified no-billing free services with enforceable quotas. If not genuinely free for the user **and** to run/maintain at the planned scale, show Limited/Unavailable and supply a local/manual alternative; never silently switch to a paid tier. App users must never be charged by SARAH. User-approved purchases of real-world goods are distinct from SARAH's free service, but SARAH must not autonomously initiate or process them.
 - **Consent & visibility:** Never start location, read email/contacts, scan files or extract cross-app data without explicit source permissions. Provide activity log, opt-out, app-specific revocation, per-tool explanations, privacy-first child/family separation and encrypted secret handling.
 - **Release truth:** Related screens/routes or a passing Node unit test are not feature delivery. Only label a capability Available when its genuine end-to-end workflow passes CI + relevant real-device/provider checks. Keep P1/P2/P3 tags visible in the roadmap and do not include conditional operations in the initial launch promise.
 
@@ -175,11 +197,11 @@ Stages may be parallelized on isolated feature branches only after shared contra
 | HP-06 — Real-world services and finance | HK-26/27/28/29/30/31/33/42 | Booking, shopping, scheduling, travel, job and refund preparation; read-only wallet/receipt/spend views | P1/P2; actual connected vendor or safe handoff, prices/region/time validity, approval and confirmed provider ID |
 | HP-07 — Agent messaging channels | HK-34/35/36/37 | Rich status cards, PDFs/itinerary pages, verified account-linked RCS/SMS where allowed, platform bridges separately | P1/P2; delivery receipts and OTP/auth threat model, iOS/macOS remain conditional |
 | HP-08 — Platform experience and resource limits | HK-12/37/38/39/40/41 | Optional atmospheric theme, usable offline settings, accessible UI, transparent usage and privacy/export controls | P0/P2; battery/low-motion and no-charge fallback |
-| HP-09 — Regulated card/wallet feasibility | HK-42/43/44/45 | Non-transactional Money insights first; **partner/legal feasibility document only** for card issuance, merchant virtual cards, cashback and auto funding | P3; explicit owner approval, license and funding partner required; must not delay ordinary PWA/APK release |
+| HP-09 — Free wallet substitutes only | HK-42/43/44/45 | Read-only spend tracking, deterministic budget envelopes and rewards comparisons; **exclude card issuance, virtual cards, cash back funding, auto top-ups, regulated money movement and fee-based partners** | P1 local/offline; paid/regulated functions permanently outside the current $0 scope |
 
 **Parallel ownership and sequencing:** AI Core (#86) owns HP-00/02/05 contracts; Web/Messenger owns HP-01/07; Builder Studio owns HP-03; Office/Academy and Services own HP-04/06; QA/Release Train (#68/#70) owns shared integration and HP-08/09 gates. Work in separate feature branches/PRs, with a single integration owner for shared Web shell and Firebase/security files. Parallel work does not mean parallel unauthorized execution.
 
-**Release slicing:** Release existing proven features first; HP-01 with first-party cards may ship after HP-00 without waiting for external APIs. HP-03 can ship with local read-only Panels; HP-04/05 may remain Limited if no genuinely free infrastructure is available. HP-09 is explicitly excluded from the early launch. Every slice must have executable tests, exact-head security/Firestore/Web/Android checks where applicable, and relevant device/provider acceptance. Do not merge, deploy or publish without the owner's express approval.
+**Release slicing:** All stages must pass the ZERO-COST CONTRACT; excluded paid/regulated features are comparison references, not tasks. Release existing proven features first; HP-01 with first-party cards may ship after HP-00 without waiting for external APIs. HP-03 can ship with local read-only Panels; HP-04/05 may remain Limited if no genuinely free infrastructure is available. HP-09 is explicitly excluded from the early launch. Every slice must have executable tests, exact-head security/Firestore/Web/Android checks where applicable, and relevant device/provider acceptance. Do not merge, deploy or publish without the owner's express approval.
 
 
 ## Existing repository evidence / avoid duplicate builds
@@ -200,7 +222,7 @@ Stages may be parallelized on isolated feature branches only after shared contra
 
 
 1. **Account isolation:** Room, Android preferences/Keystore, browser caches, PWA state, Firestore, memory, contacts, keyboard preferences, credentials, media, AI session and project scopes clear or switch correctly at logout and account/family change.
-2. **Free-only policy:** No hidden paid model calls, billing-enabled endpoints or unbounded free-tier claims. Per-capability provider registry, limits, quotas, and offline/unsupported fallbacks.
+2. **Hard $0 policy:** No user/developer payments, subscription, credit-card-backed trial, billed API, usage upgrade, automatic top-up, ad-funded paid dependency, paid deployment/hosting, or paid SDK. Allow only audited no-billing free quotas and on-device/open-source execution with local/manual/unavailable fallback; maintain per-capability cost manifest, runtime hard-deny, usage ceilings, and tests of zero billable routes.
 3. **Sensitive actions:** Sending, publishing, deleting, purchasing, location/contacts sharing, financial/government submissions, device control and third-party changes use least privilege, explicit consent and auditable approvals.
 4. **Calculator and legal accuracy:** Deterministic decimal-safe arithmetic; recorded source, region, tax year/effective date, assumptions and update policy. Never have LLMs invent brackets or legal citations.
 5. **Media integrity:** Keep originals, show previews, enforce consent/provenance for identity editing, validate format/size/device capacity.
@@ -222,7 +244,7 @@ Stages may be parallelized on isolated feature branches only after shared contra
 - **TASK-010 (P1/P2 / HP-04):** Wire one genuinely authorized free-compatible Google/Microsoft/Slack connector, verify token revocation and do not claim connectors beyond those tested.
 - **TASK-011 (P2 / HP-05):** Prototype a user-consented Web Handoff read-only browser session with explicit stop, isolated credentials and evidenced outcome; no cloud-billing fallback.
 - **TASK-012 (P1/P2 / HP-06/07):** Complete real-world booking/order/message flows one provider at a time with preview, confirmation, receipt, privacy and platform tests.
-- **TASK-013 (P3 / HP-09):** Record legal/partner feasibility for card and rewards products; keep card issuance, cashback and auto funding out of the free-only app release until separately authorized.
+- **TASK-013 (P1 / HP-09):** Build only free, deterministic budget envelopes, receipt views and comparisons; exclude card issuance, cashback funding, paid partners and auto-funding from this project's implementation scope.
 
 ## Definition of done
 
