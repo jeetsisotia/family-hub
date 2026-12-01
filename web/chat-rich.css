@@ -1,0 +1,41 @@
+/* SARAH AI chat sharing and emoji picker. No change to message schema. */
+.sarah-chat-extras{position:relative;flex:0 0 auto}
+.sarah-chat-menu,.sarah-emoji-panel{position:absolute;bottom:4px;left:10px;right:10px;z-index:28;background:var(--card,#18191f);color:var(--fg,#eee);border:1px solid var(--line,rgba(180,160,110,.3));border-radius:20px;box-shadow:0 18px 55px rgba(0,0,0,.3);padding:12px}
+.sarah-chat-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sarah-chat-share-action{border:1px solid var(--line,rgba(180,160,110,.2));background:color-mix(in srgb,var(--fg) 4%,var(--card));color:inherit;border-radius:14px;min-height:82px;display:flex;flex-direction:column;gap:9px;align-items:center;justify-content:center;padding:10px 5px;font-size:12px;cursor:pointer}
+.sarah-chat-action-icon{font-size:25px}
+.sarah-chat-share-action:hover,.sarah-emoji-choice:hover{background:color-mix(in srgb,var(--accent) 16%,var(--card))}
+.sarah-emoji-panel{max-height:min(330px,50vh);display:flex;flex-direction:column;gap:8px}
+.sarah-emoji-tabs{display:flex;gap:8px}
+.sarah-emoji-tab{border:1px solid var(--line);background:transparent;color:inherit;border-radius:999px;padding:7px 17px;cursor:pointer}
+.sarah-emoji-tab[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 22%,var(--card))}
+.sarah-emoji-search{width:100%;min-height:39px}
+.sarah-emoji-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+.sarah-emoji-choice{border:0;background:transparent;color:inherit;border-radius:10px;font-size:26px;min-height:42px;cursor:pointer}
+#chatForm>.sarah-more-button{font-size:25px;line-height:1;min-width:40px}
+.sarah-chat-dialog{border:1px solid var(--line);border-radius:22px;background:var(--card);color:var(--fg);width:min(460px,calc(100vw - 26px));padding:24px}
+.sarah-chat-dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(4px)}
+.sarah-share-form{display:flex;flex-direction:column;gap:14px}
+.sarah-share-form>input{width:100%;min-height:44px}
+.sarah-share-actions{display:flex;justify-content:end;gap:8px;flex-wrap:wrap}
+.sarah-gif-preview{margin-top:8px}
+.sarah-gif-load{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:9px 12px;cursor:pointer}
+.sarah-gif-image{max-width:min(260px,100%);max-height:280px;object-fit:contain;border-radius:12px;display:block}
+.sarah-chat-menu.hidden,.sarah-emoji-panel.hidden{display:none!important}
+.sarah-chat-share-action:focus-visible,.sarah-emoji-choice:focus-visible,.sarah-gif-load:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(max-width:760px){body.sarah-chat-view .sarah-chat-extras{flex:0 0 auto}body.sarah-chat-view .sarah-chat-menu,body.sarah-chat-view .sarah-emoji-panel{bottom:2px;left:6px;right:6px}body.sarah-chat-view .sarah-chat-menu{grid-template-columns:repeat(3,minmax(0,1fr))}body.sarah-chat-view .sarah-emoji-grid{grid-template-columns:repeat(7,minmax(0,1fr))}body.sarah-chat-view #chatForm .sarah-more-button{min-width:34px;min-height:39px;padding:5px}body.sarah-chat-view .sarah-chat-share-action{min-height:70px;font-size:11px}}
+@media(max-width:350px){body.sarah-chat-view .sarah-emoji-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.sarah-chat-menu,.sarah-emoji-panel{animation:none!important}}
+
+/* Four tools (emoji, more, attach, mic) + composer + Send; override old five-column mobile layout. */
+@media(max-width:760px){body.sarah-chat-view #chatForm{grid-template-columns:repeat(4,36px) minmax(60px,1fr) auto;gap:5px}body.sarah-chat-view #chatForm .sarah-more-button{width:36px;min-width:36px}}
+@media(max-width:370px){body.sarah-chat-view #chatForm{grid-template-columns:repeat(4,31px) minmax(52px,1fr) auto;gap:3px;padding-inline:6px}body.sarah-chat-view #chatForm .btn,body.sarah-chat-view #chatForm .sarah-more-button{width:31px;min-width:31px;padding:5px}body.sarah-chat-view #chatForm .btn.primary{min-width:42px;padding-inline:6px}}
+.sarah-gif-search{display:flex;gap:7px;align-items:center}.sarah-gif-search input{flex:1;min-width:0}.sarah-gif-search button{white-space:nowrap}
+.sarah-map-link{display:inline-block;margin-top:7px;color:var(--accent);text-decoration:underline;text-underline-offset:3px;font-size:.82rem}
+.sarah-gif-search.hidden{display:none!important}
+
+.sarah-contact-card{margin-top:9px;padding:10px;display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--card) 88%,var(--accent));max-width:100%}
+.sarah-contact-avatar{display:grid;place-items:center;width:37px;height:37px;flex:none;border-radius:50%;background:color-mix(in srgb,var(--accent) 30%,var(--card));font-size:18px;font-weight:700}
+.sarah-contact-details{display:flex;flex-direction:column;min-width:0;gap:2px;font-size:12px;overflow-wrap:anywhere}
+.sarah-contact-details strong{font-size:13px}
+.sarah-contact-call{margin-left:auto;font-size:12px;white-space:nowrap;color:var(--accent);text-decoration:underline}

@@ -292,6 +292,29 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
   await open("chat"); await noOverflow("Mobile family chat");
+  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),6,
+    "Chat share menu must contain media, document, location, contact, GIF and emoji");
+  await page.locator(".sarah-more-button").click();
+  assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
+  await page.locator('[data-share="emoji"]').click();
+  assert.equal(await page.locator("#sarahEmojiPanel").isVisible(),true);
+  await page.locator(".sarah-emoji-search").fill("love");
+  assert.ok(await page.locator(".sarah-emoji-choice").count()>0,"Emoji search should find entries");
+  await page.locator(".sarah-emoji-choice").first().click();
+  assert.ok((await page.locator("#chatText").inputValue()).length>0,"Emoji should insert into message without sending");
+  await page.locator("#chatText").fill("");
+  await page.locator(".sarah-more-button").click();
+  await page.locator('[data-share="contact"]').click();
+  assert.equal(await page.locator("#sarahChatShareDialog").isVisible(),true);
+  await page.locator('#sarahChatShareDialog input[aria-label="Contact name"]').fill("Asha");
+  await page.locator('#sarahChatShareDialog input[aria-label="Phone number"]').fill("+919876543210");
+  await page.locator("#sarahChatShareDialog button[type=submit]").click();
+  assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
+    "Contacts should be previewed in composer before explicit send");
+  await page.locator("#chatText").fill("");
+  await noOverflow("Mobile chat enhancements");
+
+
   assert.equal(await page.locator("body.sarah-chat-view").count(), 1);
   assert.equal(await page.locator("#bottom").isVisible(), false);
   assert.equal(await page.locator("#chatText").isVisible(), true);
