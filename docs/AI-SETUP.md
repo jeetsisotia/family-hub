@@ -116,4 +116,6 @@ Agent history, browser progress, repeats, dismissals, memory, career profiles an
 
 Web keys are encrypted locally with a non-exportable browser key and scoped by Firebase UID. On a shared browser, re-enter your key after upgrading from the version with one browser-wide key. Previously saved global credentials are ignored. Removing a key in the new settings affects only the active account. Clearing all browser site data also removes local credentials for every account.
 
+Gmail bank imports select the Google identity linked to the signed-in Firebase user. Tokens and consent callbacks are valid only for the session that requested them, including sign-out followed by signing back into the same account. Background Gmail checks require that account's own opt-in; a legacy device-wide `gmailConnected` flag is left untouched and ignored. Connect Gmail again once after upgrading to establish ownership. Import ignore lists and background notification bookkeeping are account-scoped as well.
+
 [Gemini API pricing](https://aistudio.google.com/docs/pricing) · [Groq Free Plan limits](https://console.groq.com/docs/rate-limits) · [OpenRouter free models](https://openrouter.ai/openrouter/free)

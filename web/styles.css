@@ -268,3 +268,24 @@ table.dt input { width: 100%; min-width: 60px; }
 #privateNotes li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
 .note-body { white-space: pre-wrap; }
 #homeAppHub { margin-bottom: 16px; }
+
+#tripList li { align-items: flex-start; }
+.trip-summary { min-width: 0; overflow-wrap: anywhere; }
+.trip-summary p { white-space: pre-wrap; }
+#tripDialog { max-height: calc(100dvh - 24px); }
+#tripForm textarea { width: 100%; resize: vertical; }
+
+#productList li { flex-wrap: wrap; }
+#productList li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+#productDialog { max-height: calc(100dvh - 24px); }
+
+#memoryList li > div { min-width: 0; overflow-wrap: anywhere; }
+#memoryDialog { max-height: calc(100dvh - 24px); }
+#memoryImage { display: block; max-width: 100%; max-height: 58dvh; margin: 12px auto; object-fit: contain; }
+#memoryImage.hidden { display: none; }
+
+#statementDialog { max-height: calc(100dvh - 24px); }
+#statementRows { max-height: 44dvh; overflow-y: auto; margin-bottom: 12px; }
+#statementRows label { display: flex; align-items: flex-start; gap: 8px; }
+#statementRows label input { width: auto; }
+#statementRows li { overflow-wrap: anywhere; }

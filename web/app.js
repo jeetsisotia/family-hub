@@ -3,14 +3,15 @@ import { loadGeminiKey, saveGeminiKey } from "./ai-key-vault.mjs";
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
+  collection, query, orderBy, limit, onSnapshot, writeBatch, runTransaction, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Public web identifiers of the Firebase project (not secrets; access is enforced by Firestore rules).
@@ -106,14 +107,16 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
+  if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
+  if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "products", "memories", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -133,7 +136,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["apps", "notes", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -143,6 +146,8 @@ const APP_DIRECTORY = [
   ["Communication & family", ["chat", "family", "tasks"]],
   ["Productivity & AI", ["ai", "notes", "plan", "docs", "search"]],
   ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Shopping", ["products"]],
+  ["Media", ["memories"]],
   ["Settings", ["settings"]]
 ];
 function renderAppDirectory() {
@@ -289,6 +294,16 @@ function closeFamilyUi() {
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
+  resetTripEditor();
+  $("tripNew").classList.add("hidden");
+  productEditor = null;
+  $("productForm").reset();
+  clearStatement();
+  clearMemoryViewer();
+  $("memoryList").replaceChildren();
+  delete $("memoryList").dataset.rendered;
+  $("tripList").replaceChildren();
+  delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
   S.sel.clear(); S.selecting = false; updateBulk();
@@ -309,10 +324,15 @@ function resetRealtimeSession() {
   clearAccountState(S);
   resetNoteEditor();
   privateItemsReady = false;
+  privateExpensesReady = false;
   $("privateNotes").replaceChildren();
+  $("productList").replaceChildren();
+  delete $("productList").dataset.rendered;
   delete $("privateNotes").dataset.rendered;
   $("appSearch").value = "";
   renderAppDirectory();
+  resetGymDraft();
+  $("gymHistory").replaceChildren();
   $("fitnessForm")?.reset();
   $("fitnessPlan")?.replaceChildren();
   $("aiText").value = ""; $("aiFind").value = "";
@@ -351,7 +371,8 @@ onAuthStateChanged(auth, async (user) => {
   S.families = [];
   for (const id of ids) {
     try {
-      const f = await getDoc(doc(db, "families", id));
+      // Shared documents in Firestore's browser cache may have been read by a different account.
+      const f = await getDocFromServer(doc(db, "families", id));
       if (!accountSession.isCurrent(session)) return;
       if (f.exists()) S.families.push({ ...f.data(), id });
     }
@@ -397,7 +418,7 @@ async function followRemoteFamily(id, uid) {
   const session = accountSession.capture();
   if (!S.families.some((f) => f.id === id)) {
     try {
-      const snap = await getDoc(doc(db, "families", id));
+      const snap = await getDocFromServer(doc(db, "families", id));
       if (!snap.exists() || !accountSession.isCurrent(session) || uid !== S.user?.uid || lastActive !== id) return;
       S.families.push({ ...snap.data(), id });
       $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join("");
@@ -426,20 +447,21 @@ function watchProfile(uid) {
 // ---------- live data ----------
 let listenerGeneration = 0;
 function stopListening() { listenerGeneration++; S.unsub.forEach((u) => { try { u(); } catch (e) {} }); S.unsub = []; }
-function watch(ref, onRows, tag, shared = false) {
+function watch(ref, onRows, tag, onError = null, shared = false) {
   const session = accountSession.capture(), generation = listenerGeneration;
   S.unsub.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
     if (!accountSession.isCurrent(session) || generation !== listenerGeneration) return;
     // The shared IndexedDB cache can contain snapshots authorized for a different account.
     if (shared && snap.metadata.fromCache) return;
     S.errors.delete(tag);
-    onRows(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    onRows(snap.docs.map((d) => ({ ...d.data(), id: d.id })), snap.metadata);
     $("sync").classList.toggle("pending", snap.metadata.hasPendingWrites);
     $("sync").title = snap.metadata.hasPendingWrites ? "Saving…" : (snap.metadata.fromCache ? "Offline copy" : "Up to date");
     render();
   }, (err) => {
     if (!accountSession.isCurrent(session) || generation !== listenerGeneration) return;
-    if (err.code === "permission-denied") onRows([]);
+    if (err.code === "permission-denied") onRows([], { fromCache: true, hasPendingWrites: false });
+    onError?.(err);
     S.errors.add(tag); console.warn(tag, err.code); render();
   }));
 }
@@ -450,15 +472,22 @@ function listen() {
   S.errors.clear();
   $("sync").classList.remove("pending"); $("sync").title = "Connecting…";
   const uid = S.user.uid, f = S.familyId;
-  watch(collection(db, "users", uid, "expenses"), (r) => (S.mine.expenses = r), "my expenses");
+  privateExpensesReady = false;
+  watch(collection(db, "users", uid, "expenses"), (r, metadata) => {
+    S.mine.expenses = r;
+    privateExpensesReady = metadata.fromCache === false && !metadata.hasPendingWrites;
+    statementAvailability();
+  }, "my expenses", () => { privateExpensesReady = false; statementAvailability(); });
   privateItemsReady = false;
   watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; }, "my items");
   watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
   watch(collection(db, "users", uid, "tasks"), (r) => (S.mine.tasks = r), "my tasks");
   watch(collection(db, "users", uid, "aiChats"), (r) => { S.aiChats = r; aiSynced = true; }, "AI conversations");
   if (!f) return;
-  const watchFamily = (ref, onRows, tag) => watch(ref, onRows, tag, true);
+  const watchFamily = (ref, onRows, tag) => watch(ref, onRows, tag, null, true);
   watchFamily(collection(db, "families", f, "expenses"), (r) => (S.shared.expenses = r), "expenses");
+  watchFamily(query(collection(db, "families", f, "items"), where("type", "==", "memory")),
+    (r) => { S.shared.memories = r; }, "family memories");
   watchFamily(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
   watchFamily(collection(db, "families", f, "events"), (r) => (S.shared.events = r), "events");
   watchFamily(collection(db, "families", f, "tasks"), (r) => (S.shared.tasks = r), "tasks");
@@ -512,6 +541,9 @@ function doRender() {
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
   if (tab === "notes") renderPrivateNotes();
+  if (tab === "products") renderProducts();
+  if (tab === "memories") renderMemories();
+  if (tab === "health") renderGym();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -608,25 +640,44 @@ $("stickerPanel").addEventListener("click", (e) => {
 });
 $("chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const scope = captureMutationScope();
   const text = $("chatText").value.trim().slice(0, 4000);
-  if (!text || !S.familyId) return;
+  if (!text || !scope.familyId || !isMutationScopeCurrent(scope)) return;
   $("chatText").value = ""; vibrate();
-  const uid = S.user.uid, f = S.familyId;
+  const uid = scope.session.uid, f = scope.familyId;
+  const senderName = S.profile.name || S.user.displayName || "";
+  const reply = S.replyTo, editingMessage = S.editing;
+  const replyFields = reply ? { replyToId: reply.id, replyToText: String(reply.text || "").slice(0, 160), replyToName: reply.senderName || "" } : {};
+  const editingId = editingMessage?.id;
   const chatRef = doc(db, "families", f, "chats", "family");
   try {
-    const c = await getDoc(chatRef);
-    if (!c.exists()) await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+    const c = await getDocFromServer(chatRef);
+    assertMutationScope(scope);
+    if (!c.exists()) {
+      await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+      assertMutationScope(scope);
+    }
     const id = newId();
     const b = writeBatch(db);
-    const msg = { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text, at: serverTimestamp(), clientAt: Date.now() };
-    if (S.replyTo) { msg.replyToId = S.replyTo.id; msg.replyToText = String(S.replyTo.text || "").slice(0, 160); msg.replyToName = S.replyTo.senderName || ""; }
-    if (S.editing) { await updateDoc(doc(chatRef, "messages", S.editing.id), { text, editedAt: serverTimestamp() }); S.editing = null; setReply(null); return; }
-    setReply(null); deleteDoc(doc(chatRef, "typing", uid)).catch(() => {});
+    const msg = { senderUid: uid, senderName, text, at: serverTimestamp(), clientAt: Date.now(), ...replyFields };
+    if (editingId) {
+      await updateDoc(doc(chatRef, "messages", editingId), { text, editedAt: serverTimestamp() });
+      assertMutationScope(scope);
+      if (S.editing === editingMessage) S.editing = null;
+      if (S.replyTo === reply) setReply(null);
+      return;
+    }
+    if (S.replyTo === reply) setReply(null);
+    deleteDoc(doc(chatRef, "typing", uid)).catch(() => {});
     b.set(doc(chatRef, "messages", id), msg);
     b.set(chatRef, { lastText: text.slice(0, 160), lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
     b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
     await b.commit();
-  } catch (err) { toast("Not sent: " + (err.code || err.message)); $("chatText").value = text; }
+  } catch (err) {
+    if (!isMutationScopeCurrent(scope)) return;
+    toast("Not sent: " + (err.code || err.message));
+    if (!$("chatText").value) $("chatText").value = text;
+  }
 });
 
 function remindersList() { return itemsOf(["reminder"]).sort((a, b) => num(a.dateMillis) - num(b.dateMillis)); }
@@ -893,13 +944,251 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
   catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
 });
 
-function renderTrips() {
-  if (!$("tripList")) return;
-  const trips = (S.space === "personal" ? [] : (S.shared.trips || [])).filter((t) => !t.isDeleted).sort((a, b) => num(a.startDateMillis || a.startMillis) - num(b.startDateMillis || b.startMillis));
-  $("tripList").innerHTML = trips.map((t) => { const st = num(t.startDateMillis || t.startMillis), en = num(t.endDateMillis || t.endMillis);
-    return `<li><div><b>${esc(t.title || t.destination || "Trip")}</b><div class="small muted">${[t.title && t.destination && t.destination !== t.title ? t.destination : "", st ? fmtDate(st) : "", en ? "to " + fmtDate(en) : "", num(t.estimatedBudgetInr || t.budget) ? "Budget " + inr(num(t.estimatedBudgetInr || t.budget)) : "", t.travellers || ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`; }).join("")
-    || `<li class="muted small">${S.space === "personal" ? "Trips are family records. Switch to Everything or Family space." : "No trips yet."}</li>`;
+let gymSets = [];
+let gymSaving = false;
+const workoutNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+function gymEstimate(weight, reps) { return reps <= 1 ? weight : weight * (1 + reps / 30); }
+
+function resetGymDraft() {
+  gymSets = [];
+  gymSaving = false;
+  $("gymSetForm").reset();
+  $("gymMinutes").value = "30";
+  $("gymStatus").textContent = "";
+  $("gymSets").replaceChildren();
+  $("gymSave").disabled = true;
+  $("gymAdd").disabled = false;
 }
+
+function gymSetRow(set) {
+  if (typeof set?.exercise !== "string" || !set.exercise.trim()) return null;
+  const { exercise, weight, reps } = set;
+  if (typeof weight !== "number" || !Number.isFinite(weight) || weight < 0 ||
+      !Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(gymEstimate(weight, reps))) return null;
+  return { exercise: exercise.trim(), weight, reps };
+}
+
+function renderGym() {
+  $("gymSave").disabled = gymSaving || DEMO || !gymSets.length;
+  $("gymAdd").disabled = gymSaving || DEMO || gymSets.length >= 100;
+  $("gymSets").innerHTML = gymSets.map((set, index) =>
+    `<li><div><b>${esc(set.exercise)}</b>
+      <div class="small muted">${workoutNumber.format(set.weight)} kg × ${set.reps}${set.weight > 0 ?
+        " · Est. 1RM " + workoutNumber.format(gymEstimate(set.weight, set.reps)) + " kg" : ""}</div></div>
+      <button class="btn" type="button" data-gym-remove="${index}" ${gymSaving ? "disabled" : ""}>Remove set</button></li>`).join("");
+
+  const best = new Map();
+  for (const workout of S.mine.items) {
+    if (workout.type !== "workout" || workout.isDeleted || !Array.isArray(workout.gymSets)) continue;
+    for (const entry of workout.gymSets) {
+      const set = gymSetRow(entry);
+      if (!set || set.weight <= 0) continue;
+      const estimate = gymEstimate(set.weight, set.reps);
+      const key = set.exercise.toLowerCase();
+      if (estimate > (best.get(key)?.estimate || 0)) best.set(key, { exercise: set.exercise, estimate });
+    }
+  }
+  $("gymHistory").innerHTML = [...best.values()].sort((a, b) => a.exercise.localeCompare(b.exercise)).map(({ exercise, estimate }) =>
+    `<li><b>${esc(exercise)}</b><span class="small muted">Best est. 1RM ${workoutNumber.format(estimate)} kg</span></li>`).join("")
+    || '<li class="small muted">No weighted sets logged yet.</li>';
+  if (DEMO) $("gymStatus").textContent = "Sign in to save workouts.";
+}
+
+$("gymSetForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!S.user || gymSaving || DEMO || gymSets.length >= 100) return;
+  const rawWeight = $("gymWeight").value;
+  const set = gymSetRow({ exercise: $("gymExercise").value, weight: Number(rawWeight), reps: Number($("gymReps").value) });
+  if (!rawWeight || !set || set.exercise.length > 120 || set.weight > 5000 || set.reps > 1000) {
+    $("gymStatus").textContent = "Enter an exercise, weight and whole number of reps.";
+    return;
+  }
+  gymSets.push(set);
+  $("gymStatus").textContent = gymSets.length === 100 ? "This workout has reached 100 sets." : "";
+  renderGym();
+});
+
+$("gymSets").addEventListener("click", (event) => {
+  if (gymSaving) return;
+  const button = event.target.closest("[data-gym-remove]");
+  if (!button) return;
+  gymSets.splice(Number(button.dataset.gymRemove), 1);
+  $("gymStatus").textContent = "";
+  renderGym();
+});
+
+$("gymSave").addEventListener("click", async () => {
+  if (!S.user || gymSaving || DEMO || !gymSets.length) return;
+  const minutes = Number($("gymMinutes").value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    $("gymStatus").textContent = "Enter a duration from 1 to 1,440 minutes.";
+    return;
+  }
+  const session = accountSession.capture();
+  const uid = S.user.uid;
+  const sets = [...gymSets];
+  const data = {
+    type: "workout", activity: "Gym", gymSets: sets,
+    volumeKg: sets.reduce((total, set) => total + set.weight * set.reps, 0),
+    notes: "Gym: " + [...new Set(sets.map((set) => set.exercise))].join(", "),
+    minutes, minutesText: minutes + " min", dateMillis: noon(todayStr()),
+    memberName: S.profile?.name || S.user.displayName || "", createdAt: Date.now(), createdByUid: uid
+  };
+  gymSaving = true;
+  $("gymStatus").textContent = "Saving workout…";
+  renderGym();
+  try {
+    await setDoc(doc(collection(db, "users", uid, "items")), data);
+    if (!accountSession.isCurrent(session)) return;
+    resetGymDraft();
+    $("gymStatus").textContent = "Workout saved.";
+    renderGym();
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      gymSaving = false;
+      $("gymStatus").textContent = "Could not save your workout. Try again.";
+      renderGym();
+    }
+  }
+});
+
+let tripEditor = null;
+const tripFields = {
+  destination: "tripDestination", travellers: "tripTravellers", documentsNeeded: "tripDocuments",
+  transportDetails: "tripTransport", hotelDetails: "tripHotel", itineraryNotes: "tripItinerary", packingNotes: "tripPacking"
+};
+const visibleTrips = () => !canSeeTrips() ? [] : S.shared.trips
+  .filter((trip) => !trip.isDeleted)
+  .sort((a, b) => num(a.startDateMillis ?? a.startMillis) - num(b.startDateMillis ?? b.startMillis));
+
+function canReadTrips() {
+  if (!S.familyId || !S.user || S.errors.has("trips") || S.errors.has("members")) return false;
+  if (DEMO) return S.user.uid === "demo" && S.familyId === "demo";
+  const me = S.members.find((member) => member.uid === S.user.uid);
+  const owner = S.families.find((family) => family.id === S.familyId)?.ownerUid === S.user.uid;
+  return me?.status === "ACTIVE" && (owner || me.isAdmin === true || (me.perms?.travel ?? "edit") !== "none");
+}
+
+function canSeeTrips() { return S.space !== "personal" && canReadTrips(); }
+
+function canEditTrips() {
+  if (DEMO || !canSeeTrips()) return false;
+  const me = S.members.find((member) => member.uid === S.user.uid);
+  const owner = S.families.find((family) => family.id === S.familyId)?.ownerUid === S.user.uid;
+  return me?.status === "ACTIVE" && (owner || me.isAdmin === true || (me.perms?.travel ?? "edit") === "edit");
+}
+
+function resetTripEditor() {
+  tripEditor = null;
+  $("tripForm").reset();
+  for (const id of [...Object.values(tripFields), "tripStart", "tripEnd", "tripBudget"]) $(id).value = "";
+  $("tripHeading").textContent = "Trip";
+  $("tripStatus").textContent = "";
+  $("tripSave").disabled = true;
+  $("tripDialog").close();
+}
+
+function tripInputDate(ms) {
+  if (!ms) return "";
+  const date = new Date(ms);
+  return monthKey(ms) + "-" + String(date.getDate()).padStart(2, "0");
+}
+
+function tripMillis(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = noon(value);
+  return Number.isFinite(ms) && tripInputDate(ms) === value ? ms : null;
+}
+
+function renderTrips() {
+  const editable = canEditTrips();
+  if (tripEditor && (!editable || !currentTripEditor(tripEditor))) resetTripEditor();
+  $("tripNew").classList.toggle("hidden", !editable);
+  const rows = visibleTrips();
+  const html = rows.map((trip) => {
+    const start = num(trip.startDateMillis ?? trip.startMillis), end = num(trip.endDateMillis ?? trip.endMillis);
+    const budget = num(trip.estimatedBudgetInr ?? trip.budget);
+    const summary = [start ? fmtDate(start) : "", end ? "to " + fmtDate(end) : "",
+      budget ? "Budget " + inr(budget) : "", trip.travellers].filter(Boolean).map(esc).join(" · ");
+    const details = [["Itinerary", trip.itineraryNotes], ["Packing list", trip.packingNotes],
+      ["Transport", trip.transportDetails], ["Hotel", trip.hotelDetails], ["Documents", trip.documentsNeeded]]
+      .filter(([, value]) => value);
+    return `<li><div class="trip-summary"><b>${esc(trip.destination || trip.title || "Trip")}</b>
+      <div class="small muted">${summary}</div>
+      ${details.length ? `<details><summary>Trip details</summary>${details.map(([label, value]) =>
+        `<p><b>${label}</b><br>${esc(value)}</p>`).join("")}</details>` : ""}</div>
+      ${editable ? `<button class="btn" type="button" data-trip-edit="${esc(trip.id)}">Edit</button>` : ""}</li>`;
+  }).join("") || `<li class="muted small">${S.space === "personal"
+    ? "Switch to Everything or Family space to see trips."
+    : S.familyId && !canSeeTrips() ? "Trips are unavailable for this family." : "No trips to show."}</li>`;
+  const list = $("tripList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function openTripEditor(trip = null) {
+  if (!canEditTrips()) return;
+  const dialog = $("tripDialog");
+  $("tripForm").reset();
+  $("tripStatus").textContent = "";
+  $("tripSave").disabled = false;
+  $("tripHeading").textContent = trip ? "Edit trip" : "Add trip";
+  for (const [key, input] of Object.entries(tripFields)) $(input).value = trip?.[key] || "";
+  $("tripDestination").value = trip?.destination || trip?.title || "";
+  $("tripStart").value = tripInputDate(num(trip?.startDateMillis ?? trip?.startMillis)) || todayStr();
+  $("tripEnd").value = tripInputDate(num(trip?.endDateMillis ?? trip?.endMillis)) || $("tripStart").value;
+  $("tripBudget").value = trip?.estimatedBudgetInr ?? trip?.budget ?? "";
+  tripEditor = {
+    id: trip?.id, familyId: S.familyId, uid: S.user.uid,
+    generation: listenerGeneration, session: accountSession.capture()
+  };
+  dialog.showModal();
+}
+
+const currentTripEditor = (editor) => editor && tripEditor === editor
+  && editor.familyId === S.familyId && editor.generation === listenerGeneration && accountSession.isCurrent(editor.session);
+
+$("tripNew").addEventListener("click", () => openTripEditor());
+$("tripCancel").addEventListener("click", resetTripEditor);
+$("tripDialog").addEventListener("cancel", resetTripEditor);
+$("tripList").addEventListener("click", (event) => {
+  const id = event.target.closest("[data-trip-edit]")?.dataset.tripEdit;
+  const trip = visibleTrips().find((row) => row.id === id);
+  if (trip) openTripEditor(trip);
+});
+$("tripForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const editor = tripEditor;
+  if (!currentTripEditor(editor) || !canEditTrips() || $("tripSave").disabled) return;
+  const fields = Object.fromEntries(Object.entries(tripFields).map(([key, input]) => [key, $(input).value.trim()]));
+  const startDateMillis = tripMillis($("tripStart").value), endDateMillis = tripMillis($("tripEnd").value);
+  const rawBudget = $("tripBudget").value, estimatedBudgetInr = rawBudget === "" ? null : Number(rawBudget);
+  if (!fields.destination || startDateMillis === null || endDateMillis === null || endDateMillis < startDateMillis ||
+      (estimatedBudgetInr !== null && (!Number.isFinite(estimatedBudgetInr) || estimatedBudgetInr < 0))) {
+    $("tripStatus").textContent = "Enter a destination, valid dates in order, and a nonnegative budget.";
+    return;
+  }
+  const data = { ...fields, startDateMillis, endDateMillis, estimatedBudgetInr };
+  $("tripSave").disabled = true;
+  $("tripStatus").textContent = "Saving trip…";
+  const trips = collection(db, "families", editor.familyId, "trips");
+  try {
+    if (editor.id) await updateDoc(doc(trips, editor.id), data);
+    else await setDoc(doc(trips), { ...data, createdByUid: editor.uid, createdByName: S.profile?.name || S.user.displayName || "" });
+    if (!currentTripEditor(editor)) return;
+    resetTripEditor();
+    toast("Trip saved.");
+  } catch {
+    if (currentTripEditor(editor)) {
+      $("tripSave").disabled = false;
+      $("tripStatus").textContent = "Could not save this trip. Check family access and try again.";
+    }
+  }
+});
+
 $("space").value = S.space;
 $("space").addEventListener("change", (e) => { S.space = e.target.value; localStorage.setItem("fh_space", S.space); toast(S.space === "personal" ? "Personal space: only your Only-me records" : S.space === "family" ? "Family space: records shared with the family" : "Everything you can see"); render(); });
 
@@ -933,7 +1222,7 @@ function renderSearch() {
   const out = [];
   allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
   S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
-  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
+  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : r.type === "product" && r._private ? "products" : r.type === "memory" ? "memories" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
   allEvents().filter((e) => hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
   $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
 }
@@ -983,9 +1272,12 @@ $("txList").addEventListener("click", (e) => {
   if (rec) openTx(rec);
 });
 function captureMutationScope() { return { session: accountSession.capture(), familyId: S.familyId, generation: listenerGeneration }; }
+function isMutationScopeCurrent(scope) {
+  return accountSession.isCurrent(scope.session) && scope.session.uid === S.user?.uid &&
+    scope.familyId === S.familyId && scope.generation === listenerGeneration;
+}
 function assertMutationScope(scope) {
-  if (!accountSession.isCurrent(scope.session) || scope.session.uid !== S.user?.uid ||
-      scope.familyId !== S.familyId || scope.generation !== listenerGeneration) {
+  if (!isMutationScopeCurrent(scope)) {
     const error = new Error("Account or family changed. The operation stopped; check the original account for any completed changes before trying again.");
     error.code = "session-changed";
     throw error;
@@ -1162,7 +1454,192 @@ function download(name, text, type) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
-const csvCell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t; };
+// Parse and review statement rows locally. Only the selected records reach Firestore.
+let statementDraft = null, privateExpensesReady = false;
+const statementCurrent = (draft) => draft && draft === statementDraft && accountSession.isCurrent(draft.session);
+const statementReviewMessage = "Review the rows. Select a possible duplicate only if it is a separate transaction. Uncheck transfers, card payments, or entries you already recorded.";
+function clearStatement() {
+  statementDraft = null;
+  $("statementFile").value = "";
+  $("statementFile").disabled = false;
+  $("statementRows").replaceChildren();
+  $("statementStatus").textContent = "";
+  $("statementSave").disabled = true;
+}
+
+function statementReviewedRows(rows, preserveSelection = false) {
+  const savedIds = new Set(S.mine.expenses.map((record) => record.id));
+  const existing = S.mine.expenses.filter((record) => !record.isDeleted).map((record) => ({
+    id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
+    type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100),
+    reference: record.statementReference || record.refNo || ""
+  }));
+  return rows.map((row, index) => {
+    if (row.error) return row;
+    const alreadySaved = savedIds.has(row.id);
+    const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(row, record)).map((record) => "saved:" + record.id);
+    for (const prior of rows.slice(0, index)) {
+      if (statementPossibleMatch(row, prior)) overlaps.push("row:" + prior.id);
+    }
+    const newOverlap = overlaps.some((id) => !(row.overlaps || []).includes(id));
+    return { ...row, alreadySaved, overlaps,
+      needsReview: preserveSelection && !!row.selected && (newOverlap || (alreadySaved && !row.alreadySaved)),
+      selected: !alreadySaved && (preserveSelection ? !!row.selected && !newOverlap : !overlaps.length) };
+  });
+}
+
+function renderStatementRows(draft) {
+  $("statementRows").innerHTML = draft.rows.map((row, index) => {
+    if (row.error) return `<li class="small muted">Row ${row.number} · ${esc(row.error)}</li>`;
+    const title = `${esc(row.title)} · ${row.day} · ${row.type === "EXPENSE" ? "Debit" : "Credit"} ${productCurrency.format(row.minor / 100)}`;
+    if (!draft.reviewed) return `<li class="small muted">${title} · Waiting to check saved transactions</li>`;
+    if (row.alreadySaved) return `<li class="small muted">${title} · Already imported</li>`;
+    const warning = row.overlaps.length ? " · Possible duplicate — select only if this is a separate transaction" : "";
+    return `<li><label><input type="checkbox" data-statement-row="${index}"${row.selected ? " checked" : ""}><span>${title}${warning}</span></label></li>`;
+  }).join("");
+  $("statementSave").disabled = !privateExpensesReady || draft.saving || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
+}
+
+function statementAvailability() {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  if (!privateExpensesReady) {
+    draft.waiting = true;
+    $("statementSave").disabled = true;
+    $("statementStatus").textContent = "Waiting for your saved transactions to sync. Reconnect before importing.";
+    return;
+  }
+  if (!draft.reviewed && !draft.reading && draft.rows.length) {
+    draft.rows = statementReviewedRows(draft.rows);
+    draft.reviewed = true;
+    renderStatementRows(draft);
+  }
+  $("statementSave").disabled = draft.reading || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
+  if (draft.waiting) {
+    draft.waiting = false;
+    $("statementStatus").textContent = draft.rows.length ? statementReviewMessage : "Choose a CSV to review its transactions.";
+  }
+}
+
+$("statementOpen").addEventListener("click", () => {
+  if (DEMO || !S.user) return;
+  clearStatement();
+  statementDraft = { session: accountSession.capture(), uid: S.user.uid, rows: [], request: 0, saving: false, reading: false, reviewed: false };
+  $("statementDialog").showModal();
+  statementAvailability();
+});
+$("statementDialog").addEventListener("cancel", (event) => {
+  if (statementDraft?.saving) event.preventDefault();
+  else clearStatement();
+});
+$("statementClose").addEventListener("click", () => {
+  if (statementDraft?.saving) return;
+  clearStatement();
+  $("statementDialog").close();
+});
+$("statementFile").addEventListener("change", async () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  const request = ++draft.request;
+  const isCurrent = () => statementCurrent(draft) && request === draft.request;
+  const file = $("statementFile").files[0];
+  draft.rows = [];
+  draft.reviewed = false;
+  draft.reading = false;
+  $("statementRows").replaceChildren();
+  $("statementSave").disabled = true;
+  $("statementStatus").textContent = "";
+  if (!file) return;
+  if (file.size > 1024 * 1024) {
+    $("statementStatus").textContent = "Choose a CSV file no larger than 1 MB.";
+    return;
+  }
+  try {
+    draft.reading = true;
+    const parsed = parseStatementCsv(await file.text());
+    if (!isCurrent()) return;
+    const rows = await statementRowsWithIds(parsed);
+    if (!isCurrent()) return;
+    draft.reading = false;
+    draft.rows = rows;
+    $("statementStatus").textContent = rows.length ? statementReviewMessage : "The CSV has no transaction rows.";
+    statementAvailability();
+    renderStatementRows(draft);
+  } catch (error) {
+    if (isCurrent()) {
+      draft.reading = false;
+      $("statementStatus").textContent = error instanceof Error ? error.message : "Could not read the CSV.";
+    }
+  }
+});
+
+$("statementSave").addEventListener("click", async () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  if (!privateExpensesReady || !draft.reviewed || draft.reading) { statementAvailability(); return; }
+  const selectedIndexes = new Set([...$("statementRows").querySelectorAll("[data-statement-row]:checked")]
+    .map((input) => Number(input.dataset.statementRow)));
+  draft.rows = statementReviewedRows(draft.rows.map((row, index) => ({ ...row, selected: selectedIndexes.has(index) })), true);
+  if (draft.rows.some((row) => row.needsReview)) {
+    renderStatementRows(draft);
+    $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
+    return;
+  }
+  const selected = draft.rows.filter((row) => row.id && row.selected && !row.alreadySaved);
+  if (!selected.length) {
+    $("statementStatus").textContent = "Select at least one transaction.";
+    return;
+  }
+  draft.saving = true;
+  $("statementSave").disabled = true;
+  $("statementFile").disabled = true;
+  $("statementStatus").textContent = "Saving selected transactions…";
+  const name = S.profile?.name || S.user.displayName || "";
+  const entries = selected.map((row) => ({
+    ref: doc(db, "users", draft.uid, "expenses", row.id),
+    data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
+      statementReference: row.reference, refNo: row.reference, source: "statement_csv", paymentMethod: "Bank statement",
+      memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
+      createdAt: Date.now(), isPaid: true, isDeleted: false }
+  }));
+  try {
+    const saved = await runTransaction(db, async (transaction) => {
+      if (!statementCurrent(draft)) throw new Error("Import context changed.");
+      if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
+      const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
+      if (!statementCurrent(draft)) throw new Error("Import context changed.");
+      if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
+      if (statementReviewedRows(draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
+      let savedCount = 0;
+      for (let i = 0; i < entries.length; i++) {
+        if (snapshots[i].exists()) continue;
+        transaction.set(entries[i].ref, entries[i].data);
+        savedCount++;
+      }
+      return savedCount;
+    });
+    if (!statementCurrent(draft)) return;
+    clearStatement();
+    $("statementDialog").close();
+    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved.`);
+  } catch (error) {
+    if (statementCurrent(draft)) {
+      draft.saving = false;
+      $("statementFile").disabled = false;
+      if (error?.message === "Statement review changed.") {
+        draft.rows = statementReviewedRows(draft.rows, true);
+        renderStatementRows(draft);
+        $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
+      } else {
+        renderStatementRows(draft);
+        $("statementStatus").textContent = "Could not save this import. Check your connection and try again.";
+        if (!privateExpensesReady) statementAvailability();
+      }
+    }
+  }
+});
+
+const csvCell = (v) => { const t = String(v ?? ""); return /[",\r\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t; };
 function exportRows() { return (S.shownTx || []).map((r) => ({ date: new Date(num(r.dateMillis)).toISOString().slice(0, 10), type: T(r), title: r.title || "", category: r.category || "",
   amount: num(r.amountInr), paidFrom: sourceOf(r), paymentMethod: r.paymentMethod || "", onlyMe: !!r._private, notes: r.notes || "" })); }
 $("btnCsv").addEventListener("click", () => {
@@ -1565,6 +2042,242 @@ $("privateNotes").addEventListener("click", (event) => {
   }
 });
 
+// Saved Products is private by default in the Android app.
+let productEditor = null;
+const productFields = { title: "productTitle", store: "productStore", link: "productLink", notes: "productNotes",
+  price: "productPrice", targetPrice: "productTarget" };
+const productCurrency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const products = () => S.mine.items.filter((row) => row.type === "product" && !row.isDeleted)
+  .sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
+
+function productHttpsUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
+function renderProducts() {
+  $("productNew").disabled = DEMO;
+  const html = products().map((row) => {
+    const price = row.price === null || row.price === undefined ? "" : "Seen " + productCurrency.format(num(row.price));
+    const target = row.targetPrice === null || row.targetPrice === undefined ? "" : "Target " + productCurrency.format(num(row.targetPrice));
+    const link = productHttpsUrl(row.link);
+    return `<li><div><b>${esc(row.title)}</b><div class="small muted">${[row.store, price, target].filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="small note-body">${esc(row.notes)}</div></div>
+      <div class="row">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}
+        <button class="btn" type="button" data-product-edit="${esc(row.id)}">Edit</button>
+        <button class="btn" type="button" data-product-delete="${esc(row.id)}">Remove</button></div></li>`;
+  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." :
+    privateItemsReady || DEMO ? "No saved products to show." : "Loading saved products…"}</li>`;
+  const list = $("productList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function openProductEditor(row = null) {
+  if (DEMO || !S.user) return;
+  $("productForm").reset();
+  $("productHeading").textContent = row ? "Edit product" : "Save a product";
+  $("productSave").disabled = false;
+  $("productStatus").textContent = "";
+  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? "";
+  productEditor = { id: row?.id, uid: S.user.uid, session: accountSession.capture() };
+  $("productDialog").showModal();
+}
+const productEditorIsCurrent = (editor) => productEditor === editor && accountSession.isCurrent(editor.session);
+$("productNew").addEventListener("click", () => openProductEditor());
+$("productCancel").addEventListener("click", () => { productEditor = null; $("productDialog").close(); });
+$("productDialog").addEventListener("cancel", () => { productEditor = null; });
+$("productList").addEventListener("click", async (event) => {
+  if (DEMO || !S.user) return;
+  const edit = event.target.closest("[data-product-edit]");
+  const remove = event.target.closest("[data-product-delete]");
+  const row = products().find((product) => product.id === (edit?.dataset.productEdit || remove?.dataset.productDelete));
+  if (!row) return;
+  if (edit) {
+    openProductEditor(row);
+    return;
+  }
+  if (!confirm("Remove this saved product from all your devices?")) return;
+  const session = accountSession.capture();
+  const ref = doc(db, "users", S.user.uid, "items", row.id);
+  remove.disabled = true;
+  try {
+    await deleteDoc(ref);
+    if (accountSession.isCurrent(session)) toast("Product removed.");
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      remove.disabled = false;
+      toast("Could not remove this product. Try again.");
+    }
+  }
+});
+$("productForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const editor = productEditor;
+  if (!editor || !productEditorIsCurrent(editor) || $("productSave").disabled) return;
+  const { title, store, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } =
+    Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
+  const link = productHttpsUrl(rawLink);
+  const price = rawPrice === "" ? null : Number(rawPrice);
+  const targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
+  if (!title || (rawLink && !link) || [price, targetPrice].some((n) => n !== null && (!Number.isFinite(n) || n < 0))) {
+    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices.";
+    return;
+  }
+  if (editor.id && !products().some((row) => row.id === editor.id)) {
+    $("productStatus").textContent = "This product is unavailable. Wait for sync or cancel the edit.";
+    return;
+  }
+  const data = { title, store, link, notes, price, targetPrice,
+    priceText: price === null ? "" : inr(price) };
+  $("productSave").disabled = true;
+  $("productStatus").textContent = "Saving product…";
+  const items = collection(db, "users", editor.uid, "items");
+  try {
+    if (editor.id) await updateDoc(doc(items, editor.id), data);
+    else await setDoc(doc(items), { ...data, type: "product", createdAtMillis: Date.now(), createdByUid: editor.uid,
+      createdByName: S.profile?.name || S.user.displayName || "" });
+    if (!productEditorIsCurrent(editor)) return;
+    productEditor = null;
+    $("productDialog").close();
+    toast("Product saved.");
+  } catch {
+    if (productEditorIsCurrent(editor)) {
+      $("productSave").disabled = false;
+      $("productStatus").textContent = "Could not save the product. Try again.";
+    }
+  }
+});
+
+// Android Memories are stored as records with separately loaded JPEG parts.
+let memoryViewer = null;
+let memoryUrl = null;
+let memoryRequest = 0;
+
+function canSeeFamilyMemories() {
+  if (!S.familyId || S.errors.has("family memories")) return false;
+  const me = S.members.find((member) => member.uid === S.user?.uid);
+  const owner = S.families.find((family) => family.id === S.familyId)?.ownerUid === S.user?.uid;
+  return me?.status === "ACTIVE" && (owner || me.isAdmin === true || (me.perms?.memories ?? "edit") !== "none");
+}
+
+function visibleMemories() {
+  const family = S.space !== "personal" && canSeeFamilyMemories() ? (S.shared.memories || [])
+    .map((row) => ({ ...row, _private: false })) : [];
+  const personal = S.space !== "family" ? S.mine.items.filter((row) => row.type === "memory")
+    .map((row) => ({ ...row, _private: true })) : [];
+  return [...family, ...personal].filter((row) => !row.isDeleted).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
+}
+
+function memoryPhotos(row) {
+  return (Array.isArray(row.photos) ? row.photos : []).filter((photo) => {
+    try { attachmentPartCount(photo); return true; } catch { return false; }
+  });
+}
+
+function renderMemories() {
+  const memories = visibleMemories();
+  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private)) {
+    clearMemoryViewer();
+    const dialog = $("memoryDialog");
+    if (dialog.open) dialog.close();
+  }
+  const html = memories.map((row) => {
+    const count = memoryPhotos(row).length;
+    return `<li><div><b>${esc(row.title || "Memory")}</b>
+      <div class="small muted">${[row._private ? "Only me" : "Family", row.album, fmtDate(num(row.dateMillis))]
+        .filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="small note-body">${esc(row.notes)}</div></div>
+      ${count ? `<button class="btn" type="button" data-memory-id="${esc(row.id)}" data-private="${row._private}">Photos (${count})</button>` : ""}</li>`;
+  }).join("") || '<li class="muted">No memories to show in this space.</li>';
+  const list = $("memoryList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function clearMemoryImage() {
+  if (memoryUrl) URL.revokeObjectURL(memoryUrl);
+  memoryUrl = null;
+  const image = $("memoryImage");
+  image.removeAttribute("src");
+  image.alt = "";
+  image.classList.add("hidden");
+}
+
+function clearMemoryViewer() {
+  memoryViewer = null;
+  memoryRequest++;
+  clearMemoryImage();
+  $("memoryHeading").textContent = "Memory photos";
+  $("memoryPhotoState").textContent = "";
+}
+
+async function openMemoryPhoto(index) {
+  const viewer = memoryViewer;
+  if (!viewer || !viewer.photos[index]) return;
+  const request = ++memoryRequest;
+  const isCurrent = () => memoryViewer === viewer && request === memoryRequest &&
+    accountSession.isCurrent(viewer.session) && viewer.familyId === S.familyId &&
+    (viewer.private || canSeeFamilyMemories());
+  viewer.index = index;
+  clearMemoryImage();
+  $("memoryPrev").disabled = index === 0;
+  $("memoryNext").disabled = index === viewer.photos.length - 1;
+  $("memoryPhotoState").textContent = "Loading photo…";
+  const photo = viewer.photos[index];
+  const parent = viewer.private ? ["users", viewer.uid] : ["families", viewer.familyId];
+  try {
+    const parts = await Promise.all(Array.from({ length: attachmentPartCount(photo) }, async (_, part) => {
+      const snapshot = await getDocFromServer(doc(db, ...parent, "memoryParts", photo.id + "_" + part));
+      const data = snapshot.data();
+      if (!snapshot.exists() || data?.memoryId !== viewer.id ||
+          typeof data.data !== "string" || !data.data || data.data.length > 850000) throw new Error("Invalid photo part");
+      return Uint8Array.from(atob(data.data), (character) => character.charCodeAt(0));
+    }));
+    if (!isCurrent()) return;
+    if (parts[0]?.[0] !== 0xff || parts[0]?.[1] !== 0xd8 || parts[0]?.[2] !== 0xff) throw new Error("Invalid JPEG");
+    memoryUrl = URL.createObjectURL(new Blob(parts, { type: "image/jpeg" }));
+    const image = $("memoryImage");
+    image.src = memoryUrl;
+    image.alt = viewer.title + ", photo " + (index + 1);
+    await image.decode();
+    if (!isCurrent()) return;
+    image.classList.remove("hidden");
+    $("memoryPhotoState").textContent = "Photo " + (index + 1) + " of " + viewer.photos.length;
+  } catch {
+    if (isCurrent()) {
+      clearMemoryImage();
+      $("memoryPhotoState").textContent = "Could not load this photo. Check your connection and access.";
+    }
+  }
+}
+
+$("memoryList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-memory-id]");
+  if (!button || !S.user || DEMO) return;
+  const row = visibleMemories().find((record) => record.id === button.dataset.memoryId &&
+    record._private === (button.dataset.private === "true"));
+  if (!row) return;
+  const photos = memoryPhotos(row);
+  if (!photos.length) return;
+  memoryViewer = { id: row.id, private: row._private, title: row.title || "Memory", photos,
+    uid: S.user.uid, familyId: S.familyId, session: accountSession.capture(), index: 0 };
+  $("memoryHeading").textContent = memoryViewer.title;
+  $("memoryDialog").showModal();
+  void openMemoryPhoto(0);
+});
+$("memoryPrev").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index - 1); });
+$("memoryNext").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index + 1); });
+$("memoryClose").addEventListener("click", () => { clearMemoryViewer(); $("memoryDialog").close(); });
+$("memoryDialog").addEventListener("cancel", clearMemoryViewer);
+
 // ---------- install as an app ----------
 let installEvt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("btnInstall").disabled = false; });
@@ -1612,7 +2325,7 @@ async function attUrl(m) {
   const parts = [], cref = chatRef();
   let size = 0;
   for (let n = 0; n < count; n++) {
-    const d = await getDoc(doc(cref, "parts", `${a.id}_${n}`));
+    const d = await getDocFromServer(doc(cref, "parts", `${a.id}_${n}`));
     if (!isMediaSessionCurrent(scope)) throw new Error("Session changed");
     if (!d.exists()) throw new Error("Part of this file is missing (it may still be uploading)");
     const encoded = d.data().data;
@@ -1655,7 +2368,7 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   if (!S.familyId) return toast("Join a family first");
   if (bytes.length > MAX_BYTES) return toast(`Too big to send in chat (largest ${sizeText(MAX_BYTES)})`);
   const uid = scope.session.uid, cref = chatRef(), senderName = S.profile.name || S.user.displayName || "";
-  const c = await getDoc(cref);
+  const c = await getDocFromServer(cref);
   if (!isMediaSessionCurrent(scope)) return;
   if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
   if (!isMediaSessionCurrent(scope)) return;
@@ -1724,7 +2437,8 @@ function stopRec(send) { if (!rec) return; rec.send = send; try { rec.mr.stop();
 // families/{f}/calls/{id} + signal/offer + signal/answer; complete (non-trickle) offers, free Google STUN.
 // Like the phone, calls connect on most networks; some strict networks need a relay (TURN) server, which is not free.
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-const CALL = { id: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
+const CALL = { id: null, scope: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
+const isCallCurrent = (scope) => !!scope && CALL.scope === scope && isMediaSessionCurrent(scope);
 function newCallId() { const inv = String(9999999999999 - Date.now()).padStart(13, "0"); return inv + "_" + Math.random().toString(36).slice(2, 6); }
 function callUi(state, name) {
   $("callView").classList.remove("hidden"); if (name != null) $("callName").textContent = name; $("callState").textContent = state;
@@ -1732,15 +2446,19 @@ function callUi(state, name) {
 }
 function gather(pc) { return new Promise((res) => { if (pc.iceGatheringState === "complete") return res();
   const t = setTimeout(res, 4000); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } }); }); }
-async function makePc(video) {
-  CALL.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
-  const pc = new RTCPeerConnection({ iceServers: STUN });
-  CALL.stream.getTracks().forEach((t) => pc.addTrack(t, CALL.stream));
-  pc.ontrack = (ev) => { const st = ev.streams[0] || new MediaStream([ev.track]); if (video) $("remoteVideo").srcObject = st; $("remoteAudio").srcObject = st; };
-  pc.onconnectionstatechange = () => { const s = pc.connectionState;
+async function makePc(video, scope) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
+  // A permission prompt may resolve after logout, hang-up or a new call. Dispose the old grant.
+  if (!isCallCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return null; }
+  CALL.stream = stream;
+  const pc = CALL.pc = new RTCPeerConnection({ iceServers: STUN });
+  const current = () => isCallCurrent(scope) && CALL.pc === pc;
+  stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+  pc.ontrack = (ev) => { if (!current()) return; const st = ev.streams[0] || new MediaStream([ev.track]); if (video) $("remoteVideo").srcObject = st; $("remoteAudio").srcObject = st; };
+  pc.onconnectionstatechange = () => { if (!current()) return; const s = pc.connectionState;
     if (s === "connected") { $("callState").textContent = "Connected"; CALL.started = Date.now(); }
-    if (s === "failed") { $("callState").textContent = "Could not connect on this network"; setTimeout(() => endCall(true), 2500); } };
-  if (video) $("localVideo").srcObject = CALL.stream;
+    if (s === "failed") { $("callState").textContent = "Could not connect on this network"; setTimeout(() => { if (current()) void endCall(true); }, 2500); } };
+  if (video) $("localVideo").srcObject = stream;
   return pc;
 }
 function openCallPick(video) {
@@ -1756,25 +2474,36 @@ $("callPickClose").addEventListener("click", () => $("callPick").classList.add("
 $("callPeople").addEventListener("click", (e) => { const li = e.target.closest("li[data-uid]"); if (!li) return; $("callPick").classList.add("hidden"); startCall(li.dataset.uid, li.dataset.name, !!$("callPick").dataset.video); });
 async function startCall(peerUid, peerName, video) {
   if (CALL.id) return toast("Already in a call");
-  const f = S.familyId, uid = S.user.uid, id = newCallId();
-  Object.assign(CALL, { id, video, role: "caller", peer: peerName, f });
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const f = scope.familyId, uid = scope.session.uid, id = newCallId();
+  const callerName = (S.profile.name || S.user.displayName || "").slice(0, 80);
+  Object.assign(CALL, { id, scope, video, role: "caller", peer: peerName, f });
   callUi("Starting…", peerName); $("callAccept").classList.add("hidden");
   try {
-    const pc = CALL.pc = await makePc(video);
-    await pc.setLocalDescription(await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: video }));
+    const pc = await makePc(video, scope);
+    if (!pc || !isCallCurrent(scope)) return;
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: video });
+    if (!isCallCurrent(scope)) return;
+    await pc.setLocalDescription(offer);
+    if (!isCallCurrent(scope)) return;
     await gather(pc);
+    if (!isCallCurrent(scope)) return;
     const cref = doc(db, "families", f, "calls", id), b = writeBatch(db);
-    b.set(cref, { callerUid: uid, calleeUid: peerUid, callerName: (S.profile.name || S.user.displayName || "").slice(0, 80), calleeName: peerName.slice(0, 80),
+    b.set(cref, { callerUid: uid, calleeUid: peerUid, callerName, calleeName: peerName.slice(0, 80),
       memberUids: [uid, peerUid], type: video ? "video" : "audio", state: "ringing", clientAt: Date.now() });
     b.set(doc(cref, "signal", "offer"), { from: uid, type: "offer", sdp: pc.localDescription.sdp });
     await b.commit();
+    if (!isCallCurrent(scope)) return;
     callUi("Ringing…");
-    CALL.unsub.push(onSnapshot(doc(cref, "signal", "answer"), async (d) => {
-      const sdp = d.data()?.sdp; if (!sdp || !CALL.pc || CALL.pc.remoteDescription) return;
-      try { await CALL.pc.setRemoteDescription({ type: "answer", sdp }); callUi("Connecting…"); } catch (err) { toast("Call failed: " + err.message); endCall(true); }
+    CALL.unsub.push(onSnapshot(doc(cref, "signal", "answer"), { includeMetadataChanges: true }, async (d) => {
+      if (!isCallCurrent(scope) || d.metadata?.fromCache) return;
+      const sdp = d.data()?.sdp; if (!sdp || pc.remoteDescription) return;
+      try { await pc.setRemoteDescription({ type: "answer", sdp }); if (isCallCurrent(scope)) callUi("Connecting…"); }
+      catch (err) { if (isCallCurrent(scope)) { toast("Call failed: " + err.message); void endCall(true); } }
     }));
-    CALL.timer = setTimeout(() => { if (CALL.id === id && !CALL.pc?.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
-  } catch (err) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); }
+    CALL.timer = setTimeout(() => { if (isCallCurrent(scope) && !pc.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
+  } catch (err) { if (isCallCurrent(scope)) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); } }
 }
 function callsChanged() {
   const uid = S.user?.uid; if (!uid) return; const now = Date.now();
@@ -1785,32 +2514,43 @@ function callsChanged() {
   const ring = S.calls.find((c) => c.calleeUid === uid && c.state === "ringing" && now - num(c.clientAt) < 60000 && !CALL.dismissed.has(c.id));
   if (ring && CALL.id && ring.id !== CALL.id) { CALL.dismissed.add(ring.id); updateDoc(doc(db, "families", S.familyId, "calls", ring.id), { state: "busy" }).catch(() => {}); return; }
   if (ring && !CALL.id) {
-    Object.assign(CALL, { id: ring.id, video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
+    Object.assign(CALL, { id: ring.id, scope: captureMediaSession(), video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
     callUi((ring.type === "video" ? "Video" : "Voice") + " call…", ring.callerName || "Family member"); $("callAccept").classList.remove("hidden");
     ringTone(true);
     try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open SARAH AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
   }
 }
 $("callAccept").addEventListener("click", async () => {
-  if (CALL.role !== "callee" || CALL.pc) return; ringTone(false); $("callAccept").classList.add("hidden");
+  const scope = CALL.scope;
+  if (!isCallCurrent(scope) || CALL.role !== "callee" || CALL.pc) return; ringTone(false); $("callAccept").classList.add("hidden");
   const cref = doc(db, "families", CALL.f, "calls", CALL.id);
+  const video = CALL.video;
   try {
     callUi("Connecting…");
-    const offer = (await getDoc(doc(cref, "signal", "offer"))).data()?.sdp; if (!offer) throw new Error("The call details are gone");
-    const pc = CALL.pc = await makePc(CALL.video);
+    const offer = (await getDocFromServer(doc(cref, "signal", "offer"))).data()?.sdp;
+    if (!isCallCurrent(scope)) return;
+    if (!offer) throw new Error("The call details are gone");
+    const pc = await makePc(video, scope);
+    if (!pc || !isCallCurrent(scope)) return;
     await pc.setRemoteDescription({ type: "offer", sdp: offer });
-    await pc.setLocalDescription(await pc.createAnswer()); await gather(pc);
+    if (!isCallCurrent(scope)) return;
+    const answer = await pc.createAnswer();
+    if (!isCallCurrent(scope)) return;
+    await pc.setLocalDescription(answer);
+    if (!isCallCurrent(scope)) return;
+    await gather(pc);
+    if (!isCallCurrent(scope)) return;
     const b = writeBatch(db);
     b.update(cref, { state: "accepted", answeredAt: Date.now() });
-    b.set(doc(cref, "signal", "answer"), { from: S.user.uid, type: "answer", sdp: pc.localDescription.sdp });
+    b.set(doc(cref, "signal", "answer"), { from: scope.session.uid, type: "answer", sdp: pc.localDescription.sdp });
     await b.commit();
-  } catch (err) { toast("Could not answer: " + (err.message || err.code)); endCall(true); }
+  } catch (err) { if (isCallCurrent(scope)) { toast("Could not answer: " + (err.message || err.code)); void endCall(true); } }
 });
 $("callEnd").addEventListener("click", () => endCall(true));
 $("callMute").addEventListener("click", (e) => { const t = CALL.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("callCam").addEventListener("click", (e) => { const t = CALL.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 async function endCall(write, silent = false) {
-  const id = CALL.id, f = CALL.f; if (!id) return;
+  const id = CALL.id, f = CALL.f, scope = CALL.scope; if (!id) return;
   const c = S.calls.find((x) => x.id === id); const st = c?.state || "ringing";
   let next = null;
   if (st === "accepted") next = "ended";
@@ -1818,19 +2558,19 @@ async function endCall(write, silent = false) {
   // Stop the local microphone, camera and peer connection immediately. A Firestore write may wait
   // for connectivity, but it must never keep local media active after hang-up or account/family exit.
   finishCall(silent || next === "declined" ? "" : "Call ended");
-  if (write && next) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
+  if (write && next && scope && isMediaSessionCurrent(scope)) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
 }
 function finishCall(msg) {
-  const id = CALL.id, f = CALL.f; if (!id) return;
+  const id = CALL.id, f = CALL.f, scope = CALL.scope; if (!id) return;
   CALL.dismissed.add(id); ringTone(false); clearTimeout(CALL.timer);
   CALL.unsub.forEach((u) => { try { u(); } catch (e) {} });
   try { CALL.pc?.close(); } catch (e) {}
   CALL.stream?.getTracks().forEach((t) => t.stop());
   ["remoteVideo", "localVideo", "remoteAudio"].forEach((v) => ($(v).srcObject = null));
-  Object.assign(CALL, { id: null, pc: null, stream: null, role: null, unsub: [], timer: null });
+  Object.assign(CALL, { id: null, scope: null, pc: null, stream: null, role: null, peer: "", f: null, video: false, unsub: [], timer: null });
   $("callView").classList.add("hidden"); if (msg) toast(msg);
   // The connection details are removed once the call is over (allowed only then).
-  setTimeout(() => { ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
+  setTimeout(() => { if (scope && isMediaSessionCurrent(scope)) ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
 }
 function ringTone(on) {
   if (!on) { if (CALL.ring) { clearInterval(CALL.ring.t); CALL.ring.ac.close().catch(() => {}); CALL.ring = null; } return; }
@@ -1846,7 +2586,8 @@ function ringTone(on) {
 // ---------- group calls (up to 4, each pair connects directly; same signalling as the phone: GroupCallRepository.kt) ----------
 // families/{f}/groupcalls/{id} {hostUid, memberUids, names, joined, state}; signal/{from}__{to}__offer|answer with a nonce.
 // In each pair the person whose id sorts first sends the offer.
-const GC = { id: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
+const GC = { id: null, scope: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
+const isGroupCurrent = (scope) => !!scope && GC.scope === scope && isMediaSessionCurrent(scope);
 S.gcalls = [];
 $("btnGroupCall").addEventListener("click", () => {
   if (DEMO) return toast("Demo: calls need sign-in");
@@ -1858,18 +2599,23 @@ $("gcClose").addEventListener("click", () => $("gcPick").classList.add("hidden")
 $("gcPeople").addEventListener("change", () => { const on = $("gcPeople").querySelectorAll("input:checked"); if (on.length > 3) { on[on.length - 1].checked = false; toast("Up to 3 people (4 with you)"); } });
 $("gcVoice").addEventListener("click", () => startGroup(false)); $("gcVideo").addEventListener("click", () => startGroup(true));
 async function startGroup(video) {
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
   const picked = [...$("gcPeople").querySelectorAll("input:checked")].map((i) => [i.value, i.dataset.name]);
   if (!picked.length) return toast("Choose at least one person");
   if (GC.id || CALL.id) return toast("Already in a call");
   $("gcPick").classList.add("hidden");
-  const uid = S.user.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
+  const uid = scope.session.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
   const names = Object.fromEntries([[uid, me], ...picked.map(([u, n]) => [u, n.slice(0, 80)])]);
+  Object.assign(GC, { id, scope, f: scope.familyId, video, host: uid, names });
   try {
-    await setDoc(doc(db, "families", S.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
+    await setDoc(doc(db, "families", scope.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
       memberUids: [uid, ...picked.map((p) => p[0])], names, joined: [uid], state: "open", clientAt: Date.now() });
-    await enterGroup(id, video, uid, names);
-    setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (GC.id === id && c && !(c.joined || []).some((u) => u !== uid)) { leaveGroup(true); toast("No one answered."); } }, 60000);
-  } catch (err) { toast("Could not start the group call: " + (err.message || err.code)); leaveGroup(false); }
+    if (!isGroupCurrent(scope)) return;
+    await enterGroup(id, video, uid, names, scope);
+    if (!isGroupCurrent(scope)) return;
+    setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (isGroupCurrent(scope) && c && !(c.joined || []).some((u) => u !== uid)) { void leaveGroup(true); toast("No one answered."); } }, 60000);
+  } catch (err) { if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
 }
 function gcChanged() {
   const uid = S.user?.uid; if (!uid) return; const now = Date.now();
@@ -1882,16 +2628,25 @@ function gcChanged() {
   }
 }
 $("gcJoin").addEventListener("click", async () => {
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
   const c = S.gcalls.find((x) => x.id === GC.ringing); if (!c) return; ringTone(false); $("gcJoin").classList.add("hidden");
-  try { await updateDoc(doc(db, "families", S.familyId, "groupcalls", c.id), { joined: arrayUnion(S.user.uid) }); await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}); }
-  catch (err) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); }
+  Object.assign(GC, { id: c.id, scope, f: scope.familyId, video: c.type === "video", host: c.hostUid, names: { ...(c.names || {}) }, ringing: null });
+  try {
+    await updateDoc(doc(db, "families", scope.familyId, "groupcalls", c.id), { joined: arrayUnion(scope.session.uid) });
+    if (isGroupCurrent(scope)) await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}, scope);
+  }
+  catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); } }
 });
-async function enterGroup(id, video, host, names) {
-  Object.assign(GC, { id, f: S.familyId, video, host, names: { ...names } }); GC.ringing = null;
-  GC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+async function enterGroup(id, video, host, names, scope = captureMediaSession()) {
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  Object.assign(GC, { id, scope, f: scope.familyId, video, host, names: { ...names } }); GC.ringing = null;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+  if (!isGroupCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return; }
+  GC.stream = stream;
   $("gcView").classList.remove("hidden"); $("gcJoin").classList.add("hidden"); $("gcCam").classList.toggle("hidden", !video);
   $("gcTitle").textContent = video ? "Group video call" : "Group voice call"; $("gcState").textContent = "Waiting for others…";
-  $("gcGrid").innerHTML = ""; tile(S.user.uid, "You", GC.stream, true);
+  $("gcGrid").innerHTML = ""; tile(scope.session.uid, "You", stream, true);
   const c = S.gcalls.find((x) => x.id === id); if (c) syncPeers(c.joined || []);
 }
 function tile(uid, name, stream, me) {
@@ -1902,36 +2657,53 @@ function tile(uid, name, stream, me) {
   v.style.display = GC.video ? "" : "none"; return t;
 }
 function setPeerState(p, st) { const t = tile(p, GC.names[p] || "Family member"); t.querySelector(".nm").textContent = (GC.names[p] || "Family member") + (st === "connected" ? "" : " · " + st); const n = GC.peers.size; $("gcState").textContent = n ? `${n + 1} in the call` : "Waiting for others…"; }
-function listenDoc(ref, cb) {
+function listenDoc(ref, cb, current) {
   // A signal that does not exist yet cannot be read under the rules, so keep trying until it appears.
   let un = null, stop = false;
-  const go = () => { if (stop) return; un = onSnapshot(ref, (d) => d.exists() && cb(d.data()), () => setTimeout(go, 1500)); };
+  const go = () => { if (stop || !current()) return; un = onSnapshot(ref, { includeMetadataChanges: true },
+    (d) => { if (!stop && current() && !d.metadata?.fromCache && d.exists()) cb(d.data()); },
+    () => { if (!stop && current()) setTimeout(go, 1500); }); };
   go(); return () => { stop = true; try { un && un(); } catch (e) {} };
 }
 function syncPeers(joined) {
-  if (!GC.id || !GC.stream) return; const me = S.user.uid, sig = (from, to, k) => doc(db, "families", GC.f, "groupcalls", GC.id, "signal", `${from}__${to}__${k}`);
+  const scope = GC.scope;
+  if (!isGroupCurrent(scope) || !GC.id || !GC.stream) return;
+  const me = scope.session.uid, familyId = GC.f, groupId = GC.id, stream = GC.stream;
+  const sig = (from, to, k) => doc(db, "families", familyId, "groupcalls", groupId, "signal", `${from}__${to}__${k}`);
   for (const [p, peer] of GC.peers) if (!joined.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
   for (const p of joined) {
     if (p === me || GC.peers.has(p)) continue;
     const pc = new RTCPeerConnection({ iceServers: STUN }); const peer = { pc, unsub: [], close() { this.unsub.forEach((u) => u()); try { pc.close(); } catch (e) {} } };
-    GC.peers.set(p, peer); GC.stream.getTracks().forEach((t) => pc.addTrack(t, GC.stream));
-    pc.ontrack = (ev) => { const st = ev.streams[0] || new MediaStream([ev.track]); tile(p, GC.names[p] || "Family member", st); };
-    pc.onconnectionstatechange = () => setPeerState(p, pc.connectionState === "connected" ? "connected" : pc.connectionState);
+    GC.peers.set(p, peer); stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    const current = () => isGroupCurrent(scope) && GC.peers.get(p) === peer;
+    pc.ontrack = (ev) => { if (!current()) return; const st = ev.streams[0] || new MediaStream([ev.track]); tile(p, GC.names[p] || "Family member", st); };
+    pc.onconnectionstatechange = () => { if (current()) setPeerState(p, pc.connectionState === "connected" ? "connected" : pc.connectionState); };
     setPeerState(p, "connecting");
     if (me < p) {
       (async () => {
-        await pc.setLocalDescription(await pc.createOffer()); await gather(pc);
+        const offer = await pc.createOffer(); if (!current()) return;
+        await pc.setLocalDescription(offer); if (!current()) return;
+        await gather(pc); if (!current()) return;
         const nonce = Math.random().toString(36).slice(2, 10); peer.nonce = nonce;
         await setDoc(sig(me, p, "offer"), { from: me, to: p, type: "offer", sdp: pc.localDescription.sdp, nonce, at: Date.now() });
-        peer.unsub.push(listenDoc(sig(p, me, "answer"), async (a) => { if (a.nonce === peer.nonce && !pc.remoteDescription) { peer.nonce = ""; try { await pc.setRemoteDescription({ type: "answer", sdp: a.sdp }); } catch (e) { setPeerState(p, "failed"); } } }));
-      })().catch(() => setPeerState(p, "failed"));
+        if (!current()) return;
+        peer.unsub.push(listenDoc(sig(p, me, "answer"), async (a) => {
+          if (!current() || a.nonce !== peer.nonce || pc.remoteDescription) return;
+          peer.nonce = "";
+          try { await pc.setRemoteDescription({ type: "answer", sdp: a.sdp }); } catch (e) { if (current()) setPeerState(p, "failed"); }
+        }, current));
+      })().catch(() => { if (current()) setPeerState(p, "failed"); });
     } else {
       peer.unsub.push(listenDoc(sig(p, me, "offer"), async (o) => {
-        if (o.nonce === peer.answered) return; peer.answered = o.nonce;
-        try { await pc.setRemoteDescription({ type: "offer", sdp: o.sdp }); await pc.setLocalDescription(await pc.createAnswer()); await gather(pc);
+        if (!current() || o.nonce === peer.answered) return; peer.answered = o.nonce;
+        try {
+          await pc.setRemoteDescription({ type: "offer", sdp: o.sdp }); if (!current()) return;
+          const answer = await pc.createAnswer(); if (!current()) return;
+          await pc.setLocalDescription(answer); if (!current()) return;
+          await gather(pc); if (!current()) return;
           await setDoc(sig(me, p, "answer"), { from: me, to: p, type: "answer", sdp: pc.localDescription.sdp, nonce: o.nonce, at: Date.now() }); }
-        catch (e) { setPeerState(p, "failed"); }
-      }));
+        catch (e) { if (current()) setPeerState(p, "failed"); }
+      }, current));
     }
   }
 }
@@ -1939,12 +2711,15 @@ $("gcMute").addEventListener("click", (e) => { const t = GC.stream?.getAudioTrac
 $("gcCam").addEventListener("click", (e) => { const t = GC.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("gcLeave").addEventListener("click", () => { if (GC.ringing && !GC.id) { GC.dismissed.add(GC.ringing); GC.ringing = null; ringTone(false); $("gcView").classList.add("hidden"); return; } leaveGroup(false); });
 async function leaveGroup(endForAll, message = "You left the call.") {
-  const id = GC.id, f = GC.f, me = S.user.uid; if (!id) { endGroupLocal(message); return; }
+  const id = GC.id, f = GC.f, scope = GC.scope, me = scope?.session.uid; if (!id) { endGroupLocal(message); return; }
   const c = S.gcalls.find((x) => x.id === id); const others = (c?.joined || []).filter((u) => u !== me);
   // Stop local camera/microphone and peer connections immediately; Firestore writes can queue offline.
   endGroupLocal(message);
+  if (!scope || !isMediaSessionCurrent(scope)) return;
   try { await updateDoc(doc(db, "families", f, "groupcalls", id), { joined: arrayRemove(me) }); } catch (e) {}
+  if (!isMediaSessionCurrent(scope)) return;
   if (endForAll || !others.length) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
+  if (!isMediaSessionCurrent(scope)) return;
   // Remove the connection details I wrote.
   (c?.memberUids || []).filter((u) => u !== me).forEach((o) => ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "groupcalls", id, "signal", `${me}__${o}__${k}`)).catch(() => {})));
 }
@@ -1952,7 +2727,7 @@ function endGroupLocal(msg) {
   if (GC.id) GC.dismissed.add(GC.id);
   for (const [, peer] of GC.peers) peer.close(); GC.peers.clear();
   GC.stream?.getTracks().forEach((t) => t.stop()); ringTone(false);
-  Object.assign(GC, { id: null, stream: null, ringing: null }); $("gcView").classList.add("hidden"); $("gcGrid").innerHTML = ""; if (msg) toast(msg);
+  Object.assign(GC, { id: null, scope: null, stream: null, ringing: null, f: null, host: null, names: {}, video: false }); $("gcView").classList.add("hidden"); $("gcGrid").innerHTML = ""; if (msg) toast(msg);
 }
 
 
@@ -2136,7 +2911,7 @@ $("btnBackup").addEventListener("click", () => {
   const fam = S.families.find((x) => x.id === S.familyId) || {};
   const data = { app: "SARAH AI", format: "FamilyHub web backup v1", exportedAt: new Date().toISOString(), family: { id: S.familyId, name: fam.name || "" },
     onlyMe: { expenses: strip(S.mine.expenses), items: strip(S.mine.items), events: strip(S.mine.events), tasks: strip(S.mine.tasks), aiConversations: strip(S.aiChats) },
-    family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(S.shared.trips),
+    family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(canReadTrips() ? S.shared.trips : []),
       chatMessages: strip(S.messages).map((m) => ({ ...m, attachment: m.attachment ? { kind: m.attachment.kind, name: m.attachment.name } : undefined })) } };
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
   a.download = `sarah-ai-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); toast("Backup downloaded (keep it private)");
