@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.familyhub.app.core.ai.AiSession
+import com.familyhub.app.core.security.AccountScope
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.StepService
@@ -24,6 +26,8 @@ import com.familyhub.app.ui.money.isSpend
 import com.familyhub.app.ui.money.monthStartDay
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -47,23 +51,31 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val user = FirebaseAuth.getInstance().currentUser ?: return Result.success()
         val ctx = applicationContext
+        AiSession.start(ctx, user.uid)
+        val lease = AiSession.leaseFor(user.uid) ?: return Result.success()
         return try {
             val db = FirebaseFirestore.getInstance()
             val profile = db.collection("users").document(user.uid).get().await()
+            com.familyhub.app.money.GmailReader.requireActive(lease)
             val familyId = profile.getString("activeFamilyId").orEmpty()
 
             val data = HashMap<String, List<Rec>>()
             for (c in COLLECTIONS) {
+                com.familyhub.app.money.GmailReader.requireActive(lease)
                 val list = ArrayList<Rec>()
                 if (familyId.isNotBlank()) {
-                    db.collection("families").document(familyId).collection(c).get().await().documents.forEach { d ->
+                    val shared = db.collection("families").document(familyId).collection(c).get(Source.SERVER).await()
+                    com.familyhub.app.money.GmailReader.requireActive(lease)
+                    shared.documents.forEach { d ->
                         val m = HashMap<String, Any?>()
                         d.data?.let { m.putAll(it) }
                         m["id"] = d.id
                         list.add(m)
                     }
                 }
-                db.collection("users").document(user.uid).collection(c).get().await().documents.forEach { d ->
+                val personal = db.collection("users").document(user.uid).collection(c).get().await()
+                com.familyhub.app.money.GmailReader.requireActive(lease)
+                personal.documents.forEach { d ->
                     val m = HashMap<String, Any?>()
                     d.data?.let { m.putAll(it) }
                     m["id"] = d.id
@@ -74,6 +86,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
                 data[c] = if (c == "expenses") list else list.filter { it["isDeleted"] != true }
             }
 
+            com.familyhub.app.money.GmailReader.requireActive(lease)
             AlarmScheduler.scheduleAll(
                 ctx, data["items"].orEmpty(), familyId, user.uid,
                 events = data["events"].orEmpty().filter { it[PRIVATE_FLAG] != true },
@@ -82,7 +95,10 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             if (StepTracker.isEnabled(ctx)) StepService.sync(ctx)
             com.familyhub.app.health.HealthNotification.refresh(ctx)
             try {
+                com.familyhub.app.money.GmailReader.requireActive(lease)
                 if (com.familyhub.app.health.HealthConnectSync.isConnected(ctx)) com.familyhub.app.health.HealthConnectSync.sync(ctx)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Health Connect is optional.
             }
@@ -90,24 +106,33 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             if (!inputData.getBoolean(KEY_REFRESH_ONLY, false)) {
                 val profileData: Rec = profile.data ?: emptyMap()
                 val members = if (familyId.isBlank()) emptyList() else
-                    db.collection("families").document(familyId).collection("members").get().await()
+                    db.collection("families").document(familyId).collection("members").get(Source.SERVER).await()
                         .documents.mapNotNull { d -> try { d.toObject(FamilyMember::class.java) } catch (e: Exception) { null } }
+                com.familyhub.app.money.GmailReader.requireActive(lease)
                 val soon = (allAlerts(data) + profileAlerts(profileData) + memberAlerts(members, user.uid))
                     .filter { daysUntil(it.dateMillis) in -3..3 }
                     .sortedBy { it.dateMillis }
-                if (soon.isNotEmpty()) notifyDue(soon)
-                checkNewAlerts(data)
+                if (soon.isNotEmpty()) notifyDue(soon, lease)
+                checkNewAlerts(data, lease)
                 val familyBudget = if (familyId.isBlank()) 0.0 else
-                    db.collection("families").document(familyId).get().await().getDouble("monthlyBudget") ?: 0.0
-                checkBudgets(data["expenses"].orEmpty(), profileData, familyBudget)
+                    db.collection("families").document(familyId).get(Source.SERVER).await().getDouble("monthlyBudget") ?: 0.0
+                checkBudgets(data["expenses"].orEmpty(), profileData, familyBudget, lease)
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.retry()
         }
     }
 
-    private fun notifyDue(alerts: List<AlertItem>) {
+    private fun workerPrefs(lease: AiSession.Lease): android.content.SharedPreferences {
+        com.familyhub.app.money.GmailReader.requireActive(lease)
+        return applicationContext.getSharedPreferences("${PREFS}_${AccountScope.key(lease.uid)}", Context.MODE_PRIVATE)
+    }
+
+    private fun notifyDue(alerts: List<AlertItem>, lease: AiSession.Lease) {
+        com.familyhub.app.money.GmailReader.requireActive(lease)
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
         Notifier.ensureChannels(ctx)
@@ -124,11 +149,13 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setContentIntent(Notifier.openApp(ctx, "alerts", NOTIFICATION_ID))
             .setAutoCancel(true)
             .build()
+        com.familyhub.app.money.GmailReader.requireActive(lease)
         nm.notify(NOTIFICATION_ID, notification)
     }
 
     /** Warns once a month when spending passes 80% and 100% of the family budget, and when a category budget is used up. */
-    private fun checkBudgets(expenses: List<Rec>, profileData: Rec, familyBudget: Double) {
+    private fun checkBudgets(expenses: List<Rec>, profileData: Rec, familyBudget: Double, lease: AiSession.Lease) {
+        com.familyhub.app.money.GmailReader.requireActive(lease)
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
         val now = System.currentTimeMillis()
@@ -138,7 +165,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val tot = L.totals(expenses, from, now)
         val spends = tot.spends
         val total = tot.spentRupees
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = workerPrefs(lease)
         val messages = ArrayList<String>()
         if (familyBudget > 0) {
             for (level in listOf(100, 80)) {
@@ -171,6 +198,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setContentIntent(Notifier.openApp(ctx, "insights", BUDGET_NOTIFICATION_ID))
             .setAutoCancel(true)
             .build()
+        com.familyhub.app.money.GmailReader.requireActive(lease)
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(BUDGET_NOTIFICATION_ID, n)
     }
 
@@ -178,23 +206,26 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
      * New bills, card dues, renewals, policy dates and pending actions in SMS and (if connected) Gmail
      * since the last check. Shows one notification that opens the review screen; nothing is added on its own.
      */
-    private suspend fun checkNewAlerts(data: Map<String, List<Rec>>) {
+    private suspend fun checkNewAlerts(data: Map<String, List<Rec>>, lease: AiSession.Lease) {
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = workerPrefs(lease)
         val now = System.currentTimeMillis()
         val since = prefs.getLong("alertsCheckedAt", now - 3 * 86_400_000L)
         val known = data.values.flatten().mapNotNull { it["sourceKey"] as? String }.toSet()
         val told = prefs.getStringSet("alertsNotified", emptySet()).orEmpty()
         val found = ArrayList<com.familyhub.app.money.ParsedAlert>()
-        if (prefs.getBoolean("gmailConnected", false)) {
+        if (com.familyhub.app.money.GmailReader.isConnected(ctx, lease)) {
             try {
-                val token = com.familyhub.app.money.GmailReader.silentToken(ctx)
+                val token = com.familyhub.app.money.GmailReader.silentToken(ctx, lease)
                 if (token != null) found += com.familyhub.app.money.GmailReader.fetchAlerts(token, 3, 40)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Gmail is optional.
             }
         }
+        com.familyhub.app.money.GmailReader.requireActive(lease)
         prefs.edit().putLong("alertsCheckedAt", now).apply()
         val fresh = found.filter { it.key !in known && it.key !in told }
             .filter { (it.dueMillis ?: it.expiryMillis ?: now) >= now - 86_400_000L }
@@ -213,6 +244,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setContentIntent(Notifier.openApp(ctx, "import", ALERTS_NOTIFICATION_ID))
             .setAutoCancel(true)
             .build()
+        com.familyhub.app.money.GmailReader.requireActive(lease)
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ALERTS_NOTIFICATION_ID, n)
     }
 

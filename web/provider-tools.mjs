@@ -4,9 +4,9 @@ import { providerSuggestionsSupported } from "./provider-suggestions.mjs";
  * core/platform/PlatformLogic.kt. Credentials/configuration/usage stay in memory
  * for one signed-in account and family. No SDK, storage, proxy or auto key test. */
 export const AI_PROVIDERS = Object.freeze([
-  Object.freeze({ id: "gemini", label: "Gemini", model: "gemini-flash-lite-latest", endpoint: "https://generativelanguage.googleapis.com/v1beta/models/", website: "https://aistudio.google.com/apikey", search: true }),
+  Object.freeze({ id: "gemini", label: "Gemini", model: "gemini-3.5-flash-lite", endpoint: "https://generativelanguage.googleapis.com/v1beta/models/", website: "https://aistudio.google.com/apikey", search: true }),
   Object.freeze({ id: "openrouter", label: "OpenRouter", model: "openrouter/free", endpoint: "https://openrouter.ai/api/v1/chat/completions", website: "https://openrouter.ai/keys", search: false }),
-  Object.freeze({ id: "groq", label: "Groq", model: "llama-3.3-70b-versatile", endpoint: "https://api.groq.com/openai/v1/chat/completions", website: "https://console.groq.com/keys", search: false }),
+  Object.freeze({ id: "groq", label: "Groq", model: "qwen/qwen3.8-27b", endpoint: "https://api.groq.com/openai/v1/chat/completions", website: "https://console.groq.com/keys", search: false }),
   Object.freeze({ id: "openai", label: "OpenAI", model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions", website: "https://platform.openai.com/api-keys", search: false }),
   Object.freeze({ id: "anthropic", label: "Claude", model: "claude-haiku-4-5", endpoint: "https://api.anthropic.com/v1/messages", website: "https://console.anthropic.com/settings/keys", search: false }),
 ]);
@@ -220,11 +220,11 @@ export function createProviderService(adapter) {
     return getConfiguration();
   }
   function configure(patch, scope = adapter.captureScope()) { assert(scope); const next = configurationPatch(configuration, patch); invalidate(); configuration = next; return getConfiguration(); }
-  async function request(input, scope = adapter.captureScope()) {
+  async function request(input, scope = adapter.captureScope(), target = "") {
     assert(scope); const clean = normalizeRequest(input), capturedOwner = owner, capturedRevision = revision;
     if (typeof fetcher !== "function") throw new ProviderError("Direct AI requests are unavailable in this browser.");
     if (clean.webSearch && !canShowSearch()) throw new ProviderError("Safe Google Search suggestions cannot be displayed in this browser. Turn web search off.", { code: "suggestions" });
-    const eligible = providerOrder(configuration, [...keys.keys()]);
+    const eligible = target ? (providerFor(target), keys.has(target) ? [target] : []) : providerOrder(configuration, [...keys.keys()]);
     if (!eligible.length) throw new ProviderError("Connect your chosen provider in AI providers, or explicitly allow a connected fallback.", { code: "connection" });
     const required = ["chat", ...clean.contextSections, ...(clean.webSearch ? ["webSearch"] : [])];
     const order = eligible.filter((id) => (!clean.webSearch || id === "gemini") && required.every((consent) => configuration.consents[id].includes(consent)));
@@ -241,14 +241,22 @@ export function createProviderService(adapter) {
       if (controller.signal.aborted) throw new ProviderError(timedOut ? "The AI request timed out. Please try again." : "The AI request was cancelled.", { code: timedOut ? "timeout" : "cancelled" });
     }
     try {
-      for (const id of order) {
-        current(); attempted.push(id);
-        const outgoing = providerRequest(id, keys.get(id), configuration.models[id], clean);
+      const attempts = order.flatMap(id => {
+        const model = configuration.models[id];
+        // Preserve the reviewed native free-route pins. A custom model, web-search
+        // request or exact-provider Model Lab comparison never silently substitutes a model.
+        const models = !target && !clean.webSearch && id === "gemini" && model === "gemini-3.5-flash-lite"
+          ? [model, "gemini-3.6-flash"] : [model];
+        return models.map(model => ({ id, model }));
+      });
+      for (const { id, model } of attempts) {
+        current(); if (!attempted.includes(id)) attempted.push(id);
+        const outgoing = providerRequest(id, keys.get(id), model, clean);
         try {
           const response = await fetcher(outgoing.url, { ...outgoing.init, signal: controller.signal }); current();
           if (!response.ok) { void Promise.resolve(response.body?.cancel?.()).catch(() => {}); throw httpError(id, response.status); }
           const payload = await responseJson(response); current();
-          const reply = providerReply(id, payload, configuration.models[id]);
+          const reply = providerReply(id, payload, model);
           const price = configuration.prices[id], u = reply.usage;
           const estimate = u.inputTokens !== null && u.outputTokens !== null && price.input !== null && price.output !== null ? (u.inputTokens * price.input + u.outputTokens * price.output) / 1e6 : null;
           const totals = usage[id] ||= { requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, requestsWithoutUsage: 0, estimatedCostUsd: 0, pricedRequests: 0 };
@@ -265,5 +273,5 @@ export function createProviderService(adapter) {
       throw lastError || new ProviderError("No selected provider answered.");
     } finally { clearTimeout(timeout); pending.delete(controller); input.signal?.removeEventListener("abort", onAbort); }
   }
-  return Object.freeze({ setKey, configure, getConfiguration, reset, request });
+  return Object.freeze({ setKey, configure, getConfiguration, reset, request, requestTo: (id, input, scope) => request(input, scope, providerFor(id).id) });
 }

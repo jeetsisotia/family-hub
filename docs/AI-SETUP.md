@@ -28,11 +28,11 @@ To add it later, these would be needed:
 
 **Status: NEEDS EXTERNAL SETUP.**
 
-The old shared key in GitHub secrets (`GEMINI_API_KEY`) is no longer put into the APK, and the build no longer reads it. The "Check Gemini API key" build step was removed on 27 Nov 2026 (it kept hanging). The `GEMINI_API_KEY` secret can be deleted from GitHub (Settings → Secrets and variables → Actions); nothing uses it.
+The APK build does not use the `GEMINI_API_KEY` repository secret. That secret is only for the manual API check below.
 
 ## 3. Models, limits and cost
 
-- **Model:** "Automatic" tries the cheapest free flash models (`gemini-flash-lite-latest`, then `gemini-flash-latest`, then others the key can use) and **never switches to a paid-only model**. A specific model can be chosen from the key's own model list.
+- **Model:** "Automatic" tries `gemini-3.5-flash-lite` and then `gemini-3.6-flash`. Either model can also be selected explicitly on Android.
 - **Limits on the phone** (AI settings):
   - a daily limit (100 by default) and a monthly limit (1,500 by default)
   - at most 8 requests a minute
@@ -45,25 +45,11 @@ The old shared key in GitHub secrets (`GEMINI_API_KEY`) is no longer put into th
 
 ## 4. Web search
 
-- Uses Gemini's **Grounding with Google Search** tool.
-- It is **off** until turned on in AI settings, and then chosen per question.
-- **Sources** come only from Google's grounding data and are shown as links. Each answer says whether it came from web search or from the model's own knowledge.
-- Per Google's pricing pages, Search grounding is **not available on the free tier for Gemini 3 models**. Paid projects get 5,000 free searches a month across Gemini 3 models, then $14 per 1,000. When the key cannot use it, the app says so.
-- **Checked live on 27 Nov 2026** (GitHub → Actions → "AI live check" run #2, using the older `GEMINI_API_KEY` secret on GitHub, not the key on your phone):
-  - A general question and a follow-up were answered by `gemini-flash-lite-latest`.
-  - Web search was refused with "quota exceeded" (HTTP 429) on both free models.
-  - The older 2.x model names are no longer available.
-  - The app's message for this case was misleading ("your limit is used up", although normal answers still worked). It now says that web search is not available on this key's free quota and to turn web search off. No source is ever shown unless Google's grounding data returned one.
+Gemini requests leave Search grounding disabled. The in-app browser and its existing workflows still use their ordinary web search and navigation.
 
 ## 4a. Live check
 
-GitHub → Actions → **AI live check** → Run workflow. It sends the app's request format to Gemini:
-- a general question
-- a web-search question, which needs real sources
-- a follow-up
-- an invalid key
-
-It uses the `GEMINI_API_KEY` repository secret if one is set, and the key is never printed. It runs only by hand, so it never spends quota on its own. Your own key stays encrypted on your phone; this check cannot use it.
+Run **AI live check** from GitHub Actions using a Gemini key from a project with billing disabled. It tests a general question, a follow-up, and the invalid-key response using the same Flash model routes as the app.
 
 ## 5. Gmail, Google Drive and Google Calendar (optional, read-only)
 
@@ -119,3 +105,17 @@ How it works now, in **both** AI screens (FamilyHub actions and the Gemini chat)
 - "Only me" records of other people are never in the assistant's data; Gmail access is read-only and only on request.
 - PR #2 (moving Gemini to Cloud Functions) is **closed and not merged**: it needs the paid Blaze plan. AI Logic stays off.
 - If a key was ever pasted into a public place, revoke it in Google AI Studio → API keys.
+
+## Account isolation and upgrades
+
+Android chat applies the Family data switch and provider permissions to each attempt, including fallbacks. A provider without permission receives neither the automatic family summary nor family-space memories. Older replies that may include family data stay visible in your conversation and are excluded from the prompt sent without permission.
+
+The Android chat, streaming and model-comparison paths use the app's free-tier provider list. Gemini requests use the two pinned Flash models offered by the app. OpenRouter requests use `openrouter/free` and Groq uses `qwen/qwen3.8-27b`. The app can restrict requests to free-tier models. Gemini and Groq apply billing and quotas according to the supplied key’s project or organization, so use a project or organization with billing disabled.
+
+Agent history, browser progress, repeats, dismissals, memory, career profiles and AI keys are scoped to the signed-in user. Data from earlier builds with no verifiable owner stays on the device. Signing in never claims that data. Keys, career profiles and provider preferences stored under older short-hash identifiers need to be entered again. A device-wide memory pause is respected as a conservative default until the user explicitly changes it. Older Android chat history without verifiable ownership stays on-device and hidden. Chat history already synced to Firestore returns after the owner's sign-in. Legacy browser metadata, statement passwords and Microsoft client IDs stay on-device without being assigned to the next account. Re-enter saved passwords or the Microsoft client ID if you use those features.
+
+Web keys are encrypted locally with a non-exportable browser key and scoped by Firebase UID. On a shared browser, re-enter your key after upgrading from the version with one browser-wide key. Previously saved global credentials are ignored. Removing a key in the new settings affects only the active account. Clearing all browser site data also removes local credentials for every account.
+
+Gmail bank imports select the Google identity linked to the signed-in Firebase user. Tokens and consent callbacks are valid only for the session that requested them, including sign-out followed by signing back into the same account. Background Gmail checks require that account's own opt-in; a legacy device-wide `gmailConnected` flag is left untouched and ignored. Connect Gmail again once after upgrading to establish ownership. Import ignore lists and background notification bookkeeping are account-scoped as well.
+
+[Gemini API pricing](https://aistudio.google.com/docs/pricing) · [Groq Free Plan limits](https://console.groq.com/docs/rate-limits) · [OpenRouter free models](https://openrouter.ai/openrouter/free)

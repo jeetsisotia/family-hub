@@ -114,6 +114,27 @@ fun main() {
     check("cost estimate", kotlin.math.abs(AiRouting.cost(1_000_000, 500_000, 0.15, 0.6) - 0.45) < 1e-9)
     check("health needs consent", !AiRouting.mayShare("health", emptySet(), "openai") && AiRouting.mayShare("health", setOf("openai:health"), "openai"))
     check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
+    check("free-only manual blocks paid OpenAI", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = true).isEmpty())
+    check("free-only preferred filters paid primary and fallbacks", AiRouting.order(AiRouting.Mode.PREFERRED, "anthropic", setOf("anthropic", "gemini", "groq"), setOf("openai", "groq"), price, freeOnly = true) == listOf("groq"))
+    check("free-only auto never selects paid providers", AiRouting.order(AiRouting.Mode.AUTO, "openai", setOf("openai", "anthropic", "gemini", "groq", "openrouter"), setOf("openai", "anthropic", "gemini", "groq", "openrouter"), price, freeOnly = true).toSet() == setOf("gemini", "groq", "openrouter"))
+    val basic = "General question"
+    val familyRequest = "Family summary, family memory and prior family reply"
+    val familyRoute = AiRouting.order(AiRouting.Mode.PREFERRED, "gemini", setOf("gemini", "groq"), setOf("groq"), price, freeOnly = true)
+    val attempts = mutableListOf<Pair<String, String>>()
+    val fallbackAnswer = familyRoute.firstNotNullOfOrNull { provider ->
+        val request = AiRouting.requestForProvider(provider, emptySet(), basic, familyRequest)
+        attempts += provider to request
+        // Simulate Gemini failing and Groq returning an answer.
+        request.takeIf { provider == "groq" }
+    }
+    check("fallback after failure receives only the request without family context",
+        attempts == listOf("gemini" to familyRequest, "groq" to basic) && fallbackAnswer == basic)
+    check("an explicitly consented fallback receives family context",
+        AiRouting.requestForProvider("groq", setOf("groq:family"), basic, familyRequest) == familyRequest)
+    check("an unrelated provider's consent cannot authorize a fallback",
+        AiRouting.requestForProvider("openrouter", setOf("groq:family"), basic, familyRequest) == basic)
+    check("a chat with Family data off shares no family context even with Gemini",
+        AiRouting.requestForProvider("gemini", emptySet(), basic, null) == basic)
 
     learningChecks()
     // Action gateway: deletion requests are recognised, never answered as "show bills".
@@ -141,6 +162,16 @@ fun main() {
     check("gateway: only bill reminders older than a week", A.select(a1!!, rems, gn).map { it.id } == listOf("1"))
     check("gateway: never selects upcoming without a date limit", A.select(A.parse("delete reminders")!!, rems, gn).isEmpty())
     check("gateway: overdue reminders", A.select(A.parse("delete overdue reminders")!!, rems, gn).map { it.id } == listOf("1", "2", "3"))
+    check("Gemini Flash Lite is eligible", AiRouting.isFreeModel("gemini", "gemini-3.5-flash-lite"))
+    check("Gemini Pro is blocked", !AiRouting.isFreeModel("gemini", "gemini-pro-latest"))
+    check("OpenRouter free route is eligible", AiRouting.isFreeModel("openrouter", "openrouter/free"))
+    check("OpenRouter automatic billing route is blocked", !AiRouting.isFreeModel("openrouter", "openrouter/auto"))
+    check("Groq free tier model is eligible", AiRouting.isFreeModel("groq", AiRouting.GROQ_FREE_MODEL))
+    check("retired Groq model is blocked", !AiRouting.isFreeModel("groq", "llama-3.3-70b-versatile"))
+    check("rolling Gemini alias is blocked", !AiRouting.isFreeModel("gemini", "gemini-flash-lite-latest"))
+    check("unknown Groq model is blocked", !AiRouting.isFreeModel("groq", "unreviewed-model"))
+    check("OpenAI route is blocked", !AiRouting.isFreeModel("openai", "gpt-4o-mini"))
+    check("Anthropic route is blocked", !AiRouting.isFreeModel("anthropic", "claude-haiku-4-5"))
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }

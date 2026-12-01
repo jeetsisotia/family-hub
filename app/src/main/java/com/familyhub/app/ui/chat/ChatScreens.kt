@@ -868,7 +868,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     SheetItem(close, Icons.Outlined.Shortcut, "Forward") { forwardOf = m }
                     // Only when you tap: this message goes to your AI (reply ideas, translate, turn it into a task or reminder).
                     if (m.text.isNotBlank()) SheetItem(close, Icons.Outlined.AutoAwesome, "Ask AI about this") {
-                        com.familyhub.app.ui.platform.AgentRouting.handPrompt("Help me with this chat message from ${m.senderName.substringBefore(' ')}: \"${m.text.take(1500)}\". " +
+                        com.familyhub.app.ui.platform.AgentRouting.handPrompt(env.uid, "Help me with this chat message from ${m.senderName.substringBefore(' ')}: \"${m.text.take(1500)}\". " +
                             "Suggest a short reply, and if it asks for something, offer to add a task or reminder.")
                         env.navigate("ai_tab")
                     }

@@ -24,6 +24,9 @@ object PdfText {
     }
 
     // Saved statement passwords (encrypted on this phone with the Android Keystore).
-    fun passwords(ctx: Context): List<String> = com.familyhub.app.core.ai.KeyVault.load(ctx, "pdf_passwords")?.split('\n')?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
-    fun savePasswords(ctx: Context, list: List<String>) = com.familyhub.app.core.ai.KeyVault.save(ctx, "pdf_passwords", list.joinToString("\n"))
+    fun passwords(ctx: Context, uid: String): List<String> = uid.takeIf(String::isNotBlank)
+        ?.let { com.familyhub.app.core.ai.KeyVault.load(ctx, "pdf_passwords:$it") }?.split('\n')?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+    fun savePasswords(ctx: Context, uid: String, list: List<String>) {
+        if (uid.isNotBlank()) com.familyhub.app.core.ai.KeyVault.save(ctx, "pdf_passwords:$uid", list.joinToString("\n"))
+    }
 }

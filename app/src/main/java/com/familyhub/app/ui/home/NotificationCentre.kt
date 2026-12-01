@@ -31,9 +31,9 @@ private data class Note(val group: String, val title: String, val sub: String, v
 @Composable
 fun NotificationCentreScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { AutomationStore.load(ctx); AgentStore.load(ctx); AuditLog.load(ctx) }
+    LaunchedEffect(env.uid) { AutomationStore.load(ctx); AgentStore.load(ctx, env.uid); AuditLog.load(ctx) }
     val pending by AutomationStore.pending.collectAsState()
-    val tasks by AgentStore.tasks.collectAsState()
+    val tasks by AgentStore.tasks(env.uid).collectAsState()
     val audit by AuditLog.entries.collectAsState()
     val approvals by remember(env.familyId) { env.repo.observeRecords(env.familyId, "approvals") }.collectAsState(initial = emptyList())
     val now = System.currentTimeMillis()

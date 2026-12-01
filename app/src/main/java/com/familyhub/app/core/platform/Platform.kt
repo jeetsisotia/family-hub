@@ -33,25 +33,36 @@ object AuditLog {
     private const val PREFS = "fh_audit"
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries
-    private var loaded = false
+    private var owner: String? = null
 
+    @Synchronized
     fun load(ctx: Context) {
-        if (loaded) return
-        loaded = true
-        _entries.value = runCatching {
-            val a = JSONArray(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("e", "[]"))
+        val account = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            ?.let(com.familyhub.app.core.security.AccountScope::key)
+        if (owner == account) return
+        owner = account
+        _entries.value = if (account == null) emptyList() else runCatching {
+            val a = JSONArray(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("e_$account", "[]"))
             (0 until a.length()).map { a.getJSONObject(it) }.map { Entry(it.optLong("t"), it.optString("a"), it.optString("w"), it.optString("r")) }
         }.getOrDefault(emptyList())
     }
 
+    @Synchronized
     fun add(ctx: Context, actor: String, what: String, result: String) {
         load(ctx)
+        val account = owner ?: return
         _entries.value = (listOf(Entry(System.currentTimeMillis(), actor, what, result)) + _entries.value).take(300)
         val a = JSONArray(); _entries.value.forEach { a.put(JSONObject().put("t", it.at).put("a", it.actor).put("w", it.what).put("r", it.result)) }
-        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("e", a.toString()).apply()
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("e_$account", a.toString()).apply()
     }
 
-    fun clear(ctx: Context) { _entries.value = emptyList(); ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply() }
+    @Synchronized
+    fun clear(ctx: Context) {
+        load(ctx)
+        val account = owner ?: return
+        _entries.value = emptyList()
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("e_$account").apply()
+    }
 }
 
 /** Pauses agents, automations and every outside action at once. The person's own edits and sign-in keep working. */

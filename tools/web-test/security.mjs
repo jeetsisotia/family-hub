@@ -54,9 +54,9 @@ test("only passive photo/audio MIME types are previewed; other files are downloa
 });
 
 function deferred() {
-  let resolve;
-  const promise = new Promise((r) => { resolve = r; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((r, j) => { resolve = r; reject = j; });
+  return { promise, resolve, reject };
 }
 
 // Execute the actual app with inert UI/Firebase adapters; tests exercise its async event handlers.
@@ -70,7 +70,7 @@ function appHarness() {
   }
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {
-      value: "", dataset: {}, textContent: "", checked: false, handlers: new Map(),
+      value: "", dataset: {}, style: {}, textContent: "", checked: false, handlers: new Map(),
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       addEventListener(type, fn) { this.handlers.set(type, fn); },
       querySelector() { return node("nested"); }, querySelectorAll() { return []; },
@@ -79,10 +79,23 @@ function appHarness() {
     });
     return nodes.get(id);
   }
-  const state = { authCallback: null, read: async () => ({ exists: () => false, data: () => ({}) }),
-    write: async () => {}, remove: async () => {}, update: async () => {},
+  const auth = { currentUser: null };
+  const credentials = new Map();
+  const state = { authCallback: null, readKey: async (uid) => credentials.get(uid) || "", read: async () => ({ exists: () => false, data: () => ({}) }),
+    readServer: null, writeKey: async () => {}, write: async () => {}, remove: async () => {}, update: async () => {}, commit: async () => {},
     transact: null,
-    fetch: async () => { throw new Error("unexpected fetch"); } };
+    fetch: async () => { throw new Error("unexpected fetch"); }, media: async () => { throw new Error("unexpected media request"); },
+    offer: async () => ({ type: "offer", sdp: "fixture-offer" }) };
+  const peers = [];
+  class PeerConnection {
+    constructor() { this.iceGatheringState = "complete"; this.connectionState = "new"; peers.push(this); }
+    addTrack() {}
+    createOffer() { return state.offer(this); }
+    async createAnswer() { return { type: "answer", sdp: "fixture-answer" }; }
+    async setLocalDescription(value) { this.localDescription = value; }
+    async setRemoteDescription(value) { this.remoteDescription = value; }
+    close() { this.closed = true; }
+  }
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...transactionTools, ...statementCsv,
@@ -114,13 +127,16 @@ function appHarness() {
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
     performance: { now: () => 0 }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { getElementById: node, querySelector: node, querySelectorAll: () => [], addEventListener() {}, documentElement: { dataset: {} }, createElement: node },
-    window: { addEventListener() {} }, navigator: {}, confirm: () => true,
+    window: { addEventListener() {} }, navigator: { mediaDevices: { getUserMedia: (options) => state.media(options) } }, confirm: () => true,
+    RTCPeerConnection: PeerConnection,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame() {},
-    initializeApp: () => ({}), getAuth: () => ({}), initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
-    onAuthStateChanged: (_, fn) => { state.authCallback = fn; },
+    loadGeminiKey: (uid) => state.readKey(uid),
+    saveGeminiKey: async (uid, key) => { await state.writeKey(uid, key); if (key) credentials.set(uid, key); else credentials.delete(uid); },
+    initializeApp: () => ({}), getAuth: () => auth, initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
+    onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
     doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref, ...constraints) => ({ ...ref, constraints }),
-    getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => state.read(ref), getDocsFromServer: (ref) => state.read(ref),
+    getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => (state.readServer || state.read)(ref), getDocsFromServer: (ref) => state.read(ref),
     runTransaction: async (_, callback) => {
       if (typeof state.transact === "function") return state.transact(callback);
       const pending = [];
@@ -136,12 +152,18 @@ function appHarness() {
     deleteDoc: async (ref) => { deletes.push(ref.path); return state.remove(ref); },
     onSnapshot: (...args) => { args.stopped = false; listeners.push(args); return () => { args.stopped = true; }; },
     where: (field, operator, value) => ({ kind: "where", field, operator, value }), orderBy() {}, limit() {}, serverTimestamp: () => 1,
-    arrayUnion: (...values) => values, arrayRemove: (...values) => values, deleteField: () => null,
+    arrayUnion: (uid) => ({ union: uid }), arrayRemove: (uid) => ({ remove: uid }), deleteField: () => null,
+    writeBatch: () => {
+      const pendingWrites = [], pendingUpdates = [];
+      return { set: (ref, data) => pendingWrites.push({ path: ref.path, data }),
+        update: (ref, data) => pendingUpdates.push({ path: ref.path, data }),
+        commit: () => { writes.push(...pendingWrites); updates.push(...pendingUpdates); return state.commit(); } };
+    },
     fetch: (...args) => state.fetch(...args)
   });
   const source = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
   vm.runInContext(source, context, { filename: "web/app.js" });
-  return { context, node, state, writes, deletes, updates, listeners, revoked, storage, panels, run: (source) => vm.runInContext(source, context) };
+  return { context, node, state, writes, deletes, updates, listeners, revoked, storage, panels, credentials, peers, run: (source) => vm.runInContext(source, context) };
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
 const tick = () => new Promise((r) => setImmediate(r));
@@ -282,6 +304,11 @@ test("old access callbacks cannot authorize a family after an account or family 
   assert.equal(h.run("S.shared.items.length"), 0);
 });
 
+function mediaStream() {
+  const track = { stops: 0, stop() { this.stops++; } };
+  return { track, getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [] };
+}
+
 test("late sign-in reads and Firestore snapshots cannot repopulate another account", async () => {
   const h = appHarness(), firstRead = deferred();
   h.state.read = ({ path }) => path[1] === "alice" ? firstRead.promise : Promise.resolve({ exists: () => true, data: () => ({ name: "Bob" }) });
@@ -297,6 +324,113 @@ test("late sign-in reads and Firestore snapshots cannot repopulate another accou
   await h.state.authCallback(user("carol"));
   bobExpenses[2]({ docs: [{ id: "private", data: () => ({ title: "Bob's private data" }) }], metadata: {} });
   assert.equal(h.run("S.mine.expenses.length"), 0);
+});
+
+test("cached shared-family documents never carry over to another account", async () => {
+  const { h } = await familyHarness();
+  const latestExpenses = () => h.listeners.findLast((args) => args[0].path?.join("/") === "families/family/expenses");
+  const docs = [{ id: "private-to-alice", data: () => ({ title: "Fixture" }) }];
+  latestExpenses()[2]({ docs, metadata: { fromCache: false } });
+  assert.equal(h.run("S.shared.expenses.length"), 1);
+  await h.state.authCallback(user("bob"));
+  emitDocument(liveListener(h, "families/family/members/bob"), { uid: "bob", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/family"), { name: "Family", ownerUid: "owner" });
+  latestExpenses()[2]({ docs, metadata: { fromCache: true } });
+  assert.equal(h.run("S.shared.expenses.length"), 0);
+});
+
+test("the new family memory listener retains the shared-cache account boundary", async () => {
+  const { h } = await familyHarness();
+  const memoryListeners = () => h.listeners.filter((args) => args[0].path?.join("/") === "families/family/items").slice(-2);
+  const docs = [{ id: "memory", data: () => ({ type: "memory", title: "Alice's family photo album" }) }];
+  for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: false } });
+  assert.equal(h.run("S.shared.memories.length"), 1);
+  await h.state.authCallback(user("bob"));
+  emitDocument(liveListener(h, "families/family/members/bob"), { uid: "bob", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/family"), { name: "Family", ownerUid: "owner" });
+  for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: true } });
+  assert.equal(h.run("S.shared.memories?.length || 0"), 0);
+  assert.equal(h.run("S.shared.items.length"), 0);
+});
+
+test("owner snapshot errors disable CSV imports while permission loss clears readable rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const listener = h.listeners.find((args) => args[0].path?.join("/") === "users/alice/expenses");
+  const rows = [{ id: "expense", data: () => ({ title: "Private expense" }) }];
+  listener[2]({ docs: rows, metadata: { fromCache: false, hasPendingWrites: false } });
+  assert.equal(h.run("privateExpensesReady"), true);
+  listener[3]({ code: "unavailable" });
+  assert.equal(h.run("privateExpensesReady"), false);
+  assert.equal(h.run("S.mine.expenses.length"), 1, "a transient error must not delete the known owner view");
+  h.run('listen()');
+  const retried = liveListener(h, "users/alice/expenses");
+  retried[2]({ docs: rows, metadata: { fromCache: false, hasPendingWrites: false } });
+  retried[3]({ code: "permission-denied" });
+  assert.equal(h.run("privateExpensesReady"), false);
+  assert.equal(h.run("S.mine.expenses.length"), 0);
+});
+
+test("family metadata needs server authorization even when an old account populated the cache", async () => {
+  const h = appHarness();
+  h.state.read = async ({ path }) => ({ exists: () => true, data: () => path[0] === "users"
+    ? { activeFamilyId: "family" } : { name: "Cached private family", monthlyBudget: 12345 } });
+  h.state.readServer = async () => { throw new Error("offline or unauthorized"); };
+  await h.state.authCallback(user("bob"));
+  assert.equal(h.run("S.families.length"), 0);
+  assert.equal(h.run("S.familyId"), "");
+  h.run('lastActive = "family"');
+  await h.run('followRemoteFamily("family", "bob")');
+  assert.equal(h.run("S.families.length"), 0, "remote profile changes must not reopen cached family metadata");
+});
+
+test("a chat send waiting for a read cannot mix another account's sender, reply, or editing state", async () => {
+  for (const returnToAlice of [false, true]) {
+    const h = appHarness(), reading = deferred();
+    await h.state.authCallback(user("alice"));
+    h.run('S.familyId = "family-a"; S.profile.name = "Alice"; S.replyTo = { id: "alice-reply", text: "Private A" };');
+    h.state.read = ({ path }) => path[0] === "families" ? reading.promise : Promise.resolve({ exists: () => false });
+    h.node("chatText").value = "Alice's message";
+    const sending = h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+    await h.state.authCallback(user("bob"));
+    if (returnToAlice) await h.state.authCallback(user("alice"));
+    h.run('S.familyId = "family-b"; S.replyTo = { id: "new-reply", text: "New reply" }; S.editing = { id: "new-edit" };');
+    h.node("chatText").value = "New account draft";
+    reading.resolve({ exists: () => true });
+    await sending;
+    assert.equal(h.writes.length, 0);
+    assert.equal(h.updates.length, 0);
+    assert.equal(h.run("S.editing.id"), "new-edit");
+    assert.equal(h.node("chatText").value, "New account draft");
+  }
+});
+
+test("a stale failed chat send cannot restore private text into a new account's composer", async () => {
+  const h = appHarness(), reading = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  h.state.read = ({ path }) => path[0] === "families" ? reading.promise : Promise.resolve({ exists: () => false });
+  h.node("chatText").value = "Private Alice draft";
+  const sending = h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+  await h.state.authCallback(user("bob"));
+  h.node("chatText").value = "Bob draft";
+  reading.reject(new Error("late network failure"));
+  await sending;
+  assert.equal(h.node("chatText").value, "Bob draft");
+});
+
+test("a successful chat send keeps the initiating sender and reply", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.profile.name = "Alice"; S.replyTo = { id: "reply", text: "Original", senderName: "Family" };');
+  h.state.read = async () => ({ exists: () => true });
+  h.node("chatText").value = "Hello";
+  await h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+  const message = h.writes.find((write) => write.path.includes("messages"));
+  assert.equal(message.path.slice(0, 4).join("/"), "families/family-a/chats/family");
+  assert.equal(message.data.senderUid, "alice");
+  assert.equal(message.data.senderName, "Alice");
+  assert.equal(message.data.replyToId, "reply");
 });
 
 test("web private notes use the owner path and the Android record format", async () => {
@@ -915,6 +1049,196 @@ test("cancelling an initial AI save cannot start its request or clear a newer re
   assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "The forest answer");
   assert.equal(h.run("S.aiBusy"), false); assert.equal(h.writes.length, 3);
   assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1), "new conversations use separate native chat documents");
+});
+
+test("late credential restoration cannot cross accounts, and returning reloads only the owner's key", async () => {
+  const h = appHarness(), firstKey = deferred();
+  h.state.readKey = (uid) => uid === "alice" ? firstKey.promise : Promise.resolve("bob-key");
+  await h.state.authCallback(user("alice"));
+  await h.state.authCallback(user("bob"));
+  firstKey.resolve("alice-key");
+  await tick();
+  assert.equal(h.run("accountSession.getKey()"), "bob-key");
+  await h.state.authCallback(user("alice"));
+  await tick();
+  assert.equal(h.run("accountSession.getKey()"), "alice-key");
+  await h.state.authCallback(null);
+  assert.equal(h.run("accountSession.getKey()"), "");
+});
+
+test("a pending credential save stays in its owner's vault and cannot replace the next account's key", async () => {
+  const h = appHarness(), saving = deferred();
+  h.credentials.set("bob", "bob-key");
+  await h.state.authCallback(user("alice"));
+  await tick();
+  h.state.writeKey = () => saving.promise;
+  h.node("geminiKey").value = "alice-key";
+  const pending = h.node("btnSaveKey").handlers.get("click")();
+  await h.state.authCallback(user("bob"));
+  await tick();
+  saving.resolve();
+  await pending;
+  assert.equal(h.credentials.get("alice"), "alice-key");
+  assert.equal(h.credentials.get("bob"), "bob-key");
+  assert.equal(h.run("accountSession.getKey()"), "bob-key");
+});
+
+test("PWA retries only pinned free-tier models without search tools or redirecting credentials", async () => {
+  const h = appHarness(), requests = [];
+  await h.state.authCallback(user("alice"));
+  h.run('providerService.setKey("gemini", "fixture-key"); providerService.configure({consents:{gemini:["chat"]}})');
+  h.node("aiText").value = "Tell me a detailed story about a lighthouse";
+  h.state.fetch = async (url, options) => { requests.push({ url, options }); return { ok: false, status: 429, json: async () => ({ error: { message: "fixture quota exhausted" } }) }; };
+  await h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+  assert.deepEqual(requests.map((r) => r.url), ["gemini-3.5-flash-lite", "gemini-3.6-flash"].map((model) =>
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`));
+  for (const { options } of requests) {
+    assert.equal(options.redirect, "error");
+    assert.equal(JSON.parse(options.body).tools, undefined);
+    assert.equal(options.headers["x-goog-api-key"], "fixture-key");
+  }
+});
+
+for (const transition of ["logout", "account", "account round-trip", "family round-trip"]) {
+  for (const kind of ["call", "group"]) {
+    test(`${kind} media arriving after ${transition} is stopped without reviving the old session`, async () => {
+      const h = appHarness(), permission = deferred(), stream = mediaStream();
+      await h.state.authCallback(user("alice"));
+      h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }, { id: "family-b" }];');
+      h.state.media = () => permission.promise;
+      const starting = h.run(kind === "call" ? 'startCall("peer", "Peer", false)' : 'enterGroup("group-a", false, "alice", { alice: "Alice" })');
+      if (transition === "family round-trip") h.run('switchFamily("family-b", true); switchFamily("family-a", true);');
+      else {
+        await h.state.authCallback(transition === "logout" ? null : user("bob"));
+        if (transition === "account round-trip") await h.state.authCallback(user("alice"));
+      }
+      permission.resolve(stream);
+      await starting;
+      assert.equal(stream.track.stops, 1, "late permission grants must release their microphone/camera");
+      assert.equal(h.run(kind === "call" ? "CALL.stream" : "GC.stream"), null);
+      assert.equal(h.run(kind === "call" ? "CALL.id" : "GC.id"), null);
+      assert.equal(h.peers.length, 0);
+      assert.equal(h.writes.length, 0, "the stale call must not send signaling data");
+    });
+  }
+}
+
+test("a late call failure cannot terminate a new account's call", async () => {
+  const h = appHarness(), offer = deferred(), oldStream = mediaStream(), newStream = mediaStream();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  h.state.media = async () => oldStream;
+  h.state.offer = () => offer.promise;
+  const oldCall = h.run('startCall("peer-a", "Peer A", false)');
+  await tick();
+  await h.state.authCallback(user("bob"));
+  h.run('S.familyId = "family-b"');
+  h.state.media = async () => newStream;
+  h.state.offer = async () => ({ type: "offer", sdp: "new-offer" });
+  await h.run('startCall("peer-b", "Peer B", false)');
+  const currentId = h.run("CALL.id");
+  assert.ok(currentId);
+  offer.reject(new Error("old offer failed"));
+  await oldCall;
+  assert.equal(h.run("CALL.id"), currentId);
+  assert.equal(h.run("CALL.stream"), newStream);
+  assert.equal(newStream.track.stops, 0);
+});
+
+test("incoming-call reads are session-bound and current answers keep the initiating UID", async () => {
+  for (const changeAccount of [false, true]) {
+    const h = appHarness(), offer = deferred();
+    await h.state.authCallback(user("alice"));
+    h.run('S.familyId = "family-a"; Object.assign(CALL, { id: "incoming", f: "family-a", scope: captureMediaSession(), role: "callee", video: false });');
+    h.state.readServer = () => offer.promise;
+    let mediaRequests = 0;
+    h.state.media = async () => { mediaRequests++; return mediaStream(); };
+    const accepting = h.node("callAccept").handlers.get("click")();
+    if (changeAccount) await h.state.authCallback(user("bob"));
+    offer.resolve({ data: () => ({ sdp: "fixture-offer" }) });
+    await accepting;
+    assert.equal(mediaRequests, changeAccount ? 0 : 1);
+    assert.equal(h.writes.length, changeAccount ? 0 : 1);
+    if (!changeAccount) {
+      assert.equal(h.writes[0].path.join("/"), "families/family-a/calls/incoming/signal/answer");
+      assert.equal(h.writes[0].data.from, "alice");
+      assert.equal(h.updates[0].data.state, "accepted");
+    }
+  }
+});
+
+test("old or cached call answers cannot configure another account's peer connection", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  h.state.media = async () => mediaStream();
+  await h.run('startCall("peer-a", "Peer A", false)');
+  const oldAnswer = h.listeners.findLast((args) => args[0].path?.at(-1) === "answer")[2];
+  await oldAnswer({ metadata: { fromCache: true }, data: () => ({ sdp: "cached-answer" }) });
+  assert.equal(h.peers[0].remoteDescription, undefined);
+  await h.state.authCallback(user("bob"));
+  h.run('S.familyId = "family-b"');
+  await h.run('startCall("peer-b", "Peer B", false)');
+  await oldAnswer({ metadata: { fromCache: false }, data: () => ({ sdp: "old-account-answer" }) });
+  assert.equal(h.peers[1].remoteDescription, undefined);
+  const answer = h.listeners.findLast((args) => args[0].path?.at(-1) === "answer")[2];
+  await answer({ metadata: { fromCache: false }, data: () => ({ sdp: "current-answer" }) });
+  assert.equal(h.peers[1].remoteDescription.sdp, "current-answer");
+});
+
+test("group membership writes finishing after switching accounts cannot start media", async () => {
+  const h = appHarness(), joining = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.gcalls = [{ id: "group-a", type: "audio", hostUid: "peer", names: {} }]; GC.ringing = "group-a";');
+  h.state.update = () => joining.promise;
+  let mediaRequests = 0;
+  h.state.media = async () => { mediaRequests++; return mediaStream(); };
+  const join = h.node("gcJoin").handlers.get("click")();
+  await h.state.authCallback(user("bob"));
+  joining.resolve();
+  await join;
+  assert.equal(mediaRequests, 0);
+  assert.equal(h.run("GC.id"), null);
+  assert.equal(h.updates[0].path.join("/"), "families/family-a/groupcalls/group-a");
+  assert.equal(h.updates[0].data.joined.union, "alice");
+});
+
+test("a group offer waiting during an account switch cannot write into the next group's path", async () => {
+  const h = appHarness(), offer = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  h.state.media = async () => mediaStream();
+  await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
+  h.state.offer = () => offer.promise;
+  h.run('syncPeers(["alice", "peer"])');
+  await tick();
+  await h.state.authCallback(user("bob"));
+  h.run('S.familyId = "family-b"');
+  await h.run('enterGroup("group-b", false, "bob", { bob: "Bob" })');
+  offer.resolve({ type: "offer", sdp: "old-offer" });
+  await tick();
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("GC.id"), "group-b");
+});
+
+test("current group signaling uses the captured owner path and ignores stale listener callbacks", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  h.state.media = async () => mediaStream();
+  await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
+  h.run('syncPeers(["alice", "peer"])');
+  await tick();
+  const write = h.writes.find((entry) => entry.path.includes("signal"));
+  assert.equal(write.path.join("/"), "families/family-a/groupcalls/group-a/signal/alice__peer__offer");
+  assert.equal(write.data.from, "alice");
+  const oldAnswer = h.listeners.findLast((args) => args[0].path?.at(-1) === "peer__alice__answer")[2];
+  await h.state.authCallback(user("bob"));
+  h.run('S.familyId = "family-b"');
+  await h.run('enterGroup("group-b", false, "bob", { bob: "Bob" })');
+  await oldAnswer({ exists: () => true, metadata: { fromCache: false }, data: () => ({ nonce: write.data.nonce, sdp: "stale-answer" }) });
+  assert.equal(h.peers[0].remoteDescription, undefined);
+  assert.equal(h.run("GC.id"), "group-b");
 });
 
 test("attachment preview rejects active documents and cleans up media on logout", async () => {

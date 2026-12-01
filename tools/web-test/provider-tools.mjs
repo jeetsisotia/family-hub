@@ -19,7 +19,8 @@ test("provider IDs/defaults/endpoints stay aligned with implemented native clien
   const native = readFileSync(new URL("../../app/src/main/java/com/familyhub/app/core/ai/Providers.kt", import.meta.url), "utf8");
   const geminiSource = readFileSync(new URL("../../app/src/main/java/com/familyhub/app/core/ai/GeminiClient.kt", import.meta.url), "utf8");
   assert.deepEqual(AI_PROVIDERS.map((p) => p.id), ["gemini", "openrouter", "groq", "openai", "anthropic"]);
-  for (const provider of AI_PROVIDERS) assert.ok((provider.id === "gemini" ? geminiSource : native).includes(`"${provider.model}"`));
+  const routing = readFileSync(new URL("../../app/src/main/java/com/familyhub/app/core/platform/PlatformLogic.kt", import.meta.url), "utf8");
+  for (const provider of AI_PROVIDERS) assert.ok((native + geminiSource + routing).includes(`"${provider.model}"`));
   for (const fragment of ["api.openai.com/v1", "openrouter.ai/api/v1", "api.groq.com/openai/v1", "api.anthropic.com/v1/messages"]) assert.ok(native.includes(fragment));
 });
 
@@ -94,10 +95,10 @@ test("only explicitly permitted fallback with every context consent receives a f
   h.connect("gemini", ["chat", "finance"]); h.connect("openai", ["chat"]); h.connect("groq", ["chat", "finance"]);
   h.service.configure({ mode: "preferred", fallbackAllowed: ["openai"] });
   await assert.rejects(h.service.request({ ...question, contextSections: ["finance"] }), /limit/);
-  assert.equal(h.calls.length,1); assert.ok(h.calls[0][0].includes("generativelanguage"));
+  assert.equal(h.calls.length,2); assert.ok(h.calls.every(call => call[0].includes("generativelanguage")));
   h.service.configure({ consents: { openai: ["chat", "finance"] } });
   const result = await h.service.request({ ...question, contextSections: ["finance"] });
-  assert.equal(result.provider, "openai"); assert.equal(result.fallback, true); assert.deepEqual(result.attempted, ["gemini", "openai"]); assert.equal(h.calls.length,3);
+  assert.equal(result.provider, "openai"); assert.equal(result.fallback, true); assert.deepEqual(result.attempted, ["gemini", "openai"]); assert.equal(h.calls.length,5);
 });
 
 test("blocked/content-filter responses never trigger a fallback to another provider", async () => {
