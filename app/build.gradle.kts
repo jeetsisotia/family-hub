@@ -151,5 +151,5 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Voice and video calls (Beta): free, BSD-licensed WebRTC build, no account or service needed.
     implementation("io.github.webrtc-sdk:android:137.7151.04")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
 }
