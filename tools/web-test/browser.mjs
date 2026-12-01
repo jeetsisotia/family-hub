@@ -184,38 +184,39 @@ try {
   await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
   await expectAppearance("black-gold","dark","dark");
   assert.equal(await page.locator(".product-app[data-app]").count(),8);
-  assert.equal(await page.locator("#sarahScrollStory .story-chapter").count(),3);
+  assert.equal(await page.locator("#sarahUniverse .sarah-universe-chapter").count(),4);
+  assert.equal(await page.locator('.view[data-view] .sarah-cinema').count(),
+    await page.locator('.view[data-view]').count(),"All actual Web pages need category visuals");
+  assert.equal(await page.locator("#sarahScrollStory").count(),0,"The old iPhone story should be removed");
+  assert.equal(await page.locator("#sarahVoiceWelcome").count(),1,"A voice welcome toggle should be accessible");
+  assert.equal(await page.locator("#sarahVoiceWelcome").getAttribute("aria-pressed"),"false");
+  assert.equal(await page.locator("#main").count(),1,"Original main ID must remain available to app layout");
+  assert.equal(await page.locator(".sarah-reading-progress").count(),1,"Page progress should be present");
+  assert.equal(await page.locator(".sarah-skip-link").count(),1,"Keyboard skip link should be available");
+  await page.locator(".sarah-skip-link").focus();
+  await page.keyboard.press("Enter");
+  assert.notEqual(new URL(page.url()).hash,"#main","Skip navigation must preserve existing app route");
   await noOverflow("Desktop Home");
   await viewportScreenshot("desktop-home-viewport");
   await screenshot("desktop-home");
-  // Browser fixtures start with Reduce Motion for accessibility. Turn motion on
-  // explicitly when verifying the parallax animation, then test its opt-out.
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  // Explicitly center each chapter in the visible viewport. Merely checking if a
-  // partially visible chapter "needs" scrolling can leave the prior chapter active.
   async function centerChapter(stageNumber) {
     await page.evaluate((number) => {
-      const element = document.querySelector('.story-chapter[data-story-stage="' + number + '"]');
+      const element = document.querySelectorAll(".sarah-universe-chapter")[number];
       const box = element.getBoundingClientRect();
       const desired = window.scrollY + box.top + box.height / 2 - window.innerHeight * .5;
       window.scrollTo({ top: desired, behavior: "instant" });
     },stageNumber);
   }
   await centerChapter(0);
-  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "0");
-  const firstDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
+  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "apps");
   await centerChapter(1);
-  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
-  assert.equal(await page.locator('.story-screen[data-scene="1"]').isVisible(),true);
-  assert.equal(await page.locator('.story-screen[data-scene="0"]').evaluate(n => getComputedStyle(n).display), "none",
-    "Old phone screen must not visually overlap the new screen");
-  const midDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
-  assert.notEqual(firstDrift,midDrift,"Background parallax should respond to page scroll");
-  await viewportScreenshot("desktop-scroll-iphone");
-  await centerChapter(2);
-  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "2");
+  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "money");
+  await viewportScreenshot("desktop-scroll-universe");
+  await centerChapter(3);
+  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "ai");
   await page.evaluate(() => scrollTo(0,0));
-  findings.push({ check:"Live luxury theme colors change app icons; iPhone-like screen and background follow scrolling",passed:true });
+  findings.push({ check:"Theme-responsive category photography and scroll-linked interactive SARAH universe",passed:true });
   await page.setViewportSize({ width: 1440, height: 620 });
   const brandBefore = await page.locator("#side .brand").boundingBox();
   const navBox = await page.locator("#sideNav").boundingBox();
@@ -277,18 +278,15 @@ try {
   await viewportScreenshot("mobile-home-viewport");
   await screenshot("mobile-home");
   await centerChapter(1);
-  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
-  await noOverflow("Mobile scroll-responsive phone");
-  await viewportScreenshot("mobile-scroll-iphone");
+  await page.waitForFunction(() => document.getElementById("sarahUniverse")?.dataset.scene === "money");
+  await noOverflow("Mobile scroll-responsive universe");
+  await viewportScreenshot("mobile-scroll-universe");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.equal(await page.locator(".story-phone").evaluate(n => getComputedStyle(n).transform), "none",
-    "Reduce Motion must disable 3D phone parallax");
+  assert.equal(await page.locator(".sarah-universe-globe").evaluate(n => getComputedStyle(n).transitionDuration), "0s",
+    "Reduce Motion must disable orbit motion");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  const device = await page.locator(".story-phone").boundingBox();
-  const storyText = await page.locator('.story-chapter[data-story-stage="1"] h4').boundingBox();
-  assert.ok(storyText.x + storyText.width <= device.x + 8,
-    "Mobile iPhone preview must stay in a separate rail and never cover story text");
-  assert.ok(device.width > 110 && device.width < 190,"Phone preview must fit a mobile viewport");
+  assert.ok((await page.locator(".sarah-universe-globe").boundingBox()).width <= 190,
+    "The orbital scene must fit the phone viewport");
   await page.evaluate(() => scrollTo(0,0));
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
@@ -300,6 +298,29 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
   await open("chat"); await noOverflow("Mobile family chat");
+  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),6,
+    "Chat share menu must contain media, document, location, contact, GIF and emoji");
+  await page.locator(".sarah-more-button").click();
+  assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
+  await page.locator('[data-share="emoji"]').click();
+  assert.equal(await page.locator("#sarahEmojiPanel").isVisible(),true);
+  await page.locator(".sarah-emoji-search").fill("love");
+  assert.ok(await page.locator(".sarah-emoji-choice").count()>0,"Emoji search should find entries");
+  await page.locator(".sarah-emoji-choice").first().click();
+  assert.ok((await page.locator("#chatText").inputValue()).length>0,"Emoji should insert into message without sending");
+  await page.locator("#chatText").fill("");
+  await page.locator(".sarah-more-button").click();
+  await page.locator('[data-share="contact"]').click();
+  assert.equal(await page.locator("#sarahChatShareDialog").isVisible(),true);
+  await page.locator('#sarahChatShareDialog input[aria-label="Contact name"]').fill("Asha");
+  await page.locator('#sarahChatShareDialog input[aria-label="Phone number"]').fill("+919876543210");
+  await page.locator("#sarahChatShareDialog button[type=submit]").click();
+  assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
+    "Contacts should be previewed in composer before explicit send");
+  await page.locator("#chatText").fill("");
+  await noOverflow("Mobile chat enhancements");
+
+
   assert.equal(await page.locator("body.sarah-chat-view").count(), 1);
   assert.equal(await page.locator("#bottom").isVisible(), false);
   assert.equal(await page.locator("#chatText").isVisible(), true);
@@ -332,7 +353,7 @@ try {
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
   await open("home"); await noOverflow("Narrow 320px Home and preview");
-  assert.ok(await page.locator("#sarahScrollStory").count() === 1, "Scroll showcase should remain in narrow layouts");
+  assert.ok(await page.locator("#sarahUniverse").count() === 1, "Orbit showcase should remain in narrow layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
   assert.equal(await page.locator("#chatText").isVisible(),true);
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
