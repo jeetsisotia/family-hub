@@ -196,6 +196,8 @@ try {
   await centerChapter(1);
   await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
   assert.equal(await page.locator('.story-screen[data-scene="1"]').isVisible(),true);
+  assert.equal(await page.locator('.story-screen[data-scene="0"]').evaluate(n => getComputedStyle(n).display), "none",
+    "Old phone screen must not visually overlap the new screen");
   const midDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
   assert.notEqual(firstDrift,midDrift,"Background parallax should respond to page scroll");
   await viewportScreenshot("desktop-scroll-iphone");
@@ -266,7 +268,10 @@ try {
     "Reduce Motion must disable 3D phone parallax");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const device = await page.locator(".story-phone").boundingBox();
-  assert.ok(device.width > 145 && device.width < 230,"Phone preview must fit a mobile viewport");
+  const storyText = await page.locator('.story-chapter[data-story-stage="1"] h4').boundingBox();
+  assert.ok(storyText.x + storyText.width <= device.x + 8,
+    "Mobile iPhone preview must stay in a separate rail and never cover story text");
+  assert.ok(device.width > 110 && device.width < 190,"Phone preview must fit a mobile viewport");
   await page.evaluate(() => scrollTo(0,0));
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
