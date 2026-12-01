@@ -174,6 +174,9 @@ try {
   await noOverflow("Desktop Home");
   await viewportScreenshot("desktop-home-viewport");
   await screenshot("desktop-home");
+  // Browser fixtures start with Reduce Motion for accessibility. Turn motion on
+  // explicitly when verifying the parallax animation, then test its opt-out.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   // Explicitly center each chapter in the visible viewport. Merely checking if a
   // partially visible chapter "needs" scrolling can leave the prior chapter active.
   async function centerChapter(stageNumber) {
@@ -246,6 +249,10 @@ try {
   await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
   await noOverflow("Mobile scroll-responsive phone");
   await viewportScreenshot("mobile-scroll-iphone");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await page.locator(".story-phone").evaluate(n => getComputedStyle(n).transform), "none",
+    "Reduce Motion must disable 3D phone parallax");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const device = await page.locator(".story-phone").boundingBox();
   assert.ok(device.width > 145 && device.width < 230,"Phone preview must fit a mobile viewport");
   await page.evaluate(() => scrollTo(0,0));
