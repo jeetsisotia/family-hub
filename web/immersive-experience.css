@@ -48,3 +48,6 @@
 /* Category-tinted photography continues below the hero without replacing content. */
 .view[data-view]{position:relative;isolation:isolate}
 .view[data-view]::before{content:"";position:absolute;inset:0 0 auto;min-height:100%;z-index:-1;pointer-events:none;background-image:linear-gradient(to bottom,transparent 0%,var(--bg,#090a0d) 65%),var(--sarah-page-photo,none);background-size:cover,cover;background-position:center top,center top;background-repeat:no-repeat;opacity:.085}
+
+/* Preserve narrow family/account selectors and keyboard-safe chat controls. */
+@media(max-width:760px){.top-right>.sarah-voice-button{flex:0 0 34px;width:34px;min-width:34px;height:34px;padding:0;overflow:hidden;font-size:0;line-height:0}.top-right>.sarah-voice-button::before{content:"♫";display:block;font-size:17px;line-height:32px}.sarah-chat-view .top-right>.sarah-voice-button{display:none}}
