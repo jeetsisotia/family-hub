@@ -81,13 +81,21 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   const title=dom("h3",null,"Share");const note=dom("p","small muted");
   const first=dom("input");first.required=true;first.maxLength=120;
   const second=dom("input");second.maxLength=160;
+  const gifSearch=dom("div","sarah-gif-search hidden");
+  const gifTerm=dom("input");gifTerm.type="search";gifTerm.placeholder="Search GIFs (e.g. thank you)";gifTerm.setAttribute("aria-label","Search GIFs online");
+  const gifBrowse=dom("button","btn","Find GIFs ↗");gifBrowse.type="button";
+  gifBrowse.addEventListener("click",()=>{
+    const term=gifTerm.value.trim().slice(0,100);
+    window.open("https://tenor.com/search/"+encodeURIComponent(term||"reactions")+"-gifs","_blank","noopener,noreferrer");
+  });
+  gifSearch.append(gifTerm,gifBrowse);
   const submit=dom("button","btn primary","Add to message");submit.type="submit";
   const cancel=dom("button","btn","Cancel");cancel.type="button";cancel.addEventListener("click",()=>modal.close());
   const options=dom("div","sarah-share-actions");options.append(cancel,submit);
-  modalForm.append(title,note,first,second,options);modal.append(modalForm);document.body.append(modal);
+  modalForm.append(title,note,gifSearch,first,second,options);modal.append(modalForm);document.body.append(modal);
   let mode="";
   function dialogMode(type){
-    mode=type;modalForm.reset();
+    mode=type;modalForm.reset();gifSearch.classList.toggle("hidden",type!=="gif");
     if(type==="contact"){
       title.textContent="Share a contact";
       note.textContent="Only the name and phone number you choose will be posted to this family chat.";
@@ -129,6 +137,8 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     }
     modal.close();
   });
+  // Restore the broad file chooser when the original paperclip is used.
+  attach.addEventListener("click",()=>{picker.accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt,.gif"},true);
   auxiliary.addEventListener("click",toggleMenu);
   sticker.addEventListener("click",()=>{document.getElementById("stickerPanel")?.classList.add("hidden");showEmoji();});
   // Existing native sticker panel is still available via the Stickers tab.
