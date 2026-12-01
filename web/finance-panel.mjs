@@ -72,7 +72,7 @@ export function mountFinancePanel(container, adapter) {
         <button class="btn" type="button" data-f="cancel">Cancel</button><button class="btn primary" type="submit" data-f="actionSave">Record payment</button>
       </div></form></dialog>`;
   const $ = (name) => container.querySelector(`[data-f="${name}"]`);
-  let currentTab = "balances", contextKey = "", currentDues = new Map(), editor = null, transferId = operationId();
+  let currentTab = "balances", contextKey = "", currentDues = new Map(), editor = null, transferId = operationId(), renderedScope = null;
   let revision = 0, transferBusy = false, disposed = false;
   $("month").value = monthKey(Date.now()); $("transferDate").value = dateInput(Date.now());
   const events = [];
@@ -85,6 +85,11 @@ export function mountFinancePanel(container, adapter) {
     return { ...all, items: (all.items || []).filter(visible), expenses: (all.expenses || []).filter(visible) };
   }
   function scopeStillCurrent(scope) { try { adapter.assertScope(scope); return true; } catch { return false; } }
+  function assertView() {
+    const snapshot = state(), key = `${snapshot.user?.uid || ""}|${snapshot.familyId || ""}|${snapshot.space || "all"}`;
+    if (!renderedScope || key !== contextKey) throw new Error("Account or space changed. Refresh the view before continuing.");
+    adapter.assertScope(renderedScope); return renderedScope;
+  }
   function options(node, rows, placeholder = "Choose an account") {
     const current = node.value, html = `<option value="">${placeholder}</option>` + rows.map((row) => `<option value="${esc(recordKey(row))}">${esc(row.title || row.id)} · ${scopeName(row)}${row.type === "card" ? " · Credit card" : ""}</option>`).join("");
     if (node.dataset.rendered !== html) { node.innerHTML = html; node.dataset.rendered = html; node.value = current; }
@@ -103,6 +108,7 @@ export function mountFinancePanel(container, adapter) {
     const snapshot = state(), nextContext = `${snapshot.user?.uid || ""}|${snapshot.familyId || ""}|${snapshot.space || "all"}`;
     if (contextKey && contextKey !== nextContext) reset();
     contextKey = nextContext;
+    renderedScope = snapshot.user ? adapter.captureScope() : null;
     try {
       const selectedMonth = /^\d{4}-\d{2}$/.test($("month").value) ? $("month").value : monthKey(Date.now());
       const first = dateMillis(`${selectedMonth}-01`), end = new Date(first); end.setMonth(end.getMonth() + 1, 0);
@@ -138,7 +144,7 @@ export function mountFinancePanel(container, adapter) {
         ${loan.warning ? `<p class="small muted">${esc(loan.warning)}</p>` : ""}<details><summary>Instalment schedule (${loan.tenure})</summary><div class="finance-table-wrap"><table><thead><tr><th>No.</th><th>Due</th><th>EMI</th><th>Principal</th><th>Interest</th><th>Balance</th><th>Status</th></tr></thead><tbody>
         ${loan.schedule.map((part) => `<tr><td>${part.no}</td><td>${date(part.dueMillis)}</td><td>${amount(part.emi)}</td><td>${amount(part.principal)}</td><td>${amount(part.interest)}</td><td>${amount(part.balanceAfter)}</td><td>${part.status}</td></tr>`).join("")}</tbody></table></div></details></article>`).join("") || '<div class="card muted">No saved loans in this space. Loan records from Android appear here after sync.</div>');
       transferOptions(snapshot);
-      if (editor && !permitted(editor.due._private)) closeEditor();
+      if (editor && (!permitted(editor.due._private) || !scopeStillCurrent(editor.scope))) closeEditor();
     } catch (error) { $("status").textContent = `Could not calculate finance records: ${error.message}`; }
   }
   function selectTab(tab) {
@@ -150,7 +156,7 @@ export function mountFinancePanel(container, adapter) {
   function closeEditor() { editor = null; if ($("dialog").open) $("dialog").close(); $("dueForm").reset(); $("actionState").textContent = ""; }
   function openEditor(kind, due) {
     if (!due || !permitted(due._private)) return;
-    const snapshot = state(), scope = adapter.captureScope(), info = duePaymentInfo(due, snapshot);
+    const scope = assertView(), snapshot = state(), info = duePaymentInfo(due, snapshot);
     adapter.assertScope(scope);
     editor = { kind, due: { ...due }, scope, operationId: operationId(), revision };
     $("dueForm").reset(); $("actionSave").disabled = false; $("actionState").textContent = "";
@@ -177,11 +183,12 @@ export function mountFinancePanel(container, adapter) {
   on($("cancel"), "click", closeEditor); on($("dialog"), "cancel", closeEditor);
   on($("transferForm"), "submit", async (event) => {
     event.preventDefault(); if (transferBusy) return;
+    try { assertView(); } catch (error) { $("transferState").textContent = error.message; return; }
     const snapshot = state(), from = snapshot.items.find((row) => recordKey(row) === $("from").value), to = snapshot.items.find((row) => recordKey(row) === $("to").value);
     if (!from || !to || !permitted(from._private)) return;
     const currentRevision = revision; let scope;
     try {
-      scope = adapter.captureScope(); adapter.assertScope(scope);
+      scope = renderedScope; adapter.assertScope(scope);
       const intent = { kind: "transfer", operationId: transferId, from: selector(from), to: selector(to), amount: $("transferAmount").value,
         dateMillis: dateMillis($("transferDate").value), notes: $("transferNotes").value };
       financePlan(intent, snapshot);
@@ -212,9 +219,11 @@ export function mountFinancePanel(container, adapter) {
     }
   });
   function reset() {
-    revision++; transferBusy = false; closeEditor(); currentDues.clear(); transferId = operationId();
+    revision++; contextKey = ""; renderedScope = null; transferBusy = false; closeEditor(); currentDues.clear(); transferId = operationId();
     $("transferForm").reset(); $("transferDate").value = dateInput(Date.now()); $("status").textContent = ""; $("transferState").textContent = "";
     for (const name of ["accounts", "cards", "loans", "dues"]) { $(name).replaceChildren(); delete $(name).dataset.rendered; }
+    for (const name of ["from", "to", "paymentAccount"]) { $(name).replaceChildren(); delete $(name).dataset.rendered; }
+    for (const name of ["dialogTitle", "dialogDescription", "dueSummary"]) $(name).textContent = "";
   }
   render();
   return { render, reset, show: selectTab, destroy() { disposed = true; reset(); events.forEach((remove) => remove()); container.replaceChildren(); delete container.dataset.financePanel; } };

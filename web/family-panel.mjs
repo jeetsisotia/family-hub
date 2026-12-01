@@ -84,15 +84,20 @@ export function mountFamilyPanel(container, adapter) {
     </form></dialog>`;
   const $ = (name) => container.querySelector(`[data-family="${name}"]`);
   let context = "", revision = 0, loading = false, busy = false, editor = null, loaded = null, profileDirty = false, budgetDirty = false;
-  let profileSignature = "", budgetSignature = "", destroyed = false;
+  let profileSignature = "", budgetSignature = "", destroyed = false, renderedScope = null;
   const listeners = [];
   function on(element, event, handler) { element.addEventListener(event, handler); listeners.push(() => element.removeEventListener(event, handler)); }
   function status(text) { $("status").textContent = text; }
+  function assertView() {
+    if (!renderedScope || keyFor(adapter.getState()) !== context) throw new Error("Account or family changed. Refresh the view before continuing.");
+    adapter.assertScope(renderedScope); return renderedScope;
+  }
   function closeEditor() { if ($("dialog").open) $("dialog").close(); editor = null; $("dialogStatus").textContent = ""; }
   function reset() {
-    revision++; context = ""; loaded = null; loading = false; busy = false; profileDirty = false; budgetDirty = false;
+    revision++; context = ""; renderedScope = null; loaded = null; loading = false; busy = false; profileDirty = false; budgetDirty = false;
     profileSignature = ""; budgetSignature = ""; closeEditor(); status("");
     $("families").replaceChildren(); $("members").replaceChildren(); $("photo").removeAttribute("src"); $("photo").classList.add("hidden");
+    for (const name of ["selectedName", "selectedStatus", "membershipNote", "code", "familyAudit", "profileEmail", "photoNote", "budgetNote", "dialogTitle", "dialogText"]) $(name).textContent = "";
     for (const name of ["createForm", "joinForm", "profileForm", "budgetForm"]) $(name).reset();
   }
   function activeFamily(state) {
@@ -117,9 +122,11 @@ export function mountFamilyPanel(container, adapter) {
     } catch (error) { if (rev === revision && !destroyed) status(error.message || "Could not verify your memberships. Try again when online."); }
     finally { if (rev === revision && !destroyed) { loading = false; render(); } }
   }
-  async function commit(intent, scope = adapter.captureScope(), fromDialog = false) {
+  async function commit(intent, scope = renderedScope, fromDialog = false) {
     if (busy) return;
+    try { assertView(); adapter.assertScope(scope); } catch (error) { (fromDialog ? $("dialogStatus") : $("status")).textContent = error.message; return; }
     const rev = revision; busy = true; render();
+    if (rev !== revision || destroyed) return;
     try {
       adapter.assertScope(scope);
       const result = await adapter.commitIntent(intent, scope);
@@ -138,7 +145,8 @@ export function mountFamilyPanel(container, adapter) {
     } finally { if (rev === revision && !destroyed) { busy = false; render(); } }
   }
   function openEditor(intent, title, description, button, perms) {
-    closeEditor(); editor = { intent, scope: adapter.captureScope() };
+    let scope; try { scope = assertView(); } catch (error) { status(error.message); return; }
+    closeEditor(); editor = { intent, scope };
     $("dialogTitle").textContent = title; $("dialogText").textContent = description; $("confirm").textContent = button;
     $("accessGrid").classList.toggle("hidden", intent.kind !== "access");
     for (const select of container.querySelectorAll("[data-family-permission]")) select.value = perms?.[select.dataset.familyPermission] || "edit";
@@ -148,6 +156,7 @@ export function mountFamilyPanel(container, adapter) {
     if (destroyed) return;
     const state = adapter.getState(), key = keyFor(state);
     if (key !== context) { reset(); context = key; if (state.user && !state.demo) queueMicrotask(() => void refresh()); }
+    renderedScope = state.user ? adapter.captureScope() : null;
     const family = activeFamily(state), { active, admin, owner } = authority(state, family);
     const profile = state.profile || loaded?.profile || {}, disabled = busy || !state.user || state.demo === true;
     const known = new Map((state.families || []).map((entry) => [entry.id, entry]));

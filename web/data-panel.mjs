@@ -98,6 +98,19 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
     assert(context);
     return { context, backup, plan: planRestore(backup, { scope: context.scope, snapshot: fresh.snapshot, admin: fresh.admin }) };
   }
+  async function assertRestoreAuthority(transaction, context, isPrivate) {
+    assert(context);
+    if (isPrivate) return;
+    const { uid, familyId } = context.scope;
+    const [membership, family] = await Promise.all([
+      transaction.get(doc(db, "families", familyId, "members", uid)), transaction.get(doc(db, "families", familyId))
+    ]);
+    assert(context);
+    if (!membership.exists() || membership.data().status !== "ACTIVE" || !family.exists() ||
+        (membership.data().isAdmin !== true && family.data().ownerUid !== uid)) {
+      throw Object.assign(new Error("Family admin access is required to restore shared records."), { code: "permission-denied" });
+    }
+  }
   async function restoreBackup(preview, progress = () => {}) {
     const { context } = preview;
     assert(context);
@@ -125,7 +138,7 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
     for (const entry of plan.additions) {
       try {
         const created = await runTransaction(db, async (transaction) => {
-          assert(context);
+          await assertRestoreAuthority(transaction, context, entry.private);
           const ref = doc(db, ...entry.path), existing = await transaction.get(ref);
           assert(context);
           if (existing.exists()) return false;
@@ -141,7 +154,7 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
       try {
         const parent = photo.private ? ["users", context.scope.uid] : ["families", context.scope.familyId];
         const created = await runTransaction(db, async (transaction) => {
-          assert(context);
+          await assertRestoreAuthority(transaction, context, photo.private);
           const ref = doc(db, ...part.path);
           const [memory, existing] = await Promise.all([
             transaction.get(doc(db, ...parent, "items", photo.memoryId)), transaction.get(ref)

@@ -234,7 +234,12 @@ service cloud.firestore {
       match /items/{docId} {
         // Each kind of item belongs to a section (Finance, Health, Documents…); someone with no access to a
         // section loads the others by type ("type in [...]"), so their queries never touch it.
-        allow read: if isFamilyMember(familyId) && (isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
+        // A create-only transaction must first check its exact new ID. A missing document has no
+        // section or contents; existing documents and every list still require section access.
+        allow get: if isFamilyMember(familyId) &&
+          (!exists(/databases/$(database)/documents/families/$(familyId)/items/$(docId)) ||
+            isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
+        allow list: if isFamilyMember(familyId) && (isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
         allow create: if isFamilyMember(familyId) && itemOk(familyId, request.resource.data.get('type', ''), true);
         allow update: if isFamilyMember(familyId) && itemOk(familyId, resource.data.get('type', ''), true) &&
           itemOk(familyId, request.resource.data.get('type', ''), true);

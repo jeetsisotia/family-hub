@@ -175,3 +175,12 @@ test("non-admin restore includes only its own private records and export uses pe
   assert.ok(h.rows.has("users/alice/items/private"));
   assert.ok(!h.rows.has("families/family/items/shared"));
 });
+
+test("admin access is rechecked inside each shared restore transaction", async () => {
+  const h = harness();
+  const preview = await h.adapter.previewBackup(backup([{ id: "shared", type: "note", _private: false }]), h.adapter.capture());
+  h.state.beforeTransaction = () => { h.rows.set("families/family", { name: "Family", ownerUid: "someone-else" }); h.state.beforeTransaction = null; };
+  await assert.rejects(h.adapter.restoreBackup(preview), /access or connectivity changed/);
+  assert.equal(h.writes.length, 0);
+  assert.ok(!h.rows.has("families/family/items/shared"));
+});

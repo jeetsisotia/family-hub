@@ -60,7 +60,7 @@ export function mountHealthPanel(container, adapter) {
     <nav class="health-tabs" aria-label="Health tools">${[["today", "Today"], ["periods", "Periods"], ["gym", "Gym journal"], ["food", "Food diary"]].map(([key, label]) => `<button class="btn" type="button" data-health-tab="${key}" aria-pressed="${key === "today"}">${label}</button>`).join("")}</nav>
     <section data-health-view="today">
       <div class="health-summary">
-        <article class="card"><div class="small muted">Water · Only me</div><div class="health-number" data-h="water"></div><p class="small muted" data-h="waterNote"></p><div class="health-actions"><button class="btn" type="button" data-h="waterMinus" aria-label="Remove one logged glass">−1 glass</button><button class="btn primary" type="button" data-h="waterPlus">+1 glass</button></div></article>
+        <article class="card"><div class="small muted">Water · Only me</div><div class="health-number" data-h="water"></div><p class="small muted" data-h="waterNote"></p><div class="health-actions"><button class="btn" type="button" data-h="waterMinus" aria-label="Remove one logged glass">−1 glass</button><button class="btn primary" type="button" data-h="waterPlus">+1 glass</button></div><p class="small muted">Use the matching updated Android build for two-way water logs; older phone builds can overwrite the count.</p></article>
         <article class="card"><div class="small muted">Medicine check-ins today</div><div class="health-number" data-h="dosesCount"></div><p class="small muted" data-h="adherence"></p></article>
         <article class="card"><div class="small muted">Logged activity · last 7 days</div><div class="health-number" data-h="minutes"></div><p class="small muted">Minutes from your workout records.</p>${addButton("workout", "Log a workout")}</article>
       </div>
@@ -110,14 +110,16 @@ export function mountHealthPanel(container, adapter) {
   const $ = (name) => container.querySelector(`[data-h="${name}"]`), listeners = [];
   const on = (node, event, handler) => { node.addEventListener(event, handler); listeners.push(() => node.removeEventListener(event, handler)); };
   const setHtml = (node, html) => { if (node.dataset.rendered !== html) { node.innerHTML = html; node.dataset.rendered = html; } };
-  let tab = "today", contextKey = "", revision = 0, disposed = false, busy = false, monthOffset = 0, periodEditor = null, gymSession = null, restUntil = 0;
+  let tab = "today", contextKey = "", viewScope = null, revision = 0, disposed = false, busy = false, monthOffset = 0, periodEditor = null, gymSession = null, restUntil = 0;
   let doseMap = new Map(), habitMap = new Map(), periodMap = new Map(), itemMap = new Map();
   const allowed = (privateScope, type) => !!adapter.canWrite(!!privateScope, type);
   function state() {
     const snapshot = adapter.getState(), visible = (row) => !["personal", "family"].includes(snapshot.space) || (snapshot.space === "personal") === !!row._private;
     return { ...snapshot, items: (snapshot.items || []).filter(visible), activity: snapshot.space === "family" ? [] : (snapshot.activity || []), now: snapshot.now ?? Date.now() };
   }
-  function current(scope) { try { adapter.assertScope(scope); return !disposed; } catch { return false; } }
+  const keyFor = (snapshot) => `${snapshot.user?.uid || ""}|${snapshot.familyId || ""}|${snapshot.space || "all"}`;
+  function assertView() { if (!viewScope || contextKey !== keyFor(adapter.getState())) throw new Error("Account or space changed. Reopen this action in the current view."); adapter.assertScope(viewScope); }
+  function current(scope) { try { adapter.assertScope(scope); return !disposed && contextKey === keyFor(adapter.getState()); } catch { return false; } }
   function hasPersonalTools(snapshot = state()) { return snapshot.space !== "family" && allowed(true, "health"); }
   function say(message) { $("status").textContent = message; }
   function show(next) {
@@ -128,7 +130,7 @@ export function mountHealthPanel(container, adapter) {
     render();
   }
   function reset() {
-    revision++; busy = false; contextKey = ""; periodEditor = null; gymSession = null; restUntil = 0; monthOffset = 0;
+    revision++; busy = false; contextKey = ""; viewScope = null; periodEditor = null; gymSession = null; restUntil = 0; monthOffset = 0;
     if ($("periodDialog").open) $("periodDialog").close();
     $("gymSession").classList.add("hidden"); $("gymMinutes").value = ""; $("setForm").reset();
     $("periodState").textContent = ""; say(""); doseMap.clear(); habitMap.clear(); periodMap.clear(); itemMap.clear();
@@ -168,8 +170,9 @@ export function mountHealthPanel(container, adapter) {
   }
   function render() {
     if (disposed) return;
-    const snapshot = state(), nextKey = `${snapshot.user?.uid || ""}|${snapshot.familyId || ""}|${snapshot.space || "all"}`;
+    const snapshot = state(), nextKey = keyFor(snapshot);
     if (contextKey && contextKey !== nextKey) reset(); contextKey = nextKey;
+    viewScope = adapter.captureScope();
     const overview = healthOverview(snapshot), personal = hasPersonalTools(snapshot);
     itemMap = new Map(snapshot.items.map((row) => [healthRecordKey(row), row]));
     $("water").textContent = overview.water.recorded ? `${count(overview.water.value)} glasses` : "—";
@@ -202,28 +205,30 @@ export function mountHealthPanel(container, adapter) {
     renderPlan(); renderSession();
   }
 
-  async function commit(intent, { scope = adapter.captureScope(), onSuccess } = {}) {
+  async function commit(intent, { scope = viewScope, onSuccess } = {}) {
     if (busy) return false;
     const token = revision;
     try {
-      adapter.assertScope(scope);
+      assertView(); adapter.assertScope(scope);
       const plan = healthPlan(intent, state());
       if (plan.mutations.some((change) => !allowed(change.private, change.recordType))) throw new Error("You do not have permission to change this record.");
       busy = true; say("Saving your log…"); render();
+      if (token !== revision || !current(scope)) return false;
       const result = await adapter.commitIntent(intent, scope);
       if (token !== revision || !current(scope)) return false;
       say(result?.result || plan.result);
       onSuccess?.();
       return true;
     } catch (error) {
-      if (token === revision && current(scope)) {
+      if (token === revision && !disposed) {
         const message = error?.message || "Could not save. Check your connection and access.";
         say(message); if (periodEditor) $("periodState").textContent = message;
       }
       return false;
-    } finally { if (token === revision && current(scope)) { busy = false; render(); } }
+    } finally { if (token === revision && !disposed) { busy = false; render(); } }
   }
   function openPeriod(row = null, start = null) {
+    try { assertView(); } catch (error) { return say(error.message); }
     if (!hasPersonalTools()) return say("Switch to a personal space to edit your private period log.");
     const scope = adapter.captureScope(); adapter.assertScope(scope);
     periodEditor = { row, scope, revision, operationId: operationId(), armed: false };
@@ -245,7 +250,8 @@ export function mountHealthPanel(container, adapter) {
   }
   on(container, "click", (event) => {
     const button = event.target.closest("button"); if (!button || !container.contains(button) || button.disabled) return;
-    if (button.dataset.healthTab) show(button.dataset.healthTab);
+    if (button.dataset.healthTab) { show(button.dataset.healthTab); return; }
+    try { assertView(); } catch (error) { say(error.message); return; }
     if (button.dataset.healthAdd) adapter.openRecord?.(button.dataset.healthAdd, null);
     if (button.dataset.healthEdit) { const row = itemMap.get(button.dataset.healthEdit); if (row) adapter.openRecord?.(row.type, row); }
     if (button.dataset.healthDose != null) { const dose = doseMap.get(button.dataset.healthDose); if (dose) void commit({ kind: "medicine-taken", record: selector(dose.medicine), time: dose.time, day: healthDayKey(state().now), taken: !dose.taken }); }
@@ -283,6 +289,7 @@ export function mountHealthPanel(container, adapter) {
   on($("gymPlan"), "change", renderPlan);
   on($("exercise"), "input", () => { $("exerciseHelp").textContent = GYM_EXERCISES.find((row) => row.name === $("exercise").value)?.how || ""; });
   on($("gymStart"), "click", () => {
+    try { assertView(); } catch (error) { say(error.message); return; }
     if (!hasPersonalTools() || gymSession) return;
     const plan = $("gymPlan").value === "" ? null : GYM_PLANS[Number($("gymPlan").value)], scope = adapter.captureScope();
     adapter.assertScope(scope);

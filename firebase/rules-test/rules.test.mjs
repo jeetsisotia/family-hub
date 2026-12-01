@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, writeBatch, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, writeBatch, runTransaction, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 let env;
 const F = 'fam1';
@@ -293,6 +293,27 @@ test('perms: "None" for Health hides health items, even by id', async () => {
   await assertFails(getDoc(doc(as('member'), `families/${F}/items/h1`)));
   await assertSucceeds(getDoc(doc(as('member'), `families/${F}/items/doc1`)));
   await assertFails(setDoc(doc(as('member'), `families/${F}/items/h2`), { type: 'health', title: 'x' }));
+});
+test('perms: restricted editors can check a new ID and atomically create only an allowed item type', async () => {
+  await restrict('member', { health: 'none', finance: 'edit' });
+  const db = as('member'), target = doc(db, `families/${F}/items/web-new-subscription`);
+  await assertSucceeds(runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(target);
+    if (snapshot.exists()) throw new Error('The new ID must be absent');
+    transaction.set(target, { type: 'subscription', title: 'Reviewed recurring payment', amountInr: 299 });
+  }));
+  await assertFails(getDoc(doc(db, `families/${F}/items/h1`)));
+  await assertFails(getDocs(collection(db, `families/${F}/items`)));
+  await assertFails(runTransaction(db, async transaction => {
+    const forbidden = doc(db, `families/${F}/items/new-health`);
+    await transaction.get(forbidden);
+    transaction.set(forbidden, { type: 'health', title: 'Forbidden type' });
+  }));
+});
+test('perms: missing-item checks require active membership in the exact family', async () => {
+  for (const uid of ['pending', 'stranger']) await assertFails(getDoc(doc(as(uid), `families/${F}/items/not-created`)));
+  await assertFails(getDoc(doc(anon(), `families/${F}/items/not-created`)));
+  await assertFails(getDoc(doc(as('member'), 'families/other/items/not-created')));
 });
 test('perms: a restricted person cannot read the whole items list, but can load allowed kinds', async () => {
   await restrict('member', { health: 'none' });

@@ -39,11 +39,15 @@ await context.route("**/*", async route => {
   else await route.abort();
 });
 const page = await context.newPage(), errors = [], findings = [];
+let productionCalls = 0;
 page.on("pageerror", error => errors.push(error.message));
 async function open(route) {
+  productionCalls += await page.evaluate(() => globalThis.__firebaseTestWrites || 0).catch(() => 0);
   await page.goto(`${origin}/?demo&nowelcome#${route}`);
   await page.locator("#app").waitFor({ state: "visible" });
   await page.locator("#loading").waitFor({ state: "hidden" });
+  await page.locator(`section.view[data-view="${route.startsWith("records/") ? "records" : route}"]`).waitFor({ state: "visible" });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 async function noOverflow(label) {
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, page: document.documentElement.scrollWidth }));
@@ -77,8 +81,8 @@ try {
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
   await page.locator("#appSearch").fill("loans");
-  await page.locator('a[href="#records/loan"]').click();
-  assert.equal(await page.locator("#title").textContent(), "Loans");
+  await page.locator('#recordDirectory a[href="#records/loan"]').click();
+  assert.equal(await page.locator("#title").textContent(), "Loans & EMIs");
   await page.locator('[data-record-action="add"]').first().click();
   await page.locator("#recDialog").waitFor({ state: "visible" });
   assert.equal(await page.locator('#recFields [data-k="principal"]').count(), 1);
@@ -89,6 +93,43 @@ try {
   await open("apps"); await screenshot("desktop-app-hub");
   await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
+  for (const route of ["plan", "tasks", "family", "together", "memories", "imports", "decisions", "learning", "insights", "tools"]) {
+    await open(route); await noOverflow(`Desktop ${route}`); await screenshot(`desktop-${route}`);
+  }
+  await open("plan");
+  await page.locator('#plannerWorkspace [data-view="Week"]').click();
+  assert.equal(await page.locator('#plannerWorkspace [data-view="Week"]').getAttribute("aria-pressed"), "true");
+  await page.locator('#plannerWorkspace [data-p="add"]').click();
+  await page.locator('#plannerWorkspace [data-p="dialog"]').waitFor({ state: "visible" });
+  await noOverflow("Calendar editor"); await screenshot("desktop-calendar-editor");
+  await open("tasks");
+  await page.locator('#taskWorkspace [data-kind="SHOPPING"]').click();
+  await page.locator('#taskWorkspace [data-p="add"]').click();
+  assert.ok((await page.locator('#taskWorkspace [data-p="fields"]').textContent()).includes("Estimated price"));
+  await noOverflow("Shopping editor"); await screenshot("desktop-shopping-editor");
+  await open("learning");
+  await page.locator("[data-life-reveal]").click();
+  assert.equal(await page.locator('[data-life-grade="known"]').isVisible(), true);
+  await open("memories");
+  await page.locator('[data-memory="new"]').click();
+  await page.locator('[data-memory="editor"]').waitFor({ state: "visible" });
+  await noOverflow("Memory editor"); await screenshot("desktop-memory-editor");
+  await open("tools");
+  await page.locator('[data-u="expression"]').fill("(12+8)*3");
+  assert.equal(await page.locator('[data-u="calcResult"]').textContent(), "60");
+  await page.locator('[data-utility-tab="qr"]').click();
+  await page.locator('[data-u="qrText"]').fill("SARAH AI preview · नमस्ते");
+  await page.locator('[data-u="qrForm"] button[type="submit"]').click();
+  assert.equal(await page.locator('[data-u="qrImage"] svg').count(), 1);
+  await screenshot("desktop-qr-tool");
+  await open("imports");
+  const csv = "Date,Description,Debit,Credit\n01/12/2026,Sample groceries,250,\n";
+  await page.locator('[data-i="file"]').setInputFiles({ name: "sample-statement.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.locator('[data-i="privacy"]').selectOption("family");
+  await page.locator('[data-i="account"]').selectOption("item:a1");
+  await page.locator('[data-i="rows"] tr').first().waitFor({ state: "visible" });
+  assert.equal(await page.locator('[data-i="save"]').isDisabled(), true, "Import saved without explicit confirmation");
+  await screenshot("desktop-import-review");
   await page.setViewportSize({ width: 390, height: 844 });
   await open("home"); await noOverflow("Mobile Home"); await screenshot("mobile-home");
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
@@ -106,14 +147,23 @@ try {
   assert.ok(mobileDialog.content <= mobileDialog.width + 1, "Mobile editor overflows");
   await open("apps"); await noOverflow("Mobile App Hub"); await screenshot("mobile-app-hub");
   await page.setViewportSize({ width: 320, height: 640 });
-  await open("home"); await noOverflow("Narrow 320px Home");
-  await open("health"); await noOverflow("Narrow 320px Health");
-  const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
+  for (const route of ["home", "money", "insights", "health", "plan", "tasks", "family", "together", "imports", "memories", "decisions", "learning", "tools", "chat", "ai", "docs", "notes", "products", "trips", "settings"]) {
+    await open(route); await noOverflow(`Narrow 320px ${route}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 850 });
+  await open("home"); await page.evaluate(() => { localStorage.setItem("fh_theme", "dark"); });
+  await open("home"); await screenshot("dark-home");
+  await open("plan"); await screenshot("dark-calendar");
+  const writes = productionCalls + await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
   assert.deepEqual(errors, [], "Browser runtime errors");
   findings.push({ check: "37 discoverable modules, responsive dialogs and no horizontal overflow at 320px/390px/1440px", passed: true });
   await writeFile(path.join(artifacts, "results.json"), JSON.stringify({ findings, errors, productionWrites: writes }, null, 2));
   console.log("ALL PASSED: fixed brand, sticky controls, record routes, responsive forms and demo isolation.");
+} catch (error) {
+  await screenshot("failure");
+  await writeFile(path.join(artifacts, "failure.json"), JSON.stringify({ message: error.message, route: page.url(), viewport: page.viewportSize() }, null, 2));
+  throw error;
 } finally {
   await writeFile(path.join(artifacts, "browser-errors.json"), JSON.stringify(errors, null, 2));
   await browser.close(); await new Promise(resolve => server.close(resolve));

@@ -15,6 +15,18 @@ import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
 import { mountLifePanel } from "./life-panel.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
+import { plannerPlan, withPlannerDocuments } from "./planner-tools.mjs";
+import { mountPlannerPanel } from "./planner-panel.mjs";
+import { createMemoryService } from "./memory-tools.mjs";
+import { mountMemoryPanel } from "./memory-panel.mjs";
+import { coordinationPlan, withCoordinationDocuments } from "./coordination-tools.mjs";
+import { mountCoordinationPanel } from "./coordination-panel.mjs";
+import { transactionSources, transactionSourceKey, transactionPaymentFields, transactionCategoryChoices, transactionDate } from "./transaction-tools.mjs";
+import { createRecycleService } from "./recycle-tools.mjs";
+import { mountRecyclePanel } from "./recycle-panel.mjs";
+import { importPlan, withImportDocuments } from "./import-tools.mjs";
+import { mountImportPanel } from "./import-panel.mjs";
+import { mountUtilityPanel } from "./utility-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -102,7 +114,7 @@ const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - 
 const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
-let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null, plannerPanel = null, taskPanel = null, memoryPanel = null, coordinationPanel = null, importPanel = null, recyclePanel = null, utilityPanel = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -125,7 +137,7 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", imports: "Import & accuracy", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", together: "Family overview", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
@@ -133,6 +145,7 @@ function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
+  if (tab === "tools") utilityPanel?.show(); else utilityPanel?.hide();
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
@@ -166,9 +179,9 @@ more.addEventListener("click", (e) => {
 }, true);
 
 const APP_DIRECTORY = [
-  ["Communication & family", ["chat", "family", "tasks", "decisions"]],
+  ["Communication & family", ["chat", "family", "together", "tasks", "decisions"]],
   ["Productivity & AI", ["ai", "notes", "plan", "docs", "learning", "tools", "search"]],
-  ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Money, health & travel", ["money", "insights", "imports", "health", "trips"]],
   ["Shopping", ["products"]],
   ["Media", ["memories"]],
   ["Settings", ["settings"]]
@@ -342,8 +355,9 @@ function closeFamilyUi() {
   $("tripList").replaceChildren();
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
-  recEditing = null; editing = null; editingSrc = null; menuFor = null;
-  [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel].forEach(panel => panel?.reset?.());
+  recEditing = null; editing = null; txEditorScope = null; editingSrc = null; menuFor = null;
+  $("txForm").reset(); $("txPaid").replaceChildren(); $("txError").textContent = "";
+  [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel, plannerPanel, taskPanel, memoryPanel, coordinationPanel, importPanel, recyclePanel, utilityPanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
   $("moreSheet")?.remove();
@@ -488,11 +502,13 @@ function watchProfile(uid) {
     if (!current()) return;
     $("family").innerHTML = S.families.map(family => `<option value="${esc(family.id)}">${esc(family.name || "Family")}</option>`).join("") || '<option value="">No family yet</option>';
     $("family").classList.remove("hidden");
+    // Revoke the old selection even when the replacement family is unavailable.
+    if (S.familyId && (!ids.includes(S.familyId) || !S.families.some(family => family.id === S.familyId))) switchFamily("", true);
     if (active !== (lastActive || "")) {
       lastActive = active || null;
       if (active) await followRemoteFamily(active, uid);
       else switchFamily("", true);
-    } else if (S.familyId && !ids.includes(S.familyId)) switchFamily("", true);
+    }
     if (!current()) return;
     $("family").value = S.familyId;
     familyPanel?.refresh?.(); render();
@@ -674,6 +690,13 @@ function doRender() {
   if (tab === "family") familyPanel?.render();
   if (tab === "decisions") lifePanel?.render();
   if (tab === "learning") learningPanel?.render();
+  if (tab === "plan") plannerPanel?.render();
+  if (tab === "tasks") taskPanel?.render();
+  if (tab === "memories") memoryPanel?.render();
+  if (tab === "together") coordinationPanel?.render();
+  if (tab === "imports") importPanel?.render();
+  if (tab === "settings") recyclePanel?.render();
+  if (tab === "tools") utilityPanel?.render();
   const ex = allExpenses();
   const mk = monthKey(Date.now());
   const thisMonth = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
@@ -739,6 +762,7 @@ function bars(el, pairs) {
 }
 // Same matching as the phone (Ledger.touchesCard / touchesAccount): by saved id first, then by name.
 function touches(t, item) {
+  if (!!t._private !== !!item._private) return false;
   if (item.type === "account") return (t.accountId && t.accountId === item.id) || (!!item.title && t.account === item.title);
   const ref = t.cardId || t.card;
   return !!ref && ref !== "None" && (ref === item.id || ref === item.title);
@@ -771,8 +795,8 @@ function renderMoney(ex) {
   $("srcList").innerHTML = src.map((r) => {
     const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
     const used = ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
-    return `<li data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
-  }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
+    return `<li data-id="${esc(r.id)}" data-private="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}${r._private ? " · Only me" : " · Family"}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
+  }).join("") || `<li class="muted">Add an account or card using the money shortcuts above.</li>`;
 }
 ["txFilter", "txMonth", "txSource"].forEach((id) => $(id).addEventListener("input", render));
 
@@ -1244,41 +1268,57 @@ $("q").addEventListener("input", render);
 $("qList").addEventListener("click", (e) => { const li = e.target.closest("[data-go]"); if (li) show(li.dataset.go); });
 
 // ---------- add, edit and delete transactions ----------
-$("txCategory").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
 let editing = null; // the transaction being edited, or null when adding
-function paidOptions() {
+let txEditorScope = null;
+function paidOptions(privateScope) {
   return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
-    itemsOf(FIN_TYPES).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
+    transactionSources(panelState().items, privateScope).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
+}
+function updateTransactionCategories(category = $("txCategory").value, subcategory = $("txSubcategory").value) {
+  const choices = transactionCategoryChoices(panelState().items, $("txPrivate").checked || !S.familyId, CATEGORIES, category, subcategory);
+  $("txCategory").innerHTML = choices.categories.map(value => `<option>${esc(value)}</option>`).join("");
+  $("txCategory").value = category || "Groceries";
+  $("txSubcategory").innerHTML = choices.subcategories.map(value => `<option>${esc(value)}</option>`).join("");
+  $("txSubcategory").value = subcategory || "None";
 }
 function openTx(rec) {
+  const privateScope = rec ? !!rec._private : S.space === "personal" || !S.familyId;
+  if (!DEMO && !S.user) return;
+  if (!privateScope && !canEditSection("finance")) { toast("You can view this family's money records, but cannot edit them."); return; }
   editing = rec || null;
-  $("txPaid").innerHTML = paidOptions();
-  const cats = new Set(CATEGORIES); if (rec && rec.category && !cats.has(rec.category)) $("txCategory").insertAdjacentHTML("beforeend", `<option>${esc(rec.category)}</option>`);
+  txEditorScope = captureMutationScope();
+  $("txError").textContent = ""; $("txSave").disabled = false; $("txDelete").disabled = false;
+  $("txPaid").innerHTML = paidOptions(privateScope);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
   $("txPrivateRow").classList.toggle("hidden", !S.familyId);
-  $("txPrivate").checked = rec ? !!rec._private : S.space === "personal";
+  $("txPrivate").checked = privateScope;
+  $("txPrivate").disabled = !DEMO && !canEditSection("finance");
   const t = rec ? T(rec) : "EXPENSE";
+  $("txAmount").min = t === "ADJUSTMENT" ? "" : "0.01";
   $("txKindRow").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
-  $("txCategory").value = rec ? (rec.category || "Other") : "Groceries";
-  let paid = "UPI|";
-  if (rec) {
-    const item = itemsOf(FIN_TYPES).find((it) => touches(rec, it));
-    if (item) paid = item.type + "|" + item.id;
-    else if (["Cash", "Wallet", "FASTag"].includes(rec.paymentMethod)) paid = rec.paymentMethod + "|";
-  }
+  updateTransactionCategories(rec?.category || "Groceries", rec?.subcategory || "None");
+  const paid = transactionSourceKey(rec, panelState().items, privateScope);
   $("txPaid").value = paid; if (!$("txPaid").value) $("txPaid").value = "UPI|";
   $("txPaid").dataset.initial = $("txPaid").value;
   // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   $("txDialog").showModal(); $("txTitle").focus();
 }
+$("txCategory").addEventListener("change", () => updateTransactionCategories($("txCategory").value, "None"));
+$("txPrivate").addEventListener("change", () => {
+  try { assertMutationScope(txEditorScope); } catch { return; }
+  $("txPaid").innerHTML = paidOptions($("txPrivate").checked || !S.familyId);
+  $("txPaid").value = "UPI|";
+  updateTransactionCategories("Groceries", "None");
+  $("txError").textContent = "Choose a payment source and category in this space before saving.";
+});
 $("btnAddTx").addEventListener("click", () => openTx(null));
 $("txList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
@@ -1320,55 +1360,101 @@ async function copyThenRemove(source, destination, data, scope, tombstone = {}) 
   }
   assertMutationScope(scope);
 }
+const TX_EDIT_FIELDS = ["title", "type", "amountInr", "category", "subcategory", "dateMillis", "account", "accountId", "card", "cardId", "paymentMethod", "toAccount", "toAccountId"];
+function assertUnchangedTransaction(before, fresh) {
+  if (!fresh || fresh.isDeleted) throw new Error("This transaction was removed. Close this form and reopen the list.");
+  if (num(before.updatedAt) !== num(fresh.updatedAt) || TX_EDIT_FIELDS.some(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(fresh[key] ?? null))) {
+    throw new Error("This transaction changed on another device. Your draft is still here; reopen the record to use its latest version.");
+  }
+}
+async function saveTransactionRecord(rec, patch, privateScope, scope, paymentKey = null) {
+  assertMutationScope(scope);
+  if (DEMO) return;
+  if ((!privateScope || rec && !rec._private) && !canEditSection("finance")) throw new Error("You do not have edit access to family money.");
+  const id = rec?.id || newId(), destination = recRef("expenses", id, privateScope, scope);
+  const source = rec ? txRef(rec, scope) : destination;
+  await runTransaction(db, async transaction => {
+    await checkTransactionAccess(transaction, scope, new Set(!privateScope || rec && !rec._private ? ["finance"] : []));
+    const original = await transaction.get(source); assertMutationScope(scope);
+    const fresh = original.exists() ? original.data() : null;
+    if (rec) assertUnchangedTransaction(rec, fresh);
+    else if (fresh) throw new Error("This transaction is already saved.");
+    if (rec && !!rec._private !== privateScope) {
+      const target = await transaction.get(destination); assertMutationScope(scope);
+      if (target.exists()) throw new Error("A transaction with this ID already exists in that space. No data was overwritten.");
+    }
+    const data = { ...patch, ...recordAudit(scope) };
+    if (paymentKey !== null) {
+      const [type, sourceId] = paymentKey.split("|");
+      let freshItems = [];
+      if (sourceId) {
+        const instrument = await transaction.get(recRef("items", sourceId, privateScope, scope)); assertMutationScope(scope);
+        if (!instrument.exists()) throw new Error("This payment source was removed. Choose another source.");
+        const item = { ...instrument.data(), id: sourceId, _private: privateScope };
+        if (item.type !== type || item.isDeleted) throw new Error("This payment source changed. Choose it again.");
+        freshItems.push(item);
+        if (item.type === "debit_card" && item.accountId) {
+          const account = await transaction.get(recRef("items", item.accountId, privateScope, scope)); assertMutationScope(scope);
+          if (account.exists()) freshItems.push({ ...account.data(), id: item.accountId, _private: privateScope });
+        } else if (item.type === "debit_card" && item.account && item.account !== "None") {
+          const legacy = transactionSources(panelState().items, privateScope).find(row => row.type === "account" && row.title === item.account);
+          if (legacy) {
+            const account = await transaction.get(recRef("items", legacy.id, privateScope, scope)); assertMutationScope(scope);
+            if (account.exists()) freshItems.push({ ...account.data(), id: legacy.id, _private: privateScope });
+          }
+        }
+      }
+      Object.assign(data, transactionPaymentFields(paymentKey, freshItems, privateScope, fresh));
+    }
+    assertMutationScope(scope);
+    if (!rec) transaction.set(destination, { ...data, isDeleted: false, isPaid: true, familyId: scope.familyId,
+      memberUid: scope.session.uid, memberName: S.profile?.name || S.user.displayName || "", createdByUid: scope.session.uid,
+      createdByName: S.profile?.name || S.user.displayName || "", createdAt: Date.now() });
+    else if (!!rec._private !== privateScope) {
+      transaction.set(destination, { ...fresh, ...data, familyId: scope.familyId, isDeleted: false });
+      if (rec._private) transaction.delete(source);
+      else transaction.update(source, { isDeleted: true, movedToPrivate: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...recordAudit(scope) });
+    } else transaction.update(source, data);
+  });
+  assertMutationScope(scope);
+}
 $("txDelete").addEventListener("click", async () => {
-  const b = $("txDelete");
-  if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
-  const rec = editing; $("txDialog").close(); vibrate();
-  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const button = $("txDelete"), rec = editing, scope = txEditorScope;
+  if (!rec || !scope) return;
+  try { assertMutationScope(scope); } catch { return; }
+  if (!button.dataset.armed) { button.dataset.armed = "1"; button.textContent = "Tap again to delete"; return; }
+  button.disabled = true;
   try {
-    // Same as the phone: "Only me" entries go at once; family entries are hidden (admins can restore them).
-    if (rec._private) await deleteDoc(txRef(rec));
-    else await updateDoc(txRef(rec), { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid });
-    toast("Deleted");
-  } catch (err) { toast("Could not delete: " + err.code); }
+    await saveTransactionRecord(rec, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid }, !!rec._private, scope);
+    if (txEditorScope === scope) { $("txDialog").close(); txEditorScope = null; editing = null; }
+    toast(DEMO ? "Demo: nothing is saved" : "Moved to deleted records");
+  } catch (error) { if (txEditorScope === scope) $("txError").textContent = mutationMessage(error); }
+  finally { if (txEditorScope === scope) button.disabled = false; }
 });
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
-  const amt = Number($("txAmount").value);
-  if (!(amt > 0)) { toast("Enter an amount"); return; }
-  const kind = document.querySelector('input[name="kind"]:checked').value;
-  const [ptype, pref] = $("txPaid").value.split("|");
-  const item = itemsOf(FIN_TYPES).find((r) => r.id === pref);
-  const cat = $("txCategory").value;
-  const data = {
-    title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, dateMillis: noon($("txDate").value), updatedAt: Date.now(),
-    account: "None", card: "None", accountId: "", cardId: "", paymentMethod: "UPI"
-  };
-  if (!editing || T(editing) === "EXPENSE" || T(editing) === "INCOME") data.type = kind;
-  if (item && item.type === "card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Credit card"; }
-  else if (item && item.type === "debit_card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Debit card"; }
-  else if (item && item.type === "account") { data.account = item.title; data.accountId = item.id; data.paymentMethod = editing && editing.paymentMethod && !["Credit card", "Debit card", "Cash"].includes(editing.paymentMethod) ? editing.paymentMethod : "UPI"; }
-  else if (["Cash", "Wallet", "FASTag"].includes(ptype)) data.paymentMethod = ptype;
-  if (editing && ($("txPaid").value === $("txPaid").dataset.initial || $("txPaid").classList.contains("hidden"))) {
-    ["account", "card", "accountId", "cardId", "paymentMethod"].forEach((k) => delete data[k]);
-  }
-  $("txDialog").close(); vibrate();
+  const scope = txEditorScope, rec = editing;
+  if (!scope) return;
   try {
-    if (editing) {
-      const wantPriv = $("txPrivate").checked || !S.familyId;
-      if (wantPriv !== !!editing._private) { await moveTx(editing, wantPriv, data); toast(wantPriv ? "Saved · now Only me" : "Saved · now shared with the family"); return; }
-      await updateDoc(txRef(editing), data); toast("Saved"); return;
-    }
-    Object.assign(data, {
-      isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
-      createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now()
-    });
-    const priv = $("txPrivate").checked || !S.familyId;
-    const id = newId();
-    await setDoc(priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), data);
-    toast("Saved");
-  } catch (err) { toast("Could not save: " + mutationMessage(err)); }
+    assertMutationScope(scope);
+    const amount = Number($("txAmount").value), type = rec ? T(rec) : "EXPENSE";
+    if (!Number.isFinite(amount) || (type === "ADJUSTMENT" ? amount === 0 : amount <= 0)) throw new Error("Enter a valid amount.");
+    const privateScope = $("txPrivate").checked || !S.familyId, moving = rec && privateScope !== !!rec._private;
+    const ordinary = !rec || ["EXPENSE", "INCOME"].includes(type);
+    if (moving && !ordinary) throw new Error("Keep transfers and bill payments in the space containing their linked accounts. Create a new transfer there if needed.");
+    const category = $("txCategory").value;
+    const data = { title: $("txTitle").value.trim() || category, amountInr: amount, category,
+      subcategory: $("txSubcategory").value || "None", dateMillis: transactionDate($("txDate").value) };
+    if (ordinary) data.type = document.querySelector('input[name="kind"]:checked').value;
+    const paymentKey = ordinary && (!rec || moving || $("txPaid").value !== $("txPaid").dataset.initial) ? $("txPaid").value : null;
+    if (paymentKey !== null) transactionPaymentFields(paymentKey, panelState().items, privateScope, moving ? null : rec);
+    $("txSave").disabled = true; $("txError").textContent = "";
+    await saveTransactionRecord(rec, data, privateScope, scope, paymentKey);
+    if (txEditorScope === scope) { $("txDialog").close(); txEditorScope = null; editing = null; }
+    vibrate(); toast(DEMO ? "Demo: nothing is saved" : "Transaction saved");
+  } catch (error) { if (txEditorScope === scope) $("txError").textContent = mutationMessage(error); }
+  finally { if (txEditorScope === scope) $("txSave").disabled = false; }
 });
 
 // Moves a transaction between "Only me" (users/{uid}/expenses) and the family (families/{f}/expenses), keeping its id,
@@ -1388,13 +1474,8 @@ async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope
 let editingSrc = null;
 $("srcList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
-  editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id); if (!editingSrc) return;
-  $("srcHead").textContent = editingSrc.title;
-  const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && r.last4 && r.last4 === editingSrc.last4);
-  $("srcInfo").textContent = (editingSrc.bank ? editingSrc.bank + " · " : "") + (editingSrc.last4 ? "ending " + editingSrc.last4 : "") +
-    (same.length ? ` · also saved with the same last 4 digits: ${same.map((r) => r.title).join(", ")}` : "");
-  $("srcType").value = editingSrc.type;
-  $("srcDialog").showModal();
+  const rec = itemsOf(FIN_TYPES).find(row => row.id === li.dataset.id && String(!!row._private) === li.dataset.private);
+  if (rec) openRecord(rec.type, rec);
 });
 $("srcForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
@@ -1830,115 +1911,97 @@ $("privateNotes").addEventListener("click", (event) => {
   }
 });
 
-// Saved Products is private by default in the Android app.
+// Saved products share the native wishlist contract; new records default to Only me.
 let productEditor = null;
-const productFields = { title: "productTitle", store: "productStore", link: "productLink", notes: "productNotes",
-  price: "productPrice", targetPrice: "productTarget" };
+const productFields = { title: "productTitle", store: "productStore", memberName: "productFor", link: "productLink", notes: "productNotes", price: "productPrice", targetPrice: "productTarget" };
 const productCurrency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-const products = () => S.mine.items.filter((row) => row.type === "product" && !row.isDeleted)
-  .sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
-
+const products = () => allItems().filter(row => row.type === "product").sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
 function productHttpsUrl(value) {
   if (!value) return "";
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
-  } catch { return ""; }
+  try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? url.href : ""; } catch { return ""; }
 }
-
 function renderProducts() {
-  $("productNew").disabled = DEMO;
-  const html = products().map((row) => {
-    const price = row.price === null || row.price === undefined ? "" : "Seen " + productCurrency.format(num(row.price));
-    const target = row.targetPrice === null || row.targetPrice === undefined ? "" : "Target " + productCurrency.format(num(row.targetPrice));
-    const link = productHttpsUrl(row.link);
-    return `<li><div><b>${esc(row.title)}</b><div class="small muted">${[row.store, price, target].filter(Boolean).map(esc).join(" · ")}</div>
-      <div class="small note-body">${esc(row.notes)}</div></div>
-      <div class="row">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}
-        <button class="btn" type="button" data-product-edit="${esc(row.id)}">Edit</button>
-        <button class="btn" type="button" data-product-delete="${esc(row.id)}">Remove</button></div></li>`;
-  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." :
-    privateItemsReady || DEMO ? "No saved products to show." : "Loading saved products…"}</li>`;
-  const list = $("productList");
-  if (list.dataset.rendered !== html) {
-    list.innerHTML = html;
-    list.dataset.rendered = html;
-  }
+  $("productNew").disabled = !S.user;
+  const html = products().map(row => {
+    const price = row.price == null ? "" : "Seen " + productCurrency.format(num(row.price));
+    const target = row.targetPrice == null ? "" : "Target " + productCurrency.format(num(row.targetPrice));
+    const link = productHttpsUrl(row.link), editable = canWriteRecord(!!row._private, "product");
+    return `<li><div><b>${esc(row.title)}</b> <span class="tag">${row._private ? "Only me" : "Family"}</span><div class="small muted">${[row.store, row.memberName && `For ${row.memberName}`, price, target].filter(Boolean).map(esc).join(" · ")}</div><div class="small note-body">${esc(row.notes)}</div></div><div class="row wrap">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}<button class="btn" type="button" data-product-edit="${esc(row.id)}" data-product-private="${row._private ? "1" : "0"}" ${editable ? "" : "disabled"}>Edit</button><button class="btn" type="button" data-product-delete="${esc(row.id)}" data-product-private="${row._private ? "1" : "0"}" ${editable ? "" : "disabled"}>Remove</button></div></li>`;
+  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." : privateItemsReady || DEMO ? "No saved products in this space." : "Loading saved products…"}</li>`;
+  if ($("productList").dataset.rendered !== html) { $("productList").innerHTML = html; $("productList").dataset.rendered = html; }
 }
-
 function openProductEditor(row = null) {
-  if (DEMO || !S.user) return;
-  $("productForm").reset();
-  $("productHeading").textContent = row ? "Edit product" : "Save a product";
-  $("productSave").disabled = false;
-  $("productStatus").textContent = "";
-  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? "";
-  productEditor = { id: row?.id, uid: S.user.uid, session: accountSession.capture() };
+  if (!S.user || row && !canWriteRecord(!!row._private, "product")) return;
+  $("productForm").reset(); $("productHeading").textContent = row ? "Edit product" : "Save a product";
+  $("productSave").disabled = false; $("productStatus").textContent = "";
+  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? (key === "memberName" ? S.profile?.name || S.user.displayName || "" : "");
+  $("productPrivate").checked = row ? !!row._private : true;
+  $("productPrivate").disabled = !S.familyId || !canWriteRecord(false, "product");
+  productEditor = { id: row?.id, rec: row, uid: S.user.uid, session: accountSession.capture(), scope: captureMutationScope() };
   $("productDialog").showModal();
 }
-const productEditorIsCurrent = (editor) => productEditor === editor && accountSession.isCurrent(editor.session);
+const productEditorIsCurrent = editor => productEditor === editor && accountSession.isCurrent(editor.session) && editor.scope.familyId === S.familyId && editor.scope.generation === listenerGeneration && editor.scope.accessGeneration === sharedGeneration;
 $("productNew").addEventListener("click", () => openProductEditor());
 $("productCancel").addEventListener("click", () => { productEditor = null; $("productDialog").close(); });
 $("productDialog").addEventListener("cancel", () => { productEditor = null; });
-$("productList").addEventListener("click", async (event) => {
-  if (DEMO || !S.user) return;
-  const edit = event.target.closest("[data-product-edit]");
-  const remove = event.target.closest("[data-product-delete]");
-  const row = products().find((product) => product.id === (edit?.dataset.productEdit || remove?.dataset.productDelete));
-  if (!row) return;
-  if (edit) {
-    openProductEditor(row);
-    return;
-  }
-  if (!confirm("Remove this saved product from all your devices?")) return;
-  const session = accountSession.capture();
-  const ref = doc(db, "users", S.user.uid, "items", row.id);
-  remove.disabled = true;
+$("productList").addEventListener("click", async event => {
+  if (!S.user) return;
+  const edit = event.target.closest("[data-product-edit]"), remove = event.target.closest("[data-product-delete]"), button = edit || remove;
+  if (!button) return;
+  const row = products().find(product => product.id === (button.dataset.productEdit || button.dataset.productDelete) && !!product._private === (button.dataset.productPrivate === "1"));
+  if (!row || !canWriteRecord(!!row._private, "product")) return;
+  if (edit) return openProductEditor(row);
+  if (!confirm("Remove this saved product from your selected space?")) return;
+  if (DEMO) return toast("Demo: nothing is saved");
+  const scope = captureMutationScope(); remove.disabled = true;
   try {
-    await deleteDoc(ref);
-    if (accountSession.isCurrent(session)) toast("Product removed.");
-  } catch {
-    if (accountSession.isCurrent(session)) {
-      remove.disabled = false;
-      toast("Could not remove this product. Try again.");
-    }
-  }
+    await runTransaction(db, async transaction => {
+      await checkTransactionAccess(transaction, scope, new Set(row._private ? [] : ["home"]));
+      const ref = recRef("items", row.id, !!row._private, scope), snap = await transaction.get(ref); assertMutationScope(scope);
+      if (!snap.exists() || snap.data().type !== "product") throw new Error("This product is no longer available.");
+      if (row._private) transaction.delete(ref); else transaction.update(ref, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...recordAudit(scope) });
+    });
+    assertMutationScope(scope); toast("Product removed.");
+  } catch (error) { toast(mutationMessage(error)); if (remove.isConnected) remove.disabled = false; }
 });
-$("productForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const editor = productEditor;
+$("productForm").addEventListener("submit", async event => {
+  event.preventDefault(); const editor = productEditor;
   if (!editor || !productEditorIsCurrent(editor) || $("productSave").disabled) return;
-  const { title, store, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } =
-    Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
-  const link = productHttpsUrl(rawLink);
-  const price = rawPrice === "" ? null : Number(rawPrice);
-  const targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
-  if (!title || (rawLink && !link) || [price, targetPrice].some((n) => n !== null && (!Number.isFinite(n) || n < 0))) {
-    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices.";
-    return;
+  const { title, store, memberName, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } = Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
+  const link = productHttpsUrl(rawLink), price = rawPrice === "" ? null : Number(rawPrice), targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
+  if (!title || rawLink && !link || [price, targetPrice].some(value => value !== null && (!Number.isFinite(value) || value < 0))) {
+    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices."; return;
   }
-  if (editor.id && !products().some((row) => row.id === editor.id)) {
-    $("productStatus").textContent = "This product is unavailable. Wait for sync or cancel the edit.";
-    return;
-  }
-  const data = { title, store, link, notes, price, targetPrice,
-    priceText: price === null ? "" : inr(price) };
-  $("productSave").disabled = true;
-  $("productStatus").textContent = "Saving product…";
-  const items = collection(db, "users", editor.uid, "items");
+  const privateScope = $("productPrivate").checked || !S.familyId;
+  if (!canWriteRecord(privateScope, "product") || editor.rec && !canWriteRecord(!!editor.rec._private, "product")) { $("productStatus").textContent = "You do not have edit access to this space."; return; }
+  if (DEMO) { $("productDialog").close(); return toast("Demo: nothing is saved"); }
+  const data = { title, store, memberName, link, notes, price, targetPrice, priceText: price === null ? "" : inr(price) }, scope = editor.scope;
+  $("productSave").disabled = true; $("productStatus").textContent = "Saving product…";
   try {
-    if (editor.id) await updateDoc(doc(items, editor.id), data);
-    else await setDoc(doc(items), { ...data, type: "product", createdAtMillis: Date.now(), createdByUid: editor.uid,
-      createdByName: S.profile?.name || S.user.displayName || "" });
+    const destination = editor.id ? recRef("items", editor.id, privateScope, scope) : doc(collection(db, privateScope ? "users" : "families", privateScope ? scope.session.uid : scope.familyId, "items"));
+    await runTransaction(db, async transaction => {
+      await checkTransactionAccess(transaction, scope, new Set(!privateScope || editor.rec && !editor.rec._private ? ["home"] : []));
+      const source = editor.rec ? recRef("items", editor.id, !!editor.rec._private, scope) : destination;
+      const original = await transaction.get(source); assertMutationScope(scope);
+      const fresh = original.exists() ? original.data() : null;
+      if (editor.rec) {
+        if (!fresh || fresh.type !== "product" || fresh.isDeleted) throw new Error("This product was removed. Reopen the wishlist.");
+        if (num(fresh.updatedAt) !== num(editor.rec.updatedAt) || Object.keys(productFields).some(key => JSON.stringify(fresh[key] ?? null) !== JSON.stringify(editor.rec[key] ?? null))) throw new Error("This product changed on another device. Reopen it before saving.");
+        if (privateScope !== !!editor.rec._private) {
+          const target = await transaction.get(destination); assertMutationScope(scope);
+          if (target.exists()) throw new Error("A product with this ID already exists in that space. No data was overwritten.");
+          transaction.set(destination, { ...fresh, ...data, ...recordAudit(scope) });
+          if (editor.rec._private) transaction.delete(source); else transaction.update(source, { isDeleted: true, movedToPrivate: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...recordAudit(scope) });
+        } else transaction.update(source, { ...data, ...recordAudit(scope) });
+      } else {
+        if (fresh) throw new Error("This product is already saved.");
+        transaction.set(destination, { ...data, type: "product", isDeleted: false, createdAtMillis: Date.now(), createdByUid: scope.session.uid, createdByName: S.profile?.name || S.user.displayName || "", ...recordAudit(scope) });
+      }
+    });
     if (!productEditorIsCurrent(editor)) return;
-    productEditor = null;
-    $("productDialog").close();
-    toast("Product saved.");
-  } catch {
-    if (productEditorIsCurrent(editor)) {
-      $("productSave").disabled = false;
-      $("productStatus").textContent = "Could not save the product. Try again.";
-    }
+    productEditor = null; $("productDialog").close(); toast("Product saved.");
+  } catch (error) {
+    if (productEditorIsCurrent(editor)) { $("productSave").disabled = false; $("productStatus").textContent = mutationMessage(error); }
   }
 });
 
@@ -1967,7 +2030,7 @@ function memoryPhotos(row) {
 
 function renderMemories() {
   const memories = visibleMemories();
-  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private)) {
+  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private && memoryPhotos(row).some(photo => photo.id === memoryViewer.photos[memoryViewer.index || 0]?.id))) {
     clearMemoryViewer();
     const dialog = $("memoryDialog");
     if (dialog.open) dialog.close();
@@ -2044,11 +2107,9 @@ async function openMemoryPhoto(index) {
   }
 }
 
-$("memoryList").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-memory-id]");
-  if (!button || !S.user || DEMO) return;
-  const row = visibleMemories().find((record) => record.id === button.dataset.memoryId &&
-    record._private === (button.dataset.private === "true"));
+function openMemoryAlbum(selected) {
+  if (!S.user || DEMO) return;
+  const row = visibleMemories().find(record => record.id === selected.id && !!record._private === !!selected._private);
   if (!row) return;
   const photos = memoryPhotos(row);
   if (!photos.length) return;
@@ -2057,6 +2118,10 @@ $("memoryList").addEventListener("click", (event) => {
   $("memoryHeading").textContent = memoryViewer.title;
   $("memoryDialog").showModal();
   void openMemoryPhoto(0);
+}
+$("memoryList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-memory-id]");
+  if (button) openMemoryAlbum({ id: button.dataset.memoryId, _private: button.dataset.private === "true" });
 });
 $("memoryPrev").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index - 1); });
 $("memoryNext").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index + 1); });
@@ -2731,6 +2796,7 @@ async function freshPanelState(scope, wantedCollections) {
   const results = await Promise.all(reads.map(async read => {
     const ref = collection(db, ...read.path), source = read.types ? query(ref, where("type", "in", read.types)) : ref;
     const result = await getDocsFromServer(source); assertMutationScope(scope);
+    if (result.metadata?.fromCache || result.metadata?.hasPendingWrites) throw new Error("Some records are still syncing. Wait for sync to finish before recording this action.");
     return { collection: read.collection, records: result.docs.map(row => ({ ...row.data(), id: row.id, _private: !!read.private })) };
   }));
   assertMutationScope(scope);
@@ -2797,8 +2863,25 @@ const lifeAdapter = { getState: panelState, captureScope: captureMutationScope, 
 lifePanel = mountLifePanel($("lifeWorkspace"), lifeAdapter, { mode: "decisions" });
 learningPanel = mountLifePanel($("learningWorkspace"), lifeAdapter, { mode: "study" });
 const familyState = () => ({ ...panelState(), demo: DEMO });
+utilityPanel = mountUtilityPanel($("utilityWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, isActive: () => location.hash === "#tools" });
+const recycleService = createRecycleService({ db, firestore: { doc, collection, query, where, getDocFromServer, getDocsFromServer, runTransaction, deleteField }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+recyclePanel = mountRecyclePanel($("recycleWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, load: recycleService.load, restore: recycleService.restore });
+importPanel = mountImportPanel($("importWorkspace"), {
+  getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")),
+  openTransaction: openTx, openInstrument: row => openRecord(row.type, row), openRecords: type => show(`records/${type}`),
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, importPlan, withImportDocuments, ["items", "expenses"])
+});
 const familyService = createFamilyService({ db, firestore: { doc, collection, getDocFromServer, runTransaction, serverTimestamp, arrayUnion, arrayRemove, deleteField }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
 familyPanel = mountFamilyPanel($("familyWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, commitIntent: familyService.execute, loadFamilies: familyService.loadFamilies });
+const plannerAdapter = { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  canWrite: (privateScope, type) => !!S.user && (privateScope || DEMO || canEditSection(type === "event" ? "calendar" : "tasks")),
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, plannerPlan, withPlannerDocuments, ["events", "tasks", "items"]) };
+plannerPanel = mountPlannerPanel($("plannerWorkspace"), plannerAdapter, { mode: "calendar" });
+taskPanel = mountPlannerPanel($("taskWorkspace"), plannerAdapter, { mode: "tasks" });
+const memoryService = createMemoryService({ db, firestore: { doc, collection, getDocFromServer, getDocsFromServer, query, where, runTransaction, serverTimestamp, onSnapshot }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+memoryPanel = mountMemoryPanel($("memoryWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, commitIntent: memoryService.execute, loadNotes: memoryService.loadNotes, watchNotes: memoryService.watchNotes, openPhotos: openMemoryAlbum });
+coordinationPanel = mountCoordinationPanel($("coordinationWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: canWriteRecord, openRecord, commitIntent: (intent, scope) => commitPanelIntent(intent, scope, coordinationPlan, withCoordinationDocuments, ["items"]) });
 dataPanel = mountDataPanel($("dataTools"), createDataAdapter({ getState: () => S, captureScope: captureMutationScope, assertScope: assertMutationScope,
   db, doc, collection, query, where, getDocsFromServer, getDocFromServer, runTransaction, Timestamp, serverTimestamp, demo: DEMO }));
 $("btnBackup").addEventListener("click", () => void dataPanel.download());
