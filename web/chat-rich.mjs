@@ -201,8 +201,9 @@ if(chat&&form&&input&&attach&&sticker&&picker){
       const avatar=dom("span","sarah-contact-avatar",match[1].trim().slice(0,1).toUpperCase());
       const detail=dom("div","sarah-contact-details");
       detail.append(dom("strong",null,match[1].slice(0,90)),dom("span",null,match[2]));
-      const call=dom("a","sarah-contact-call","Call ↗");call.href="tel:"+match[2];call.setAttribute("aria-label","Call "+match[1].slice(0,90));
-      card.append(avatar,detail,call);element.append(card);
+      // Never build a navigable URL from DOM-derived chat text.
+      // A contact card presents the already-visible number as text only.
+      card.append(avatar,detail);element.append(card);
     }
 
     // Link verified one-time map locations without interpreting arbitrary HTML.
