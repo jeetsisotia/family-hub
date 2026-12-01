@@ -2676,6 +2676,9 @@ $("attachFile").addEventListener("change", async (e) => {
       cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
       const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.85));
       await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "photo", (f.name || "photo").replace(/\.\w+$/, "") + ".jpg", "image/jpeg", { w: cv.width, h: cv.height }, scope);
+    } else if (f.type === "image/gif") {
+      // Preserve animation and render with existing Android-compatible photo schema.
+      await sendAttachment(new Uint8Array(await f.arrayBuffer()), "photo", f.name || "animation.gif", "image/gif", {}, scope);
     } else await sendAttachment(new Uint8Array(await f.arrayBuffer()), "file", f.name || "file", f.type || "application/octet-stream", {}, scope);
   } catch (err) { toast("Could not send: " + err.message); }
 });
