@@ -247,7 +247,7 @@ body.sarah-v2 #s2HomeHero::before{
 .s2-button{
   display:inline-flex;justify-content:center;align-items:center;
   min-height:47px;padding:12px 22px;border-radius:999px;
-  font:650 13px/1.25 inherit!important;letter-spacing:-.01em;
+  font-family:inherit!important;font-size:13px!important;font-weight:650!important;line-height:1.25;letter-spacing:-.01em;
   text-decoration:none;cursor:pointer;transition:transform .18s,background .18s,color .18s,box-shadow .18s
 }
 .s2-button:hover{transform:translateY(-2px)}
