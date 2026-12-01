@@ -344,6 +344,7 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  intervalTimer?.reset(); // Clear timer immediately on family/account context teardown.
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
@@ -368,7 +369,6 @@ function closeFamilyUi() {
 }
 
 function resetRealtimeSession() {
-  intervalTimer?.reset();
   aiRequestController?.abort(); aiRequestController = null;
   if (CALL.id) void endCall(true, true);
   else ringTone(false);
