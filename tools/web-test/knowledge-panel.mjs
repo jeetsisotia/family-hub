@@ -78,3 +78,14 @@ test("a stale capture save does not remove another account's new draft", async (
   save.resolve({ result: "Alice saved" }); await saving;
   assert.match(h.node("captures").innerHTML, /Bob note/); assert.doesNotMatch(h.node("status").textContent, /Alice saved/);
 });
+
+test("a credential lease invalidated at the final reply boundary cannot render or save research", async () => {
+  const h = harness(); h.node("topic").value = "An owner-scoped question";
+  h.adapter.research = async () => ({ text: "Stale credential reply", model: "Fixture", searched: false, sources: [],
+    assertCurrent() { throw new Error("The AI key settings changed."); } });
+  await h.submit("researchForm");
+  assert.equal(h.node("answer").textContent, ""); assert.equal(h.node("result").hidden, true);
+  assert.match(h.node("researchStatus").textContent, /key settings changed/);
+  await h.node("researchSave").handlers.get("click")(); assert.equal(h.commits.length, 0);
+  assert.equal(h.node("webSearch").disabled, true);
+});

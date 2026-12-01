@@ -1,4 +1,4 @@
-import { loadGeminiKey, saveGeminiKey } from "./ai-key-vault.mjs";
+import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
@@ -65,6 +65,8 @@ const accountSession = createAccountSession(() => DEMO ? "demo" : auth.currentUs
 // The legacy key had no owner information. Do not assign it to whichever account signs in next.
 localStorage.removeItem("fh_gemini");
 let aiRequestController = null;
+let aiCredentialOperation = 0, aiCredentialBusy = false, aiConfirmationKey = "";
+const aiCredentialSaveBlocks = new Map();
 let db;
 try {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
@@ -378,6 +380,7 @@ function closeFamilyUi() {
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
   resetTripEditor();
+  resetGymDraft();
   $("tripNew").classList.add("hidden");
   productEditor = null;
   $("productForm").reset();
@@ -395,6 +398,9 @@ function closeFamilyUi() {
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
   $("moreSheet")?.remove();
+  // A scope reset erases drafts, then restores only this account's masked vault
+  // control. Otherwise a fast credential load can be hidden by a later listener reset.
+  syncKeyUi();
 }
 
 function resetRealtimeSession() {
@@ -647,7 +653,7 @@ function listen() {
     S.mine.expenses = r;
     privateExpensesReady = metadata.fromCache === false && !metadata.hasPendingWrites;
     statementAvailability();
-  }, "my expenses", () => { privateExpensesReady = false; statementAvailability(); });
+  }, "my expenses", { onError: () => { privateExpensesReady = false; statementAvailability(); } });
   privateItemsReady = false;
   watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; }, "my items");
   watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
@@ -1188,11 +1194,13 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
 
 let gymSets = [];
 let gymSaving = false;
+let gymRevision = 0;
 const workoutNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 function gymEstimate(weight, reps) { return reps <= 1 ? weight : weight * (1 + reps / 30); }
 
 function resetGymDraft() {
+  gymRevision++;
   gymSets = [];
   gymSaving = false;
   $("gymSetForm").reset();
@@ -1268,6 +1276,11 @@ $("gymSave").addEventListener("click", async () => {
     return;
   }
   const session = accountSession.capture();
+  const scope = captureMutationScope(), revision = gymRevision;
+  const current = () => {
+    if (revision !== gymRevision || !accountSession.isCurrent(session)) return false;
+    try { assertMutationScope(scope); return true; } catch { return false; }
+  };
   const uid = S.user.uid;
   const sets = [...gymSets];
   const data = {
@@ -1282,12 +1295,12 @@ $("gymSave").addEventListener("click", async () => {
   renderGym();
   try {
     await setDoc(doc(collection(db, "users", uid, "items")), data);
-    if (!accountSession.isCurrent(session)) return;
+    if (!current()) return;
     resetGymDraft();
     $("gymStatus").textContent = "Workout saved.";
     renderGym();
   } catch {
-    if (accountSession.isCurrent(session)) {
+    if (current()) {
       gymSaving = false;
       $("gymStatus").textContent = "Could not save your workout. Try again.";
       renderGym();
@@ -1305,7 +1318,9 @@ const visibleTrips = () => !canSeeTrips() ? [] : S.shared.trips
   .sort((a, b) => num(a.startDateMillis ?? a.startMillis) - num(b.startDateMillis ?? b.startMillis));
 
 function canReadTrips() {
-  return canSeeSection("travel") && !S.errors.has("trips") && !S.errors.has("members");
+  if (!S.familyId || !S.user || S.errors.has("trips") || S.errors.has("members")) return false;
+  if (DEMO) return S.user.uid === "demo" && S.familyId === "demo";
+  return canSeeSection("travel");
 }
 
 function canSeeTrips() { return S.space !== "personal" && canReadTrips(); }
@@ -1976,56 +1991,143 @@ setInterval(() => {
 }, 30000);
 
 // ---------- assistant (account-encrypted credentials in this browser) ----------
+function stopCloudAnswers() {
+  aiRequestController?.abort(); aiRequestController = null;
+  S.aiBusy = false; S.aiPending = "";
+  if (S.user) renderAi();
+}
+function pauseCloudCredential() {
+  providerService?.invalidateCredentials();
+  if (accountSession.isCurrent(accountSession.capture())) accountSession.setKey(accountSession.getKey());
+  stopCloudAnswers(); aiNote();
+}
 function syncKeyUi() {
   $("geminiKey").value = accountSession.getKey() ? "••••••••" : "";
-  $("btnSaveKey").disabled = !accountSession.isCurrent(accountSession.capture()) || DEMO;
+  aiConfirmationKey = accountSession.getCloudKey();
+  $("geminiFreeTierConfirmed").checked = !!aiConfirmationKey;
+  const disabled = aiCredentialBusy || !accountSession.isCurrent(accountSession.capture()) || DEMO;
+  $("btnSaveKey").disabled = disabled;
+  $("geminiKey").disabled = disabled;
+  $("geminiFreeTierConfirmed").disabled = disabled;
   aiNote();
+  providerPanel?.render();
 }
 
 async function restoreAiCredentials(session) {
-  $("btnSaveKey").disabled = true;
+  if (!accountSession.isCurrent(session)) return;
+  const operation = ++aiCredentialOperation;
+  aiCredentialBusy = true; pauseCloudCredential(); syncKeyUi();
+  const current = () => accountSession.isCurrent(session) && operation === aiCredentialOperation;
   try {
-    const key = await loadGeminiKey(session.uid);
-    if (accountSession.isCurrent(session)) accountSession.setKey(key);
+    const credential = await loadGeminiCredential(session.uid);
+    if (current()) accountSession.setKey(credential.key, credential.freeTierConfirmed && !aiCredentialSaveBlocks.has(session.uid), credential.revision);
   } catch {
-    if (accountSession.isCurrent(session)) toast("Could not read this account’s AI key.");
+    if (current()) toast("Could not read this account’s AI key. Cloud AI stays paused.");
   } finally {
-    if (accountSession.isCurrent(session)) syncKeyUi();
+    if (current()) { aiCredentialBusy = false; syncKeyUi(); }
   }
 }
 
-$("btnSaveKey").addEventListener("click", async () => {
+async function persistAiCredential(value, confirmed, scope = captureMutationScope()) {
   const session = accountSession.capture();
-  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid || DEMO) return;
-  const value = $("geminiKey").value.trim();
-  if (value === "••••••••") return;
-  $("btnSaveKey").disabled = true;
+  assertMutationScope(scope);
+  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid || DEMO || aiCredentialBusy) throw new Error("Wait for this account's key settings to finish loading or saving.");
+  if (typeof value !== "string" || value.length > 4096 || (value && !/^[\x21-\x7e]+$/.test(value))) throw new Error("Enter the provider API key without spaces or line breaks.");
+  confirmed = !!value && confirmed === true;
+  const operation = ++aiCredentialOperation;
+  const current = () => {
+    if (!accountSession.isCurrent(session) || operation !== aiCredentialOperation) return false;
+    try { assertMutationScope(scope); return true; } catch { return false; }
+  };
+  // A failed revocation/replacement must not restore an older confirmed record
+  // after an account round trip. Only a later successful owner save clears it.
+  aiCredentialSaveBlocks.set(session.uid, operation);
+  aiCredentialBusy = true; pauseCloudCredential(); syncKeyUi();
   try {
-    await saveGeminiKey(session.uid, value);
-    if (!accountSession.isCurrent(session)) return;
-    accountSession.setKey(value);
-    toast(value ? "Key saved for this account" : "Key removed");
-  } catch {
-    if (accountSession.isCurrent(session)) toast("Could not save this account’s AI key.");
+    const credential = await saveGeminiKey(session.uid, value, confirmed);
+    if (aiCredentialSaveBlocks.get(session.uid) === operation) aiCredentialSaveBlocks.delete(session.uid);
+    if (!current()) return;
+    accountSession.setKey(value, confirmed, credential.revision);
+    toast(value ? (confirmed ? "Key and your free-tier confirmation saved" : "Key saved. Cloud AI is paused until you confirm its free-tier configuration.") : "Key removed");
+  } catch (error) {
+    if (current()) toast("Could not save these settings. Cloud AI stays paused in this tab; retry before changing billing or reloading.");
+    throw error;
   } finally {
-    if (accountSession.isCurrent(session)) syncKeyUi();
+    if (accountSession.isCurrent(session) && operation === aiCredentialOperation) { aiCredentialBusy = false; syncKeyUi(); }
+  }
+}
+async function saveAiCredential() {
+  const entered = $("geminiKey").value.trim(), value = entered === "••••••••" ? accountSession.getKey() : entered;
+  const confirmed = !!value && $("geminiFreeTierConfirmed").checked && aiConfirmationKey === value;
+  try { await persistAiCredential(value, confirmed); } catch { /* The owner-scoped save remains paused and reports its failure. */ }
+}
+$("btnSaveKey").addEventListener("click", saveAiCredential);
+$("geminiKey").addEventListener("input", () => {
+  aiConfirmationKey = ""; $("geminiFreeTierConfirmed").checked = false;
+  pauseCloudCredential();
+});
+$("geminiFreeTierConfirmed").addEventListener("change", async () => {
+  const entered = $("geminiKey").value.trim();
+  aiConfirmationKey = $("geminiFreeTierConfirmed").checked ? (entered === "••••••••" ? accountSession.getKey() : entered) : "";
+  if (!$("geminiFreeTierConfirmed").checked) {
+    pauseCloudCredential();
+    // Revoking a saved, masked key takes effect now and persists without retyping it.
+    if (entered === "••••••••" && accountSession.getKey()) await saveAiCredential();
   }
 });
 
 function aiNote() {
   const configuration = providerService?.getConfiguration();
-  $("aiNote").textContent = configuration?.connected.length
-    ? "AI uses the providers and data choices you selected in Settings. Your question and conversation history are sent; money and reminders are included only when selected and permitted. Research studio supports optional web search."
-    : "Connect an AI provider in Settings for general answers. Simple money and reminder questions are answered on this device.";
+  const enabled = !!accountSession.getCloudKey() && !aiCredentialBusy;
+  $("aiNote").textContent = configuration?.ready.length
+    ? "AI uses only the free models and confirmed keys selected in Settings. Your question and conversation history are sent; money and reminders are included only when selected and permitted. Web search and paid tools are disabled."
+    : "Cloud AI is paused. Save a key and confirm its free-tier configuration in Settings. Simple money and reminder questions are answered on this device.";
+  $("geminiKeyStatus").textContent = aiCredentialBusy ? "Saving or loading your account settings. Cloud AI is paused." : enabled
+    ? "Cloud AI enabled by your confirmation. Provider billing has not been verified by the app."
+    : "Cloud AI paused. Existing keys need confirmation; local assistance remains available.";
+}
+function captureGeminiCredential() {
+  const cloud = accountSession.captureCloud();
+  return Object.freeze({ key: accountSession.getKey(), freeTierConfirmed: !!cloud.key && !aiCredentialBusy,
+    revision: JSON.stringify([cloud.revision, cloud.credentialGeneration]), cloud });
+}
+async function verifyGeminiCredential(credential, scope) {
+  const current = () => {
+    try { assertMutationScope(scope); return !aiCredentialBusy && accountSession.isCloudCurrent(credential.cloud); } catch { return false; }
+  };
+  if (!current()) return false;
+  try {
+    const stored = await loadGeminiCredential(scope.session.uid);
+    if (!current()) return false;
+    if (stored.freeTierConfirmed && stored.key === credential.key && stored.revision && stored.revision === credential.cloud.revision) return true;
+  } catch { /* Changed, pending or unreadable encrypted credentials fail closed. */ }
+  if (current()) {
+    aiCredentialSaveBlocks.set(scope.session.uid, "changed");
+    pauseCloudCredential(); syncKeyUi();
+    toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
+  }
+  return false;
 }
 async function requestResearch(request, scope) {
   assertMutationScope(scope);
   if (DEMO) return { text: "This is a preview of the research workspace. In your account, Research sends your question to the provider you choose. Review its answer and returned sources, then save it to your personal Knowledge vault.", model: "Preview · no provider contacted", searched: false, sources: [] };
+  const lease = providerService.captureRequest(scope);
   const result = await providerService.request({ messages: [{ role: "user", content: request.topic }], system: request.system,
-    webSearch: request.webSearch === true, signal: request.signal, contextSections: [] }, scope);
-  assertMutationScope(scope); return result;
+    webSearch: request.webSearch === true, signal: request.signal, contextSections: [] }, scope, lease);
+  const assertCurrent = () => { assertMutationScope(scope); providerService.assertRequest(lease, scope); };
+  assertCurrent(); return { ...result, assertCurrent };
 }
 syncKeyUi();
+observeGeminiCredentialChanges((uid) => {
+  // A peer may still be writing or may fail to persist its revocation. Require
+  // a new explicit save in this tab, even after an account round trip.
+  aiCredentialSaveBlocks.set(uid, "peer");
+  const session = accountSession.capture();
+  if (session.uid !== uid || !accountSession.isCurrent(session)) return;
+  aiCredentialOperation++; aiCredentialBusy = false;
+  pauseCloudCredential(); syncKeyUi();
+  toast("AI key settings changed in another tab. Cloud AI is paused; review your key and confirmation.");
+});
 // Conversations are shared with the Android app: users/{uid}/aiChats/{id}, owner only. Fields: t title, u updated
 // (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
 // ({me, x text, md model, l handled without AI, e error, s sources, ac action cards}). Start on one device, continue on the other.
@@ -2206,13 +2308,14 @@ $("aiForm").addEventListener("submit", async (e) => {
   if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid) return;
   const scope = captureMutationScope();
   const q = $("aiText").value.trim(); if (!q || S.aiBusy) return;
+  const providerLease = providerService.captureRequest(scope);
   // Own the submission before any save/action awaits. Cancelling or changing
   // scope invalidates this controller, including replies still waiting to save.
   const controller = new AbortController(); aiRequestController = controller;
   S.aiBusy = true; S.aiPending = "Working…";
   const current = () => {
     if (controller.signal.aborted || aiRequestController !== controller) return false;
-    try { assertMutationScope(scope); return true; } catch { return false; }
+    try { assertMutationScope(scope); return providerService.isRequestCurrent(providerLease, scope); } catch { return false; }
   };
   $("aiText").value = "";
   const c = S.aiCur || { id: crypto.randomUUID(), t: "", u: 0, p: false, ar: false, msgs: [] };
@@ -2230,10 +2333,10 @@ $("aiForm").addEventListener("submit", async (e) => {
       c.msgs.push({ me: true, x: q, l: true }, { me: false, x: gateway, l: true });
       await aiSave(c, session); return;
     }
-    const configured = providerService?.getConfiguration().connected.length > 0;
+    const configured = providerService.getConfiguration().ready.length > 0;
     const local = localAnswer(q);
     if (DEMO || !configured || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
-      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || (DEMO ? "Preview: connect your own provider after signing in to ask this question. Nothing is sent to an AI service here." : "Connect your chosen AI provider in Settings for general answers."), l: true });
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || (DEMO ? "Preview: connect your own provider after signing in to ask this question. Nothing is sent to an AI service here." : "Cloud AI is paused. Save a key and confirm its free, unbilled account configuration in Settings. Local assistance remains available."), l: true });
       await aiSave(c, session); return;
     }
     const includeContext = $("aiIncludeContext").checked;
@@ -2251,7 +2354,7 @@ $("aiForm").addEventListener("submit", async (e) => {
     let result = null, errorMessage = "";
     try {
       result = await providerService.request({ messages, system: "You are SARAH AI, a warm, concise family assistant. Use only the records provided, if any. Use ₹ and Indian number formatting when relevant. Never invent transactions or claim to have performed an action.",
-        webSearch: false, contextSections, signal: controller.signal }, scope);
+        webSearch: false, contextSections, signal: controller.signal }, scope, providerLease);
       if (result.searchSuggestions?.html) throw new Error("This reply needs the search-result display. Ask it in Research studio to see the grounded result and Search suggestions together.");
     } catch (error) { result = null; errorMessage = error.message || "The provider could not answer. Try again or review AI settings."; }
     if (!current()) return;
@@ -3401,6 +3504,7 @@ financeInsightsPanel = mountFinanceInsightsPanel($("financeInsightsWorkspace"), 
 vitalPanel = mountVitalTrends($("vitalTrendsWorkspace"), { getState: panelState });
 servicesPanel = mountServicesPanel($("servicesWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope });
 providerService = createProviderService({ getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  geminiCredential: { capture: captureGeminiCredential, save: persistAiCredential, verify: verifyGeminiCredential, pause: pauseCloudCredential },
   fetch: (...args) => { if (DEMO) throw new Error("Preview does not contact AI providers."); return fetch(...args); } });
 providerPanel = mountProviderPanel($("providerWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, service: providerService, onChange: aiNote });
 knowledgePanel = mountKnowledgePanel($("knowledgeWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,

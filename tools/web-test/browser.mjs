@@ -228,26 +228,37 @@ try {
 
   await open("settings");
   const providers = page.locator("#providerWorkspace"), dummyKey = "browser-fixture-not-a-real-api-key";
-  assert.equal(await providers.locator('[data-p="editor"] option').count(), 5);
+  assert.equal(await providers.locator('[data-p="editor"] option').count(), 3);
   assert.equal(await providers.locator('[data-p="key"]').getAttribute("type"), "password");
+  assert.match(await providers.locator('[data-p="storage"]').textContent(), /encrypted browser vault/);
+  // This inert demo tests only a memory credential. The separate account fixture
+  // exercises explicit Gemini saving/restoration in native encrypted storage.
+  await providers.locator('[data-p="editor"]').selectOption("groq");
   assert.equal(await providers.locator('[data-p="consent-chat"]').isChecked(), false);
-  await providers.locator('[data-p="key"]').fill(dummyKey); await providers.locator('[data-p="saveKey"]').click();
+  await providers.locator('[data-p="key"]').fill(dummyKey);
+  await providers.locator('[data-p="freeTierConfirmed"]').check();
+  await providers.locator('[data-p="saveKey"]').click();
+  await page.waitForFunction(() => document.querySelector('#providerWorkspace [data-p="connection"]').textContent.includes("Groq key is confirmed"));
   assert.equal(await providers.locator('[data-p="key"]').inputValue(), "");
-  assert.match(await providers.locator('[data-p="connection"]').textContent(), /Gemini key is connected/);
-  await providers.locator('[data-p="consent-chat"]').check(); await providers.locator('[data-p="consent-webSearch"]').check();
-  await providers.locator('[data-p="saveSettings"]').click();
-  assert.match(await providers.locator('[data-p="summary"]').textContent(), /Permission: chat, webSearch/);
-  assert.equal(await page.evaluate(secret => [localStorage, sessionStorage].some(storage => Object.keys(storage).some(key => `${key} ${storage.getItem(key)}`.includes(secret))), dummyKey), false, "Provider key leaked into persistent browser storage");
-  assert.doesNotMatch(await providers.textContent(), /browser-fixture-not-a-real-api-key/);
-  await providers.locator('[data-p="editor"]').selectOption("openai");
+  await providers.locator('[data-p="consent-chat"]').check();
   assert.equal(await providers.locator('[data-p="consent-webSearch"]').isDisabled(), true);
+  await providers.locator('[data-p="saveSettings"]').click();
+  assert.match(await providers.locator('[data-p="summary"]').textContent(), /Permission: chat/);
+  assert.equal(await page.evaluate(secret => [localStorage, sessionStorage].some(storage => Object.keys(storage).some(key => `${key} ${storage.getItem(key)}`.includes(secret))), dummyKey), false, "Session provider key leaked into persistent browser storage");
+  assert.doesNotMatch(await providers.textContent(), /browser-fixture-not-a-real-api-key/);
+  await providers.locator('[data-p="model"]').fill("paid-custom-model");
+  await providers.locator('[data-p="saveSettings"]').click();
+  assert.match(await providers.locator('[data-p="status"]').textContent(), /disabled in free-only mode/);
   await providers.locator('[data-p="editor"]').selectOption("gemini");
+  assert.equal(await providers.locator('[data-p="consent-webSearch"]').isDisabled(), true);
   await screenshot("desktop-provider-settings");
   productionCalls += await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   await page.reload(); await routeReady("settings"); await topOfPage();
-  assert.match(await providers.locator('[data-p="connection"]').textContent(), /No Gemini key/);
+  await providers.locator('[data-p="editor"]').selectOption("groq");
+  assert.match(await providers.locator('[data-p="connection"]').textContent(), /No Groq key/);
   assert.equal(await providers.locator('[data-p="consent-chat"]').isChecked(), false);
-  findings.push({ check: "Five-provider settings connect/configure locally without sending requests or persisting keys; reload clears credentials and consent", passed: true });
+  assert.equal(await providers.locator('[data-p="freeTierConfirmed"]').isChecked(), false);
+  findings.push({ check: "Three free-provider settings enforce explicit confirmation and model/search restrictions; session keys and consent clear on reload without network requests", passed: true });
 
   await open("studio");
   const studio = page.locator("#knowledgeWorkspace");
@@ -263,7 +274,7 @@ try {
   assert.equal(await studio.locator("[data-capture-save]").count(), 0, "A new space must not retain the old capture draft");
   await page.locator("#space").selectOption("all"); await routeReady("studio");
   await studio.locator('[data-k="topic"]').fill("How can I organize useful research notes?");
-  await studio.locator('[data-k="webSearch"]').check(); await studio.locator('[data-k="researchRun"]').click();
+  assert.equal(await studio.locator('[data-k="webSearch"]').isDisabled(), true); await studio.locator('[data-k="researchRun"]').click();
   await studio.locator('[data-k="result"]').waitFor({ state: "visible" });
   assert.match(await studio.locator('[data-k="researchMeta"]').textContent(), /Preview · no provider contacted.*no web search reported/);
   assert.equal(await studio.locator('[data-k="sources"] a').count(), 0);

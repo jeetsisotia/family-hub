@@ -1,19 +1,26 @@
-import { providerSuggestionsSupported } from "./provider-suggestions.mjs";
-
 /** Native contracts: core/ai/Providers.kt, GeminiClient.kt and AiRouting in
- * core/platform/PlatformLogic.kt. Credentials/configuration/usage stay in memory
- * for one signed-in account and family. No SDK, storage, proxy or auto key test. */
+ * core/platform/PlatformLogic.kt. Session credentials/configuration/usage belong
+ * to one account/family lifetime; the host may supply its account-encrypted
+ * Gemini vault. No SDK, proxy, auto key test, paid models or paid tools. */
+export const FREE_AI_MODELS = Object.freeze({
+  gemini: Object.freeze(["gemini-3.5-flash-lite", "gemini-3.6-flash"]),
+  openrouter: Object.freeze(["openrouter/free"]),
+  groq: Object.freeze(["qwen/qwen3.8-27b"])
+});
+export const FREE_TIER_STATEMENTS = Object.freeze({
+  gemini: "I confirm this key's Gemini project uses the Free tier and has billing disabled.",
+  groq: "I confirm this key belongs to a Groq Free tier organization with no paid usage enabled.",
+  openrouter: "I confirm this key uses a free, unbilled OpenRouter account with no paid default plugins or provider BYOK credentials."
+});
 export const AI_PROVIDERS = Object.freeze([
-  Object.freeze({ id: "gemini", label: "Gemini", model: "gemini-3.5-flash-lite", endpoint: "https://generativelanguage.googleapis.com/v1beta/models/", website: "https://aistudio.google.com/apikey", search: true }),
+  Object.freeze({ id: "gemini", label: "Gemini", model: "gemini-3.5-flash-lite", endpoint: "https://generativelanguage.googleapis.com/v1beta/models/", website: "https://aistudio.google.com/apikey", search: false }),
   Object.freeze({ id: "openrouter", label: "OpenRouter", model: "openrouter/free", endpoint: "https://openrouter.ai/api/v1/chat/completions", website: "https://openrouter.ai/keys", search: false }),
   Object.freeze({ id: "groq", label: "Groq", model: "qwen/qwen3.8-27b", endpoint: "https://api.groq.com/openai/v1/chat/completions", website: "https://console.groq.com/keys", search: false }),
-  Object.freeze({ id: "openai", label: "OpenAI", model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions", website: "https://platform.openai.com/api-keys", search: false }),
-  Object.freeze({ id: "anthropic", label: "Claude", model: "claude-haiku-4-5", endpoint: "https://api.anthropic.com/v1/messages", website: "https://console.anthropic.com/settings/keys", search: false }),
 ]);
 const IDS = AI_PROVIDERS.map(({ id }) => id), CONSENTS = ["chat", "family", "finance", "health", "webSearch"];
 const MAX_RESPONSE = 2_000_000, MAX_TEXT = 200_000, TIMEOUT_MS = 60_000;
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const providerFor = (id) => { const provider = AI_PROVIDERS.find((p) => p.id === id); if (!provider) throw new Error("Choose a supported AI provider."); return provider; };
+const providerFor = (id) => { const provider = AI_PROVIDERS.find((p) => p.id === id); if (!provider) throw new ProviderError("This provider is disabled in free-only mode."); return provider; };
 const plain = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const ownerFor = (state) => JSON.stringify([state.user?.uid || "", state.familyId || ""]);
@@ -28,7 +35,8 @@ export function defaultProviderConfiguration() {
 
 function validModel(id, value) {
   const model = String(value ?? "").trim();
-  if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,149}$/.test(model) || model.includes("..") || (id === "gemini" && !/^gemini-[A-Za-z0-9._-]+$/.test(model)) || (id === "anthropic" && !model.startsWith("claude")) || (id === "openai" && !/^(gpt|o\d)/.test(model)) || (id === "openrouter" && !model.includes("/")) || (id === "groq" && /whisper/i.test(model))) throw new ProviderError(`Enter a text-chat model ID for ${providerFor(id).label}.`);
+  providerFor(id);
+  if (!FREE_AI_MODELS[id].includes(model)) throw new ProviderError(`This model is disabled in free-only mode. Choose ${FREE_AI_MODELS[id].join(" or ")} for ${providerFor(id).label}.`);
   return model;
 }
 
@@ -64,8 +72,8 @@ function configurationPatch(previous, patch) {
 /** Same Manual/Preferred/Auto ordering as native AiRouting. Auto requires the
  * person's estimates; shipped prices are not claimed to be current prices. */
 export function providerOrder(configuration, connected) {
-  const set = new Set(connected), price = (id) => configuration.prices[id]?.input ?? Infinity;
-  const fallback = [...configuration.fallbackAllowed].sort((a, b) => price(a) - price(b) || IDS.indexOf(a) - IDS.indexOf(b));
+  const set = new Set(connected.filter(id => IDS.includes(id))), price = (id) => configuration.prices[id]?.input ?? Infinity;
+  const fallback = configuration.fallbackAllowed.filter(id => IDS.includes(id)).sort((a, b) => price(a) - price(b) || IDS.indexOf(a) - IDS.indexOf(b));
   let order = configuration.mode === "manual" ? [configuration.chosen] : [...new Set([configuration.chosen, ...fallback])];
   order = order.filter((id) => set.has(id));
   if (configuration.mode === "auto") {
@@ -77,6 +85,7 @@ export function providerOrder(configuration, connected) {
 
 function normalizeRequest(request) {
   if (!plain(request) || !Array.isArray(request.messages) || !request.messages.length || request.messages.length > 100) throw new ProviderError("Send between 1 and 100 text messages.");
+  if (request.webSearch === true || ["tools", "plugins", "provider", "search", "model", "endpoint"].some(key => own(request, key))) throw new ProviderError("Web search, paid tools, plugins and routing overrides are disabled in free-only mode.", { code: "free-only" });
   const system = request.system ?? "";
   if (typeof system !== "string" || system.length > 64_000) throw new ProviderError("The assistant instructions are too long.");
   let size = system.length;
@@ -97,23 +106,20 @@ function normalizeRequest(request) {
 export function providerRequest(id, key, model, request) {
   const provider = providerFor(id), clean = normalizeRequest(request);
   model = validModel(id, model);
-  if (clean.webSearch && id !== "gemini") throw new ProviderError("Web search in this web client requires Gemini. It will not silently send an ungrounded request.");
   const headers = { "Content-Type": "application/json" };
   let url = provider.endpoint, body;
   if (id === "gemini") {
     url += `${model}:generateContent`; headers["x-goog-api-key"] = key;
     body = { contents: clean.messages.map((message) => ({ role: message.role === "user" ? "user" : "model", parts: [{ text: message.content }] })), generationConfig: { maxOutputTokens: 2048 } };
     if (clean.system) body.systemInstruction = { parts: [{ text: clean.system }] };
-    if (clean.webSearch) body.tools = [{ google_search: {} }];
-  } else if (id === "anthropic") {
-    headers["x-api-key"] = key; headers["anthropic-version"] = "2023-06-01"; headers["anthropic-dangerous-direct-browser-access"] = "true";
-    body = { model, max_tokens: 2048, messages: clean.messages };
-    if (clean.system) body.system = clean.system;
   } else {
     headers.Authorization = `Bearer ${key}`;
     body = { model, messages: [...(clean.system ? [{ role: "system", content: clean.system }] : []), ...clean.messages], stream: false };
     body[id === "openrouter" ? "max_tokens" : "max_completion_tokens"] = 2048;
-    if (id === "openai") body.store = false;
+    if (id === "openrouter") {
+      body.provider = { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } };
+      body.plugins = [{ id: "web", enabled: false }, { id: "file-parser", enabled: false }];
+    }
   }
   return { url, init: { method: "POST", headers, body: JSON.stringify(body), credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer" } };
 }
@@ -191,18 +197,24 @@ async function responseJson(response) {
   try { return JSON.parse(body); } catch { throw new ProviderError("The provider returned an unreadable response.", { code: "response" }); }
 }
 
-/** API: setKey(id,key,scope?), configure(patch,scope?), getConfiguration(), reset(),
- * request({messages,system,webSearch,signal,contextSections?},scope?). Scope is
- * checked before every attempt and after every await. Config changes abort work.
- * Pass contextSections for all data embedded by the host, including in system. */
+/** Every request captures account/family, configuration and credential revisions.
+ * An optional geminiCredential adapter keeps all Gemini paths on the same vault.
+ * Its capture/save/verify methods must remain bound to the initiating scope. */
 export function createProviderService(adapter) {
   if (!["getState", "captureScope", "assertScope"].every((key) => typeof adapter?.[key] === "function")) throw new Error("AI providers require account scope adapters.");
-  const fetcher = adapter.fetch || globalThis.fetch;
-  const canShowSearch = adapter.canRenderSearchSuggestions || (() => providerSuggestionsSupported());
-  let configuration = defaultProviderConfiguration(), owner = "", ownerScope = null, revision = 0, keys = new Map(), usage = {};
+  const fetcher = adapter.fetch || globalThis.fetch, managed = adapter.geminiCredential;
+  if (managed && !["capture", "save", "verify", "pause"].every(name => typeof managed[name] === "function")) throw new Error("The Gemini vault adapter is incomplete.");
+  function initialConfiguration() {
+    const config = defaultProviderConfiguration();
+    // Saving a confirmed Gemini key supports main's ordinary text-chat flow.
+    // Family/finance/health context still requires separate explicit permissions.
+    if (managed) config.consents.gemini = ["chat"];
+    return config;
+  }
+  let configuration = initialConfiguration(), owner = "", ownerScope = null, revision = 0, credentialRevision = 0, keys = new Map(), usage = {};
   const pending = new Set();
   function invalidate() { revision++; for (const controller of pending) controller.abort(); pending.clear(); }
-  function reset() { invalidate(); keys.clear(); configuration = defaultProviderConfiguration(); usage = {}; owner = ""; ownerScope = null; }
+  function reset() { invalidate(); keys.clear(); configuration = initialConfiguration(); usage = {}; owner = ""; ownerScope = null; }
   function syncOwner(required = true) {
     const state = adapter.getState(), next = ownerFor(state);
     let lifetimeChanged = false;
@@ -212,50 +224,97 @@ export function createProviderService(adapter) {
     return next;
   }
   function assert(scope) { syncOwner(); adapter.assertScope(scope); }
-  function getConfiguration() { syncOwner(false); return { ...clone(configuration), connected: IDS.filter((id) => keys.has(id)), usage: clone(usage) }; }
-  function setKey(id, key, scope = adapter.captureScope()) {
-    assert(scope); providerFor(id);
+  function credential(id) {
+    return id === "gemini" && managed ? managed.capture() : keys.get(id) || { key: "", freeTierConfirmed: false, revision: "" };
+  }
+  function sameCredential(a, b) { return a.key === b.key && a.freeTierConfirmed === b.freeTierConfirmed && a.revision === b.revision; }
+  function getConfiguration() {
+    syncOwner(false);
+    const snapshots = Object.fromEntries(IDS.map(id => [id, credential(id)]));
+    return { ...clone(configuration), connected: IDS.filter(id => !!snapshots[id].key),
+      ready: IDS.filter(id => !!snapshots[id].key && snapshots[id].freeTierConfirmed === true),
+      confirmed: Object.fromEntries(IDS.map(id => [id, !!snapshots[id].key && snapshots[id].freeTierConfirmed === true])),
+      credentialRevisions: Object.fromEntries(IDS.map(id => [id, snapshots[id].revision])),
+      stored: managed ? ["gemini"] : [], usage: clone(usage) };
+  }
+  function validateKey(id, key) {
+    providerFor(id);
     if (typeof key !== "string" || key.trim().length > 4096 || (key.trim() && !/^[\x21-\x7e]+$/.test(key.trim()))) throw new ProviderError("Enter the provider API key without spaces or line breaks.");
-    invalidate(); if (key.trim()) keys.set(id, key.trim()); else keys.delete(id);
+    return key.trim();
+  }
+  function saveCredential(id, value, confirmed = false, scope = adapter.captureScope()) {
+    assert(scope); const key = validateKey(id, value); invalidate();
+    if (id === "gemini" && managed) return Promise.resolve(managed.save(key, !!key && confirmed === true, scope)).then(() => { assert(scope); return getConfiguration(); });
+    if (key) keys.set(id, Object.freeze({ key, freeTierConfirmed: confirmed === true, revision: String(++credentialRevision) }));
+    else { credentialRevision++; keys.delete(id); }
     return getConfiguration();
   }
+  // Even re-saving the same key removes its old statement unless this exact
+  // submission contains a new explicit confirmation.
+  const setKey = (id, key, scope = adapter.captureScope()) => saveCredential(id, key, false, scope);
+  function setFreeTierConfirmed(id, expectedRevision, confirmed, scope = adapter.captureScope()) {
+    assert(scope); providerFor(id); const saved = credential(id);
+    if (!saved.key || saved.revision !== expectedRevision) throw new ProviderError("The key changed. Review its free-tier configuration again.", { code: "credential" });
+    return saveCredential(id, saved.key, confirmed === true, scope);
+  }
+  function pauseCredential(id, scope = adapter.captureScope()) {
+    assert(scope); providerFor(id); invalidate();
+    if (id === "gemini" && managed) managed.pause(scope);
+    else if (keys.has(id)) keys.set(id, Object.freeze({ ...keys.get(id), freeTierConfirmed: false, revision: String(++credentialRevision) }));
+  }
   function configure(patch, scope = adapter.captureScope()) { assert(scope); const next = configurationPatch(configuration, patch); invalidate(); configuration = next; return getConfiguration(); }
-  async function request(input, scope = adapter.captureScope(), target = "") {
-    assert(scope); const clean = normalizeRequest(input), capturedOwner = owner, capturedRevision = revision;
+  function captureRequest(scope = adapter.captureScope()) {
+    assert(scope);
+    return Object.freeze({ owner, revision, credentials: Object.freeze(Object.fromEntries(IDS.map(id => [id, Object.freeze({ ...credential(id) })]))) });
+  }
+  function assertRequest(lease, scope = adapter.captureScope()) {
+    assert(scope);
+    if (!lease || lease.owner !== owner || lease.revision !== revision || IDS.some(id => !sameCredential(lease.credentials[id], credential(id)))) throw new ProviderError("The account, family or AI key settings changed. Please send the request again.", { code: "session" });
+  }
+  function isRequestCurrent(lease, scope) { try { assertRequest(lease, scope); return true; } catch { return false; } }
+  async function request(input, scope = adapter.captureScope(), target = "", lease = captureRequest(scope)) {
+    assertRequest(lease, scope); const clean = normalizeRequest(input);
     if (typeof fetcher !== "function") throw new ProviderError("Direct AI requests are unavailable in this browser.");
-    if (clean.webSearch && !canShowSearch()) throw new ProviderError("Safe Google Search suggestions cannot be displayed in this browser. Turn web search off.", { code: "suggestions" });
-    const eligible = target ? (providerFor(target), keys.has(target) ? [target] : []) : providerOrder(configuration, [...keys.keys()]);
-    if (!eligible.length) throw new ProviderError("Connect your chosen provider in AI providers, or explicitly allow a connected fallback.", { code: "connection" });
-    const required = ["chat", ...clean.contextSections, ...(clean.webSearch ? ["webSearch"] : [])];
-    const order = eligible.filter((id) => (!clean.webSearch || id === "gemini") && required.every((consent) => configuration.consents[id].includes(consent)));
-    if (!order.length) throw new ProviderError(clean.webSearch ? "Select or explicitly allow Gemini and permit web search plus the included context in AI providers." : `Allow ${required.join(", ")} for a selected provider in AI providers before sending this request.`, { code: "consent" });
+    const connected = IDS.filter(id => !!lease.credentials[id].key);
+    const eligible = target ? (providerFor(target), connected.includes(target) ? [target] : []) : providerOrder(configuration, connected);
+    if (!eligible.length) throw new ProviderError("Connect your chosen provider in AI providers, or explicitly allow a connected free fallback.", { code: "connection" });
+    const confirmed = eligible.filter(id => lease.credentials[id].freeTierConfirmed === true);
+    if (!confirmed.length) throw new ProviderError("Cloud AI is paused. Confirm the free, unbilled account configuration for this exact key in Settings.", { code: "credential" });
+    const required = ["chat", ...clean.contextSections];
+    const order = confirmed.filter(id => required.every(consent => configuration.consents[id].includes(consent)));
+    if (!order.length) throw new ProviderError(`Allow ${required.join(", ")} for a selected provider in AI providers before sending this request.`, { code: "consent" });
     const controller = new AbortController(), attempted = []; let timedOut = false, lastError;
     const onAbort = () => controller.abort();
     if (input.signal?.aborted) controller.abort();
-    input.signal?.addEventListener("abort", onAbort, { once: true });
-    pending.add(controller);
+    input.signal?.addEventListener("abort", onAbort, { once: true }); pending.add(controller);
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, TIMEOUT_MS); timeout.unref?.();
     function current() {
-      assert(scope);
-      if (capturedOwner !== owner || capturedRevision !== revision) throw new ProviderError("The account, family or AI settings changed. Please send the request again.", { code: "session" });
+      assertRequest(lease, scope);
       if (controller.signal.aborted) throw new ProviderError(timedOut ? "The AI request timed out. Please try again." : "The AI request was cancelled.", { code: timedOut ? "timeout" : "cancelled" });
+    }
+    async function verify(id) {
+      current();
+      if (id === "gemini" && managed) {
+        const valid = await managed.verify(lease.credentials[id], scope);
+        current();
+        if (!valid) throw new ProviderError("Cloud AI is paused. The saved key or its free-tier confirmation changed.", { code: "credential" });
+      }
+      current();
     }
     try {
       const attempts = order.flatMap(id => {
-        const model = configuration.models[id];
-        // Preserve the reviewed native free-route pins. A custom model, web-search
-        // request or exact-provider Model Lab comparison never silently substitutes a model.
-        const models = !target && !clean.webSearch && id === "gemini" && model === "gemini-3.5-flash-lite"
-          ? [model, "gemini-3.6-flash"] : [model];
+        const model = validModel(id, configuration.models[id]);
+        const models = !target && id === "gemini" && model === FREE_AI_MODELS.gemini[0] ? FREE_AI_MODELS.gemini : [model];
         return models.map(model => ({ id, model }));
       });
       for (const { id, model } of attempts) {
-        current(); if (!attempted.includes(id)) attempted.push(id);
-        const outgoing = providerRequest(id, keys.get(id), model, clean);
+        await verify(id); if (!attempted.includes(id)) attempted.push(id);
+        const outgoing = providerRequest(id, lease.credentials[id].key, model, clean);
         try {
-          const response = await fetcher(outgoing.url, { ...outgoing.init, signal: controller.signal }); current();
+          const response = await fetcher(outgoing.url, { ...outgoing.init, signal: controller.signal });
+          await verify(id);
           if (!response.ok) { void Promise.resolve(response.body?.cancel?.()).catch(() => {}); throw httpError(id, response.status); }
-          const payload = await responseJson(response); current();
+          const payload = await responseJson(response); await verify(id);
           const reply = providerReply(id, payload, model);
           const price = configuration.prices[id], u = reply.usage;
           const estimate = u.inputTokens !== null && u.outputTokens !== null && price.input !== null && price.output !== null ? (u.inputTokens * price.input + u.outputTokens * price.output) / 1e6 : null;
@@ -273,5 +332,8 @@ export function createProviderService(adapter) {
       throw lastError || new ProviderError("No selected provider answered.");
     } finally { clearTimeout(timeout); pending.delete(controller); input.signal?.removeEventListener("abort", onAbort); }
   }
-  return Object.freeze({ setKey, configure, getConfiguration, reset, request, requestTo: (id, input, scope) => request(input, scope, providerFor(id).id) });
+  return Object.freeze({ setKey, saveCredential, setFreeTierConfirmed, pauseCredential, configure, getConfiguration, reset,
+    invalidateCredentials: invalidate, captureRequest, assertRequest, isRequestCurrent,
+    request: (input, scope, lease) => request(input, scope, "", lease),
+    requestTo: (id, input, scope, lease) => request(input, scope, providerFor(id).id, lease) });
 }

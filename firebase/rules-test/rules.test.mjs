@@ -331,6 +331,16 @@ test('perms: restricted editors can check a new ID and atomically create only an
     await transaction.get(forbidden);
     transaction.set(forbidden, { type: 'health', title: 'Forbidden type' });
   }));
+  // The absence check conveys no edit authority: View and None still cannot create.
+  for (const level of ['view', 'none']) {
+    await restrict('member', { health: 'none', finance: level });
+    const missing = doc(db, `families/${F}/items/forbidden-finance-${level}`);
+    await assertSucceeds(getDoc(missing));
+    await assertFails(runTransaction(db, async transaction => {
+      await transaction.get(missing);
+      transaction.set(missing, { type: 'subscription', title: 'Forbidden creation' });
+    }));
+  }
 });
 test('perms: reviewed multi-record transactions keep rule lookups within the access-call limit', async () => {
   await restrict('member', { health: 'none', finance: 'edit' });

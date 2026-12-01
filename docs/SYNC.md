@@ -18,8 +18,7 @@ there are no Android-only or web-only copies of shared data.
 Synced records use stable IDs and the existing Android fields. Their owner/scope is the family path or `users/{uid}` for "Only me"; timestamp fields follow each record type's existing schema.
 
 ## Offline, conflicts and duplicates
-- Both platforms use Firestore's offline cache: writes made offline are queued and sent on reconnect; the UI shows
-  "Saving…" / "Offline copy" until the server acknowledges (web `#sync` dot; Android sync status, `SyncMath.text`).
+- Both platforms use Firestore's offline cache. Basic writes that support offline persistence can queue until reconnect; actions requiring fresh server reads or transactions, including web CSV imports, finance payments, health check-ins and backup/restore, require a connection. The web sync indicator aggregates pending writes and cache/server status across its listeners.
 - Edits to shared records use `SyncMath.conflict/merge` on Android (another person's newer save is shown, field by field,
   never silently overwritten).
 - Android imports use `Duplicates` (same amount, date window, reference) before writing. Web CSV imports compare existing account records, ask the user to review possible duplicates, and use stable import IDs in an atomic transaction so retries never overwrite existing records. Web CSV import requires an online owner-expenses snapshot and an online commit; it is not queued offline.

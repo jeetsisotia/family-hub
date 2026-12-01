@@ -32,9 +32,7 @@ import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -271,7 +269,10 @@ private fun runApproved(ctx: Context, env: AppEnv, r: Rec) {
     val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
     val account = auth.currentUser
     val generation = BrowserSessions.status.value.generation
+    val approvalLease = env.approvalScope.lease()
     fun checkScope() {
+        approvalLease.requireCurrent()
+        check(approvalLease.uid == env.uid && approvalLease.familyId == env.familyId) { "The selected family changed. Review this request again." }
         check(account != null && account.uid == env.uid && auth.currentUser === account &&
             BrowserSessions.status.value.generation == generation && env.scope.isActive) { "The account session changed. Review this request again." }
         check(!EmergencyStop.on.value) { "Paused by the emergency stop." }
@@ -286,13 +287,14 @@ private fun runApproved(ctx: Context, env: AppEnv, r: Rec) {
     val now = System.currentTimeMillis()
     env.scope.launch {
         try {
-            checkScope()
-            val first = env.repo.executeApprovedAction(env.familyId, env.uid, requestId, signature, now, assertScope = ::checkScope)
-            checkScope()
-            if (!first.completed) {
-                val action = first.action
-                withContext(Dispatchers.IO) {
-                    checkScope()
+            val first = approvalLease.execute(
+                assertContext = ::checkScope,
+                preflight = { checkpoint ->
+                    env.repo.executeApprovedAction(env.familyId, env.uid, requestId, signature, now, assertScope = checkpoint)
+                },
+                isCompleted = { it.completed },
+                localEffectAndMarker = { result ->
+                    val action = result.action
                     val prefs = ctx.applicationContext.getSharedPreferences("fh_planner", Context.MODE_PRIVATE)
                     synchronized(prefs) {
                         if (ApprovalExecutionRules.requiresLocalRun(signature, prefs.getString(marker, null))) {
@@ -307,15 +309,17 @@ private fun runApproved(ctx: Context, env: AppEnv, r: Rec) {
                                 }
                                 else -> error("This local action is unsupported.")
                             }
-                            checkScope()
+                            // The lifecycle lock keeps invalidation outside this effect + marker pair.
+                            // Persist the initiating owner's marker even if auth changes after a notification ran.
                             check(editor.putString(marker, signature).commit()) { "The phone could not save this action's completion. The request remains approved." }
                         }
                     }
+                },
+                completeLocal = { checkpoint ->
+                    env.repo.executeApprovedAction(env.familyId, env.uid, requestId, signature, now, localCompleted = true, assertScope = checkpoint)
                 }
-                checkScope()
-                env.repo.executeApprovedAction(env.familyId, env.uid, requestId, signature, now, localCompleted = true, assertScope = ::checkScope)
-                checkScope()
-            }
+            )
+            checkScope()
             // Asking for a guardian already resolved the originating local
             // proposal. Do not let a request payload resolve an unrelated
             // phone-local entry with the same caller-supplied key.

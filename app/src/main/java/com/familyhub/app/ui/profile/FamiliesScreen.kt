@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.core.platform.ApprovalExecutionLifetime
 import com.familyhub.app.core.theme.tileBrush
 import com.familyhub.app.data.remote.FamilyInfo
 import com.familyhub.app.data.remote.RecordRepository
@@ -39,6 +40,7 @@ fun FamiliesScreen(
     familyIds: List<String>,
     repo: RecordRepository,
     scope: CoroutineScope,
+    approvalScope: ApprovalExecutionLifetime.Scope,
     onSwitch: suspend (String) -> Unit,
     onCreate: suspend (String) -> String?,
     onJoin: suspend (String) -> String?,
@@ -213,7 +215,9 @@ fun FamiliesScreen(
                         val remaining = familyIds.filter { it != l.id }
                         val newActive = if (activeFamilyId == l.id) remaining.firstOrNull().orEmpty() else activeFamilyId
                         try {
-                            repo.leaveFamily(uid, l.id, remaining, newActive)
+                            if (newActive != activeFamilyId) approvalScope.changingFamily {
+                                repo.leaveFamily(uid, l.id, remaining, newActive)
+                            } else repo.leaveFamily(uid, l.id, remaining, newActive)
                             Toast.makeText(context, "You left ${l.name}", Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) {
                             Toast.makeText(context, "Could not leave: ${e.message}", Toast.LENGTH_LONG).show()

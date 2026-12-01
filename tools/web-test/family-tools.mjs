@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FAMILY_SECTIONS, familyIdentifier, inviteCode, memberAccessFields, accessSummary, budgetFields, memberIdentity, profilePhoto, legacyPhoto, auditDate, createFamilyService } from "../../web/family-tools.mjs";
+import { mountFamilyPanel } from "../../web/family-panel.mjs";
 
 const clone = (value) => value == null ? value : structuredClone(value);
 const user = { uid: "alice", email: "alice@example.test", displayName: "Alice", photoURL: "https://example.test/alice.jpg" };
@@ -85,6 +86,58 @@ test("identifiers, invite codes, money and photos are validated without path or 
   assert.equal(legacyPhoto("<script>"), ""); assert.equal(legacyPhoto("/9j/QUJDRA=="), "/9j/QUJDRA==");
   assert.equal(auditDate({ seconds: 123, nanoseconds: 5 }), 123000);
   assert.throws(() => memberIdentity({ uid: "eve", familyId: "home" }, "bob", "home"));
+});
+test("profile photos tolerate null initial state and keep validating every URL source", () => {
+  assert.equal(profilePhoto(), "");
+  assert.equal(profilePhoto({}, null), "");
+  assert.equal(profilePhoto(null, null), "");
+  assert.equal(profilePhoto(null, user), user.photoURL);
+  assert.equal(profilePhoto({ photoUrl: "https://example.test/custom.jpg" }, null), "https://example.test/custom.jpg");
+  assert.equal(profilePhoto({ photoData: "/9j/QUJDRA==" }, null), "data:image/jpeg;base64,/9j/QUJDRA==");
+  assert.equal(profilePhoto(null, { photoUrl: "https://example.test/legacy.jpg" }), "https://example.test/legacy.jpg");
+  for (const url of ["javascript:alert(1)", "http://example.test/photo.jpg", "data:image/svg+xml,<svg/>", "https://user:secret@example.test/photo.jpg"]) {
+    assert.equal(profilePhoto({ photoUrl: url }, null), "");
+    assert.equal(profilePhoto(null, { photoURL: url }), "");
+    assert.equal(profilePhoto(null, { photoUrl: url }), "");
+  }
+});
+test("the real family panel mounts and refreshes safely before authentication resolves", async () => {
+  const nodes = new Map();
+  function node(name) {
+    if (!nodes.has(name)) {
+      const classes = new Set();
+      nodes.set(name, { value: "", innerHTML: "", textContent: "", disabled: false, checked: false, open: false,
+        classList: { add(value) { classes.add(value); }, contains(value) { return classes.has(value); },
+          toggle(value, enabled) { if (enabled) classes.add(value); else classes.delete(value); } },
+        addEventListener() {}, removeEventListener() {}, reset() {},
+        replaceChildren() { this.innerHTML = ""; }, removeAttribute(name) { delete this[name]; }
+      });
+    }
+    return nodes.get(name);
+  }
+  const buttons = ["refresh", "activateInvite", "saveBudget", "cancel", "confirm", "createSubmit", "joinSubmit", "profileSubmit"].map(node);
+  const inputs = ["createName", "joinCode", "joinRelation", "monthlyBudget", "displayName", "photoAction", "sharePhoto"].map(node);
+  const container = { dataset: {}, innerHTML: "", addEventListener() {}, removeEventListener() {}, replaceChildren() {},
+    querySelector(selector) { return node(selector.match(/\[data-family="([^"]+)"\]/)[1]); },
+    querySelectorAll(selector) {
+      if (selector === "button") return buttons;
+      if (selector === "form input,form select") return inputs;
+      assert.fail(`Unexpected selector: ${selector}`);
+    }
+  };
+  const state = { user: null, profile: null, families: [], members: [], familyId: null, access: null };
+  const unexpected = () => assert.fail("Signed-out rendering must not read or write remote family data");
+  const panel = mountFamilyPanel(container, { getState: () => state,
+    captureScope: unexpected, assertScope: unexpected, commitIntent: unexpected, loadFamilies: unexpected });
+  await Promise.resolve();
+  await panel.refresh();
+  panel.render();
+  assert.equal(node("photo").src, undefined);
+  assert.equal(node("photo").classList.contains("hidden"), true);
+  assert.equal(node("profileEmail").textContent, "");
+  assert.equal(buttons.every((button) => button.disabled), true);
+  assert.equal(inputs.every((input) => input.disabled), true);
+  panel.destroy();
 });
 test("create is atomic and uses native owner, invite, timestamp and profile fields", async () => {
   const h = harness(); const result = await h.execute({ kind: "create", name: " New family " });

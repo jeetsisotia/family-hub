@@ -12,7 +12,8 @@ MainActivity (string routes, back stack)
 Data:   RecordRepository (Firestore, merges families/{f}/… with users/{uid}/… for "Only me")
         ChatRepository, CallRepository, GroupCallRepository, MemoryRepository, FamilyRepository, AuthRepository
 Access: family/Permissions.kt + AccessState (client); firestore.rules typesFor/itemOk (server)
-AI:     core/ai: GeminiClient (AiProvider), AiSession, AiLimiter, KeyVault, GoogleLinks, FamilyAiAssistant
+AI:     core/ai: AiRouter, GeminiClient, GroqClient, OpenRouterClient, ProviderKeys,
+        AiSession, AiLimiter, KeyVault, GoogleLinks (free-only, confirmed credentials)
         ui/ai: UniversalChat, AiActions, FamilyActionsAi, AppCommands, MoneyAnswers, PlannerAnswers
 Agent:  core/agent: AgentLogic (pure) + AgentStore (local)
 Work:   WorkManager (ReminderWorker, ChatWorker, LowBatteryWorker), AlarmScheduler
@@ -29,7 +30,7 @@ Strengths:
 Gaps:
 - There is no single permission gateway. Access checks are spread across the rules, `AccessState`, `AiActions` and `AgentLogic`.
 - There is no event bus.
-- AI providers are hard-wired to Gemini.
+- The app cannot verify provider billing settings. Each exact Gemini, Groq or OpenRouter key requires explicit free-tier confirmation; paid providers, models and tools are blocked.
 - Spaces are implicit: the active family plus "Only me" records.
 
 ## 2. Target architecture
@@ -51,7 +52,7 @@ The shared services are introduced once, as thin layers over what already exists
    │                   automations (WorkManager)                                        │
    │ AuditLog          local plus a per-family Firestore activity record                │
    │ Registries        ToolRegistry · AgentRegistry · ConnectorRegistry · PluginRegistry│
-   │ AiOrchestrator    ProviderRegistry (Gemini, OpenAI, Claude), router, fallback,     │
+   │ AiOrchestrator    ProviderRegistry (Gemini, Groq, OpenRouter), router, fallback,    │
    │                   usage and budget, context manager, memory                        │
    └─────────────────────────────────────┬──────────────────────────────────────────────┘
                                          │

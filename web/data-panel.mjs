@@ -92,24 +92,26 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
     return { backup, warnings };
   }
   const needsFamily = (backup, scope) => backup.familyId === scope.familyId && BACKUP_COLLECTIONS.some((name) => backup.collections[name].some((record) => record._private !== true));
+  async function requireSharedRestoreAuthority(transaction, context) {
+    assert(context);
+    const { uid, familyId } = context.scope;
+    const [memberSnapshot, familySnapshot] = await Promise.all([
+      transaction.get(doc(db, "families", familyId, "members", uid)),
+      transaction.get(doc(db, "families", familyId))
+    ]);
+    assert(context);
+    checkServer(memberSnapshot); checkServer(familySnapshot);
+    const member = memberSnapshot.exists() ? memberSnapshot.data() : null;
+    const family = familySnapshot.exists() ? familySnapshot.data() : null;
+    if (member?.status !== "ACTIVE" || !family || (family.ownerUid !== uid && member.isAdmin !== true)) {
+      throw Object.assign(new Error("Shared restore requires current family admin access."), { code: "permission-denied" });
+    }
+  }
   async function previewBackup(text, context) {
     const backup = parseBackup(text);
     const fresh = await readSnapshot(context, needsFamily(backup, context.scope));
     assert(context);
     return { context, backup, plan: planRestore(backup, { scope: context.scope, snapshot: fresh.snapshot, admin: fresh.admin }) };
-  }
-  async function assertRestoreAuthority(transaction, context, isPrivate) {
-    assert(context);
-    if (isPrivate) return;
-    const { uid, familyId } = context.scope;
-    const [membership, family] = await Promise.all([
-      transaction.get(doc(db, "families", familyId, "members", uid)), transaction.get(doc(db, "families", familyId))
-    ]);
-    assert(context);
-    if (!membership.exists() || membership.data().status !== "ACTIVE" || !family.exists() ||
-        (membership.data().isAdmin !== true && family.data().ownerUid !== uid)) {
-      throw Object.assign(new Error("Family admin access is required to restore shared records."), { code: "permission-denied" });
-    }
   }
   async function restoreBackup(preview, progress = () => {}) {
     const { context } = preview;
@@ -138,7 +140,8 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
     for (const entry of plan.additions) {
       try {
         const created = await runTransaction(db, async (transaction) => {
-          await assertRestoreAuthority(transaction, context, entry.private);
+          assert(context);
+          if (!entry.private) await requireSharedRestoreAuthority(transaction, context);
           const ref = doc(db, ...entry.path), existing = await transaction.get(ref);
           assert(context);
           if (existing.exists()) return false;
@@ -154,7 +157,8 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
       try {
         const parent = photo.private ? ["users", context.scope.uid] : ["families", context.scope.familyId];
         const created = await runTransaction(db, async (transaction) => {
-          await assertRestoreAuthority(transaction, context, photo.private);
+          assert(context);
+          if (!photo.private) await requireSharedRestoreAuthority(transaction, context);
           const ref = doc(db, ...part.path);
           const [memory, existing] = await Promise.all([
             transaction.get(doc(db, ...parent, "items", photo.memoryId)), transaction.get(ref)

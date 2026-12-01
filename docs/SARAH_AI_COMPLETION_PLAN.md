@@ -1,6 +1,6 @@
 # SARAH AI completion and release checklist
 
-Updated 30 November 2026 against the current main branch.
+Updated 1 December 2026 for the integrated release candidate. Verification entries below retain their recorded dates; a new release must pass its own source-specific checks.
 
 This document separates work that is implemented in the repository from steps that require a real device, owner-controlled credentials, or a paid external service. A screen or connector is not described as fully live until its external setup and end-to-end test have passed.
 
@@ -30,7 +30,7 @@ These steps cannot be completed by changing source code alone:
 
 1. **Google OAuth:** add/verify the Google Calendar write scopes and Drive file scope in the existing Google Cloud consent screen; add the account as a test user while the app remains in Testing. Gmail read-only access has separate restricted-scope verification and security-assessment requirements.
 2. **Microsoft 365:** supply the Azure/Entra application client ID and configure the redirect URI documented in ALZERA_API_INTEGRATIONS.md. No client secret is embedded in the app.
-3. **AI providers:** add personal Gemini, OpenAI or Anthropic keys in AI settings if those providers are wanted. Keys are user-owned; no shared server key is placed in the APK.
+3. **AI providers:** save a personal Gemini, Groq or OpenRouter key, then explicitly confirm the saved key's free, unbilled account configuration before remote use. Existing keys remain saved but inactive until confirmed; replacement requires a new confirmation. OpenAI and Anthropic routes are disabled in free-only mode. The app records the person's configuration statement, not automated billing verification or a zero-bill guarantee. See [Android free-tier setup](ANDROID_FREE_TIER_AI.md). No shared server key is placed in the APK; local assistance remains available without a provider key.
 4. **Play Store:** the owner must provide a Play developer account, release signing configuration, privacy policy and Data Safety declarations. Health Connect and SMS permissions require their respective Play Console declarations and review.
 5. **Phone validation:** install over the existing app without uninstalling; verify Google sign-in, backup/restore, real bank-message import in the SMS edition, Gmail consent, Health Connect permissions and readings, reminders, camera/microphone calls and family invitations on physical devices.
 6. **Windows:** install the GitHub Pages PWA in Chrome or Edge and verify sign-in, transactions, AI chat continuation, family switching, notifications while open and offline shell behaviour.

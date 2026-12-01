@@ -33,8 +33,8 @@ export function mountKnowledgePanel(container, adapter) {
         <button type="submit" class="btn primary" data-k="captureAdd">Add to local captures</button></form>
       <div class="row wrap"><h4 class="grow" data-k="captureCount">Your local captures</h4><button type="button" class="btn small" data-k="captureClear">Discard all drafts</button></div><div data-k="captures"></div>
     </section><section class="card"><h3>Research a question</h3><form class="knowledge-form" data-k="researchForm"><label>Question<textarea maxlength="4000" required data-k="topic" placeholder="What would you like to understand or compare?"></textarea></label>
-        <label class="knowledge-check"><input type="checkbox" data-k="webSearch"><span>Allow provider web search for this question</span></label>
-        <p class="small muted">Pressing Research sends this question to your chosen AI provider using the key configured for this tab. Family records and capture drafts are not included. Web search is used only when the provider supports it; the answer identifies whether a search actually ran and shows only source links returned by the provider.</p>
+        <label class="knowledge-check"><input type="checkbox" data-k="webSearch" disabled><span>Web search is disabled in free-only mode</span></label>
+        <p class="small muted">Pressing Research sends this question to your chosen AI provider using your confirmed key in AI settings. Family records and capture drafts are not included. This is text research without provider web search or paid tools. Historical results show only source links returned by the provider.</p>
         <div class="row wrap"><button type="submit" class="btn primary" data-k="researchRun">Research</button><button type="button" class="btn" data-k="researchCancel" disabled>Cancel request</button><button type="button" class="btn" data-k="settings">AI key settings</button></div></form>
       <p class="small muted" data-k="researchStatus" role="status" aria-live="polite"></p>
       <div data-k="result" hidden><p class="small muted" data-k="researchMeta"></p><div class="knowledge-answer knowledge-text" data-k="answer"></div>
@@ -55,7 +55,7 @@ export function mountKnowledgePanel(container, adapter) {
     if (!ownerScope) ownerScope = adapter.captureScope(); adapter.assertScope(ownerScope); return state;
   }
   function cancelResearch(message = "") {
-    requestVersion++; controller?.abort(); controller = null; node("researchCancel").disabled = true; node("researchRun").disabled = false; node("topic").disabled = false; node("webSearch").disabled = false;
+    requestVersion++; controller?.abort(); controller = null; node("researchCancel").disabled = true; node("researchRun").disabled = false; node("topic").disabled = false; node("webSearch").disabled = true;
     if (message) researchStatus(message);
   }
   function clearAnswer() { suggestionView?.destroy(); suggestionView = null; research = null; researchId = null; researchTopic = ""; node("result").hidden = true; node("answer").textContent = ""; node("sources").innerHTML = ""; node("researchTitle").value = ""; }
@@ -126,10 +126,11 @@ export function mountKnowledgePanel(container, adapter) {
       researchStatus(request.webSearch ? "Request sent to your AI provider with web search allowed…" : "Request sent to your AI provider without web search…");
       const reply = await adapter.research({ ...request, signal: active.signal }, ownerScope);
       if (disposed || epoch !== version || current !== requestVersion || active.signal.aborted) return; assertOwned();
+      reply?.assertCurrent?.();
       suggestionView = renderProviderSuggestions(node("suggestions"), reply?.searchSuggestions);
       if (suggestionView.required && !suggestionView.rendered) throw new Error(suggestionView.reason || "The provider's required search suggestions could not be displayed safely. Ask again with web search off.");
       research = normalizeResearchReply(reply); researchTopic = request.topic; researchId = newId(); controller = null;
-      node("topic").disabled = false; node("webSearch").disabled = false; node("researchCancel").disabled = true;
+      node("topic").disabled = false; node("webSearch").disabled = true; node("researchCancel").disabled = true;
       node("answer").textContent = research.text;
       node("researchMeta").textContent = `${research.model} · ${research.searched ? "web search reported by provider" : "no web search reported"}${research.searched && !research.sources.length ? " · no usable source links returned" : ""}`;
       node("sourcesTitle").textContent = research.sources.length ? "Provider sources" : "No provider source links returned";

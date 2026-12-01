@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=183">
+  <link rel="stylesheet" href="styles.css?v=184">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -418,10 +418,13 @@
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
-        <div class="card hidden" aria-hidden="true">
-          <h3>Legacy Gemini settings</h3>
-          <p class="small muted">Use your own free Google Gemini key (aistudio.google.com → Get API key). It is kept in this tab's memory and sent only to Google. Add it again after reloading, signing out or changing accounts.</p>
-          <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key"><button class="btn" id="btnSaveKey">Save</button></div>
+        <div class="card">
+          <h3>Assistant</h3>
+          <p class="small muted">Your Gemini key stays encrypted in this browser for your signed-in account. Saving a key alone does not enable cloud requests. Existing saved keys also need your confirmation below.</p>
+          <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key" autocomplete="off"><button class="btn" id="btnSaveKey">Save key and confirmation</button></div>
+          <label class="row small"><input id="geminiFreeTierConfirmed" type="checkbox">I confirm this saved key's Gemini project uses the Free tier and has billing disabled.</label>
+          <p class="small muted">This records your account configuration. The app cannot verify provider billing or guarantee a zero bill. Clear the checkbox before enabling billing or paid account features; clearing it pauses cloud AI immediately. Editing a key requires a new confirmation. Local assistance remains available.</p>
+          <p class="small" id="geminiKeyStatus" role="status" aria-live="polite">Cloud AI paused.</p>
         </div>
         <div class="card">
           <h3>Reminder alerts in this browser</h3>
@@ -581,6 +584,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=192"></script>
+  <script type="module" src="app.js?v=194"></script>
 </body>
 </html>

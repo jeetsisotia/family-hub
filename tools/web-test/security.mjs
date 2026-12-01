@@ -27,8 +27,18 @@ test("credentials and stale callbacks cannot cross account lifetimes", () => {
   const a = session.begin("alice");
   session.setKey("alice-key");
   assert.equal(session.getKey(), "alice-key");
+  assert.equal(session.getCloudKey(), "", "a saved key alone cannot authorize a cloud request");
+  session.setKey("alice-key", true);
+  const firstCloud = session.captureCloud();
+  assert.equal(session.getCloudKey(), "alice-key");
+  session.setKey("alice-key");
+  session.setKey("alice-key", true);
+  assert.equal(session.isCloudCurrent(firstCloud), false, "revocation/reconfirmation cannot revive an older request");
+  session.setKey("replacement-key");
+  assert.equal(session.getCloudKey(), "", "replacement keys cannot inherit confirmation");
   session.begin("bob");
   assert.equal(session.getKey(), "");
+  assert.equal(session.getCloudKey(), "");
   assert.equal(session.isCurrent(a), false);
   session.begin("alice");
   assert.equal(session.isCurrent(a), false, "returning to the same UID must not revive an old operation");
@@ -60,7 +70,7 @@ function deferred() {
 }
 
 // Execute the actual app with inert UI/Firebase adapters; tests exercise its async event handlers.
-function appHarness() {
+function appHarness(credentialStore = new Map()) {
   const nodes = new Map(), writes = [], deletes = [], updates = [], listeners = [], revoked = [], storage = new Map([["fh_gemini", "ownerless-legacy-key"]]);
   const panels = new Map();
   let conversationSequence = 0;
@@ -80,7 +90,7 @@ function appHarness() {
     return nodes.get(id);
   }
   const auth = { currentUser: null };
-  const credentials = new Map();
+  const credentials = credentialStore;
   const state = { authCallback: null, readKey: async (uid) => credentials.get(uid) || "", read: async () => ({ exists: () => false, data: () => ({}) }),
     readServer: null, writeKey: async () => {}, write: async () => {}, remove: async () => {}, update: async () => {}, commit: async () => {},
     transact: null,
@@ -130,13 +140,20 @@ function appHarness() {
     window: { addEventListener() {} }, navigator: { mediaDevices: { getUserMedia: (options) => state.media(options) } }, confirm: () => true,
     RTCPeerConnection: PeerConnection,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame() {},
-    loadGeminiKey: (uid) => state.readKey(uid),
-    saveGeminiKey: async (uid, key) => { await state.writeKey(uid, key); if (key) credentials.set(uid, key); else credentials.delete(uid); },
+    loadGeminiCredential: async (uid) => {
+      const value = await state.readKey(uid);
+      return typeof value === "string" ? { key: value, freeTierConfirmed: false, revision: "" } : value || { key: "", freeTierConfirmed: false, revision: "" };
+    },
+    observeGeminiCredentialChanges: (listener) => { state.credentialChanged = listener; return () => {}; },
+    saveGeminiKey: async (uid, key, freeTierConfirmed = false) => {
+      const credential = { key, freeTierConfirmed, revision: key ? crypto.randomUUID() : "" };
+      await state.writeKey(uid, key, freeTierConfirmed);
+      if (key) credentials.set(uid, credential); else credentials.delete(uid);
+      return credential;
+    },
     initializeApp: () => ({}), getAuth: () => auth, initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
-    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref, ...constraints) => ({ ...ref, constraints }),
-    getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => (state.readServer || state.read)(ref), getDocsFromServer: (ref) => state.read(ref),
     runTransaction: async (_, callback) => {
       if (typeof state.transact === "function") return state.transact(callback);
       const pending = [];
@@ -147,6 +164,9 @@ function appHarness() {
       for (const write of pending) await write();
       return result;
     },
+    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref, ...constraints) => ({ ...ref, constraints }),
+    getDoc: (ref) => state.read(ref),
+    getDocFromServer: (ref) => (state.readServer || state.read)(ref), getDocsFromServer: (ref) => (state.readServer || state.read)(ref),
     setDoc: async (ref, data) => { writes.push({ path: ref.path, data }); return state.write(ref, data); },
     updateDoc: async (ref, data) => { updates.push({ path: ref.path, data }); return state.update(ref, data); },
     deleteDoc: async (ref) => { deletes.push(ref.path); return state.remove(ref); },
@@ -159,7 +179,7 @@ function appHarness() {
         update: (ref, data) => pendingUpdates.push({ path: ref.path, data }),
         commit: () => { writes.push(...pendingWrites); updates.push(...pendingUpdates); return state.commit(); } };
     },
-    fetch: (...args) => state.fetch(...args)
+    fetch: async (...args) => { const response = await state.fetch(...args); return typeof response.text === "function" ? response : { ...response, text: async () => JSON.stringify(await response.json()) }; }
   });
   const source = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
   vm.runInContext(source, context, { filename: "web/app.js" });
@@ -328,7 +348,7 @@ test("late sign-in reads and Firestore snapshots cannot repopulate another accou
 
 test("cached shared-family documents never carry over to another account", async () => {
   const { h } = await familyHarness();
-  const latestExpenses = () => h.listeners.findLast((args) => args[0].path?.join("/") === "families/family/expenses");
+  const latestExpenses = () => liveListener(h, "families/family/expenses");
   const docs = [{ id: "private-to-alice", data: () => ({ title: "Fixture" }) }];
   latestExpenses()[2]({ docs, metadata: { fromCache: false } });
   assert.equal(h.run("S.shared.expenses.length"), 1);
@@ -641,19 +661,14 @@ test("memory photos validate ownership, format, and account boundaries", async (
 test("web gym logs the same private set data and 1RM as Android", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
-  h.node("gymExercise").value = "Squat";
-  h.node("gymWeight").value = "100";
-  h.node("gymReps").value = "6";
-  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
-  assert.equal(h.run("gymEstimate(100, 1)"), 100);
-  assert.equal(h.run("gymEstimate(100, 6)"), 120);
-  h.node("gymMinutes").value = "30";
-  await h.node("gymSave").handlers.get("click")();
-  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(healthTools.oneRepMax(100, 1), 100);
+  assert.equal(healthTools.oneRepMax(100, 6), 120);
+  await h.run('commitPanelIntent({ kind: "gym-save", operationId: "gym-contract-test", name: "Gym", minutes: 30, dateMillis: noon(todayStr()), sets: [{ exercise: "Squat", weight: 100, reps: 6 }] }, captureMutationScope(), healthPlan, withHealthDocuments, [])');
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/web_gym_gym-contract-test");
   assert.equal(h.writes[0].data.type, "workout");
   assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
   assert.equal(h.writes[0].data.volumeKg, 600);
-  assert.equal(h.run("gymSets.length"), 0);
+  assert.equal(h.writes[0].data.createdByUid, "alice");
 });
 
 test("statement CSV handles quotes, exact INR amounts, invalid rows and stable import IDs", async () => {
@@ -816,6 +831,21 @@ test("a newly synced overlapping transaction requires another review before stat
   assert.equal(h.writes.length, 1, "an explicit second review can confirm a genuinely separate transaction");
 });
 
+test("an owner-expenses listener failure invalidates statement readiness and ignores its late snapshot", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,REF1");
+  chooseStatementRows(h, [0]);
+  const expenses = liveListener(h, "users/alice/expenses");
+  expenses[3]({ code: "unavailable" });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.node("statementSave").disabled, true);
+  emitRows(expenses, []);
+  assert.equal(h.run("privateExpensesReady"), false, "a terminated listener cannot enable an import");
+});
+
 test("a new overlap arriving during transaction reads prevents the statement commit", async () => {
   const h = appHarness(), reading = deferred();
   await h.state.authCallback(user("alice"));
@@ -869,102 +899,235 @@ test("statement previews escape malicious descriptions and enforce the transacti
   assert.throws(() => statementCsv.parseStatementCsv(statementHeader + transactions + "\n2027-03-02,Extra,1,,"), /at most 200/);
 });
 
-const geminiResponse = (text = "An answer from the test provider.") => new Response(JSON.stringify({
-  candidates: [{ content: { parts: [{ text }] } }], modelVersion: "gemini-test-version",
-  usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 8, totalTokenCount: 20 }
-}), { status: 200, headers: { "Content-Type": "application/json" } });
-function connectGemini(h, consents = ["chat"]) {
-  const service = h.run("providerService");
-  service.setKey("gemini", "alice-key");
-  service.configure({ chosen: "gemini", mode: "manual", consents: { gemini: consents } });
-  return service;
+async function saveFixtureKey(h, key, confirmed = false) {
+  h.node("geminiKey").value = key;
+  h.node("geminiKey").handlers.get("input")();
+  h.node("geminiFreeTierConfirmed").checked = confirmed;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
+  await h.node("btnSaveKey").handlers.get("click")();
 }
-function submitAi(h, text) {
+async function confirmFixtureKey(h, confirmed) {
+  h.node("geminiFreeTierConfirmed").checked = confirmed;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
+  if (confirmed) await h.node("btnSaveKey").handlers.get("click")();
+}
+function askFixture(h, text = "Tell me a detailed story about a lighthouse") {
   h.node("aiText").value = text;
   return h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
 }
-function seedAiContext(h) {
-  const dateMillis = Date.now();
-  h.run('S.space = "all"');
-  emitRows(liveListener(h, "users/alice/expenses"), [{ id: "private-expense", title: "PRIVATE_PURCHASE_SENTINEL", type: "EXPENSE", category: "PRIVATE_CATEGORY_SENTINEL", amountInr: 12345, dateMillis, account: "PRIVATE_ACCOUNT_SENTINEL" }]);
-  emitRows(liveListener(h, "families/family/expenses"), [{ id: "shared-expense", title: "FAMILY_PURCHASE_SENTINEL", type: "EXPENSE", category: "Groceries", amountInr: 80, dateMillis }]);
-  emitRows(liveListener(h, "users/alice/items"), [
-    { id: "private-reminder", type: "reminder", title: "PRIVATE_REMINDER_SENTINEL", dateMillis },
-    { id: "private-note", type: "note", title: "PRIVATE_NOTE_SENTINEL", body: "PRIVATE_NOTE_BODY_SENTINEL" },
-    { id: "private-vital", type: "vital", title: "PRIVATE_HEALTH_SENTINEL", value: "77", dateMillis }
-  ]);
-  const sharedItems = h.listeners.findLast(args => !args.stopped && args[0].path?.join("/") === "families/family/items" && !args[0].constraints?.length);
-  emitRows(sharedItems, [{ id: "shared-reminder", type: "reminder", title: "FAMILY_REMINDER_SENTINEL", dateMillis }]);
+function credentialConfiguration(credential) {
+  return { key: credential.key, freeTierConfirmed: credential.freeTierConfirmed };
 }
 
-test("general AI questions exclude records and locally answered conversations by default", async () => {
-  const { h } = await familyHarness(), calls = [];
-  seedAiContext(h); connectGemini(h);
-  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
-  assert.equal(h.node("aiIncludeContext").checked, false);
-  await submitAi(h, "What are my reminders?");
-  assert.equal(calls.length, 0, "the reminder answer is produced locally");
-  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /PRIVATE_REMINDER_SENTINEL/);
-  const question = "Tell me a detailed story about a lighthouse";
-  await submitAi(h, question);
-  assert.equal(calls.length, 1);
-  const body = JSON.parse(calls[0].options.body);
-  assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: question }] }]);
-  assert.doesNotMatch(calls[0].options.body, /PRIVATE_|FAMILY_|alice@example|Recent transactions|Open reminders/);
-  assert.equal(body.tools, undefined, "ordinary chat does not silently enable web search");
-  assert.equal(calls[0].options.headers["x-goog-api-key"], "alice-key");
-  assert.equal(calls[0].options.credentials, "omit");
-  assert.equal(calls[0].options.referrerPolicy, "no-referrer");
-  assert.doesNotMatch(calls[0].url, /alice-key/);
-  assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "An answer from the test provider.");
-  assert.deepEqual(Array.from(h.run("S.aiCur.msgs.at(-1).webContextSections")), []);
-  assert.ok(h.writes.every(write => write.path[0] === "users" && write.path[1] === "alice" && write.path[2] === "aiChats"));
-  assert.ok(!JSON.stringify([...h.storage]).includes("alice-key"), "provider credentials never enter browser storage");
+test("legacy saved keys cannot send cloud requests while local money answers remain available", async () => {
+  const h = appHarness(), requests = [];
+  h.credentials.set("alice", "legacy-key");
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Cloud requests must stay blocked"); };
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.run("accountSession.getKey()"), "legacy-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /Cloud AI is paused.*confirm/);
+  h.run('S.mine.expenses = [{ id: "coffee", type: "EXPENSE", title: "Coffee", amountInr: 125, dateMillis: Date.now() }];');
+  await askFixture(h, "How much did I spend this month?");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /125/);
+  assert.equal(h.run("S.aiCur.msgs.at(-1).l"), true);
+  assert.equal(requests.length, 0);
 });
 
-test("the actual AI handler requires chat and every selected record-context consent before fetch", async () => {
-  for (const [consents, includeContext, expected] of [
-    [[], false, /Allow chat/],
-    [["chat"], true, /Allow chat, family, finance/],
-    [["chat", "family"], true, /finance/]
-  ]) {
-    const { h } = await familyHarness(); seedAiContext(h); connectGemini(h, consents);
-    let fetches = 0;
-    h.state.fetch = async () => { fetches++; return geminiResponse(); };
-    h.node("aiIncludeContext").checked = includeContext;
-    await submitAi(h, "Please give a thoughtful response to my question");
-    assert.equal(fetches, 0, `missing consent must block before the network: ${consents.join(",")}`);
-    assert.equal(h.run("S.aiCur.msgs.at(-1).e"), true);
-    assert.match(h.run("S.aiCur.msgs.at(-1).x"), expected);
+test("the masked saved key can be explicitly confirmed and revoked without retyping", async () => {
+  const h = appHarness(), requests = [];
+  h.credentials.set("alice", "legacy-key");
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.node("geminiKey").value, "••••••••");
+  h.node("geminiFreeTierConfirmed").checked = true;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
+  assert.equal(h.run("accountSession.getCloudKey()"), "", "checking alone cannot bypass the saved configuration");
+  await h.node("btnSaveKey").handlers.get("click")();
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "legacy-key", freeTierConfirmed: true });
+  h.state.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "Confirmed fixture answer" }] } }] }) };
+  };
+  await askFixture(h);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].options.headers["x-goog-api-key"], "legacy-key");
+  await confirmFixtureKey(h, false);
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "legacy-key", freeTierConfirmed: false });
+  await askFixture(h);
+  assert.equal(requests.length, 1);
+});
+
+test("editing or replacing a key cannot reuse a previous checkbox confirmation", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "first", true);
+  assert.equal(h.run("accountSession.getCloudKey()"), "first");
+  h.node("geminiKey").value = "replacement";
+  h.node("geminiKey").handlers.get("input")();
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  await h.node("btnSaveKey").handlers.get("click")();
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "replacement", freeTierConfirmed: false });
+  await confirmFixtureKey(h, true);
+  // A password manager/script changing the field without an input event must
+  // still not bind the old checkbox to a different key on Save.
+  h.node("geminiKey").value = "another-key";
+  await h.node("btnSaveKey").handlers.get("click")();
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "another-key", freeTierConfirmed: false });
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+});
+
+test("pending or failed credential saves keep cloud requests disabled", async () => {
+  const h = appHarness(), saving = deferred(), requests = [];
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "first", true);
+  h.state.writeKey = () => saving.promise;
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Cloud requests must stay blocked"); };
+  const pending = saveFixtureKey(h, "replacement", true);
+  await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("btnSaveKey").disabled, true);
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+  saving.reject(new Error("Fixture disk failure")); await pending;
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.match(h.node("toast").textContent, /Cloud AI stays paused.*retry/);
+});
+
+test("a failed revocation stays blocked across account round trips until another explicit save succeeds", async () => {
+  const h = appHarness(), requests = [];
+  h.credentials.set("alice", { key: "alice-confirmed", freeTierConfirmed: true, revision: "alice-seeded" });
+  h.credentials.set("bob", { key: "bob-confirmed", freeTierConfirmed: true, revision: "bob-seeded" });
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "alice-confirmed");
+  h.state.writeKey = async () => { throw new Error("Fixture disk failure"); };
+  await confirmFixtureKey(h, false);
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.credentials.get("alice").freeTierConfirmed, true, "the failed write leaves an older confirmed record on disk");
+  await h.state.authCallback(user("bob")); await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "bob-confirmed", "Alice's failed save does not block Bob's own confirmation");
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Revoked requests must stay blocked"); };
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+  h.state.writeKey = async () => {};
+  await confirmFixtureKey(h, true);
+  assert.equal(h.run("accountSession.getCloudKey()"), "alice-confirmed", "only a successful explicit confirmation re-enables Alice");
+});
+
+test("a second tab cannot send with revoked, removed, replaced or unreadable stored credentials even if a notice was missed", async () => {
+  for (const change of ["revoke", "remove", "replace", "unreadable"]) {
+    const store = new Map(), first = appHarness(store), second = appHarness(store), requests = [];
+    await first.state.authCallback(user("alice")); await tick();
+    await saveFixtureKey(first, "shared-key", true);
+    await second.state.authCallback(user("alice")); await tick();
+    assert.equal(second.run("accountSession.getCloudKey()"), "shared-key");
+    if (change === "revoke") await confirmFixtureKey(first, false);
+    else if (change === "remove") await saveFixtureKey(first, "");
+    else if (change === "replace") await saveFixtureKey(first, "replacement", true);
+    else second.state.readKey = async () => { throw new Error("Fixture unreadable vault"); };
+    // Deliberately deliver no cross-tab notification. The authoritative vault
+    // check must still prevent the first HTTP request from this stale tab.
+    second.state.fetch = async (...args) => { requests.push(args); throw new Error("Stale credentials must stay blocked"); };
+    await askFixture(second);
+    assert.equal(requests.length, 0, change);
+    assert.equal(second.run("accountSession.getCloudKey()"), "", change);
+    assert.equal(second.run("S.aiBusy"), false, change);
+  }
+});
+
+test("a same-key revoke and reconfirm in another tab cannot revive an old response or quota retry", async () => {
+  for (const status of [200, 429]) {
+    const store = new Map(), first = appHarness(store), second = appHarness(store), reply = deferred(), requests = [];
+    await first.state.authCallback(user("alice")); await tick();
+    await saveFixtureKey(first, "shared-key", true);
+    await second.state.authCallback(user("alice")); await tick();
+    const revision = store.get("alice").revision;
+    second.state.fetch = (url, options) => { requests.push({ url, options }); return reply.promise; };
+    const sending = askFixture(second); await tick();
+    assert.equal(requests.length, 1);
+    await confirmFixtureKey(first, false);
+    await confirmFixtureKey(first, true);
+    assert.notEqual(store.get("alice").revision, revision);
+    reply.resolve({ ok: status === 200, status, json: async () => status === 200
+      ? { candidates: [{ content: { parts: [{ text: "Stale peer answer" }] } }] }
+      : { error: { message: "Late peer quota failure" } } });
+    await sending;
+    assert.equal(requests.length, 1, "a changed encrypted revision must not retry even with the same confirmed key");
+    assert.equal(second.writes.length, 1, "only the original question can be saved");
+    assert.equal(second.run('S.aiCur.msgs.some(message => message.x.includes("Stale peer"))'), false);
+    assert.equal(second.run("accountSession.getCloudKey()"), "");
+    assert.equal(requests[0].options.signal.aborted, true);
+  }
+});
+
+test("a key-free pending peer notice aborts requests and keeps failed revocations blocked across account round trips", async () => {
+  const store = new Map(), first = appHarness(store), second = appHarness(store), save = deferred(), reply = deferred();
+  await first.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(first, "shared-key", true);
+  await second.state.authCallback(user("alice")); await tick();
+  let request;
+  second.state.fetch = (url, options) => { request = { url, options }; return reply.promise; };
+  const sending = askFixture(second); await tick();
+  first.state.writeKey = () => save.promise;
+  const revoking = confirmFixtureKey(first, false); await tick();
+  second.state.credentialChanged("alice");
+  assert.equal(request.options.signal.aborted, true);
+  assert.equal(store.get("alice").freeTierConfirmed, true, "the pending notice arrives before the disk write");
+  save.reject(new Error("Fixture peer disk failure")); await revoking;
+  await second.state.authCallback(user("bob")); await tick();
+  await second.state.authCallback(user("alice")); await tick();
+  assert.equal(second.run("accountSession.getCloudKey()"), "", "the old disk confirmation must remain blocked");
+  reply.resolve({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "Pending revoked answer" }] } }] }) });
+  await sending;
+  assert.equal(second.writes.length, 1);
+});
+
+test("revocation and same-key reconfirmation cannot revive a late answer or quota fallback", async () => {
+  for (const status of [200, 429]) {
+    const h = appHarness(), response = deferred(), requests = [];
+    await h.state.authCallback(user("alice")); await tick();
+    await saveFixtureKey(h, "confirmed-key", true);
+    h.state.fetch = (url, options) => { requests.push({ url, options }); return response.promise; };
+    const sending = askFixture(h); await tick();
+    assert.equal(requests.length, 1);
+    await confirmFixtureKey(h, false);
+    assert.equal(requests[0].options.signal.aborted, true);
+    await confirmFixtureKey(h, true);
+    response.resolve({ ok: status === 200, status, json: async () => status === 200
+      ? { candidates: [{ content: { parts: [{ text: "Revoked answer must not be saved" }] } }] }
+      : { error: { message: "Late quota failure" } } });
+    await sending;
+    assert.equal(requests.length, 1, "the revoked request must not advance to a fallback model");
+    assert.equal(h.writes.length, 1, "only the question preceding revocation is saved");
+    assert.equal(h.run('S.aiCur.msgs.some(message => message.x.includes("Revoked answer"))'), false);
     assert.equal(h.run("S.aiBusy"), false);
   }
 });
 
-test("record-context consent remains required for history containing a context-derived answer", async () => {
-  const { h } = await familyHarness(), calls = [];
-  seedAiContext(h); const service = connectGemini(h, ["chat", "family", "finance"]);
-  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse("Your PRIVATE_PURCHASE_SENTINEL is in the supplied records."); };
-  h.node("aiIncludeContext").checked = true;
-  await submitAi(h, "Please help me interpret the information I have chosen to include");
-  assert.equal(calls.length, 1);
-  for (const marker of ["PRIVATE_PURCHASE_SENTINEL", "PRIVATE_ACCOUNT_SENTINEL", "FAMILY_PURCHASE_SENTINEL", "PRIVATE_REMINDER_SENTINEL", "FAMILY_REMINDER_SENTINEL"]) assert.ok(calls[0].options.body.includes(marker), marker);
-  assert.doesNotMatch(calls[0].options.body, /PRIVATE_NOTE_|PRIVATE_HEALTH_/);
-  assert.deepEqual(new Set(h.run("S.aiCur.msgs.at(-1).webContextSections")), new Set(["family", "finance"]));
-  service.configure({ consents: { gemini: ["chat"] } });
-  h.node("aiIncludeContext").checked = false;
-  await submitAi(h, "Can you explain that answer more clearly?");
-  assert.equal(calls.length, 1, "turning off fresh context does not authorize resending sensitive history");
-  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /family, finance/);
-  h.node("aiNew").handlers.get("click")();
-  await submitAi(h, "Tell me a story about a lighthouse");
-  assert.equal(calls.length, 2, "a new conversation may use chat-only consent");
-  assert.doesNotMatch(calls[1].options.body, /PRIVATE_|FAMILY_/);
+test("cloud eligibility is rechecked after the question's asynchronous history save", async () => {
+  const h = appHarness(), writing = deferred(), requests = [];
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "confirmed-key", true);
+  h.state.write = () => writing.promise;
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Revoked requests must not start"); };
+  const sending = askFixture(h); await tick();
+  await confirmFixtureKey(h, false);
+  writing.resolve(); await sending;
+  assert.equal(requests.length, 0);
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
   const h = appHarness(), response = deferred();
-  await h.state.authCallback(user("alice"));
-  const service = connectGemini(h);
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "alice-key", true);
+  h.node("aiText").value = "Tell me a detailed story about a lighthouse";
   let request;
   h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
   const sending = submitAi(h, "Tell me a detailed story about a lighthouse");
@@ -979,14 +1142,15 @@ test("a Gemini response arriving after account switching is never saved to the n
   assert.equal(h.writes[0].path[1], "alice");
   assert.equal(h.run("S.aiChats.length"), 0);
   assert.equal(h.run("accountSession.getKey()"), "");
+  const service = h.run("providerService");
   assert.deepEqual(service.getConfiguration().connected, []);
-  assert.deepEqual(service.getConfiguration().consents.gemini, []);
+  assert.deepEqual(service.getConfiguration().consents.gemini, ["chat"]);
   assert.deepEqual(service.getConfiguration().usage, {});
 });
 
 test("family changes and permission revocation abort AI and tear down every newly mounted workspace", async () => {
   for (const transition of ["family round-trip", "permission downgrade"]) {
-    const { h, member } = await familyHarness(), response = deferred(), service = connectGemini(h);
+    const { h, member } = await familyHarness(), response = deferred(), service = await connectGemini(h);
     let request;
     h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
     const sending = submitAi(h, "Tell me a detailed story about a lighthouse");
@@ -997,10 +1161,10 @@ test("family changes and permission revocation abort AI and tear down every newl
     if (transition === "family round-trip") h.run('S.families.push({id:"another"}); switchFamily("another",true); switchFamily("family",true);');
     else emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "none" } });
     assert.equal(request.options.signal.aborted, true, transition);
-    assert.equal(h.node("aiIncludeContext").checked, false); assert.equal(h.node("geminiKey").value, "");
+    assert.equal(h.node("aiIncludeContext").checked, false); assert.equal(h.node("geminiKey").value, "••••••••", "scope reset clears the draft and displays only the owner vault mask");
     for (const [name, panel] of h.panels) assert.ok(panel.resets > previousResets.get(name), `${transition}: ${name} reset`);
-    assert.deepEqual(service.getConfiguration().connected, []);
-    assert.deepEqual(service.getConfiguration().consents.gemini, []);
+    assert.deepEqual(service.getConfiguration().connected, ["gemini"], "the owner encrypted key survives a family change");
+    assert.deepEqual(service.getConfiguration().consents.gemini, ["chat"], "record-context permissions reset with the family");
     response.resolve(geminiResponse("A stale family answer")); await sending;
     assert.equal(h.writes.length, 1, "the cancelled reply is not saved even if the same family is selected again");
     assert.equal(h.run("S.aiCur.msgs.length"), 1);
@@ -1010,7 +1174,7 @@ test("family changes and permission revocation abort AI and tear down every newl
 
 test("AI claims the busy latch before its first await and ignores a double submit while saving", async () => {
   const h = appHarness(), initialSave = deferred(), calls = [];
-  await h.state.authCallback(user("alice")); connectGemini(h);
+  await h.state.authCallback(user("alice")); await connectGemini(h);
   h.state.write = () => h.writes.length === 1 ? initialSave.promise : Promise.resolve();
   h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
   const first = submitAi(h, "Tell me a detailed story about a lighthouse");
@@ -1028,7 +1192,7 @@ test("AI claims the busy latch before its first await and ignores a double submi
 
 test("cancelling an initial AI save cannot start its request or clear a newer request's busy state", async () => {
   const h = appHarness(), initialSave = deferred(), nextResponse = deferred(), calls = [];
-  await h.state.authCallback(user("alice")); connectGemini(h);
+  await h.state.authCallback(user("alice")); await connectGemini(h);
   h.state.write = () => h.writes.length === 1 ? initialSave.promise : Promise.resolve();
   h.state.fetch = (url, options) => { calls.push({ url, options }); return nextResponse.promise; };
   const first = submitAi(h, "An old question about the lighthouse");
@@ -1056,12 +1220,14 @@ test("late credential restoration cannot cross accounts, and returning reloads o
   h.state.readKey = (uid) => uid === "alice" ? firstKey.promise : Promise.resolve("bob-key");
   await h.state.authCallback(user("alice"));
   await h.state.authCallback(user("bob"));
-  firstKey.resolve("alice-key");
+  firstKey.resolve({ key: "alice-key", freeTierConfirmed: true, revision: "alice-late" });
   await tick();
   assert.equal(h.run("accountSession.getKey()"), "bob-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "", "Alice's late confirmation cannot enable Bob's legacy key");
   await h.state.authCallback(user("alice"));
   await tick();
   assert.equal(h.run("accountSession.getKey()"), "alice-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "alice-key");
   await h.state.authCallback(null);
   assert.equal(h.run("accountSession.getKey()"), "");
 });
@@ -1073,20 +1239,24 @@ test("a pending credential save stays in its owner's vault and cannot replace th
   await tick();
   h.state.writeKey = () => saving.promise;
   h.node("geminiKey").value = "alice-key";
+  h.node("geminiKey").handlers.get("input")();
+  h.node("geminiFreeTierConfirmed").checked = true;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
   const pending = h.node("btnSaveKey").handlers.get("click")();
   await h.state.authCallback(user("bob"));
   await tick();
   saving.resolve();
   await pending;
-  assert.equal(h.credentials.get("alice"), "alice-key");
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "alice-key", freeTierConfirmed: true });
   assert.equal(h.credentials.get("bob"), "bob-key");
   assert.equal(h.run("accountSession.getKey()"), "bob-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
 });
 
 test("PWA retries only pinned free-tier models without search tools or redirecting credentials", async () => {
   const h = appHarness(), requests = [];
-  await h.state.authCallback(user("alice"));
-  h.run('providerService.setKey("gemini", "fixture-key"); providerService.configure({consents:{gemini:["chat"]}})');
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "fixture-key", true);
   h.node("aiText").value = "Tell me a detailed story about a lighthouse";
   h.state.fetch = async (url, options) => { requests.push({ url, options }); return { ok: false, status: 429, json: async () => ({ error: { message: "fixture quota exhausted" } }) }; };
   await h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
@@ -1495,4 +1665,150 @@ test("cached shell preserves origin-only referrers and never substitutes HTML fo
   network = async () => { throw new Error("offline"); };
   const response = await event("session-security.mjs");
   assert.equal(response.type, "error", "a module cache miss must not return the app's HTML");
+});
+
+const geminiResponse = (text = "An answer from the test provider.") => new Response(JSON.stringify({
+  candidates: [{ content: { parts: [{ text }] } }], modelVersion: "gemini-test-version",
+  usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 8, totalTokenCount: 20 }
+}), { status: 200, headers: { "Content-Type": "application/json" } });
+async function connectGemini(h, consents = ["chat"]) {
+  await tick();
+  await saveFixtureKey(h, "alice-key", true);
+  const service = h.run("providerService");
+  service.configure({ chosen: "gemini", mode: "manual", consents: { gemini: consents } });
+  return service;
+}
+function submitAi(h, text) {
+  h.node("aiText").value = text;
+  return h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+}
+function seedAiContext(h) {
+  const dateMillis = Date.now();
+  h.run('S.space = "all"');
+  emitRows(liveListener(h, "users/alice/expenses"), [{ id: "private-expense", title: "PRIVATE_PURCHASE_SENTINEL", type: "EXPENSE", category: "PRIVATE_CATEGORY_SENTINEL", amountInr: 12345, dateMillis, account: "PRIVATE_ACCOUNT_SENTINEL" }]);
+  emitRows(liveListener(h, "families/family/expenses"), [{ id: "shared-expense", title: "FAMILY_PURCHASE_SENTINEL", type: "EXPENSE", category: "Groceries", amountInr: 80, dateMillis }]);
+  emitRows(liveListener(h, "users/alice/items"), [
+    { id: "private-reminder", type: "reminder", title: "PRIVATE_REMINDER_SENTINEL", dateMillis },
+    { id: "private-note", type: "note", title: "PRIVATE_NOTE_SENTINEL", body: "PRIVATE_NOTE_BODY_SENTINEL" },
+    { id: "private-vital", type: "vital", title: "PRIVATE_HEALTH_SENTINEL", value: "77", dateMillis }
+  ]);
+  const sharedItems = h.listeners.findLast(args => !args.stopped && args[0].path?.join("/") === "families/family/items" && !args[0].constraints?.length);
+  emitRows(sharedItems, [{ id: "shared-reminder", type: "reminder", title: "FAMILY_REMINDER_SENTINEL", dateMillis }]);
+}
+
+
+test("general AI questions exclude records and locally answered conversations by default", async () => {
+  const { h } = await familyHarness(), calls = [];
+  seedAiContext(h); await connectGemini(h);
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
+  assert.equal(h.node("aiIncludeContext").checked, false);
+  await submitAi(h, "What are my reminders?");
+  assert.equal(calls.length, 0, "the reminder answer is produced locally");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /PRIVATE_REMINDER_SENTINEL/);
+  const question = "Tell me a detailed story about a lighthouse";
+  await submitAi(h, question);
+  assert.equal(calls.length, 1);
+  const body = JSON.parse(calls[0].options.body);
+  assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: question }] }]);
+  assert.doesNotMatch(calls[0].options.body, /PRIVATE_|FAMILY_|alice@example|Recent transactions|Open reminders/);
+  assert.equal(body.tools, undefined, "ordinary chat does not silently enable web search");
+  assert.equal(calls[0].options.headers["x-goog-api-key"], "alice-key");
+  assert.equal(calls[0].options.credentials, "omit");
+  assert.equal(calls[0].options.referrerPolicy, "no-referrer");
+  assert.doesNotMatch(calls[0].url, /alice-key/);
+  assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "An answer from the test provider.");
+  assert.deepEqual(Array.from(h.run("S.aiCur.msgs.at(-1).webContextSections")), []);
+  assert.ok(h.writes.every(write => write.path[0] === "users" && write.path[1] === "alice" && write.path[2] === "aiChats"));
+  assert.ok(!JSON.stringify([...h.storage]).includes("alice-key"), "provider credentials never enter browser storage");
+});
+
+test("the actual AI handler requires chat and every selected record-context consent before fetch", async () => {
+  for (const [consents, includeContext, expected] of [
+    [[], false, /Allow chat/],
+    [["chat"], true, /Allow chat, family, finance/],
+    [["chat", "family"], true, /finance/]
+  ]) {
+    const { h } = await familyHarness(); seedAiContext(h); await connectGemini(h, consents);
+    let fetches = 0;
+    h.state.fetch = async () => { fetches++; return geminiResponse(); };
+    h.node("aiIncludeContext").checked = includeContext;
+    await submitAi(h, "Please give a thoughtful response to my question");
+    assert.equal(fetches, 0, `missing consent must block before the network: ${consents.join(",")}`);
+    assert.equal(h.run("S.aiCur.msgs.at(-1).e"), true);
+    assert.match(h.run("S.aiCur.msgs.at(-1).x"), expected);
+    assert.equal(h.run("S.aiBusy"), false);
+  }
+});
+
+test("record-context consent remains required for history containing a context-derived answer", async () => {
+  const { h } = await familyHarness(), calls = [];
+  seedAiContext(h); const service = await connectGemini(h, ["chat", "family", "finance"]);
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse("Your PRIVATE_PURCHASE_SENTINEL is in the supplied records."); };
+  h.node("aiIncludeContext").checked = true;
+  await submitAi(h, "Please help me interpret the information I have chosen to include");
+  assert.equal(calls.length, 1);
+  for (const marker of ["PRIVATE_PURCHASE_SENTINEL", "PRIVATE_ACCOUNT_SENTINEL", "FAMILY_PURCHASE_SENTINEL", "PRIVATE_REMINDER_SENTINEL", "FAMILY_REMINDER_SENTINEL"]) assert.ok(calls[0].options.body.includes(marker), marker);
+  assert.doesNotMatch(calls[0].options.body, /PRIVATE_NOTE_|PRIVATE_HEALTH_/);
+  assert.deepEqual(new Set(h.run("S.aiCur.msgs.at(-1).webContextSections")), new Set(["family", "finance"]));
+  service.configure({ consents: { gemini: ["chat"] } });
+  h.node("aiIncludeContext").checked = false;
+  await submitAi(h, "Can you explain that answer more clearly?");
+  assert.equal(calls.length, 1, "turning off fresh context does not authorize resending sensitive history");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /family, finance/);
+  h.node("aiNew").handlers.get("click")();
+  await submitAi(h, "Tell me a story about a lighthouse");
+  assert.equal(calls.length, 2, "a new conversation may use chat-only consent");
+  assert.doesNotMatch(calls[1].options.body, /PRIVATE_|FAMILY_/);
+});
+
+test("provider settings use the same authoritative Gemini vault and cannot bypass a missed revocation notice", async () => {
+  const h = appHarness(); await h.state.authCallback(user("alice")); await tick();
+  const service = h.run("providerService"), calls = [];
+  await service.saveCredential("gemini", "shared-vault-key", true);
+  assert.equal(h.credentials.get("alice").key, "shared-vault-key");
+  assert.equal(h.credentials.get("alice").freeTierConfirmed, true);
+  assert.equal(h.node("geminiKey").value, "••••••••");
+  h.state.fetch = async (...args) => { calls.push(args); return geminiResponse(); };
+  await h.run('requestResearch({topic:"Text research",system:"Use only the question",webSearch:false}, captureMutationScope())');
+  assert.equal(calls.length, 1);
+  h.credentials.set("alice", { key: "shared-vault-key", freeTierConfirmed: false, revision: "peer-revoked" });
+  await assert.rejects(h.run('requestResearch({topic:"Text research",system:"Use only the question",webSearch:false}, captureMutationScope())'), /changed|paused/);
+  assert.equal(calls.length, 1); assert.equal(h.run("accountSession.getCloudKey()"), "");
+  await service.setKey("gemini", "replacement-without-confirmation");
+  assert.equal(h.credentials.get("alice").freeTierConfirmed, false);
+  await assert.rejects(service.requestTo("gemini", { messages: [{ role: "user", content: "Model API attempt" }] }), /confirm/i);
+  assert.equal(calls.length, 1);
+});
+
+test("the retained quick-custom-workout form logs the same private set data and 1RM as Android", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.node("gymExercise").value = "Squat";
+  h.node("gymWeight").value = "100";
+  h.node("gymReps").value = "6";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(h.run("gymEstimate(100, 1)"), 100);
+  assert.equal(h.run("gymEstimate(100, 6)"), 120);
+  h.node("gymMinutes").value = "30";
+  await h.node("gymSave").handlers.get("click")();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "workout");
+  assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
+  assert.equal(h.writes[0].data.volumeKg, 600);
+  assert.equal(h.run("gymSets.length"), 0);
+});
+
+test("a retained quick-workout save cannot reset a new draft after a family round trip", async () => {
+  const { h } = await familyHarness(), writing = deferred();
+  h.node("gymExercise").value = "Old squat"; h.node("gymWeight").value = "80"; h.node("gymReps").value = "5";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} }); h.node("gymMinutes").value = "30";
+  h.state.write = () => writing.promise;
+  const saving = h.node("gymSave").handlers.get("click")();
+  h.run('S.families.push({id:"another"}); switchFamily("another",true); switchFamily("family",true);');
+  h.node("gymExercise").value = "New press"; h.node("gymWeight").value = "40"; h.node("gymReps").value = "8";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  writing.resolve(); await saving;
+  assert.equal(h.writes.length, 1); assert.equal(h.writes[0].path[1], "alice");
+  assert.equal(h.run("gymSets[0].exercise"), "New press"); assert.equal(h.run("gymSaving"), false);
+  assert.doesNotMatch(h.node("gymStatus").textContent, /Workout saved/);
 });

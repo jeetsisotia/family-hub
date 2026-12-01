@@ -60,7 +60,7 @@
     "capture_inbox": {
       "webRoute": "studio",
       "status": "available",
-      "detail": "Browser-session capture drafts and explicit private Knowledge filing; provider research with actual source metadata and opt-in search."
+      "detail": "Browser-session capture drafts, explicit private Knowledge filing and AI research drafts using confirmed free-provider keys. Paid provider search and grounding are disabled."
     },
     "cards": {
       "webRoute": "money",
@@ -230,7 +230,7 @@
     "model_lab": {
       "webRoute": "ai",
       "status": "partial",
-      "detail": "Five-provider selection, explicit allowed fallback, consent controls, session usage and user-entered price estimates are available. Native model-comparison modes and device-local usage history are not fully ported."
+      "detail": "Three free providers, exact-key confirmation, explicit free fallback, data consent, session usage and price estimates are available. Exact-provider requests have service-level coverage; native Model Lab comparison screens and device-local usage history are not fully ported."
     },
     "money_intel": {
       "webRoute": "insights",
@@ -275,7 +275,7 @@
     "plugins": {
       "webRoute": "settings",
       "status": "partial",
-      "detail": "Provider enable/disable and per-provider data/search consent are available. The native portable capability registry, plugin toggles and complete permission workflow are not fully ported; third-party connectors additionally need their own browser authorization."
+      "detail": "Provider enable/disable, exact-key free-tier confirmation and per-provider data consent are available; paid search, tools and plugins are disabled. The native capability registry and complete plugin permission workflow are not fully ported; third-party connectors need their own browser authorization."
     },
     "policies": {
       "webRoute": "records/policy",
@@ -310,7 +310,7 @@
     "research": {
       "webRoute": "studio",
       "status": "available",
-      "detail": "Browser-session capture drafts and explicit private Knowledge filing; provider research with actual source metadata and opt-in search."
+      "detail": "Browser-session capture drafts, explicit private Knowledge filing and AI research drafts using confirmed free-provider keys. Paid provider search and grounding are disabled."
     },
     "safety": {
       "webRoute": "records/emergency",

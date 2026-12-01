@@ -885,18 +885,33 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
 fun AiSettingsScreen(env: AppEnv) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var connected by remember { mutableStateOf(GeminiClient.isConfigured()) }
-    var keyInput by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var models by remember { mutableStateOf<List<String>>(emptyList()) }
-    var model by remember { mutableStateOf(AiSession.model) }
-    var daily by remember { mutableStateOf(AiSession.dailyLimit.toString()) }
-    var monthly by remember { mutableStateOf(AiSession.monthlyLimit.toString()) }
+    var keyRevision by remember(env.uid) { mutableIntStateOf(0) }
+    val savedKey = remember(env.uid, keyRevision) { ProviderKeys.key(context, "gemini") }
+    val hasSavedKey = savedKey.isNotBlank()
+    val connected = remember(env.uid, keyRevision) { GeminiClient.isConfigured() }
+    var keyInput by remember(env.uid) { mutableStateOf("") }
+    var status by remember(env.uid) { mutableStateOf<String?>(null) }
+    var working by remember(env.uid) { mutableStateOf(false) }
+    var models by remember(env.uid) { mutableStateOf<List<String>>(emptyList()) }
+    var model by remember(env.uid) { mutableStateOf(AiSession.model) }
+    var daily by remember(env.uid) { mutableStateOf(AiSession.dailyLimit.toString()) }
+    var monthly by remember(env.uid) { mutableStateOf(AiSession.monthlyLimit.toString()) }
     val usage = remember(status, working) { AiSession.usage() }
 
-    LaunchedEffect(connected) {
-        if (connected) models = try { GeminiClient.listModels(AiSession.key) } catch (_: Exception) { emptyList() }
+    fun recordFreeTierConfiguration(confirmed: Boolean) {
+        val lease = AiSession.leaseFor(env.uid) ?: return
+        status = try {
+            ProviderKeys.setFreeTierConfirmed(context, lease, "gemini", savedKey, confirmed)
+            if (confirmed) "Account configuration recorded for this saved key." else "Remote use paused. Your encrypted key is still saved."
+        } catch (e: Exception) { e.message }
+        finally { keyRevision++ }
+    }
+
+    LaunchedEffect(env.uid, connected) {
+        models = if (connected) try {
+            val lease = AiSession.leaseFor(env.uid)
+            if (lease == null) emptyList() else GeminiClient.listModels(lease)
+        } catch (_: Exception) { emptyList() } else emptyList()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -905,50 +920,50 @@ fun AiSettingsScreen(env: AppEnv) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Provider: Google Gemini", fontWeight = FontWeight.Bold)
-                    Text("Other providers can be added later.", style = MaterialTheme.typography.bodySmall)
+                    Text("Save a key, confirm its account configuration, then test or use it. Saving does not contact Google.", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        if (connected) "Your key: connected (" + KeyVault.masked(AiSession.key) + ")" else "Your key: not connected",
+                        if (hasSavedKey) "Saved key: " + KeyVault.masked(savedKey) + if (connected) " · Free-tier account confirmed" else " · Confirmation needed" else "Your key: not saved",
                         color = if (connected) Color(0xFF34C759) else Color(0xFFFF453A), fontWeight = FontWeight.SemiBold
                     )
                     GlassInputField(value = keyInput, onValueChange = { keyInput = it.trim() },
-                        label = { Text(if (connected) "New key (to update)" else "Paste your Gemini API key") }, singleLine = true,
+                        label = { Text(if (hasSavedKey) "New key (to replace)" else "Paste your Gemini API key") }, singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = keyInput.length >= 20 && !working, onClick = {
                             val lease = AiSession.leaseFor(env.uid) ?: return@Button
-                            val candidate = keyInput
-                            working = true; status = "Testing the key…"
-                            scope.launch {
-                                status = try {
-                                    val m = ProviderKeys.connect(context, lease, "gemini", candidate)
-                                    if (keyInput == candidate) keyInput = ""
-                                    connected = true
-                                    "Connected. Google answered with $m."
-                                } catch (e: AiException) {
-                                    "Not saved: ${e.message}"
-                                } catch (e: Exception) {
-                                    "Not saved: ${e.message?.take(100)}"
-                                }
-                                working = false
-                            }
-                        }) { Text(if (connected) "Test and update" else "Test and connect") }
-                        if (connected) OutlinedButton(enabled = !working, onClick = {
+                            status = try {
+                                ProviderKeys.save(context, lease, "gemini", keyInput)
+                                keyInput = ""
+                                "Saved on this phone. Confirm the account configuration below before testing or using this key."
+                            } catch (e: Exception) { "Not saved: ${e.message}" }
+                            finally { keyRevision++ }
+                        }) { Text(if (hasSavedKey) "Replace saved key" else "Save key") }
+                        if (hasSavedKey) OutlinedButton(enabled = connected && !working, onClick = {
                             val lease = AiSession.leaseFor(env.uid) ?: return@OutlinedButton
                             working = true; status = "Testing…"
                             scope.launch {
-                                status = try { "Working: " + GeminiClient.test(AiSession.keyFor(lease)) + " answered." } catch (e: Exception) { "Problem: ${e.message}" }
+                                val result = try { "Working: " + ProviderKeys.testSaved(context, lease, "gemini") + " answered." } catch (e: Exception) { "Problem: ${e.message}" }
+                                if (AiSession.leaseFor(env.uid) == lease) status = result
+                                else if (AiSession.uid == env.uid) status = "AI account configuration changed. Test the saved key again."
                                 working = false
                             }
-                        }) { Text("Test") }
+                        }) { Text("Test saved key") }
                     }
-                    if (connected) TextButton(enabled = !working, onClick = {
+                    if (hasSavedKey) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = connected, enabled = !working, onCheckedChange = ::recordFreeTierConfiguration)
+                        Text(com.familyhub.app.core.ai.FreeTierConfirmation.statement("gemini"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    }
+                    if (hasSavedKey && ProviderKeys.hasPendingConfirmationChange("gemini")) TextButton(enabled = !working,
+                        onClick = { recordFreeTierConfiguration(false) }) { Text("Retry saving paused state") }
+                    Text(com.familyhub.app.core.ai.FreeTierConfirmation.EXPLANATION, style = MaterialTheme.typography.bodySmall)
+                    if (hasSavedKey) TextButton(enabled = !working, onClick = {
                         val lease = AiSession.leaseFor(env.uid) ?: return@TextButton
                         status = try {
                             ProviderKeys.disconnect(context, lease, "gemini")
-                            connected = false
                             "Disconnected. The key was removed from this phone."
                         } catch (e: Exception) { "Could not remove the key: ${e.message}" }
+                        finally { keyRevision++ }
                     }) {
                         Text("Disconnect", color = Color(0xFFFF453A))
                     }
@@ -961,7 +976,7 @@ fun AiSettingsScreen(env: AppEnv) {
                     listOf(
                         "1. Open aistudio.google.com and sign in with your Google account.",
                         "2. Tap \"Get API key\", then \"Create API key\" (a new project is fine).",
-                        "3. Copy the key and paste it above.",
+                        "3. Copy the key, save it above, and confirm that its project has billing disabled before testing or using it.",
                         "Signing in with Google or having a Gemini app subscription does not give API quota by itself: the key's own project and its limits apply.",
                         "Keep the project without billing to stay free. With billing turned on, Google may charge for use."
                     ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -973,7 +988,7 @@ fun AiSettingsScreen(env: AppEnv) {
             if (connected) GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Model", fontWeight = FontWeight.Bold)
-                    Text("Automatic uses the cheapest free flash model that works and never switches to a paid model by itself.",
+                    Text("Automatic tries only the approved free-tier models. Your account configuration determines whether use is billed.",
                         style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         (listOf("") + models).forEach { m ->

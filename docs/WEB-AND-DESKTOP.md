@@ -4,14 +4,18 @@
 
 The web app uses the same Google sign-in and family data as Android through Firestore, with live updates and offline caching. GitHub Pages hosts the web app and the Firebase Spark plan stores the app data.
 
+This guide describes the current branch. The broader web parity integration remains under review until its pull request is approved and published; the published address may still show the preceding release.
+
 ## What works on the web
 
 - **Home:** this month's spending and income, budget use, top categories, due reminders, upcoming items and the latest family message.
-- **App Hub:** search the available tools and open them from Home, including private notes, saved products and memories.
-- **Money:** family and personal transactions; add, edit, delete, filter and bulk-recategorise; cards and accounts; reviewed private INR statement CSV import; CSV/JSON export and print/save as PDF.
+- **App Hub:** search available tools, including 37 portable record editors, private notes, saved products and memories. Branding and page controls stay visible while the category menu and page content scroll.
+- **Money:** family and personal transactions; add, edit, delete, filter and bulk-recategorise; computed account/card/loan summaries and dues; transfers, payments, snoozing, rescheduling and skipping supported dues; reviewed private INR statement CSV import; CSV/JSON export and print/save as PDF. Financial actions require current server data and retain the Android record contract.
 - **Insights:** spending pace, month-end forecast, usual-month comparison, budget use, category comparisons, savings scenarios, savings-goal timing and debt payoff simulation. Some financial-health measures need account balances and are available in the Android app.
-- **Family:** member list, relations and roles, pending status, invite code, budget use and savings-goal progress. Role and access changes are made in the Android app.
-- **Health:** medicines, latest saved readings and recent workouts are viewable. Log gym sets in kilograms and repetitions, save a private workout, and see your best estimated one-rep maximum per exercise from the same records as Android Gym History. The Personal fitness coach builds an offline weekly plan in the browser and can save completed workouts to the same private records used by Android. The browser keeps its coach profile locally; completed workouts and weekly workout reminders sync as private records. Health Connect collection and device sensors run on the phone.
+- **Family:** create or join a family, manage your profile, switch or leave a family, and view membership and invites. Authorized administrators can approve or remove members, manage section access and edit the budget; administrator changes remain owner-controlled.
+- **Health:** manual water logs, medicine dose checks and stock, habit ticks/streaks, entered food totals, private period history/calendar, saved readings and workouts. The gym panel provides the native exercise library and preset plans, sets in kilograms, a foreground rest timer, history and estimated one-rep maximums. Workouts sync privately to Android Gym History. The Personal fitness coach builds an offline weekly plan; its profile stays in that browser, while completed workouts and weekly reminders sync privately. Health Connect collection and device sensors run on the phone.
+- **Decisions and learning:** create family decisions, vote and record the leading result; edit flashcards, reveal answers, grade recall and schedule the next review using the native study intervals.
+- **Backup and restore:** export a native-compatible backup from fresh, authorized server reads and restore missing records without overwriting existing ones. Shared restores require current active owner/admin authority in each transaction. Failed reads do not fall back to retained cached family records.
 - **Family chat:** live messages, photos, voice messages and files; reactions, replies, copy, edit and delete for your own messages; typing and seen status; one-to-one and group voice/video calls (up to four participants).
 - **Space selector:** Everything · Personal space (Only me) · Family space. Switching the active family here is reflected on the phone, and vice versa.
 - **Reminders and calendar:** add personal or family reminders and events; reminders are grouped into Overdue, Due today, Upcoming, Snoozed and Done.
@@ -22,7 +26,7 @@ The web app uses the same Google sign-in and family data as Android through Fire
 - **Documents:** view document, policy, vehicle and vault metadata and renewal details. Document files remain on the phone that added them.
 - **Search:** search money, chat, reminders, events, cards, accounts and documents.
 - **Assistant:** conversations synchronise with Android; create, continue, rename, pin, archive, delete, export and search them. The assistant answers supported money and reminder questions without AI, and can use your own Gemini key in that browser for other questions. Ambiguous destructive requests about bills ask for clarification rather than changing data.
-- **Appearance and offline use:** light, dark or automatic appearance. The app shell and Firestore data cache work offline and sync when connectivity returns.
+- **Appearance and offline use:** light, dark or automatic appearance, a cached app shell and available saved records. Family access is verified against the server before new shared subscriptions can populate a view. CSV imports, financial actions, health check-ins and backup/restore require online server reads or transactions; they are not promised as queued offline actions.
 
 ## Install on Windows, Linux or Chromebook
 
@@ -53,8 +57,11 @@ Parsing happens in your browser. The source file is not uploaded. Only rows you 
 | Money: transactions, filters, add/edit/delete, categories, cards/accounts, exports | ✓ | ✓ |
 | Imports (SMS, Gmail, statements) | ✓ | supported INR CSVs with duplicate review; SMS/Gmail/XLSX remain on Android |
 | Forecast, insights and debt payoff | ✓ | ✓ (Insights; selected health measures need balances) |
-| Family overview and invite | ✓ | ✓ (overview; role/access changes in app) |
-| Health and fitness coach | ✓ (coach, logger, Health Connect) | ✓ (coach, gym sets, strength history, saved readings; Health Connect collection on phone) |
+| Family setup, overview, invites and administration | ✓ | create/join, profile, approvals, roles, section access and budget with server authorization |
+| Health and fitness coach | ✓ (coach, logger, Health Connect) | manual check-ins, private periods, coach, preset gym sessions/rest timer/history; Health Connect collection on phone |
+| Decisions and flashcard study | ✓ | decision/vote/finalize and graded next-review scheduling |
+| Portable record editors | ✓ | 37 editors using the native schema; specialist actions are tracked separately |
+| Backup and restore | ✓ | native-compatible authorized export and missing-only restore |
 | Reminders and calendar events | ✓ | ✓ |
 | Tasks and shopping | ✓ | ✓ |
 | Travel | ✓ (plan and edit) | ✓ (plan and edit with Travel permission) |

@@ -122,7 +122,10 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
             }
             if (health.rest.isNotBlank()) {
                 if (!GeminiClient.isConfigured()) {
-                    messages.add(ChatMsg(false, "⚠️ To get AI answers, add your own free Gemini API key in AI settings (top right of the AI chat). Money questions like \"How much did I spend this month?\" still work without it.", aiText = null))
+                    val setup = if (com.familyhub.app.core.ai.ProviderKeys.key(context, "gemini").isBlank())
+                        "To get AI answers, add your own free Gemini API key in AI settings (top right of the AI chat)."
+                    else "Your Gemini key is saved but needs account configuration confirmation in AI settings."
+                    messages.add(ChatMsg(false, "⚠️ $setup Confirm that its project uses the Free tier and has billing disabled before testing or using it. This is your confirmation, not an automated billing check. Money questions like \"How much did I spend this month?\" still work locally.", aiText = null))
                 } else {
                     val system = AiContext.systemPrompt(env, AiContext.build(env))
                     val reply = GeminiClient.generate(system, aiTurns(messages), json = true)

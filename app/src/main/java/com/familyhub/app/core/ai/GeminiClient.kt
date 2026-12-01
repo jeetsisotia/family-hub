@@ -19,14 +19,14 @@ import java.util.Locale
 
 class AiException(message: String) : Exception(message)
 
-/** An AI provider. Gemini is the only one today; others can be added behind the same calls. */
+/** Remote operations use the current account's saved, explicitly confirmed free-tier key. */
 interface AiProvider {
     val id: String
     val displayName: String
     suspend fun chat(req: GeminiClient.ChatRequest): GeminiClient.Reply
-    suspend fun listModels(key: String): List<String>
-    /** Checks a key with one tiny request; returns the model that answered. */
-    suspend fun test(key: String): String
+    suspend fun listModels(lease: AiSession.Lease = AiSession.lease()): List<String>
+    /** Tests only a saved, confirmed key; there is no raw-key network entry point. */
+    suspend fun test(lease: AiSession.Lease = AiSession.lease()): String
 }
 
 /**
@@ -70,7 +70,16 @@ object AiSession {
         val value = newKey?.trim().orEmpty()
         if (value.isBlank()) KeyVault.clearBlob(ctx, "ai_key_gemini", account.lease.uid)
         else KeyVault.saveBlob(ctx, "ai_key_gemini", account.lease.uid, value)
-        active = account.copy(key = value)
+        active = Account(account.lease.copy(generation = account.lease.generation + 1), value)
+    }
+
+    /** Revoke queued/in-flight operations even when the same key is removed and reconfirmed. */
+    @Synchronized
+    internal fun credentialsChanged(lease: Lease): Lease {
+        val account = current()?.takeIf { it.lease == lease }
+            ?: throw AiException("The signed-in account or saved AI configuration changed.")
+        active = account.copy(lease = account.lease.copy(generation = account.lease.generation + 1))
+        return active.lease
     }
 
     @Synchronized
@@ -175,7 +184,13 @@ object GeminiClient : AiProvider {
 
     private class ModelUnavailable(message: String) : Exception(message)
 
-    fun isConfigured(): Boolean = AiSession.key.isNotBlank()
+    fun isConfigured(): Boolean = AiSession.appContext?.let { ProviderKeys.isFreeTierConfirmed(it, id) } ?: false
+
+    private fun eligibleKey(lease: AiSession.Lease): String = ProviderKeys.requireEligibleKey(
+        AiSession.appContext ?: throw AiException("AI is not ready yet."), id, lease)
+
+    private fun requireEligible(lease: AiSession.Lease, key: String) = ProviderKeys.requireEligible(
+        AiSession.appContext ?: throw AiException("AI is not ready yet."), id, lease, key)
 
     /** Returns the model's text reply. With [json] = true the reply is a JSON object. */
     suspend fun generate(system: String, turns: List<Turn>, json: Boolean = false, temperature: Double = 0.4): String =
@@ -184,8 +199,7 @@ object GeminiClient : AiProvider {
     override suspend fun chat(req: ChatRequest): Reply {
         val lease = AiSession.lease()
         return withContext(Dispatchers.IO) {
-            val key = AiSession.keyFor(lease)
-            if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")
+            val key = eligibleKey(lease)
             AiSession.limitMessage()?.let { throw AiException(it) }
             val body = buildBody(req.copy(webSearch = false))
 
@@ -193,7 +207,7 @@ object GeminiClient : AiProvider {
             for (model in allowedModels(req.model)) {
                 try {
                     AiSession.requireActive(lease)
-                    val reply = call(key, model, body)
+                    val reply = call(lease, key, model, body)
                     AiSession.requireActive(lease)
                     AiSession.record(reply.tokens, reply.searched)
                     return@withContext reply
@@ -208,9 +222,13 @@ object GeminiClient : AiProvider {
     private fun allowedModels(selected: String): List<String> =
         if (selected in PREFERRED) listOf(selected) else PREFERRED
 
-    override suspend fun listModels(key: String): List<String> = PREFERRED
+    override suspend fun listModels(lease: AiSession.Lease): List<String> {
+        eligibleKey(lease)
+        return PREFERRED
+    }
 
-    override suspend fun test(key: String): String = withContext(Dispatchers.IO) {
+    override suspend fun test(lease: AiSession.Lease): String = withContext(Dispatchers.IO) {
+        val key = eligibleKey(lease)
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK")))))
             .put("generationConfig", JSONObject().put("maxOutputTokens", 5))
@@ -218,7 +236,7 @@ object GeminiClient : AiProvider {
         var last: Exception? = null
         for (m in PREFERRED) {
             try {
-                call(key, m, body, allowEmpty = true)
+                call(lease, key, m, body, allowEmpty = true)
                 return@withContext m
             } catch (e: ModelUnavailable) {
                 last = e
@@ -237,14 +255,17 @@ object GeminiClient : AiProvider {
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
 
-    private fun call(key: String, model: String, body: String, allowEmpty: Boolean = false): Reply {
+    private fun call(lease: AiSession.Lease, key: String, model: String, body: String, allowEmpty: Boolean = false): Reply {
+        requireEligible(lease, key)
         val conn = open(key, "$API/models/$model:generateContent", "POST")
         try {
+            requireEligible(lease, key)
             conn.doOutput = true
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            requireEligible(lease, key)
             if (code !in 200..299) {
                 throw errorFor(code, text, model, false)
             }
@@ -323,16 +344,15 @@ object GeminiClient : AiProvider {
      */
     suspend fun chatStream(req: ChatRequest, lease: AiSession.Lease, onText: (String) -> Unit): Reply {
         return withContext(Dispatchers.IO) {
-            val key = AiSession.keyFor(lease)
-            if (key.isBlank()) throw AiException("Add your own Gemini API key in AI settings to use the assistant.")
+            val key = eligibleKey(lease)
             AiSession.limitMessage()?.let { throw AiException(it) }
             val body = buildBody(req.copy(webSearch = false))
             var lastError: Exception? = null
             for (model in allowedModels(req.model)) {
                 try {
                     AiSession.requireActive(lease)
-                    val reply = stream(key, model, body, false) { text ->
-                        AiSession.requireActive(lease)
+                    val reply = stream(lease, key, model, body, false) { text ->
+                        requireEligible(lease, key)
                         onText(text)
                     }
                     AiSession.requireActive(lease)
@@ -346,14 +366,17 @@ object GeminiClient : AiProvider {
         }
     }
 
-    private suspend fun stream(key: String, model: String, body: String, webSearch: Boolean, onText: (String) -> Unit): Reply {
+    private suspend fun stream(lease: AiSession.Lease, key: String, model: String, body: String, webSearch: Boolean, onText: (String) -> Unit): Reply {
+        requireEligible(lease, key)
         val conn = open(key, "$API/models/$model:streamGenerateContent?alt=sse", "POST")
         val ctx = kotlin.coroutines.coroutineContext
         val stop = ctx[kotlinx.coroutines.Job]?.invokeOnCompletion { try { conn.disconnect() } catch (_: Exception) { } }
         try {
+            requireEligible(lease, key)
             conn.doOutput = true
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
+            requireEligible(lease, key)
             if (code !in 200..299) {
                 throw errorFor(code, conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty(), model, webSearch)
             }
@@ -365,6 +388,7 @@ object GeminiClient : AiProvider {
             conn.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {
                     ctx.ensureActive()
+                    requireEligible(lease, key)
                     if (!line.startsWith("data:")) continue
                     val chunk = try { JSONObject(line.removePrefix("data:").trim()) } catch (e: Exception) { continue }
                     chunk.optJSONObject("usageMetadata")?.optLong("totalTokenCount", 0L)?.let { if (it > 0) tokens = it }
