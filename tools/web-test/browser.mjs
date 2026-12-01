@@ -60,6 +60,7 @@ async function noOverflow(label) {
   assert.ok(dimensions.page <= dimensions.viewport + 1, `${label}: horizontal page overflow ${JSON.stringify(dimensions)}`);
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
+async function viewportScreenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: false }); }
 async function expectAppearance(finish, theme, preference) {
   await page.waitForFunction(({ finish, theme, preference }) =>
     document.documentElement.dataset.luxury === finish &&
@@ -144,10 +145,66 @@ try {
   await waitForRoute("health", "Health");
   assert.equal(await page.locator('.view[data-view="health"] .suite-masthead').isVisible(), true);
   await open("home");
-  findings.push({ check: "All categories styled; theme switching and Ctrl+K navigation work", passed: true });
+  assert.equal(await page.locator(".product-launchpad .product-app").count(), 8, "Home should offer eight clickable app icons");
+  assert.equal(await page.locator(".product-actionbar .product-action").count(), 5, "Quick dock should expose five functional actions");
+  const heroHeight = (await page.locator(".sarah-hero").boundingBox()).height;
+  assert.ok(heroHeight < 360, "Hero should no longer consume most of the desktop viewport");
+  await page.locator('.product-app[aria-label="Open Money"]').click();
+  await waitForRoute("money", "Money");
+  assert.ok((await page.locator('.view[data-view="money"] .suite-masthead').boundingBox()).height < 145,
+    "Category headers should look like toolbars, not report covers");
+  await open("home");
+  findings.push({ check: "All categories styled; theme switching, launcher, quick dock and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
   assert.equal(await page.locator("#family").isVisible(), true);
-  await noOverflow("Desktop Home"); await screenshot("desktop-home");
+  await page.locator(".luxury-menu summary").click();
+  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
+  await expectAppearance("black-gold","dark","dark");
+  const iconColors = {};
+  iconColors.gold = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
+  const goldBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
+  await page.locator(".luxury-menu summary").click();
+  await page.locator('.luxury-menu [data-luxury-choice="pearl"]').click();
+  iconColors.pearl = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
+  const pearlBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
+  assert.notEqual(goldBrand,pearlBrand,"SARAH AI brand icon should adapt to selected theme");
+  assert.notEqual(iconColors.gold,iconColors.pearl,"Money icon must switch color when luxury theme changes");
+  await page.locator(".luxury-menu summary").click();
+  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
+  await expectAppearance("black-gold","dark","dark");
+  assert.equal(await page.locator(".product-app[data-app]").count(),8);
+  assert.equal(await page.locator("#sarahScrollStory .story-chapter").count(),3);
+  await noOverflow("Desktop Home");
+  await viewportScreenshot("desktop-home-viewport");
+  await screenshot("desktop-home");
+  // Browser fixtures start with Reduce Motion for accessibility. Turn motion on
+  // explicitly when verifying the parallax animation, then test its opt-out.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // Explicitly center each chapter in the visible viewport. Merely checking if a
+  // partially visible chapter "needs" scrolling can leave the prior chapter active.
+  async function centerChapter(stageNumber) {
+    await page.evaluate((number) => {
+      const element = document.querySelector('.story-chapter[data-story-stage="' + number + '"]');
+      const box = element.getBoundingClientRect();
+      const desired = window.scrollY + box.top + box.height / 2 - window.innerHeight * .5;
+      window.scrollTo({ top: desired, behavior: "instant" });
+    },stageNumber);
+  }
+  await centerChapter(0);
+  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "0");
+  const firstDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
+  await centerChapter(1);
+  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
+  assert.equal(await page.locator('.story-screen[data-scene="1"]').isVisible(),true);
+  assert.equal(await page.locator('.story-screen[data-scene="0"]').evaluate(n => getComputedStyle(n).display), "none",
+    "Old phone screen must not visually overlap the new screen");
+  const midDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
+  assert.notEqual(firstDrift,midDrift,"Background parallax should respond to page scroll");
+  await viewportScreenshot("desktop-scroll-iphone");
+  await centerChapter(2);
+  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "2");
+  await page.evaluate(() => scrollTo(0,0));
+  findings.push({ check:"Live luxury theme colors change app icons; iPhone-like screen and background follow scrolling",passed:true });
   await page.setViewportSize({ width: 1440, height: 620 });
   const brandBefore = await page.locator("#side .brand").boundingBox();
   const navBox = await page.locator("#sideNav").boundingBox();
@@ -187,7 +244,26 @@ try {
   await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
-  await open("home"); await noOverflow("Mobile Home"); await screenshot("mobile-home");
+  await open("home");
+  assert.equal(await page.locator(".product-launchpad .product-app").count(),8);
+  assert.ok((await page.locator(".sarah-hero").boundingBox()).height < 320, "Mobile hero should leave room for apps");
+  await noOverflow("Mobile Home");
+  await viewportScreenshot("mobile-home-viewport");
+  await screenshot("mobile-home");
+  await centerChapter(1);
+  await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
+  await noOverflow("Mobile scroll-responsive phone");
+  await viewportScreenshot("mobile-scroll-iphone");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await page.locator(".story-phone").evaluate(n => getComputedStyle(n).transform), "none",
+    "Reduce Motion must disable 3D phone parallax");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const device = await page.locator(".story-phone").boundingBox();
+  const storyText = await page.locator('.story-chapter[data-story-stage="1"] h4').boundingBox();
+  assert.ok(storyText.x + storyText.width <= device.x + 8,
+    "Mobile iPhone preview must stay in a separate rail and never cover story text");
+  assert.ok(device.width > 110 && device.width < 190,"Phone preview must fit a mobile viewport");
+  await page.evaluate(() => scrollTo(0,0));
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
   await page.waitForFunction(() => scrollY > 30);
@@ -229,6 +305,8 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
+  await open("home"); await noOverflow("Narrow 320px Home and preview");
+  assert.ok(await page.locator("#sarahScrollStory").count() === 1, "Scroll showcase should remain in narrow layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
   assert.equal(await page.locator("#chatText").isVisible(),true);
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
