@@ -264,6 +264,12 @@ try {
   await page.locator("#recDialog").waitFor({ state: "hidden" });
   await open("apps"); await screenshot("desktop-app-hub");
   await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
+  await open("studio"); await noOverflow("Desktop Photo Studio");
+  assert.equal(await page.locator("#studioFile").isVisible(), true);
+  assert.equal(await page.locator("#studioExport").isDisabled(), true);
+  await open("outdoor"); await noOverflow("Desktop Outdoor Activity");
+  assert.equal(await page.locator("#trackStart").isVisible(), true);
+  assert.equal(await page.locator("#trackExport").isDisabled(), true);
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
   await open("settings");
@@ -331,6 +337,8 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
+  await open("studio"); await noOverflow("Narrow 320px Photo Studio");
+  await open("outdoor"); await noOverflow("Narrow 320px Outdoor Activity");
   await open("home"); await noOverflow("Narrow 320px Home and preview");
   assert.ok(await page.locator("#sarahScrollStory").count() === 1, "Scroll showcase should remain in narrow layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
