@@ -3,16 +3,24 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a release from main after validation
+        type: boolean
+        required: false
+        default: false
 
 
 permissions:
   contents: read
 
 jobs:
+  # Only publishing reserves a tag; validation never runs this repository-write job.
   # Reserve the release tag before the long build/emulator jobs. GITHUB_TOKEN can
   # create a tag for the current default-branch HEAD; it may not tag an older
   # commit after main advances while the emulator is running.
   prepare-release-tag:
+    if: ${{ inputs.publish_release && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -53,6 +61,8 @@ jobs:
 
   build:
     needs: prepare-release-tag
+    # A deliberately skipped tag job must not skip validation. A failed tag job still blocks release builds.
+    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || (!inputs.publish_release && needs.prepare-release-tag.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -108,14 +118,16 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          set -euo pipefail
           export ANDROID_HOME=/usr/local/lib/android/sdk
           EXPECTED_SHA1="a07fc102a4b6c6258b7336cf5365ff4bdb82140d"
           EXPECTED_WEB="1070062203046-pfg9qe1rj4nd3u35od3vvqbb3f7cp3lp.apps.googleusercontent.com"
           APK_SHA1=$($ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" | head -1 | awk '{print $NF}')
           echo "APK signed with SHA-1: $APK_SHA1"
           echo "Firebase has SHA-1:    $EXPECTED_SHA1"
-          [ "$APK_SHA1" = "$EXPECTED_SHA1" ] && echo "SHA-1 MATCH" || echo "SHA-1 MISMATCH -> register the APK SHA-1 in Firebase"
-          [ "$(echo -n "$GOOGLE_WEB_CLIENT_ID" | tr -d '[:space:]')" = "$EXPECTED_WEB" ] && echo "WEB CLIENT ID MATCH" || echo "WEB CLIENT ID MISMATCH or EMPTY -> fix the GOOGLE_WEB_CLIENT_ID secret"
+          [ "$APK_SHA1" = "$EXPECTED_SHA1" ] || { echo "::error::APK signing certificate mismatch; the existing signing identity must be preserved."; exit 1; }
+          [ "$(printf '%s' "${GOOGLE_WEB_CLIENT_ID:-}" | tr -d '[:space:]')" = "$EXPECTED_WEB" ] || { echo "::error::Web client ID mismatch or missing; check GOOGLE_WEB_CLIENT_ID."; exit 1; }
+          echo "SHA-1 and Web client ID checks passed."
 
       # Play Protect blocks downloaded APKs that declare these (see docs/PLAY_PROTECT_INVESTIGATION.md).
       # Fails the build if the final, merged APK manifest has any of them; prints the full list and the signature.
@@ -174,6 +186,7 @@ jobs:
   # and fails if the app crashes. The log shows what was on screen.
   smoke-test:
     needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -529,14 +542,37 @@ jobs:
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
-          srch browser none sa_browser; seen 'google' sa_browser "browser: address and search bar"
+          srch browser none sa_browser
+          seen 'Preparing your browser' sa_browser "browser: unmatched demo UID waits at the account gate"
+          notseen 'class="android.webkit.WebView"' sa_browser "browser: unmatched demo UID cannot open a WebView"
+          notseen 'content-desc="Browser menu"' sa_browser "browser: unmatched demo UID cannot use browser controls"
           srch services none sa_services; seen 'ChatGPT' sa_services "services: AI assistants listed"; seen 'Claude' sa_services "services: own-account AI apps"
           srch agent none sa_agent; seen 'Agent mode' sa_agent "AI tasks: mode chooser"; seen 'Trusted automation' sa_agent "AI tasks: three modes"
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
           srch agent_jobs none sa_jobs; seen 'never applies by itself' sa_jobs "jobs: never applies by itself"; seen 'Track a job' sa_jobs "jobs: tracker"
           srch career_profile none sa_career; seen 'encrypted on this phone' sa_career "career profile: stays encrypted on the phone"
-          srch gym none sa_gym; seen 'Your personal fitness coach' sa_gym "gym: coach tab opens by default"; seen 'Build my personal plan' sa_gym "gym: coach plan action is available"; seen 'Exercises' sa_gym "gym: exercise library tab"
-          tap_text Plans gym_plans; sleep 2; screen_text sa_gym_plans; seen 'Beginner full body' sa_gym_plans "gym: preset workout plans are available"
+          # Keep the gym activity alive across navigation; srch() stops it after taking its initial screenshot.
+          adb shell cmd statusbar collapse >/dev/null 2>&1
+          adb shell am start -W -n $PKG/.DemoActivity --es route gym --es ask none >/dev/null 2>&1; sleep 8
+          shot demo_sa_gym; screen_text sa_gym
+          seen 'Your personal fitness coach' sa_gym "gym: coach tab opens by default"
+          seen 'Exercises' sa_gym "gym: exercise library tab"
+          screen_text sa_gym_coach
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            grep -Fq 'text="Build my personal plan"' shots/sa_gym_coach.xml && break
+            adb shell input swipe $((SW / 2)) $((SH * 8 / 10)) $((SW / 2)) $((SH * 2 / 10)) 400
+            sleep 2; screen_text sa_gym_coach
+          done
+          shot demo_sa_gym_coach_action
+          seen 'text="Build my personal plan"' sa_gym_coach "gym: coach plan action is available"
+          if tap_text Plans gym_plans; then
+            echo "CHECK gym: Plans tab opens: PASS" | tee -a shots/checks.txt
+          else
+            echo "CHECK gym: Plans tab opens: FAIL" | tee -a shots/checks.txt
+          fi
+          sleep 2; screen_text sa_gym_plans; shot demo_sa_gym_plans
+          seen 'Beginner full body' sa_gym_plans "gym: preset workout plans are available"
+          adb shell am force-stop $PKG
           srch tools none sa_tools; seen 'Calculator' sa_tools "tools: calculator listed"; seen 'Stopwatch' sa_tools "tools: stopwatch listed"
           srch tool:calculator none sa_calc; seen 'Scientific' sa_calc "tools: calculator opens with scientific mode"
           srch tool:converter none sa_conv; seen '1 mm = 0.1 cm' sa_conv "tools: unit converter converts"
@@ -577,7 +613,7 @@ jobs:
           srch decisions none az_dec; seen 'Propose something' az_dec "decision board"
           srch study none az_study; seen 'Learning' az_study "learning: flashcard study"
           srch research none az_res2; seen 'Research studio' az_res2 "research studio opens"
-          srch capture_inbox none az_cap; seen 'Save to ALZ' az_cap "capture inbox: share target explained"
+          srch capture_inbox none az_cap; seen 'Save to SARAH AI' az_cap "capture inbox: share target explained"
           srch projects none az_proj; seen 'Projects' az_proj "projects module opens"
           srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
@@ -673,6 +709,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: ./smoke.sh
 
+      # Validation and publishing must enforce the same screen checks.
+      - name: Check the emulator results
+        run: |
+          test -s shots/checks.txt || { echo "::error::Emulator screen checks are missing."; exit 1; }
+          pass=$(grep -c ': PASS' shots/checks.txt || true); fail=$(grep -c ': FAIL' shots/checks.txt || true)
+          echo "Emulator checks: $pass passed, $fail failed"
+          grep ': FAIL' shots/checks.txt || true
+          [ "$pass" -ge 90 ] && [ "$fail" -eq 0 ] || { echo "::error::Missing or failed emulator screen checks."; exit 1; }
+
       - name: Upload screenshots and log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -687,6 +732,7 @@ jobs:
   # screens open on an older system. An emulator, not the real phone (that stays on the phone checklist).
   android9-check:
     needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -746,6 +792,7 @@ jobs:
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
     needs: [smoke-test, android9-check]
+    if: ${{ !cancelled() && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -765,18 +812,6 @@ jobs:
         with:
           name: sarah-ai-apk-sms
           path: apk-sms
-      - name: Download emulator check results
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: smoke-test-results
-          path: smoke
-      # Every screen check must pass before a release is published.
-      - name: Check the emulator results
-        run: |
-          pass=$(grep -c ': PASS' smoke/checks.txt || true); fail=$(grep -c ': FAIL' smoke/checks.txt || true)
-          echo "Emulator checks: $pass passed, $fail failed"
-          grep ': FAIL' smoke/checks.txt || true
-          [ "$pass" -ge 90 ] && [ "$fail" -eq 0 ] || { echo "RESULT: not publishing (missing or failed screen checks)"; exit 1; }
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

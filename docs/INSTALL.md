@@ -2,7 +2,7 @@
 
 ## 1. Get the APK
 
-Every change to `main` builds a new APK on GitHub.
+APK builds are started manually in GitHub Actions. A push or merge does not publish an Android update. For the published app, use [GitHub Releases](https://github.com/jeetsisotia/family-hub/releases/latest); development builds are available as workflow artifacts:
 
 1. Open **Actions → Build APK**: https://github.com/jeetsisotia/family-hub/actions/workflows/build-apk.yml
 2. Open the newest run that has a green tick.
@@ -50,10 +50,29 @@ If Android greys out the SMS switch for the safety texts, open **Settings → Ap
 The app is Kotlin with Jetpack Compose, Hilt and Firebase (Auth and Firestore, on the free Spark plan).
 
 - **Firebase project:** `family-hub-1465f`.
-- **Builds:** they run only on GitHub Actions. `.github/workflows/build-apk.yml` builds the debug APK.
-- **Emulator check:** after each build, the same workflow installs the APK on an emulator. It opens the main screens with sample data, in light and dark, and saves screenshots named after each screen to the `demo-screenshots` branch.
+- **Builds:** `.github/workflows/build-apk.yml` builds the standard and SMS debug APKs when manually dispatched. Its default mode validates without publishing.
+- **Emulator checks:** the same workflow installs the APK on Android API 34 and API 28 emulators. It opens screens with sample data, exercises the local test database, and uploads `smoke-test-results` and `android9-results` artifacts.
 - **Unit tests:** `.github/workflows/unit-tests.yml` runs every plain-Kotlin test suite in `tools/` on each push to `main`.
-- **Uploading changes from a browser:** upload a file named `fhbundle-<name>.tgz` to the repository root. `.github/workflows/apply-bundle.yml` unpacks it, commits the change and starts a build.
+- **Changing code:** use a branch and pull request. The old code-bundle upload mechanism is retired.
+
+### Validation and release modes
+
+Open **Actions → Build APK → Run workflow**, then select the intended branch:
+
+| Mode | `publish_release` | Branch | Result |
+|---|---|---|---|
+| Validate (default) | Leave unchecked / `false` | A trusted review branch or `main` | Builds both signed APKs, runs both emulator jobs, and uploads APKs, screenshots and logs. No tag, release or branch write. |
+| Publish | Check / `true` | `main` only | Reserves `build-<run number>`, builds and checks the APKs, then publishes a latest release only after the checks pass. |
+
+Publishing requested from another branch is skipped; select `main` to publish or leave the input unchecked to validate that branch. In publishing mode, a failure after tag reservation can leave the reserved tag without a release, as before.
+
+Validation still consumes Actions minutes, downloads dependencies and emulator images, uses the existing signing and Google client-ID secrets, and uploads signed APKs and test artifacts. Run it only for trusted code. The tests use sample data and a local `demo-familyhub` Firestore emulator; normal Firebase SDK startup may still contact the configured Firebase project. It does not deploy rules, publish Pages, or install anything on a user's phone.
+
+Both modes retain `com.familyhub.app`, the existing signing identity and the workflow run number as the Android build number. Validation runs consume run numbers, so published release numbers may have gaps. Installing a validation artifact on a phone is a separate manual action.
+
+The build fails if the APK signer or Google Web client ID differs from the existing expected value, or if the client ID is missing. The smoke job also requires at least 90 passing screen checks and zero failed checks in either mode. Artifacts can be uploaded before a later check fails; review the whole run before using an APK.
+
+The sample browser route verifies that the unmatched demo user stays at the preparation screen with no WebView or browser menu. It does not test signed-in browsing or account-transition cleanup; those require separate device checks with an authenticated test account.
 
 ### GitHub secrets the build needs
 
