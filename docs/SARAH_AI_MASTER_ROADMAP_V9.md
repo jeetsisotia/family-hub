@@ -1,0 +1,229 @@
+# SARAH AI — Master Super App Roadmap v9.0
+
+**Baseline date:** 2026-12-02  
+**Status:** Architecture and execution baseline; not a statement that planned features are implemented.  
+**Repository:** `jeetsisotia/family-hub`  
+**Non-negotiables:** Keep Kotlin/Jetpack Compose Android, existing Web/PWA, Firebase project/configuration/rules and user records, app ID `com.familyhub.app`, signing compatibility and current branding/user preferences. Free-only providers, no unauthorized paid usage. Do not merge `main`, publish APK/PWA, deploy rules, or invoke production writes without owner approval.
+
+## Product promise
+
+One conversational SARAH assistant for practical needs across home, work, study, creative media and digital life. The assistant accepts text, supported audio, photos and documents; selects a declared capability; validates inputs and permissions; previews results; requests confirmation for sensitive actions; and reports actual outcomes. Unsupported operations report *unavailable* rather than simulating success.
+
+## Modules and capabilities
+
+| Domain | Committed roadmap scope | Delivery |
+| --- | --- | --- |
+| Universal AI & Mission Control | Chat/voice/vision, tool registry, source-aware research, private user-controlled memory, free-provider capability routing, task progress, approvals, cancellation, activity history, fact-checking and daily briefings | P0/P1 |
+| Proactive Home & Action Cards | Opt-in life/work signals, explainable prioritized suggestions, one-tap actions, bills/events/renewals, consented follow-up and order tracking (HK-01/02/03/11/12) | P1/P2 |
+| Personal Panels & Projects | Natural-language mini-app Panels, conversational Panel edits, chart/dashboard widgets, long-lived Projects with files, scoped memory and reusable Specialties (HK-04/05/08/09) | P1/P2 |
+| Web Agent & Connected Services | User-permitted Handoff browser/isolated-compute contract, Google Workspace/Microsoft 365/Slack integrations, sourced research, safe form actions, encrypted vault and action approvals (HK-13–25) | P0/P1/P2 |
+| Messaging surfaces | In-app agent statuses and rich previews, optional RCS/iMessage provider bridges with user permission and platform feasibility, persistent cross-channel thread (HK-34/35/36) | P1/P2 |
+| Verified commerce & regulated wallet | Shopping, bookings, returns, bills, refunds and approvals; read-only expense ledger, partner-gated virtual cards/rewards/auto-funding **not** part of free-only launch (HK-26–33, HK-42–45) | P1/P2/P3 conditional |
+| Messenger & Calling | 1:1/group/family chat, voice notes, files, camera, gallery, contact cards, expiring location sharing, message states, reactions, search, optional translation, voice/video calls; reviewed E2EE and recovery design before claiming E2EE | P0/P1 |
+| Phone Agent | Supported Android assistant role, app launch, call/dialer handoff, reminders, navigation, camera, notifications with separate permission, user-invoked screen context; no arbitrary stealth Accessibility automation | P1 |
+| Smart Keyboard | Optional Android IME; English/Hindi/Hinglish transliteration, multilingual prediction, dictation, local dictionary, correction, rewrite, privacy mode; Web in-app composer only | P1 |
+| Photo & Camera | Existing non-destructive photo editing, Auto Clear after capture and in editor, CameraX/Camera2 AI Auto/Pro, masks, crop/rotate, restoration, conversational transformations, verified free model gates, original-safe versioning | P1/P2 |
+| Video & Audio | Timeline, cuts, transitions, auto correction with temporal consistency, captions, stabilization, audio recording/cleanup, export; consent-controlled video face swap only when real pipeline and safeguards exist | P1/P2 |
+| Builder Studio | App, PWA, website, theme, skill, agent, workflow, database, API, UI, dashboard, game and test builders; safe preview, code export, reproducible builds, version history, sandbox, permission-aware connector contracts | P1/P2 |
+| Office Studio | Real DOCX/PDF/PPTX/XLSX/CSV artifacts, reports, slides, formula generation and verification, charts, file conversion, templates and citations | P1 |
+| Academy & Developer Studio | AI tutor, coding lessons, code editor, runnable sandbox exercises, quizzes, flashcards, exam prep, personalized learning calendar, reminders, project assessment | P1 |
+| Data & Analytics | Validated tabular imports, cleaning, transformations, charts, pivot-style summaries, statistics, KPI dashboards, forecasts with assumptions | P1/P2 |
+| Life & Calculator Hub | Deterministic offline EMI/loan, income tax, GST, salary, SIP, FD/RD, retirement, inflation, rent vs buy, fuel, age/date, grades, unit conversion; versioned jurisdiction/effective date rules for regulated calculations | P1 |
+| Legal & Citizen | Official-source-first laws/rights explanations, current jurisdiction/effective dates, case/portal handoffs, government schemes, document guidance, no guaranteed legal outcome | P1/P2 |
+| Work & Business | CRM, invoices, stock, payroll, budgets, statements, financial reports, insurance tracking, freelancer projects, job/career tools | P1/P2 |
+| Family, Safety & Productivity | Existing roles/family data, approvals, notes/tasks/calendar, personal vault, SOS with consent, parental controls, child profiles, accessibility, household inventories, elder care | P0/P1 |
+| Travel, Health & Connected Life | Existing fitness/Health Connect, HIIT, trips, privacy-safe GPS, navigation, shopping, agriculture/weather when licensed, smart home via authenticated brokers, selected-device integrations | P1/P2 |
+| Platform & Privacy | Account/family isolation across Web/Android, device sessions, export/import/recovery, permission dashboard, proactive notification opt-in, background-job cancellation, local model management, accessibility/localization | P0 |
+
+### User groups
+
+Student, teacher, salaried professional, job seeker, freelancer, shopkeeper, entrepreneur, accountant, developer, lawyer/client, parent, caregiver, senior, farmer, driver, creator, researcher, NGO and general household users. Workspaces are optional personalized views, not separate insecure data silos.
+
+
+## Hark Pro documented capability coverage — incorporated 2026-12-02
+
+**Scope:** Include every distinct user-facing capability identified in Hark's official published product, help, launch, messaging, Handoff, and card announcements as of 2026-12-02. This is a **feature-equivalence target**, not an instruction to copy Hark trademarks, assets, model weights, trade dress, proprietary algorithms, pricing, bank products, or unverified security claims. Features not listed in public sources cannot be promised. See [parity tracking issue #88](https://github.com/jeetsisotia/family-hub/issues/88), [AI Core #86](https://github.com/jeetsisotia/family-hub/issues/86), and [release train #68](https://github.com/jeetsisotia/family-hub/issues/68).
+
+**Status vocabulary for this section:** Existing foundation = a related route, model, or primitive is already documented; integration needed = at least one user-facing action path or data contract remains incomplete; planned = not verified functional; conditional = depends on external APIs, a legal partner, user authorization, hardware, platform, country, or a non-free cost. Every item below is a roadmap commitment, **not a claim of current release availability**.
+
+### A. Home, conversation, memory, and proactive personal intelligence
+
+| ID | Hark Pro publicly described feature | SARAH AI implementation in existing modules | Gate / target |
+| --- | --- | --- | --- |
+| HK-01 | Three simple product views: customizable Home, one persistent conversational Chat, and optional topical Projects | One SARAH conversation and unified Home entry point; Projects remain a separate view without fragmenting existing Family Hub destinations; maintain familiar WhatsApp-style app chat | P1; routes, back-stack, account switching, home preferences |
+| HK-02 | Proactive thinking: predict useful next steps from connected email, calendars, bills, preferences, school/work, and conversations | Opt-in proactive suggestion engine with source, relevance reason, due date, confidence, quiet hours, dismissal and reminder controls; never fabricate a task or spend automatically | P1; consent, provenance, wrong-account and false-positive tests |
+| HK-03 | Home Action Buttons / Action Cards to pay, RSVP, cancel, review, book, reply, or address a task | Prioritized tappable cards linking to a validated intent and confirmation screen; action status pending/approved/executed/failed/cancelled; simulate using safe first-party reminders before external writes | P1; explicit approval and real provider acknowledgment |
+| HK-04 | User-generated Panels / miniature apps on Home (trackers, dashboards, charts, media) | Prompt-to-Panel Builder, read-only templates first, personalized data widgets with scoped sources; pin/reorder/remove, version, export and per-panel refresh; sandbox untrusted display code | P1/P2; enforce connector permissions, no cross-account data |
+| HK-05 | Talk to a Panel using Reply to ask questions and redesign it | Each Panel has a conversational edit/insights thread, preview-before-apply, data provenance, view-only mode and undo/version history | P1/P2; safe renderer and repeatable test fixture |
+| HK-06 | Continuous context-sensitive chat, concise conversational replies and rich charts/media when helpful | Keep one long-running SARAH thread with text, relevant chart/image/PDF/mini-page responses, streaming status and task controls; no fake completed actions | P1; response and attachment accessibility tests |
+| HK-07 | Persistent learning from conversations and preferences, with explicit forget/delete | Per-user preference and profile memory, relevance/recency controls, memory review/edit/forget/export; no cross-user/family bleed, no secret extraction | P0/P1; deletion and account-change regression |
+| HK-08 | Long-lived Projects with their own conversations, attached files and work history | Scoped Project workspaces with independent topic threads, files, briefs, tasks, knowledge and agent run history; archive/export/delete and owner/family roles | P1; file ACL, project isolation, retention tests |
+| HK-09 | Specialties: reusable multi-step workflows learned automatically or created by request | Versioned named workflow recipes (e.g., returns, recurring reporting, inbox sorting); explicit triggers, dry-run, tool permissions, pauses, approvals and cancellation; suggestions never auto-enable | P1/P2; reproducible runs, step retries and audit |
+| HK-10 | Natural-language Scheduled Tasks for recurring reminders, deliveries, check-ins and jobs | Schedule center for reminders, research/checks and approved agent runs: timezone, recurrence, dependencies, pause/resume, expiry, failure notification and owner-only controls | P1; clock/date tests; external transactions conditional |
+| HK-11 | Timely proactive follow-ups and order/delivery/status monitoring | User-authorized monitors for expected replies, delivery ETAs, booking confirmations, renewal dates and invoice approvals, with stale/source timestamps and no false real-time promise | P1/P2; real integration and notification-source evidence |
+| HK-12 | Interactive live sky/atmosphere background based on location, time, wind and clouds | Optional theme with approximate-location or manually selected city, weather/time signals, battery saver, reduced motion, offline gradient fallback, no location until consent | P2; rendering/accessibility/privacy, not critical path |
+
+### B. Web Handoff, secure computer use, and task orchestration
+
+| ID | Hark Pro publicly described feature | SARAH AI implementation / non-negotiable distinction | Gate / target |
+| --- | --- | --- | --- |
+| HK-13 | Handoff computer-use agent operating websites end-to-end via clicking, typing, scrolling, forms | Permissioned SARAH Web Agent: plan, browser step, observe, verify, retry, pause, resume, cancel, human handoff, and visible audit trail; must not invent browser interaction or success | P1/P2; permissioned browser integration |
+| HK-14 | Isolated virtual browser/computer with files and terminal for research, purchases, builds and documents | Isolated execution environment contract for browsing, scratch files, optional CLI/build sandbox and session teardown; first use local/manual/free connector where feasible | P2 conditional: free compute budget and sandbox proof |
+| HK-15 | Concurrent browser research and optimized multi-step tool batching / repeatable browser macros (Handoff²) | Bounded parallel read-only tasks, reusable validated actions, cost/time budget, rate limits, checkpoint/recovery and idempotency keys; benchmark latency only after correctness | P2; no unauthorized parallel purchasing |
+| HK-16 | Save website accounts, log in and use secure identity/payment context during Handoff | Account-scoped encrypted credential vault, OAuth/service tokens, short-lived scoped handoff, protected autofill and re-auth; never expose plaintext credentials in chat/logs | P0/P2; threat model, vault and credential-lifetime tests |
+| HK-17 | Secure one-time links for password/payment input when initiated outside the app | Verified deep-link to protected in-app credential entry; phishing-resistant nonce, expiry, redirect/domain allowlist and secure fallback; **never ask for passwords or card details in SMS/chat** | P2; mobile deep-link abuse tests |
+| HK-18 | Confirm before checkouts or other irreversible tasks; improve clarity about agent activity | Preview cart/price/recipient/provider, preflight risk classification, per-action explicit user approval, idempotent execution, receipt/booking ID, deny/cancel and dispute-safe history | P0/P1; fail-closed default on third-party writes |
+| HK-19 | Web-wide research, comparisons, PDF analysis, forms, quotations and source synthesis | Cited multi-source research, compare products/vendors, read and summarize documents, draft structured forms/quotes, export with source snapshots and uncertainty | P1; factual sourcing and no fabricated submission |
+| HK-20 | Flexible API Services and open connector standard (MCP) alongside browser automation | Connector Registry with OAuth and least-privilege service adapters, connector health/capabilities, auditable MCP-style gateway, read/write consent separation, revoke/reconnect | P1/P2; identity, scope and free-tier limits |
+
+### C. Work, communications, services and practical actions
+
+| ID | Publicly described Hark Pro capability / example | SARAH AI integration / user flow | Gate / target |
+| --- | --- | --- | --- |
+| HK-21 | Google Workspace: Gmail, Calendar, Drive/Docs and connected files | Inbox prioritization, reply drafts, send only after confirmation; calendar availability, events, meeting invites, Docs/Drive search and attachment-to-Project | P1; OAuth scopes, email privacy and send approval |
+| HK-22 | Microsoft 365 / Outlook integration | Mail, Calendar, OneDrive/Word and meeting summaries where a free-compatible authorized connector exists; provider unavailability surfaced clearly | P1/P2 conditional; API access/tenant rules |
+| HK-23 | Slack: thread/channel summaries, project follow-up, schedule meetings, action from messages | Workspace connector read/search, digest, mention and authorized outbound posts; issue/project exports only after confirmation | P1/P2; workspace admin and per-channel permissions |
+| HK-24 | Connected Panel data across fitness, music/media, finance, school and entertainment services | Read-only Panel adapters for services comparable to Strava, Spotify, Venmo, ParentSquare or media catalogs where supported; otherwise local/manual import | P2 conditional; never claim every named provider is integrated |
+| HK-25 | Email-driven daily schedule, inbox triage and workplace digests | Morning briefing across opted-in calendars, urgent email, shopping lists, family decisions, Slack and planner; user-selected sources, explainable ranking | P1; privacy/locale and empty-data tests |
+| HK-26 | Food and grocery delivery, personalized repeats and order tracking | Search/compare, favorites/dietary preferences, cart draft, checkout preview and tracking; real order only via user-authorized service/browser workflow | P2 conditional; never imply a mock checkout placed an order |
+| HK-27 | Restaurant, medical/dental and service appointments; insurance-aware search | Compare availability, preferences, contacts and service coverage; draft reservation, confirm and return actual booking identifier, with cancellation policy | P2 conditional; health/insurance accuracy and user consent |
+| HK-28 | Flights, hotels, ride handoff, concert/event tickets, travel itineraries | Multi-option trip planning, date/fare/fees comparison, itinerary PDF/page, booking review, approval and confirmed status; travel agent flows reused | P1/P2 conditional; price expiry and refund policy |
+| HK-29 | Shopping, price comparison, returns/refunds, warranties, subscriptions and cancellation | Product shortlist/quotes, order tracker, receipt parsing, refund/return preparation, trial-renewal monitoring, cancellation only when confirmed | P1/P2; action history, authorized provider operations |
+| HK-30 | Bill audit, spend anomalies, negotiated savings, card top-ups and insurance comparisons | Money Hub alerts for rising bills, unused subscriptions, invoice anomalies and quotes; comparison-first negotiation draft; no autonomous transfer/top-up by default | P1/P2; monetary precision and charge limits |
+| HK-31 | Job applications, recruiting messages, scheduling interviews, professional follow-ups | Career/projects workflows for job discovery, resume/cover-letter tailoring, outreach draft, applications and interviews with submission previews | P1/P2; no auto-send without approval |
+| HK-32 | Websites, mini-apps, spreadsheets, slides, PDFs and custom Pages from requests | Integrate existing Builder Studio + Office Studio real build/export toolchain; previews, downloadable output, sandbox, source/permissions, version history | P1/P2; actual artifacts open/read and export tests |
+| HK-33 | Persistent task tracking and service receipts for purchases, bookings, returns, deliveries | Activity Center with source ID, timestamp, expected follow-up, retries, user notification preferences and clear pending/succeeded/failed state | P1; provider-confirmed completion |
+
+### D. Messaging surfaces, platform experiences and user controls
+
+| ID | Publicly documented Hark Pro feature | SARAH AI feature/limitation | Gate / target |
+| --- | --- | --- | --- |
+| HK-34 | Agent conversation through iMessage and RCS, syncing to its normal thread | Optional verified channel bridge for Android RCS/SMS and supported iOS messaging APIs/providers, with account linking and replay protection; native SARAH family chat is distinct | P2 conditional; carrier/platform policy, do not falsely claim universal iMessage access |
+| HK-35 | SMS/RCS-like read receipts, typing dots, emoji reactions and activity status (Using Computer, Cancelled, Completed) | Standardized assistant conversation event stream for delivery/read/typing/reactions and honest agent progress cards across supported channels | P1; never fake remote read or successful action |
+| HK-36 | Rich cards in messaging: checkout image, flight details, tabular comparisons, exported PDFs and browsable trip Pages | Secure preview cards/deep links, sanitized thumbnails, receipts, attachment previews and accessible mini-Pages; mobile-friendly fallback to plain text | P1/P2; attachment/privacy and device tests |
+| HK-37 | Web, Android, iOS and macOS access, with persistent conversations and controls | Preserve Android + Web/PWA now; iOS/macOS native clients are **new independent platform projects**, not currently implemented; PWA responsive parity first | P2 conditional; developer accounts, signing, platform APIs/cost |
+| HK-38 | Free tier with feature usage caps; larger optional paid usage tiers | SARAH remains **free-only**: transparent rate limits, bounded retries, hard-deny paid fallbacks and fair usage; no hidden payment or auto-renew | P0; quotas and provider billability test |
+| HK-39 | Encrypted credential/card vault, personal data ownership, deletion, privacy assurances | Account/family-isolated secrets, export/forget/delete, data minimization, encrypted transit and storage with a reviewed threat model; do **not** claim E2EE without independent evidence | P0/P1; negative access tests and security review |
+| HK-40 | No-ad experience, feedback/support access and user-controllable notification preferences | Clean UI, settings/feedback, explicit opt-in notification sources, pause, suppress and delete controls, accessible privacy description | P1; UX and opt-in tests |
+| HK-41 | Limits, metered usage top-ups and user-defined spend ceilings | Implement **free resource budgets** and quota visibility first; paid credits/auto-top-up are excluded under free-only rules unless separately authorized in the future | P2 conditional; maximum-amount and no-charge guarantees |
+
+### E. Hark Card and wallet equivalent — strictly regulated and separate
+
+Hark announced a US invitation-only prepaid/virtual **Hark Card** with a wallet, merchant-specific card numbers, connected bank/debit funding, transaction history, subscriptions/returns/refunds, spending guardrails and conditional promotional cash back. **Those are not ordinary software features that can be switched on in SARAH AI.** They require licensed issuers/processors, jurisdictional compliance, KYC/AML, contractual permissions and financial-service security review; the competitor's offer and promotional rates must not be reproduced or promised.
+
+| ID | Competitive function | SARAH AI permitted target | Gate / target |
+| --- | --- | --- | --- |
+| HK-42 | Wallet, transaction/receipt dashboard and spend intelligence | Read-only records, CSV imports and authorized aggregator data, merchant categorization, budgets, spending limit *advice* and refund/cancellation links | P1; existing Money Hub and per-account audit |
+| HK-43 | Single-use/merchant-specific virtual cards and exact-amount funding | **Research/partner feasibility only**; no issuance, tokenized card number, money movement or custody without regulated partner and explicit owner approval | P3 conditional; financial-regulator and partner requirements |
+| HK-44 | Cash back/rewards tiers and monthly earning caps | Model rewards comparison/calculator for users, clearly external; do not promise SARAH-owned cashback, credit or guarantees | P3 conditional; audited terms and legal review |
+| HK-45 | Auto funding, payment assistant and checkout controls | Simulated/test transaction plan with per-merchant limits, charge preview and user confirmation; any real payment requires provider availability, approval, audit and partner | P2/P3 conditional; reject unexpected spend |
+
+### Implementation architecture — bind Hark-like abilities to existing SARAH, not duplicate apps
+
+- **Unified entry points:** SARAH Home (Action Cards + user-created Panels + live optional atmospheric theme), Chat (persistent assistant + Handoff activity + attachments), Projects (scoped threads/files/tasks). Existing Family Hub/App Hub, Chats/Calls, Money, Health, Learning, Planner and Documents remain intact; these are coordinated surfaces, not a replacement of user data or routes.
+- **Action contract:** Every automated task has task ID, owner/account/family scope, source, typed intent/arguments, provider, external cost, explicit permission scope, approval status, execution status, retries/cancellation, verified external result and audit metadata. Deny unsafe actions before a tool runs.
+- **Panel contract:** Every Panel has owner scope, declared inputs/source permissions, data freshness, safe renderer/template, editable description, version number, refresh policy, export/delete and a natural-language Reply follow-up. Do not execute arbitrary LLM-generated JavaScript with account credentials.
+- **Project contract:** Each Project has scoped files, message thread, memory links, task/agent activity, collaboration ACL, retention/export/delete and recoverable failed-run status.
+- **Automation/Specialty contract:** A workflow is a versioned DAG of typed steps with authenticated triggers, schedule timezone, dry-run, manual approval for third-party side effects, idempotency, quotas and safe stop/retry.
+- **Free-compute policy:** No invisible paid cloud VM, browser service, model inference, messaging gateway or card API. Prefer user-owned browser, local device, open protocols and limited free quotas where compliant; if infrastructure is unavailable, show honest manual handoff or Planned/Limited status.
+- **Consent & visibility:** Never start location, read email/contacts, scan files or extract cross-app data without explicit source permissions. Provide activity log, opt-out, app-specific revocation, per-tool explanations, privacy-first child/family separation and encrypted secret handling.
+- **Release truth:** Related screens/routes or a passing Node unit test are not feature delivery. Only label a capability Available when its genuine end-to-end workflow passes CI + relevant real-device/provider checks. Keep P1/P2/P3 tags visible in the roadmap and do not include conditional operations in the initial launch promise.
+
+### Public Hark source register (review date 2026-12-02)
+
+The feature inventory above is grounded in official public Hark sources; examples are competitor claims, not independently audited SARAH functionality. Links are for roadmap verification and future change detection:
+
+1. Main product: https://hark.com/
+2. Using Hark Pro FAQ (Home/Chat/Projects, memory, Specialties, scheduled tasks, Panels, Action Buttons, Services, sky, privacy, pricing): https://hark.com/using-hark
+3. Launch feature overview: https://hark.com/articles/introducing-hark-pro
+4. Handoff browser/computer-use architecture: https://hark.com/articles/introducing-hark-handoff
+5. Handoff² announcement and long-task performance claims: https://hark.com/articles/introducing-hark-handoff-now-2x-faster
+6. Messaging integration (iMessage/RCS, statuses, rich media, secure login links): https://hark.com/articles/hark-arrives-on-imessage-and-rcs
+7. Hark Card announcement (US invitation, virtual card/wallet/merchant controls, conditional rewards): https://hark.com/articles/hark-card
+8. Pricing and usage: https://hark.com/pricing/
+9. Android listing (public described use cases): https://play.google.com/store/apps/details?id=com.hark.android
+10. Slack integration listing (workplace use cases): https://slack.com/marketplace/A0AHBN65B17-hark-pro
+
+**Versioning:** Re-check these pages before any parity assertion. Scope covers all distinct publicly documented features identifiable in these reviewed sources, not unreleased internal implementations or arbitrary promises of feature completeness. SARAH is its own app and brand.
+
+## Dependency-ordered delivery
+
+| Stage | Checkpoint | Exit criteria |
+| --- | --- | --- |
+| S0 — Existing-source audit and safety | P0 | Inventory on current main and open PRs; account/family boundary tests, free-tier provider gates, Android lint/APK, Firestore emulator, Web browser tests; identify conflicts without discarding work |
+| S1 — Shared assistant/action contracts | P0 | Capability registry with explicit platform availability, typed inputs/outputs, source provenance, redaction, per-action approvals, cancellation, per-user vault scopes and hard-deny paid fallback (HP-00) |
+| S2 — Secure communication baseline | P0/P1 | Stable chat/calls, media/contact/location permission flows, account-switch cleanup, browser/mobile compatibility; E2EE claims withheld until validated |
+| S3 — Phone agent and language | P1 | Supported native Android intents/assistant role, sensitive action approval, opt-in dictation, multilingual app composer and privacy-safe Android IME |
+| S4 — Office, Academy and calculators | P1 | Actual downloadable documents and spreadsheets; formula/unit tests; offline EMI/salary tools; tax/legal date/jurisdiction lookup; scheduled lessons |
+| S5 — Photo, camera, video and audio | P1 | Non-destructive exports, authentic previews, hardware fallback and physical-device acceptance; video timeline and correction tested |
+| S6 — Builder foundation and priority builders | P1 | Cross-platform project storage, prompt-to-Panel mini-apps with conversational revision, Project files, Theme and Skill Builders, website/PWA generator; sandbox, version history and code export (HP-02/03) |
+| S7 — Advanced studio and specialist services | P2 | Verified free generation/editing providers, native app build runner, agent/automation builder, advanced career/business/health/life hubs |
+| S8 — Integrated release validation | Gate | Exact-commit Android build/lint, tests, browser responsive/account-switching, Firestore, security, real-device permissions and owner approval for publication |
+
+Stages may be parallelized on isolated feature branches only after shared contracts and security invariants are established.
+
+### Hark parity execution waves, dependencies and release slices
+
+| Slice | Public feature IDs | Delivery output | Dependency and exact acceptance |
+| --- | --- | --- | --- |
+| HP-00 — Permission/privacy foundation | HK-07/16/17/18/38/39/41 | Cross-platform typed action contract, free-only budget gates, vault scopes and account-switch teardown | P0 before any other agent write; deny without source permission, explicit irreversible-action approval, negative cross-account and cost tests |
+| HP-01 — Practical proactive Home | HK-01/02/03/06/11/12/40 | Personalized Home, one persistent AI thread, first-party Action Cards, optional weather theme, transparent notification settings | P1; existing local tasks/calendar/bills only, no external payment, dismissal and quiet-hours tests |
+| HP-02 — Projects, memory, Specialties and schedules | HK-07/08/09/10/33 | Project threads/files and activity, explicit preference memory, dry-run repeatable workflows, schedule/pause controls | P1; ACL, timezone, trigger/cancel, cleanup and duplicate-run prevention |
+| HP-03 — Prompt-to-Panel builder | HK-04/05/24/32 | Safe read-only mini Panels, pinned widgets, conversational revision, export, approved connector adapters | P1/P2; no arbitrary script access to secrets and no fake live provider data |
+| HP-04 — Authenticated service connectors | HK-20/21/22/23/24/25 | Gmail/Calendar/Drive, Outlook/Microsoft 365 and Slack workflow adapters as authorized; scoped read and confirmed write actions | P1/P2; true OAuth/scope/revoke provider test, unsupported connector shown Limited |
+| HP-05 — Web Handoff + task orchestration | HK-13/14/15/16/17/18/19 | Browser action runner with isolated user session, plan/observe/approval/cancel/retry/activity receipt; local manual fallback | P2; real browser and secret-isolation tests, free-compute feasibility, no automatic checkout |
+| HP-06 — Real-world services and finance | HK-26/27/28/29/30/31/33/42 | Booking, shopping, scheduling, travel, job and refund preparation; read-only wallet/receipt/spend views | P1/P2; actual connected vendor or safe handoff, prices/region/time validity, approval and confirmed provider ID |
+| HP-07 — Agent messaging channels | HK-34/35/36/37 | Rich status cards, PDFs/itinerary pages, verified account-linked RCS/SMS where allowed, platform bridges separately | P1/P2; delivery receipts and OTP/auth threat model, iOS/macOS remain conditional |
+| HP-08 — Platform experience and resource limits | HK-12/37/38/39/40/41 | Optional atmospheric theme, usable offline settings, accessible UI, transparent usage and privacy/export controls | P0/P2; battery/low-motion and no-charge fallback |
+| HP-09 — Regulated card/wallet feasibility | HK-42/43/44/45 | Non-transactional Money insights first; **partner/legal feasibility document only** for card issuance, merchant virtual cards, cashback and auto funding | P3; explicit owner approval, license and funding partner required; must not delay ordinary PWA/APK release |
+
+**Parallel ownership and sequencing:** AI Core (#86) owns HP-00/02/05 contracts; Web/Messenger owns HP-01/07; Builder Studio owns HP-03; Office/Academy and Services own HP-04/06; QA/Release Train (#68/#70) owns shared integration and HP-08/09 gates. Work in separate feature branches/PRs, with a single integration owner for shared Web shell and Firebase/security files. Parallel work does not mean parallel unauthorized execution.
+
+**Release slicing:** Release existing proven features first; HP-01 with first-party cards may ship after HP-00 without waiting for external APIs. HP-03 can ship with local read-only Panels; HP-04/05 may remain Limited if no genuinely free infrastructure is available. HP-09 is explicitly excluded from the early launch. Every slice must have executable tests, exact-head security/Firestore/Web/Android checks where applicable, and relevant device/provider acceptance. Do not merge, deploy or publish without the owner's express approval.
+
+
+## Existing repository evidence / avoid duplicate builds
+
+- `README.md` on `main` documents an existing Android/PWA system with Money, Health Connect, tasks, reminders, documents, trips, memories, family chat/calls and assistant.
+- `docs/ZERO_COST_BLUEPRINT_GAP_AUDIT.md` on `feature/blueprint-offline-hiit-20261201` inventories nine original blueprint areas, distinguishes present foundations from gaps, and warns against paid-tier assumptions.
+- Draft PR #48 covers overlapping Web parity/security work; confirm conflicts before integration.
+- Draft PR #61 covers local non-destructive photo tools and foreground GPS; its hosted checks were previously reviewed, but physical-device acceptance remains.
+- Draft PR #64 covers local HIIT/Tabata; its hosted checks were previously reviewed, but physical-device acceptance remains.
+- PR #66 (product-first home) and PR #78 (categorized navigation / sync status) are merged on main as of the source check 2026-12-02. Preserve their real code and screenshots; do not overwrite them with speculative dashboards.
+- Draft PR #67 remains the living v9.0 roadmap source and is not currently mergeable on main; coordinate documentation-only release integration separately from its source/code conflicts.
+- Draft PRs #83 (premium Web/chat), #84 (HIIT), #85 (local photo/GPS) and #87 (free-only AI routing) are independent feature candidates at the same source check; hosted test results and release approval must be confirmed on their exact current heads.
+- Current PR status and exact-head CI must be rechecked before merging or claiming readiness.
+
+## Cross-cutting engineering contracts
+
+**Hark parity specialization:** The preceding 45 entries and HP execution waves are explicitly subordinate to these security, privacy, free-only and real-device contracts. In particular, authenticated Handoff, card issuance, iMessage and cloud-compute examples remain conditional even if the UI has a feature card.
+
+
+1. **Account isolation:** Room, Android preferences/Keystore, browser caches, PWA state, Firestore, memory, contacts, keyboard preferences, credentials, media, AI session and project scopes clear or switch correctly at logout and account/family change.
+2. **Free-only policy:** No hidden paid model calls, billing-enabled endpoints or unbounded free-tier claims. Per-capability provider registry, limits, quotas, and offline/unsupported fallbacks.
+3. **Sensitive actions:** Sending, publishing, deleting, purchasing, location/contacts sharing, financial/government submissions, device control and third-party changes use least privilege, explicit consent and auditable approvals.
+4. **Calculator and legal accuracy:** Deterministic decimal-safe arithmetic; recorded source, region, tax year/effective date, assumptions and update policy. Never have LLMs invent brackets or legal citations.
+5. **Media integrity:** Keep originals, show previews, enforce consent/provenance for identity editing, validate format/size/device capacity.
+6. **Web parity:** Standard PWA cannot install a system keyboard or directly control Android OS; web actions require browser APIs or a separately authenticated device companion.
+7. **AI honesty:** Planned, experimental, unavailable, passed automated CI and verified real-device states are distinct.
+8. **User control:** Export/backup/delete, transparent data transmission, model/permission settings, stop/cancel/retry controls, accessibility and locale support.
+
+## First implementation tasks
+
+- **TASK-001 (P0):** Produce exact-head repository inventory covering open draft PRs (#48, #61, #64, #66), conflicts, CI and duplicate features. Document remaining blockers and scope the first code PR; no production data access.
+- **TASK-002 (P0):** Add/extend a test matrix for Android/Web account switching and per-tool permissions including memory, photo workspace, GPS, keyboard, browser and credential storage.
+- **TASK-003 (P0):** Confirm runtime free-provider registry and hard-deny any paid fallback, including reporting in a user-visible capability status.
+- **TASK-004 (P1):** Ship one small, verifiably functional cross-platform feature (e.g. offline EMI calculator if not already present), with matching unit tests and no storage migration.
+- **TASK-005 (P1):** Define shared AI action contract and mock test harness before allowing phone agent or automation actions.
+- **TASK-006 (P0 / HP-00):** Define typed Action Card, Panel, Project and Handoff schemas with real owner scope, free-only quotas, and fail-closed permission checks; add CLI/Android/PWA account-switch tests before building cross-app automation.
+- **TASK-007 (P1 / HP-01):** Build one explainable, user-dismissable first-party proactive Action Card from already-authorized Planner/Finance data; no external write or payment.
+- **TASK-008 (P1 / HP-02):** Extend Projects with files/memory scope and add safe, dry-run Specialty workflows and opt-in scheduled follow-up.
+- **TASK-009 (P1 / HP-03):** Implement one safe template-based Panel with conversational editing and scoped read-only data; test arbitrary-code injection rejection and source freshness.
+- **TASK-010 (P1/P2 / HP-04):** Wire one genuinely authorized free-compatible Google/Microsoft/Slack connector, verify token revocation and do not claim connectors beyond those tested.
+- **TASK-011 (P2 / HP-05):** Prototype a user-consented Web Handoff read-only browser session with explicit stop, isolated credentials and evidenced outcome; no cloud-billing fallback.
+- **TASK-012 (P1/P2 / HP-06/07):** Complete real-world booking/order/message flows one provider at a time with preview, confirmation, receipt, privacy and platform tests.
+- **TASK-013 (P3 / HP-09):** Record legal/partner feasibility for card and rewards products; keep card issuance, cashback and auto funding out of the free-only app release until separately authorized.
+
+## Definition of done
+
+A feature is complete only with actual functional user flow, documented access/permission model, failure behavior, automated regression coverage, Android and Web acceptance where relevant, and exact-head CI results. Hardware-specific behavior requires real supported-device evidence. Merge/release/deploy remains owner-approved only.
