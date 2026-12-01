@@ -170,6 +170,14 @@ try {
   await open("money"); await noOverflow("Desktop Money"); await screenshot("desktop-money");
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
+  assert.equal(await page.locator("#appDirectory .app-category-card").count(), 9,
+    "all nine organized categories should be navigable");
+  assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
+  assert.equal(await page.locator('#appDirectory a[href="#chat"]').count(), 1);
+  assert.equal(await page.locator('#appDirectory a[href="#money"]').count(), 1);
+  await noOverflow("Categorized desktop App Hub");
+  await screenshot("desktop-organized-app-hub");
+
   await page.locator("#appSearch").fill("loans");
   await page.locator('#recordDirectory a[href="#records/loan"]').click();
   await waitForRoute("records/loan", "Loans & EMIs");
