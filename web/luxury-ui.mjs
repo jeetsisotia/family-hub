@@ -3,8 +3,15 @@
 const finishes = Object.freeze(["pearl", "champagne", "obsidian", "sapphire"]);
 const KEY = "sarah_luxury_finish_v1";
 const stored = (() => { try { return localStorage.getItem(KEY); } catch (_) { return null; } })();
-const initial = finishes.includes(stored) ? stored :
-  ((() => { try { return localStorage.getItem("fh_theme") === "dark"; } catch (_) { return false; } })() ? "obsidian" : "pearl");
+const savedMode = (() => { try { return localStorage.getItem("fh_theme") || "auto"; } catch (_) { return "auto"; } })();
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+let preferredFinish = finishes.includes(stored) ? stored : null;
+let automatic = savedMode === "auto";
+function finishFor(dark) {
+  return dark ? (preferredFinish === "sapphire" ? "sapphire" : "obsidian") :
+    (preferredFinish === "champagne" ? "champagne" : "pearl");
+}
+const initial = automatic ? finishFor(systemTheme.matches) : preferredFinish || finishFor(savedMode === "dark");
 
 function setFinish(value, persist = true) {
   if (!finishes.includes(value)) return;
@@ -13,6 +20,8 @@ function setFinish(value, persist = true) {
     button.setAttribute("aria-pressed", String(button.dataset.luxuryChoice === value));
   });
   if (persist) {
+    automatic = false;
+    preferredFinish = value;
     try { localStorage.setItem(KEY, value); } catch (_) { /* browsing restrictions */ }
     // Keep the existing app's automatic/light/dark controls aligned with the chosen finish.
     const mode = value === "obsidian" || value === "sapphire" ? "dark" : "light";
@@ -49,10 +58,11 @@ document.addEventListener("keydown", (event) => {
 });
 // The original Appearance radio controls should stay meaningful as well.
 document.querySelectorAll('input[name="theme"]').forEach((radio) => radio.addEventListener("change", () => {
-  const current = document.documentElement.dataset.luxury;
-  const dark = radio.value === "dark" || (radio.value === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  const preferred = dark ? (current === "sapphire" ? "sapphire" : "obsidian") : (current === "champagne" ? "champagne" : "pearl");
-  // When selected from the standard Appearance radios, change finish but preserve auto preference.
-  setFinish(preferred, false);
-  try { localStorage.setItem(KEY, preferred); } catch (_) {}
+  automatic = radio.value === "auto";
+  const dark = radio.value === "dark" || (automatic && systemTheme.matches);
+  // Automatic changes brightness without replacing the user's preferred finish.
+  setFinish(finishFor(dark), !automatic);
 }));
+systemTheme.addEventListener("change", () => {
+  if (automatic) setFinish(finishFor(systemTheme.matches), false);
+});

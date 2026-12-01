@@ -1,6 +1,6 @@
 # Native planner accounts and family approvals
 
-This note describes the native account and approval hardening prepared on 1 December 2026. Publication and deployment status belong in the [completion checklist](SARAH_AI_COMPLETION_PLAN.md). The changes keep the existing Android package/signing identity, Firebase project and provider credential protections.
+This note describes the native account and approval hardening merged in [PR #56](https://github.com/jeetsisotia/family-hub/pull/56) and published in [Android build 214](https://github.com/jeetsisotia/family-hub/releases/tag/build-214) on 1 December 2026, from exact source `a23a183abb2861ae15bd291e16123f2d68929659`. The corresponding Firestore rules were deployed separately that day. Exact release, deployment and verification evidence is recorded in the [completion checklist](SARAH_AI_COMPLETION_PLAN.md). The changes keep the existing Android package/signing identity, Firebase project and provider credential protections.
 
 ## Planner focus belongs to an account and day
 
@@ -32,13 +32,13 @@ Approval decisions and execution now require online Firestore transactions; they
 
 The new shared-copy and family-approval observers in [`RecordRepository`](../app/src/main/java/com/familyhub/app/data/remote/RecordRepository.kt) bind to the live account. A newly opened view remains empty until a server-confirmed snapshot arrives; cached or pending-write snapshots do not populate it. Shared-copy queries follow the source collection and section permissions, and an owner can query their own copies to revoke them. Account/permission changes rebuild the relevant listeners, failures clear protected rows, and disposed listeners cannot publish queued callbacks. These changes cover the updated shared-copy and approval observers; they do not make every repository query an online-only query.
 
-The follow-up [`firebase/firestore.rules`](../firebase/firestore.rules) must be deployed separately from the APK. They require an active requester and a currently authorized adult guardian, administrator or family owner, reject both the child flag and `CHILD` role as approval authority, and restrict the requester lifecycle to pending → cancelled or approved → done. Source/section-scoped shared-copy queries are allowed while broader unauthorized reads remain denied.
+The follow-up [`firebase/firestore.rules`](../firebase/firestore.rules) was published separately from the APK at 20:20 IST on 1 December 2026 and verified against source SHA-256 `dec6dd436706893ceb0fcb08558d4d55ef0ab540362532693b72ff401c75b470`. An APK install does not deploy rules. The rules require an active requester and a currently authorized adult guardian, administrator or family owner, reject both the child flag and `CHILD` role as approval authority, and restrict the requester lifecycle to pending → cancelled or approved → done. Source/section-scoped shared-copy queries are allowed while broader unauthorized reads remain denied.
 
 For older clients, an ordinary approved → done update remains allowed when `decidedByUid` is recorded and still authorized. Pending, declined or cancelled requests cannot become done; revoked guardians and invalid old approvals intentionally fail. Deploying the rules does not upgrade older APKs to the new atomic output/execution behavior.
 
 ## Focused verification
 
-The following checks passed locally on 1 December 2026. They are focused regression evidence, not a completed APK release or physical-device validation.
+The following checks passed locally on 1 December 2026; the planner and approval runners are also included in hosted unit CI. All eight hosted checks passed on exact PR #56 head `ef3863ee9f1694668e731abfb578285dff710a46` before merge. These focused regression checks complement the separately completed build 214 release gates; they do not establish physical-device validation.
 
 | Runner | Result | What it exercises |
 | --- | --- | --- |
@@ -62,4 +62,4 @@ npm ci
 ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-familyhub 'node --test --test-reporter=tap'
 ```
 
-These helper fixtures do not execute Compose or Android disk I/O. The emulator checks do not deploy production rules. The final candidate still needs its exact-source hosted checks, APK signing/permission audit, full emulator run, screenshot review, Android 9 gate and real-device checks recorded in the completion checklist.
+These helper fixtures do not execute Compose or Android disk I/O, and the emulator checks do not deploy production rules. [Build APK #214](https://github.com/jeetsisotia/family-hub/actions/runs/46672930592) separately passed its signed APK builds/audits, full smoke run (200 PASS, 0 FAIL, 0 SKIP) and Android 9 gate (8/8), then published the tested `a23a183` source. The [completion checklist](SARAH_AI_COMPLETION_PLAN.md) records the representative 19 full-smoke plus 12 Android 9 screenshot review, its compact-label/scroll-edge limitations, the deployed rules and published asset digests. Physical-device and owner-controlled integration checks remain outstanding.
