@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=182">
+  <link rel="stylesheet" href="styles.css?v=183">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -83,6 +83,13 @@
           <label class="context-picker"><span>Space</span><select id="space" aria-label="Space" title="Personal Space or Family Space">
             <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select></label>
           <label class="context-picker"><span>Family</span><select id="family" aria-label="Family"></select></label>
+          <details class="luxury-menu"><summary aria-label="Choose luxury theme" title="Choose luxury theme">◐ <span>Theme</span></summary>
+            <div class="luxury-menu-panel"><strong>Your look</strong><p>Choose a signature finish.</p><div class="luxury-choices">
+              <button type="button" data-luxury-choice="pearl"><span class="finish-dot finish-pearl"></span>Pearl</button>
+              <button type="button" data-luxury-choice="champagne"><span class="finish-dot finish-champagne"></span>Champagne</button>
+              <button type="button" data-luxury-choice="obsidian"><span class="finish-dot finish-obsidian"></span>Obsidian</button>
+              <button type="button" data-luxury-choice="sapphire"><span class="finish-dot finish-sapphire"></span>Sapphire</button>
+            </div></div></details>
           <button class="nav header-search" data-tab="search" type="button" aria-label="Search everything"><span>⌕</span></button>
           <span id="sync" class="pill" title="Sync status" role="status" aria-live="polite">Connecting</span>
         </div>
@@ -132,16 +139,31 @@
 
       <!-- Home -->
       <section data-view="home" class="view">
-        <div class="home-intro"><div><p class="section-kicker">Your day at a glance</p><h3>A little more clarity.<br>A little more together.</h3><p>Keep your money, plans and family within reach.</p></div><button class="btn primary" id="homeAppHub" type="button">Explore your apps <span aria-hidden="true">↗</span></button></div>
-        <div class="grid stat-grid">
+        <div class="home-intro sarah-hero">
+          <div class="hero-content">
+            <p class="hero-eyebrow"><span class="hero-spark" aria-hidden="true">✦</span> YOUR LIFE. ONE INTELLIGENCE.</p>
+            <h3>Beautifully<br>in <em>sync.</em></h3>
+            <p class="hero-description">Money, family, health and the moments that matter. All in one thoughtfully designed space.</p>
+            <div class="hero-actions"><button class="btn primary" id="homeAppHub" type="button">Explore your world <span aria-hidden="true">↗</span></button><button type="button" class="hero-secondary" data-scroll-home="home-overview">See your day <span aria-hidden="true">↓</span></button></div>
+            <p class="hero-note">PRIVATE BY DESIGN <span aria-hidden="true">·</span> MADE FOR REAL LIFE</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div>
+            <div class="hero-sphere"></div>
+            <div class="hero-float hero-float-top"><span>✧</span><div>One calm place<small>for everything</small></div></div>
+            <div class="hero-float hero-float-bottom"><span>∞</span><div>Connected<small>on your devices</small></div></div>
+          </div>
+        </div>
+        <div class="home-scroll-guide" aria-label="Explore your dashboard sections"><span>EXPLORE YOUR SPACE</span><button type="button" data-scroll-home="home-overview">Overview ↓</button><button type="button" data-scroll-home="home-money">Money & plans ↓</button><button type="button" data-scroll-home="home-shortcuts">Quick access ↓</button></div>
+        <div class="grid stat-grid" id="home-overview">
           <div class="card stat"><span class="stat-mark blue" aria-hidden="true">₹</span><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
           <div class="card stat"><span class="stat-mark green" aria-hidden="true">↙</span><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div><div class="stat-caption">Your incoming funds</div></div>
           <div class="card stat"><span class="stat-mark amber" aria-hidden="true">◷</span><div class="label">Reminders due</div><div class="big" id="hDue">0</div><div class="stat-caption">One thing at a time</div></div>
           <div class="card stat"><span class="stat-mark violet" aria-hidden="true">♡</span><div class="label">Family chat</div><div class="small stat-message" id="hChat">No messages yet</div></div>
         </div>
-        <div class="home-columns"><div class="card"><div class="card-heading"><div><p class="section-kicker">Money overview</p><h3>Top categories</h3></div><button class="nav text-action" data-tab="money" type="button">View money ↗</button></div><div id="hCats" class="bars"></div></div>
+        <div class="home-columns" id="home-money"><div class="card"><div class="card-heading"><div><p class="section-kicker">Money overview</p><h3>Top categories</h3></div><button class="nav text-action" data-tab="money" type="button">View money ↗</button></div><div id="hCats" class="bars"></div></div>
         <div class="card"><div class="card-heading"><div><p class="section-kicker">On your calendar</p><h3>Coming up</h3></div><button class="nav text-action" data-tab="plan" type="button">View all ↗</button></div><ul id="hUpcoming" class="list"></ul></div></div>
-        <div id="homeQuickTools" class="quick-tools"></div>
+        <div id="homeQuickTools" class="quick-tools" aria-label="Quick access" data-scroll-section="home-shortcuts"></div>
       </section>
 
       <!-- Money -->
@@ -373,6 +395,13 @@
         </div>
         <div class="card">
           <h3>Appearance</h3>
+          <p class="small muted">Choose your signature luxury finish. Your selection stays in this browser and never changes family records.</p>
+          <div class="luxury-setting-choices" role="group" aria-label="Luxury finishes">
+            <button type="button" data-luxury-choice="pearl"><span class="finish-dot finish-pearl"></span>Pearl</button>
+            <button type="button" data-luxury-choice="champagne"><span class="finish-dot finish-champagne"></span>Champagne</button>
+            <button type="button" data-luxury-choice="obsidian"><span class="finish-dot finish-obsidian"></span>Obsidian</button>
+            <button type="button" data-luxury-choice="sapphire"><span class="finish-dot finish-sapphire"></span>Sapphire</button>
+          </div>
           <div class="row wrap" role="radiogroup" aria-label="Appearance">
             <label class="check"><input type="radio" name="theme" value="auto" checked> Automatic</label>
             <label class="check"><input type="radio" name="theme" value="light"> Light</label>
@@ -545,5 +574,6 @@
   </dialog>
 
   <script type="module" src="app.js?v=193"></script>
+  <script type="module" src="luxury-ui.mjs?v=1"></script>
 </body>
 </html>
