@@ -236,7 +236,19 @@ try {
   for (const id of ["greet", "title", "space", "family"]) assert.equal(await page.locator("#" + id).isVisible(), true);
   findings.push({ check: "Greeting, Money title and both selectors remain fixed on scroll", passed: true });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open("money"); await noOverflow("Desktop Money"); await screenshot("desktop-money");
+  await open("money"); await noOverflow("Desktop Money");
+  assert.equal(await page.locator("[data-gst-calculator]").isVisible(), true, "offline GST tool must be available in Money");
+  await page.locator("[data-gst-amount]").fill("1000.00");
+  await page.locator("[data-gst-rate]").fill("18");
+  await page.locator("[data-gst-form] button[type=submit]").click();
+  assert.ok((await page.locator("[data-gst-result]").textContent()).includes("1,180.00"),
+    "GST estimate must show correct INR total with no network requests");
+  await page.locator("[data-gst-amount]").fill("1180");
+  await page.locator("[data-gst-mode]").selectOption("inclusive");
+  await page.locator("[data-gst-form] button[type=submit]").click();
+  assert.ok((await page.locator("[data-gst-result]").textContent()).includes("180.00"),
+    "inclusive GST should extract the correct tax amount");
+  await screenshot("desktop-money");
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
   assert.equal(await page.locator("#appDirectory").evaluate(n =>
