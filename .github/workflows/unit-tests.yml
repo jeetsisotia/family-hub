@@ -146,6 +146,16 @@ jobs:
           else
             fails=$((fails+1))
           fi
+          if bash tools/planner-test/run.sh; then
+            echo "PASS Android planner account and session isolation"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/platform-test/run-approvals.sh; then
+            echo "PASS Android approval execution and verified family reads"
+          else
+            fails=$((fails+1))
+          fi
 
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]

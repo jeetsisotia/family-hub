@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.platform.PlannerFocusStore
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.AppEnv
@@ -21,6 +22,7 @@ import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,7 +32,21 @@ import java.util.Locale
 @Composable
 fun PlannerScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    var day by remember { mutableLongStateOf(startOfDay(System.currentTimeMillis())) }
+    val auth = remember { FirebaseAuth.getInstance() }
+    val prefs = remember(ctx) { ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE) }
+    val focusStore = remember(prefs, auth) { PlannerFocusStore(prefs) { auth.currentUser } }
+    var focusSession by remember(focusStore) { mutableLongStateOf(0L) }
+    DisposableEffect(focusStore, auth) {
+        val listener = FirebaseAuth.AuthStateListener { focusStore.invalidate(); focusSession++ }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener); focusStore.invalidate() }
+    }
+    val authenticatedUser = auth.currentUser
+    val ownerUid = env.uid.takeIf { it.isNotBlank() && authenticatedUser?.uid == it }
+    var day by remember(ownerUid) { mutableLongStateOf(startOfDay(System.currentTimeMillis())) }
+    val focusLease = remember(focusStore, ownerUid, authenticatedUser, day, focusSession) { focusStore.bind(ownerUid, day) }
+    var focus by remember(focusStore, ownerUid, authenticatedUser, day, focusSession) { mutableStateOf(focusStore.read(focusLease)) }
+    val focusAvailable = focusStore.isCurrent(focusLease)
     val end = day + DAY_MS
     val today = startOfDay(System.currentTimeMillis())
     fun inDay(t: Long?) = t != null && t >= day && t < end
@@ -42,8 +58,6 @@ fun PlannerScreen(env: AppEnv) {
     val reminders = items.filter { it.str("type") == "reminder" && inDay(it.lng("dateMillis")) }
     val followUps = items.filter { it.str("type") == "meeting_note" && inDay(it.lng("followUpMillis")) }
     val habits = items.filter { it.str("type") == "habit" }
-    val prefs = remember { ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE) }
-    var focus by remember(day) { mutableStateOf(prefs.getString("focus_$day", "") ?: "") }
     val df = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()) }
     val tf = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
@@ -56,8 +70,10 @@ fun PlannerScreen(env: AppEnv) {
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                OutlinedTextField(focus, { focus = it; prefs.edit().putString("focus_$day", it).apply() }, Modifier.fillMaxWidth(),
-                    label = { Text("Focus for the day (only on this phone)") }, minLines = 2)
+                OutlinedTextField(if (focusAvailable) focus else "", { value ->
+                    focus = if (focusStore.write(focusLease, value)) value else ""
+                }, Modifier.fillMaxWidth(), enabled = focusAvailable,
+                    label = { Text("Focus for the day (your account on this phone)") }, minLines = 2)
             }
             section("Calendar", events, "Nothing on the calendar.") { e ->
                 Text((e.lng("startTimeMillis")?.let { tf.format(Date(it)) } ?: "") + "  " + e.str("title"))
