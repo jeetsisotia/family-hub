@@ -406,3 +406,26 @@ body { background-attachment: fixed; }
   .suite-masthead h3,.suite-masthead p.suite-description { color:#000; }
   .suite-masthead .suite-illustration { display:none; }
 }
+
+
+/* Original alpine landscape artwork across feature mastheads; never substitutes for account data. */
+.suite-masthead::before {
+  inset: 0; filter: none; opacity: .34;
+  background-image: linear-gradient(90deg, var(--suite-ink) 15%, transparent 95%), url("signature-landscape.svg");
+  background-size: cover;
+  background-position: center 58%;
+  border-radius: inherit;
+}
+.suite-masthead .suite-illustration { isolation: isolate; }
+[data-luxury] .view[data-view="home"] .sarah-hero::before {
+  inset: 0; filter: none; z-index: -1;
+  opacity: .38; border-radius: inherit;
+  background-image: linear-gradient(90deg, var(--luxury-hero-ink) 6%, transparent 100%), url("signature-landscape.svg");
+  background-size: cover;
+  background-position: center 50%;
+}
+[data-luxury] .view[data-view="home"] .sarah-hero { box-shadow: 0 30px 85px rgba(14,33,72,.2); }
+[data-luxury] .view[data-view="home"] .hero-art { filter: drop-shadow(0 12px 40px rgba(42,131,207,.12)); }
+@media (max-width: 760px) {
+  .suite-masthead::before { opacity: .24; background-position: center bottom; }
+}
