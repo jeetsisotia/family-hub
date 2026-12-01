@@ -67,6 +67,14 @@
 9. Test free-provider routing and quota exhaustion, graceful local fallback, and no paid service usage.
 10. Full exact-head tests: Node/Kotlin units, Android compile/lint and debug APK, Playwright responsive/account isolation, Firestore emulator and CodeQL, followed by device lifecycle checks.
 
+## Extended roadmap — advanced builder and creative AI
+
+Two complementary planning documents extend this Studio module:
+- [Advanced Builder + Prebuilt Catalog](SARAH_AI_STUDIO_ADVANCED_CATALOG.md): 25 advanced no-code builder capabilities and 20 curated templates, including sketch-to-app, spreadsheet-to-app, feature debugger, automatic tests, safe schema designer, import inspector and rollbacks.
+- [Creative Studio + Multimodal Assistant](SARAH_AI_CREATIVE_STUDIO_ROADMAP.md): 32 proposed visual/audio tools, 12 multimodal assistant capabilities and 20 prebuilt creative presets. Major features include safe AI Theme Builder, image creation where a genuinely free licensed generator is available, photo editing, virtual outfit try-on, background removal, hairstyle previews, image Q&A and accessible image captions.
+
+These are **planned**, not implemented or verified. Purely local, deterministic image editing is practical before remote generative editing; text-only AI provider access must not be mistaken for image-generation access. Keep all new capabilities disabled pending PR #48 conflict reconciliation, PR #61 photo-studio review, exact-head testing and explicit release approval.
+
 ## Release sequencing
 
 - **S0 (blocked):** complete PR #48 reconciliation, all exact-head gates and human review. Nothing in this plan is authorized to merge or deploy.
