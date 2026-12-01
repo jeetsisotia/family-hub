@@ -16,6 +16,14 @@ Help users **do useful things in one or two taps**, with an optional natural-lan
 
 Keep the existing UI and routes; this is a prospective information architecture for incremental review, not permission to erase current layout.
 
+## My Apps — all user-built apps stay inside SARAH AI
+
+**Required:** when users create an app with Studio, they tap **Add to My Apps** and then launch it within SARAH AI, not through a separate website, browser tab or installed APK. **My Apps** lives inside Studio and is accessible from Home. The list contains Pinned, My Apps, Family Shared (authorized only), Drafts and Archived, with search and simple per-app menus: Open, Edit with AI, Rename, Pin, Duplicate, Change Permissions, Export, Archive and Delete. Preview, install, ongoing use and upgrades remain in the existing Android/PWA app shell.
+
+The full implementation contract and MA01–MA09 acceptance checks are in [SARAH AI Studio roadmap — My Apps](SARAH_AI_STUDIO_ROADMAP.md#my-apps--mandatory-in-app-runtime-and-app-library). User-created apps use schema-defined safe renderers, account/family isolation, explicit ownership, versioned local data, tested backups, opt-in sharing, no arbitrary executable generated code, and no unapproved provider calls. Photo/theme outputs are **Studio creative projects**, optionally pinnable as My Apps shortcuts, not installed external programs.
+
+This is planned UX and architecture, not implemented yet. Current PR #48 gate remains mandatory.
+
 ## First-screen Studio experience
 
 - Top: **What would you like to create?** prompt with voice (when supported), import and start-from-template options.
