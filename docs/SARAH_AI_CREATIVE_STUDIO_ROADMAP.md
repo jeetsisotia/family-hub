@@ -2,6 +2,10 @@
 
 **Status: proposed roadmap only; no working image generator is claimed.** 2026-12-02. A component of SARAH AI Studio and the existing Media Studio, not a separate duplicate navigation shell. Integrate only after PR #48 reconciliation and exact-head security/build tests. Preserve Kotlin/Compose, Firebase Spark, PWA UI, current data and `com.familyhub.app`.
 
+## Confirmed user blueprint: AI Image Studio + AI Video Studio + AI Camera Pro
+
+The user-supplied Visual Studio blueprint and final Codex master specification are integrated in [Visual Intelligence Blueprint Integration](SARAH_AI_VISUAL_INTELLIGENCE_BLUEPRINT_INTEGRATION.md). This confirms **all three modules**, **free-only/on-device first**, **AI Auto and Professional Manual camera modes**, existing Kotlin/Firebase app preservation, shared assistant and user-friendly prebuilt cards. Native CameraX/Camera2 hardware detection, post-capture enhancement, Media3 video timeline/export and exact-device testing are now specifically in scope. This complements the creative generation items below, which are gated on actual free licensed model feasibility. This is planning, not an implemented app feature.
+
 ## Product vision
 
 Users can create visual themes for their *own* app, generate original images, edit their own pictures with natural-language instructions, try different outfits virtually, create avatar looks, produce posters and share or export user-approved results. A conversational assistant can also interpret permitted documents/photos, summarize meetings and create structured user-owned content. Match useful interaction patterns of leading AI assistants, **not** their branding, trained models, paid proprietary features or copyrighted assets.
