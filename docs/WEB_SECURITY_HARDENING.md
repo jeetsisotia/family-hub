@@ -12,6 +12,9 @@ This change protects specific client-side boundaries in the Family Hub / SARAH A
 - Attachment cache keys include both account and family. Firestore document IDs take precedence over untrusted fields with the same name.
 - The service worker caches only known static shell assets. It leaves arbitrary same-origin URLs alone, does not cache redirected responses, and does not return HTML for a failed JavaScript/module request. Its cache version and module list are updated together.
 - The document uses `strict-origin` for referrers. HTTPS requests can send the site origin without page paths or query strings, while HTTPS-to-HTTP downgrades omit the referrer. This preserves compatibility with website restrictions on the Firebase browser API key.
+- Shared family metadata, chat metadata, attachment parts and call offers require server reads; cached shared content cannot stand in for current authorization. Existing owner-scoped caches and pending writes remain intact.
+- Chat sends freeze the account, family, sender, reply and edit target before awaiting reads. A stale error cannot restore the previous account's draft into a new account's composer.
+- One-to-one and group calls retain the initiating account/family generation through media permission grants, signaling, listeners and cleanup. Late microphone/camera grants are stopped; stale callbacks cannot revive media, signal into another family's call or end a newer call.
 
 ## Validation
 
@@ -26,9 +29,9 @@ node tools/web-test/fitness-coach.mjs
 node tools/web-test/money-rules.mjs
 ```
 
-The security tests execute the real app event handlers with inert browser/Firebase adapters. They cover a delayed profile fetch, a stale Firestore callback, an AI response arriving after an account switch despite cancellation, attachment preview rejection, logout cleanup, service-worker cache boundaries, the cached shell's referrer policy, account/family switching during a record copy, bulk continuation, preservation on copy failure and explicit handling of an incomplete move. No production account or data is used.
+The security tests execute the real app event handlers with inert browser/Firebase adapters. They cover a delayed profile fetch, a stale Firestore callback, an AI response arriving after an account switch despite cancellation, attachment preview rejection, logout cleanup, service-worker cache boundaries, the cached shell's referrer policy, account/family switching during a record copy, bulk continuation, preservation on copy failure and explicit handling of an incomplete move. Additional cases cover late key persistence, free-only fallback, shared cached metadata, delayed chat edits/errors, late media grants, current incoming/group-call behavior, and signaling across account/family round trips. No production account or data is used.
 
-Before deployment, browser smoke checks should cover Google sign-in/sign-out, reload and re-entered Gemini key, family switching, sending/downloading a regular file, JPEG preview, audio recording/playback, and service-worker update from the prior deployed version. These checks require a test account and are not represented by the Node tests.
+Before deployment, browser smoke checks should cover Google sign-in/sign-out, reload and owner-only restoration of the encrypted Gemini key, family switching, sending/downloading a regular file, JPEG preview, audio recording/playback, and service-worker update from the prior deployed version. These checks require a test account and are not represented by the Node tests.
 
 ## Firebase browser-key compatibility
 

@@ -9,7 +9,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
   collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -351,7 +351,8 @@ onAuthStateChanged(auth, async (user) => {
   S.families = [];
   for (const id of ids) {
     try {
-      const f = await getDoc(doc(db, "families", id));
+      // Shared documents in Firestore's browser cache may have been read by a different account.
+      const f = await getDocFromServer(doc(db, "families", id));
       if (!accountSession.isCurrent(session)) return;
       if (f.exists()) S.families.push({ ...f.data(), id });
     }
@@ -397,7 +398,7 @@ async function followRemoteFamily(id, uid) {
   const session = accountSession.capture();
   if (!S.families.some((f) => f.id === id)) {
     try {
-      const snap = await getDoc(doc(db, "families", id));
+      const snap = await getDocFromServer(doc(db, "families", id));
       if (!snap.exists() || !accountSession.isCurrent(session) || uid !== S.user?.uid || lastActive !== id) return;
       S.families.push({ ...snap.data(), id });
       $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join("");
@@ -608,25 +609,44 @@ $("stickerPanel").addEventListener("click", (e) => {
 });
 $("chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const scope = captureMutationScope();
   const text = $("chatText").value.trim().slice(0, 4000);
-  if (!text || !S.familyId) return;
+  if (!text || !scope.familyId || !isMutationScopeCurrent(scope)) return;
   $("chatText").value = ""; vibrate();
-  const uid = S.user.uid, f = S.familyId;
+  const uid = scope.session.uid, f = scope.familyId;
+  const senderName = S.profile.name || S.user.displayName || "";
+  const reply = S.replyTo, editingMessage = S.editing;
+  const replyFields = reply ? { replyToId: reply.id, replyToText: String(reply.text || "").slice(0, 160), replyToName: reply.senderName || "" } : {};
+  const editingId = editingMessage?.id;
   const chatRef = doc(db, "families", f, "chats", "family");
   try {
-    const c = await getDoc(chatRef);
-    if (!c.exists()) await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+    const c = await getDocFromServer(chatRef);
+    assertMutationScope(scope);
+    if (!c.exists()) {
+      await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+      assertMutationScope(scope);
+    }
     const id = newId();
     const b = writeBatch(db);
-    const msg = { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text, at: serverTimestamp(), clientAt: Date.now() };
-    if (S.replyTo) { msg.replyToId = S.replyTo.id; msg.replyToText = String(S.replyTo.text || "").slice(0, 160); msg.replyToName = S.replyTo.senderName || ""; }
-    if (S.editing) { await updateDoc(doc(chatRef, "messages", S.editing.id), { text, editedAt: serverTimestamp() }); S.editing = null; setReply(null); return; }
-    setReply(null); deleteDoc(doc(chatRef, "typing", uid)).catch(() => {});
+    const msg = { senderUid: uid, senderName, text, at: serverTimestamp(), clientAt: Date.now(), ...replyFields };
+    if (editingId) {
+      await updateDoc(doc(chatRef, "messages", editingId), { text, editedAt: serverTimestamp() });
+      assertMutationScope(scope);
+      if (S.editing === editingMessage) S.editing = null;
+      if (S.replyTo === reply) setReply(null);
+      return;
+    }
+    if (S.replyTo === reply) setReply(null);
+    deleteDoc(doc(chatRef, "typing", uid)).catch(() => {});
     b.set(doc(chatRef, "messages", id), msg);
     b.set(chatRef, { lastText: text.slice(0, 160), lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
     b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
     await b.commit();
-  } catch (err) { toast("Not sent: " + (err.code || err.message)); $("chatText").value = text; }
+  } catch (err) {
+    if (!isMutationScopeCurrent(scope)) return;
+    toast("Not sent: " + (err.code || err.message));
+    if (!$("chatText").value) $("chatText").value = text;
+  }
 });
 
 function remindersList() { return itemsOf(["reminder"]).sort((a, b) => num(a.dateMillis) - num(b.dateMillis)); }
@@ -983,9 +1003,12 @@ $("txList").addEventListener("click", (e) => {
   if (rec) openTx(rec);
 });
 function captureMutationScope() { return { session: accountSession.capture(), familyId: S.familyId, generation: listenerGeneration }; }
+function isMutationScopeCurrent(scope) {
+  return accountSession.isCurrent(scope.session) && scope.session.uid === S.user?.uid &&
+    scope.familyId === S.familyId && scope.generation === listenerGeneration;
+}
 function assertMutationScope(scope) {
-  if (!accountSession.isCurrent(scope.session) || scope.session.uid !== S.user?.uid ||
-      scope.familyId !== S.familyId || scope.generation !== listenerGeneration) {
+  if (!isMutationScopeCurrent(scope)) {
     const error = new Error("Account or family changed. The operation stopped; check the original account for any completed changes before trying again.");
     error.code = "session-changed";
     throw error;
@@ -1612,7 +1635,7 @@ async function attUrl(m) {
   const parts = [], cref = chatRef();
   let size = 0;
   for (let n = 0; n < count; n++) {
-    const d = await getDoc(doc(cref, "parts", `${a.id}_${n}`));
+    const d = await getDocFromServer(doc(cref, "parts", `${a.id}_${n}`));
     if (!isMediaSessionCurrent(scope)) throw new Error("Session changed");
     if (!d.exists()) throw new Error("Part of this file is missing (it may still be uploading)");
     const encoded = d.data().data;
@@ -1655,7 +1678,7 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   if (!S.familyId) return toast("Join a family first");
   if (bytes.length > MAX_BYTES) return toast(`Too big to send in chat (largest ${sizeText(MAX_BYTES)})`);
   const uid = scope.session.uid, cref = chatRef(), senderName = S.profile.name || S.user.displayName || "";
-  const c = await getDoc(cref);
+  const c = await getDocFromServer(cref);
   if (!isMediaSessionCurrent(scope)) return;
   if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
   if (!isMediaSessionCurrent(scope)) return;
@@ -1724,7 +1747,8 @@ function stopRec(send) { if (!rec) return; rec.send = send; try { rec.mr.stop();
 // families/{f}/calls/{id} + signal/offer + signal/answer; complete (non-trickle) offers, free Google STUN.
 // Like the phone, calls connect on most networks; some strict networks need a relay (TURN) server, which is not free.
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-const CALL = { id: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
+const CALL = { id: null, scope: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
+const isCallCurrent = (scope) => !!scope && CALL.scope === scope && isMediaSessionCurrent(scope);
 function newCallId() { const inv = String(9999999999999 - Date.now()).padStart(13, "0"); return inv + "_" + Math.random().toString(36).slice(2, 6); }
 function callUi(state, name) {
   $("callView").classList.remove("hidden"); if (name != null) $("callName").textContent = name; $("callState").textContent = state;
@@ -1732,15 +1756,19 @@ function callUi(state, name) {
 }
 function gather(pc) { return new Promise((res) => { if (pc.iceGatheringState === "complete") return res();
   const t = setTimeout(res, 4000); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } }); }); }
-async function makePc(video) {
-  CALL.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
-  const pc = new RTCPeerConnection({ iceServers: STUN });
-  CALL.stream.getTracks().forEach((t) => pc.addTrack(t, CALL.stream));
-  pc.ontrack = (ev) => { const st = ev.streams[0] || new MediaStream([ev.track]); if (video) $("remoteVideo").srcObject = st; $("remoteAudio").srcObject = st; };
-  pc.onconnectionstatechange = () => { const s = pc.connectionState;
+async function makePc(video, scope) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
+  // A permission prompt may resolve after logout, hang-up or a new call. Dispose the old grant.
+  if (!isCallCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return null; }
+  CALL.stream = stream;
+  const pc = CALL.pc = new RTCPeerConnection({ iceServers: STUN });
+  const current = () => isCallCurrent(scope) && CALL.pc === pc;
+  stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+  pc.ontrack = (ev) => { if (!current()) return; const st = ev.streams[0] || new MediaStream([ev.track]); if (video) $("remoteVideo").srcObject = st; $("remoteAudio").srcObject = st; };
+  pc.onconnectionstatechange = () => { if (!current()) return; const s = pc.connectionState;
     if (s === "connected") { $("callState").textContent = "Connected"; CALL.started = Date.now(); }
-    if (s === "failed") { $("callState").textContent = "Could not connect on this network"; setTimeout(() => endCall(true), 2500); } };
-  if (video) $("localVideo").srcObject = CALL.stream;
+    if (s === "failed") { $("callState").textContent = "Could not connect on this network"; setTimeout(() => { if (current()) void endCall(true); }, 2500); } };
+  if (video) $("localVideo").srcObject = stream;
   return pc;
 }
 function openCallPick(video) {
@@ -1756,25 +1784,36 @@ $("callPickClose").addEventListener("click", () => $("callPick").classList.add("
 $("callPeople").addEventListener("click", (e) => { const li = e.target.closest("li[data-uid]"); if (!li) return; $("callPick").classList.add("hidden"); startCall(li.dataset.uid, li.dataset.name, !!$("callPick").dataset.video); });
 async function startCall(peerUid, peerName, video) {
   if (CALL.id) return toast("Already in a call");
-  const f = S.familyId, uid = S.user.uid, id = newCallId();
-  Object.assign(CALL, { id, video, role: "caller", peer: peerName, f });
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const f = scope.familyId, uid = scope.session.uid, id = newCallId();
+  const callerName = (S.profile.name || S.user.displayName || "").slice(0, 80);
+  Object.assign(CALL, { id, scope, video, role: "caller", peer: peerName, f });
   callUi("Starting…", peerName); $("callAccept").classList.add("hidden");
   try {
-    const pc = CALL.pc = await makePc(video);
-    await pc.setLocalDescription(await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: video }));
+    const pc = await makePc(video, scope);
+    if (!pc || !isCallCurrent(scope)) return;
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: video });
+    if (!isCallCurrent(scope)) return;
+    await pc.setLocalDescription(offer);
+    if (!isCallCurrent(scope)) return;
     await gather(pc);
+    if (!isCallCurrent(scope)) return;
     const cref = doc(db, "families", f, "calls", id), b = writeBatch(db);
-    b.set(cref, { callerUid: uid, calleeUid: peerUid, callerName: (S.profile.name || S.user.displayName || "").slice(0, 80), calleeName: peerName.slice(0, 80),
+    b.set(cref, { callerUid: uid, calleeUid: peerUid, callerName, calleeName: peerName.slice(0, 80),
       memberUids: [uid, peerUid], type: video ? "video" : "audio", state: "ringing", clientAt: Date.now() });
     b.set(doc(cref, "signal", "offer"), { from: uid, type: "offer", sdp: pc.localDescription.sdp });
     await b.commit();
+    if (!isCallCurrent(scope)) return;
     callUi("Ringing…");
-    CALL.unsub.push(onSnapshot(doc(cref, "signal", "answer"), async (d) => {
-      const sdp = d.data()?.sdp; if (!sdp || !CALL.pc || CALL.pc.remoteDescription) return;
-      try { await CALL.pc.setRemoteDescription({ type: "answer", sdp }); callUi("Connecting…"); } catch (err) { toast("Call failed: " + err.message); endCall(true); }
+    CALL.unsub.push(onSnapshot(doc(cref, "signal", "answer"), { includeMetadataChanges: true }, async (d) => {
+      if (!isCallCurrent(scope) || d.metadata?.fromCache) return;
+      const sdp = d.data()?.sdp; if (!sdp || pc.remoteDescription) return;
+      try { await pc.setRemoteDescription({ type: "answer", sdp }); if (isCallCurrent(scope)) callUi("Connecting…"); }
+      catch (err) { if (isCallCurrent(scope)) { toast("Call failed: " + err.message); void endCall(true); } }
     }));
-    CALL.timer = setTimeout(() => { if (CALL.id === id && !CALL.pc?.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
-  } catch (err) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); }
+    CALL.timer = setTimeout(() => { if (isCallCurrent(scope) && !pc.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
+  } catch (err) { if (isCallCurrent(scope)) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); } }
 }
 function callsChanged() {
   const uid = S.user?.uid; if (!uid) return; const now = Date.now();
@@ -1785,32 +1824,43 @@ function callsChanged() {
   const ring = S.calls.find((c) => c.calleeUid === uid && c.state === "ringing" && now - num(c.clientAt) < 60000 && !CALL.dismissed.has(c.id));
   if (ring && CALL.id && ring.id !== CALL.id) { CALL.dismissed.add(ring.id); updateDoc(doc(db, "families", S.familyId, "calls", ring.id), { state: "busy" }).catch(() => {}); return; }
   if (ring && !CALL.id) {
-    Object.assign(CALL, { id: ring.id, video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
+    Object.assign(CALL, { id: ring.id, scope: captureMediaSession(), video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
     callUi((ring.type === "video" ? "Video" : "Voice") + " call…", ring.callerName || "Family member"); $("callAccept").classList.remove("hidden");
     ringTone(true);
     try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open SARAH AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
   }
 }
 $("callAccept").addEventListener("click", async () => {
-  if (CALL.role !== "callee" || CALL.pc) return; ringTone(false); $("callAccept").classList.add("hidden");
+  const scope = CALL.scope;
+  if (!isCallCurrent(scope) || CALL.role !== "callee" || CALL.pc) return; ringTone(false); $("callAccept").classList.add("hidden");
   const cref = doc(db, "families", CALL.f, "calls", CALL.id);
+  const video = CALL.video;
   try {
     callUi("Connecting…");
-    const offer = (await getDoc(doc(cref, "signal", "offer"))).data()?.sdp; if (!offer) throw new Error("The call details are gone");
-    const pc = CALL.pc = await makePc(CALL.video);
+    const offer = (await getDocFromServer(doc(cref, "signal", "offer"))).data()?.sdp;
+    if (!isCallCurrent(scope)) return;
+    if (!offer) throw new Error("The call details are gone");
+    const pc = await makePc(video, scope);
+    if (!pc || !isCallCurrent(scope)) return;
     await pc.setRemoteDescription({ type: "offer", sdp: offer });
-    await pc.setLocalDescription(await pc.createAnswer()); await gather(pc);
+    if (!isCallCurrent(scope)) return;
+    const answer = await pc.createAnswer();
+    if (!isCallCurrent(scope)) return;
+    await pc.setLocalDescription(answer);
+    if (!isCallCurrent(scope)) return;
+    await gather(pc);
+    if (!isCallCurrent(scope)) return;
     const b = writeBatch(db);
     b.update(cref, { state: "accepted", answeredAt: Date.now() });
-    b.set(doc(cref, "signal", "answer"), { from: S.user.uid, type: "answer", sdp: pc.localDescription.sdp });
+    b.set(doc(cref, "signal", "answer"), { from: scope.session.uid, type: "answer", sdp: pc.localDescription.sdp });
     await b.commit();
-  } catch (err) { toast("Could not answer: " + (err.message || err.code)); endCall(true); }
+  } catch (err) { if (isCallCurrent(scope)) { toast("Could not answer: " + (err.message || err.code)); void endCall(true); } }
 });
 $("callEnd").addEventListener("click", () => endCall(true));
 $("callMute").addEventListener("click", (e) => { const t = CALL.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("callCam").addEventListener("click", (e) => { const t = CALL.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 async function endCall(write, silent = false) {
-  const id = CALL.id, f = CALL.f; if (!id) return;
+  const id = CALL.id, f = CALL.f, scope = CALL.scope; if (!id) return;
   const c = S.calls.find((x) => x.id === id); const st = c?.state || "ringing";
   let next = null;
   if (st === "accepted") next = "ended";
@@ -1818,19 +1868,19 @@ async function endCall(write, silent = false) {
   // Stop the local microphone, camera and peer connection immediately. A Firestore write may wait
   // for connectivity, but it must never keep local media active after hang-up or account/family exit.
   finishCall(silent || next === "declined" ? "" : "Call ended");
-  if (write && next) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
+  if (write && next && scope && isMediaSessionCurrent(scope)) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
 }
 function finishCall(msg) {
-  const id = CALL.id, f = CALL.f; if (!id) return;
+  const id = CALL.id, f = CALL.f, scope = CALL.scope; if (!id) return;
   CALL.dismissed.add(id); ringTone(false); clearTimeout(CALL.timer);
   CALL.unsub.forEach((u) => { try { u(); } catch (e) {} });
   try { CALL.pc?.close(); } catch (e) {}
   CALL.stream?.getTracks().forEach((t) => t.stop());
   ["remoteVideo", "localVideo", "remoteAudio"].forEach((v) => ($(v).srcObject = null));
-  Object.assign(CALL, { id: null, pc: null, stream: null, role: null, unsub: [], timer: null });
+  Object.assign(CALL, { id: null, scope: null, pc: null, stream: null, role: null, peer: "", f: null, video: false, unsub: [], timer: null });
   $("callView").classList.add("hidden"); if (msg) toast(msg);
   // The connection details are removed once the call is over (allowed only then).
-  setTimeout(() => { ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
+  setTimeout(() => { if (scope && isMediaSessionCurrent(scope)) ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
 }
 function ringTone(on) {
   if (!on) { if (CALL.ring) { clearInterval(CALL.ring.t); CALL.ring.ac.close().catch(() => {}); CALL.ring = null; } return; }
@@ -1846,7 +1896,8 @@ function ringTone(on) {
 // ---------- group calls (up to 4, each pair connects directly; same signalling as the phone: GroupCallRepository.kt) ----------
 // families/{f}/groupcalls/{id} {hostUid, memberUids, names, joined, state}; signal/{from}__{to}__offer|answer with a nonce.
 // In each pair the person whose id sorts first sends the offer.
-const GC = { id: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
+const GC = { id: null, scope: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
+const isGroupCurrent = (scope) => !!scope && GC.scope === scope && isMediaSessionCurrent(scope);
 S.gcalls = [];
 $("btnGroupCall").addEventListener("click", () => {
   if (DEMO) return toast("Demo: calls need sign-in");
@@ -1858,18 +1909,23 @@ $("gcClose").addEventListener("click", () => $("gcPick").classList.add("hidden")
 $("gcPeople").addEventListener("change", () => { const on = $("gcPeople").querySelectorAll("input:checked"); if (on.length > 3) { on[on.length - 1].checked = false; toast("Up to 3 people (4 with you)"); } });
 $("gcVoice").addEventListener("click", () => startGroup(false)); $("gcVideo").addEventListener("click", () => startGroup(true));
 async function startGroup(video) {
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
   const picked = [...$("gcPeople").querySelectorAll("input:checked")].map((i) => [i.value, i.dataset.name]);
   if (!picked.length) return toast("Choose at least one person");
   if (GC.id || CALL.id) return toast("Already in a call");
   $("gcPick").classList.add("hidden");
-  const uid = S.user.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
+  const uid = scope.session.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
   const names = Object.fromEntries([[uid, me], ...picked.map(([u, n]) => [u, n.slice(0, 80)])]);
+  Object.assign(GC, { id, scope, f: scope.familyId, video, host: uid, names });
   try {
-    await setDoc(doc(db, "families", S.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
+    await setDoc(doc(db, "families", scope.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
       memberUids: [uid, ...picked.map((p) => p[0])], names, joined: [uid], state: "open", clientAt: Date.now() });
-    await enterGroup(id, video, uid, names);
-    setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (GC.id === id && c && !(c.joined || []).some((u) => u !== uid)) { leaveGroup(true); toast("No one answered."); } }, 60000);
-  } catch (err) { toast("Could not start the group call: " + (err.message || err.code)); leaveGroup(false); }
+    if (!isGroupCurrent(scope)) return;
+    await enterGroup(id, video, uid, names, scope);
+    if (!isGroupCurrent(scope)) return;
+    setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (isGroupCurrent(scope) && c && !(c.joined || []).some((u) => u !== uid)) { void leaveGroup(true); toast("No one answered."); } }, 60000);
+  } catch (err) { if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
 }
 function gcChanged() {
   const uid = S.user?.uid; if (!uid) return; const now = Date.now();
@@ -1882,16 +1938,25 @@ function gcChanged() {
   }
 }
 $("gcJoin").addEventListener("click", async () => {
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
   const c = S.gcalls.find((x) => x.id === GC.ringing); if (!c) return; ringTone(false); $("gcJoin").classList.add("hidden");
-  try { await updateDoc(doc(db, "families", S.familyId, "groupcalls", c.id), { joined: arrayUnion(S.user.uid) }); await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}); }
-  catch (err) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); }
+  Object.assign(GC, { id: c.id, scope, f: scope.familyId, video: c.type === "video", host: c.hostUid, names: { ...(c.names || {}) }, ringing: null });
+  try {
+    await updateDoc(doc(db, "families", scope.familyId, "groupcalls", c.id), { joined: arrayUnion(scope.session.uid) });
+    if (isGroupCurrent(scope)) await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}, scope);
+  }
+  catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); } }
 });
-async function enterGroup(id, video, host, names) {
-  Object.assign(GC, { id, f: S.familyId, video, host, names: { ...names } }); GC.ringing = null;
-  GC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+async function enterGroup(id, video, host, names, scope = captureMediaSession()) {
+  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  Object.assign(GC, { id, scope, f: scope.familyId, video, host, names: { ...names } }); GC.ringing = null;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+  if (!isGroupCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return; }
+  GC.stream = stream;
   $("gcView").classList.remove("hidden"); $("gcJoin").classList.add("hidden"); $("gcCam").classList.toggle("hidden", !video);
   $("gcTitle").textContent = video ? "Group video call" : "Group voice call"; $("gcState").textContent = "Waiting for others…";
-  $("gcGrid").innerHTML = ""; tile(S.user.uid, "You", GC.stream, true);
+  $("gcGrid").innerHTML = ""; tile(scope.session.uid, "You", stream, true);
   const c = S.gcalls.find((x) => x.id === id); if (c) syncPeers(c.joined || []);
 }
 function tile(uid, name, stream, me) {
@@ -1902,36 +1967,53 @@ function tile(uid, name, stream, me) {
   v.style.display = GC.video ? "" : "none"; return t;
 }
 function setPeerState(p, st) { const t = tile(p, GC.names[p] || "Family member"); t.querySelector(".nm").textContent = (GC.names[p] || "Family member") + (st === "connected" ? "" : " · " + st); const n = GC.peers.size; $("gcState").textContent = n ? `${n + 1} in the call` : "Waiting for others…"; }
-function listenDoc(ref, cb) {
+function listenDoc(ref, cb, current) {
   // A signal that does not exist yet cannot be read under the rules, so keep trying until it appears.
   let un = null, stop = false;
-  const go = () => { if (stop) return; un = onSnapshot(ref, (d) => d.exists() && cb(d.data()), () => setTimeout(go, 1500)); };
+  const go = () => { if (stop || !current()) return; un = onSnapshot(ref, { includeMetadataChanges: true },
+    (d) => { if (!stop && current() && !d.metadata?.fromCache && d.exists()) cb(d.data()); },
+    () => { if (!stop && current()) setTimeout(go, 1500); }); };
   go(); return () => { stop = true; try { un && un(); } catch (e) {} };
 }
 function syncPeers(joined) {
-  if (!GC.id || !GC.stream) return; const me = S.user.uid, sig = (from, to, k) => doc(db, "families", GC.f, "groupcalls", GC.id, "signal", `${from}__${to}__${k}`);
+  const scope = GC.scope;
+  if (!isGroupCurrent(scope) || !GC.id || !GC.stream) return;
+  const me = scope.session.uid, familyId = GC.f, groupId = GC.id, stream = GC.stream;
+  const sig = (from, to, k) => doc(db, "families", familyId, "groupcalls", groupId, "signal", `${from}__${to}__${k}`);
   for (const [p, peer] of GC.peers) if (!joined.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
   for (const p of joined) {
     if (p === me || GC.peers.has(p)) continue;
     const pc = new RTCPeerConnection({ iceServers: STUN }); const peer = { pc, unsub: [], close() { this.unsub.forEach((u) => u()); try { pc.close(); } catch (e) {} } };
-    GC.peers.set(p, peer); GC.stream.getTracks().forEach((t) => pc.addTrack(t, GC.stream));
-    pc.ontrack = (ev) => { const st = ev.streams[0] || new MediaStream([ev.track]); tile(p, GC.names[p] || "Family member", st); };
-    pc.onconnectionstatechange = () => setPeerState(p, pc.connectionState === "connected" ? "connected" : pc.connectionState);
+    GC.peers.set(p, peer); stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    const current = () => isGroupCurrent(scope) && GC.peers.get(p) === peer;
+    pc.ontrack = (ev) => { if (!current()) return; const st = ev.streams[0] || new MediaStream([ev.track]); tile(p, GC.names[p] || "Family member", st); };
+    pc.onconnectionstatechange = () => { if (current()) setPeerState(p, pc.connectionState === "connected" ? "connected" : pc.connectionState); };
     setPeerState(p, "connecting");
     if (me < p) {
       (async () => {
-        await pc.setLocalDescription(await pc.createOffer()); await gather(pc);
+        const offer = await pc.createOffer(); if (!current()) return;
+        await pc.setLocalDescription(offer); if (!current()) return;
+        await gather(pc); if (!current()) return;
         const nonce = Math.random().toString(36).slice(2, 10); peer.nonce = nonce;
         await setDoc(sig(me, p, "offer"), { from: me, to: p, type: "offer", sdp: pc.localDescription.sdp, nonce, at: Date.now() });
-        peer.unsub.push(listenDoc(sig(p, me, "answer"), async (a) => { if (a.nonce === peer.nonce && !pc.remoteDescription) { peer.nonce = ""; try { await pc.setRemoteDescription({ type: "answer", sdp: a.sdp }); } catch (e) { setPeerState(p, "failed"); } } }));
-      })().catch(() => setPeerState(p, "failed"));
+        if (!current()) return;
+        peer.unsub.push(listenDoc(sig(p, me, "answer"), async (a) => {
+          if (!current() || a.nonce !== peer.nonce || pc.remoteDescription) return;
+          peer.nonce = "";
+          try { await pc.setRemoteDescription({ type: "answer", sdp: a.sdp }); } catch (e) { if (current()) setPeerState(p, "failed"); }
+        }, current));
+      })().catch(() => { if (current()) setPeerState(p, "failed"); });
     } else {
       peer.unsub.push(listenDoc(sig(p, me, "offer"), async (o) => {
-        if (o.nonce === peer.answered) return; peer.answered = o.nonce;
-        try { await pc.setRemoteDescription({ type: "offer", sdp: o.sdp }); await pc.setLocalDescription(await pc.createAnswer()); await gather(pc);
+        if (!current() || o.nonce === peer.answered) return; peer.answered = o.nonce;
+        try {
+          await pc.setRemoteDescription({ type: "offer", sdp: o.sdp }); if (!current()) return;
+          const answer = await pc.createAnswer(); if (!current()) return;
+          await pc.setLocalDescription(answer); if (!current()) return;
+          await gather(pc); if (!current()) return;
           await setDoc(sig(me, p, "answer"), { from: me, to: p, type: "answer", sdp: pc.localDescription.sdp, nonce: o.nonce, at: Date.now() }); }
-        catch (e) { setPeerState(p, "failed"); }
-      }));
+        catch (e) { if (current()) setPeerState(p, "failed"); }
+      }, current));
     }
   }
 }
@@ -1939,12 +2021,15 @@ $("gcMute").addEventListener("click", (e) => { const t = GC.stream?.getAudioTrac
 $("gcCam").addEventListener("click", (e) => { const t = GC.stream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
 $("gcLeave").addEventListener("click", () => { if (GC.ringing && !GC.id) { GC.dismissed.add(GC.ringing); GC.ringing = null; ringTone(false); $("gcView").classList.add("hidden"); return; } leaveGroup(false); });
 async function leaveGroup(endForAll, message = "You left the call.") {
-  const id = GC.id, f = GC.f, me = S.user.uid; if (!id) { endGroupLocal(message); return; }
+  const id = GC.id, f = GC.f, scope = GC.scope, me = scope?.session.uid; if (!id) { endGroupLocal(message); return; }
   const c = S.gcalls.find((x) => x.id === id); const others = (c?.joined || []).filter((u) => u !== me);
   // Stop local camera/microphone and peer connections immediately; Firestore writes can queue offline.
   endGroupLocal(message);
+  if (!scope || !isMediaSessionCurrent(scope)) return;
   try { await updateDoc(doc(db, "families", f, "groupcalls", id), { joined: arrayRemove(me) }); } catch (e) {}
+  if (!isMediaSessionCurrent(scope)) return;
   if (endForAll || !others.length) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
+  if (!isMediaSessionCurrent(scope)) return;
   // Remove the connection details I wrote.
   (c?.memberUids || []).filter((u) => u !== me).forEach((o) => ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "groupcalls", id, "signal", `${me}__${o}__${k}`)).catch(() => {})));
 }
@@ -1952,7 +2037,7 @@ function endGroupLocal(msg) {
   if (GC.id) GC.dismissed.add(GC.id);
   for (const [, peer] of GC.peers) peer.close(); GC.peers.clear();
   GC.stream?.getTracks().forEach((t) => t.stop()); ringTone(false);
-  Object.assign(GC, { id: null, stream: null, ringing: null }); $("gcView").classList.add("hidden"); $("gcGrid").innerHTML = ""; if (msg) toast(msg);
+  Object.assign(GC, { id: null, scope: null, stream: null, ringing: null, f: null, host: null, names: {}, video: false }); $("gcView").classList.add("hidden"); $("gcGrid").innerHTML = ""; if (msg) toast(msg);
 }
 
 

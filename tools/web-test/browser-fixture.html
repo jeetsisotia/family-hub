@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SARAH AI account isolation browser fixture</title>
+<style>
+  body { margin: 0; background: #eef2f7; color: #162233; font: 16px system-ui, sans-serif; }
+  header { padding: 20px 24px; background: white; border-bottom: 1px solid #cbd5e1; }
+  h1 { margin: 0 0 8px; font-size: 23px; }
+  p { margin: 8px 0; }
+  button { padding: 10px 16px; margin: 8px 8px 0 0; border-radius: 7px; border: 1px solid #94a3b8; cursor: pointer; }
+  #run { color: white; background: #155e75; border-color: #155e75; }
+  #result { margin: 12px 24px; white-space: pre-wrap; font: 14px/1.5 ui-monospace, monospace; }
+  iframe { display: block; width: calc(100% - 48px); height: 760px; margin: 16px 24px; border: 1px solid #94a3b8; background: white; }
+</style>
+<header>
+  <h1>SARAH AI · account isolation browser fixture</h1>
+  <p>Actual PWA UI, application modules, IndexedDB and WebCrypto. Firebase accounts and AI replies are local fixtures. External network requests are blocked.</p>
+  <button id="run">Run account tests</button>
+  <button id="alice">View Alice</button><button id="bob">View Bob</button><button id="logout">Sign out</button>
+  <p id="status" role="status">Loading the actual app…</p>
+</header>
+<pre id="result" aria-live="polite">No tests run yet.</pre>
+<iframe id="app" src="/fixture/#ai" title="Actual SARAH AI app using local test accounts"></iframe>
+<script type="module" src="/_fixture/runner.mjs"></script>
+</html>

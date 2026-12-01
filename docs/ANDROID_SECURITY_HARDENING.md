@@ -20,9 +20,9 @@ This patch preserves `com.familyhub.app`, the Firebase project and existing reco
 
 Old `k_…` vault entries do not contain trustworthy ownership metadata. The app removes those entries rather than guessing an account from a 32-bit hash or assigning a device-wide token to whoever signs in next. **Existing AI provider keys and personal connector tokens must be entered again.** The career profile used the same legacy encrypted store, so its locally saved fields also need re-entry. This does not delete Firebase records, files, bookmarks or other app databases. AI settings/usage kept under the old hash-based names start with safe defaults rather than being attributed to an unverified owner.
 
-Websites inside the app will require sign-in again after the first upgrade cleanup and each Firebase account change. Device-browser and other apps' sessions are unaffected. Bookmarks and download metadata remain device-wide, so this patch does not claim that all local content is separated by account.
+Websites inside the app require sign-in again after the first upgrade cleanup and each Firebase account change. Device-browser and other apps' sessions are unaffected. The integrated PR #24 scopes browser history, bookmarks, download listings and per-site preferences to the account; unowned legacy metadata remains on-device without being shown to a new owner.
 
-The concurrent `feature/sarah-free-routing-account-isolation` PR (#24) was reviewed. Its `blob_…` encrypted records are left untouched. It introduces a separate SHA-256 blob format for AI keys and memory, but retains the legacy vault methods for other callers and does not reset WebView sessions. Reconcile its AI key call sites with the owner-bound format before merging that feature branch; do not re-enable legacy-slot adoption. This patch does not merge that branch or migrate the general database.
+PR #25 was merged before this continuation. Its security changes are already reconciled into `feature/sarah-free-routing-account-isolation` (PR #24): owner-authenticated vault entries, readable full-UID `blob_…` records, account-scoped history/memory/workflows, and completion-aware WebView cleanup coexist. Do not re-enable legacy-slot adoption. The continuation changes only the feature branch and does not migrate the general database or merge into `main`.
 
 ## Regression verification
 
@@ -46,9 +46,10 @@ Device verification remains necessary: app relocking after process recreation, a
 ## Remaining release and privacy work
 
 - The current published APK pipeline uses a debuggable build and debug signing. A production build/signing migration must preserve update compatibility and be verified on a device. This patch does not rotate signing keys or change the release identity.
-- A "private" tab still shares the current account's WebView cookie profile; it is not a separate incognito profile. Bookmarks and download metadata remain device-wide. The browser session reset protects account transitions, not simultaneous cookie separation between tabs.
-- Google/Microsoft OAuth token caches are cleared on account changes, but their pending consent/result callbacks and all in-flight connector operations still need a complete account-switch isolation review. The new personal-token vault ownership is not a claim that every connector callback is account-bound.
-- Existing AI memory and agent history isolation pull requests remain separate work. This patch does not silently merge those feature stacks.
+- A "private" tab still shares the current account's WebView cookie profile; it is not a separate incognito profile. The browser session reset protects account transitions, not simultaneous cookie separation between tabs.
+- Google/Microsoft consent and exchange results use session generations. The continuation also binds token-based connector dispatch, credential validation and search fan-out to their initiating generation. Gmail imports use an account-bound access handle, select the signed-in user's Google identity, and require an owner-specific background opt-in. Synthetic regression coverage does not replace live OAuth and device testing.
+- Background reminders require server verification of shared-family records before rebuilding alarms. If that verification is unavailable, the worker retries and leaves existing scheduled alarms untouched; it does not substitute an empty shared list or expose another account's cached family data. Private reminder refresh in that worker is also deferred until the shared preflight succeeds.
+- AI memory, chat history and browser-workflow isolation are integrated in PR #24; that feature branch still requires explicit approval before merging into `main`.
 - Tests here do not verify live Firebase deployment, device compromise resistance, recovery from old backups, or every website's compatibility. A genuine user click may be needed where websites previously launched an app through automatic redirects.
 
 ## Primary references

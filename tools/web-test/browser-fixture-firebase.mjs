@@ -1,0 +1,108 @@
+// Imported only by the dedicated localhost fixture route. No real Firebase/provider traffic.
+const auth = { currentUser: null }, authListeners = new Set(), listeners = new Set(), records = new Map();
+const runId = crypto.randomUUID(), ids = { alice: `fixture-alice-${runId}`, bob: `fixture-bob-${runId}` };
+const users = Object.fromEntries(Object.entries(ids).map(([name, uid]) => [uid,
+  { uid, displayName: name === "alice" ? "Alice Fixture" : "Bob Fixture", email: `${name}@example.test` }]));
+const fixture = window.familyHubFixture = {
+  ids, requests: [], writes: [], forbidden: [], errors: [], holdReply: false, heldReply: null,
+  holdDecryptUid: null, heldDecrypt: null, quotaOnce: false,
+  async select(name) {
+    auth.currentUser = name ? users[ids[name]] : null;
+    await Promise.all([...authListeners].map((callback) => callback(auth.currentUser)));
+  },
+  history(name) { return [...records].filter(([path]) => path.startsWith(`users/${ids[name]}/aiChats/`)).map(([, value]) => structuredClone(value)); }
+};
+for (const [name, uid] of Object.entries(ids)) {
+  const label = name === "alice" ? "Alice" : "Bob", familyId = `family-${uid}`;
+  records.set(`users/${uid}`, { name: label, activeFamilyId: familyId, familyIds: [familyId] });
+  records.set(`families/${familyId}`, { name: `${label} fixture family` });
+  records.set(`users/${uid}/aiChats/fixture-history`, { t: `${label} private history`, u: 1, p: false, ar: false,
+    m: JSON.stringify([{ me: true, x: `${label} private history fixture` }, { me: false, x: `${label} saved answer`, l: true }]) });
+}
+window.addEventListener("error", (event) => fixture.errors.push(event.message));
+window.addEventListener("unhandledrejection", (event) => fixture.errors.push(String(event.reason)));
+
+// Use the native decrypt operation and delay only its result to reproduce a late credential load.
+const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+crypto.subtle.decrypt = async (algorithm, key, data) => {
+  const result = decrypt(algorithm, key, data);
+  if (new TextDecoder().decode(algorithm.additionalData) !== fixture.holdDecryptUid) return result;
+  fixture.holdDecryptUid = null;
+  const plaintext = await result;
+  return new Promise((resolve) => { fixture.heldDecrypt = () => { fixture.heldDecrypt = null; resolve(plaintext); }; });
+};
+const localFetch = window.fetch.bind(window);
+window.fetch = async (input, options = {}) => {
+  const url = new URL(typeof input === "string" ? input : input.url, location.href);
+  if (url.origin === location.origin) return localFetch(input, options);
+  const model = url.pathname.match(/^\/v1beta\/models\/([^/]+):generateContent$/)?.[1];
+  if (url.origin !== "https://generativelanguage.googleapis.com" || !["gemini-3.5-flash-lite", "gemini-3.6-flash"].includes(model)) {
+    fixture.forbidden.push(url.href);
+    throw new Error("Fixture blocked an external request");
+  }
+  const request = { uid: auth.currentUser?.uid, model, url: url.href, key: options.headers?.["x-goog-api-key"],
+    body: JSON.parse(options.body || "{}"), redirect: options.redirect, signal: options.signal };
+  fixture.requests.push(request);
+  const answer = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: `Fixture answer for ${users[request.uid]?.displayName || "signed out"}` }] } }] }),
+    { status: 200, headers: { "Content-Type": "application/json" } });
+  if (fixture.quotaOnce) { fixture.quotaOnce = false; return new Response(JSON.stringify({ error: { message: "Fixture free quota exhausted" } }), { status: 429 }); }
+  if (!fixture.holdReply) return answer();
+  fixture.holdReply = false;
+  // Deliberately resolve even after AbortSignal cancellation; the app must still reject stale results.
+  return new Promise((resolve) => { fixture.heldReply = () => { fixture.heldReply = null; resolve(answer()); }; });
+};
+
+const pathOf = (parent, parts) => [...(parent?.path || []), ...parts];
+const allowed = (ref) => {
+  const [root, owner] = ref.path;
+  if (!auth.currentUser || (root === "users" && owner !== auth.currentUser.uid) ||
+      (root === "families" && owner !== `family-${auth.currentUser.uid}`)) throw Object.assign(new Error("Fixture owner denied"), { code: "permission-denied" });
+};
+const snapshot = (ref) => {
+  const value = records.get(ref.path.join("/"));
+  return { id: ref.path.at(-1), exists: () => value !== undefined, data: () => structuredClone(value), metadata: { fromCache: false, hasPendingWrites: false } };
+};
+function publish(listener) {
+  if (!listener.active) return;
+  try {
+    allowed(listener.ref);
+    if (listener.ref.kind === "collection") {
+      const prefix = listener.ref.path.join("/") + "/";
+      const docs = [...records.keys()].filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
+        .map((path) => snapshot({ path: path.split("/") }));
+      listener.next({ docs, metadata: { fromCache: false, hasPendingWrites: false } });
+    } else listener.next(snapshot(listener.ref));
+  } catch (error) { listener.error?.(error); }
+}
+function notify() { for (const listener of listeners) queueMicrotask(() => publish(listener)); }
+export const initializeApp = () => ({}), getAuth = () => auth, initializeFirestore = () => ({ path: [] });
+export const persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({});
+export class GoogleAuthProvider { setCustomParameters() {} }
+export const signInWithPopup = () => fixture.select("alice"), signInWithRedirect = signInWithPopup;
+export const signOut = () => fixture.select(null);
+export function onAuthStateChanged(_, callback) { authListeners.add(callback); queueMicrotask(() => callback(auth.currentUser)); return () => authListeners.delete(callback); }
+export const doc = (parent, ...parts) => ({ path: pathOf(parent, parts.length ? parts : [crypto.randomUUID()]), kind: "document" });
+export const collection = (parent, ...parts) => ({ path: pathOf(parent, parts), kind: "collection" });
+export const query = (ref) => ref, orderBy = () => ({}), limit = () => ({}), where = () => ({});
+export async function getDoc(ref) { allowed(ref); return snapshot(ref); }
+export const getDocFromServer = getDoc;
+export function onSnapshot(ref, ...args) {
+  const functions = args.filter((arg) => typeof arg === "function");
+  const listener = { ref, next: functions[0], error: functions[1], active: true };
+  listeners.add(listener); queueMicrotask(() => publish(listener));
+  return () => { listener.active = false; listeners.delete(listener); };
+}
+export async function setDoc(ref, value, options = {}) {
+  allowed(ref);
+  const path = ref.path.join("/");
+  records.set(path, structuredClone(options.merge ? { ...records.get(path), ...value } : value));
+  fixture.writes.push({ path, uid: auth.currentUser.uid }); notify();
+}
+export const updateDoc = (ref, value) => setDoc(ref, value, { merge: true });
+export async function deleteDoc(ref) { allowed(ref); records.delete(ref.path.join("/")); notify(); }
+export function writeBatch() {
+  const pending = [];
+  return { set: (...args) => pending.push(() => setDoc(...args)), update: (...args) => pending.push(() => updateDoc(...args)),
+    delete: (...args) => pending.push(() => deleteDoc(...args)), commit: async () => { for (const apply of pending) await apply(); } };
+}
+export const serverTimestamp = () => Date.now(), arrayUnion = (...values) => values, arrayRemove = () => [], deleteField = () => null;

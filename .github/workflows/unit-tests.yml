@@ -129,6 +129,16 @@ jobs:
           else
             fails=$((fails+1))
           fi
+          if bash tools/security-test/run-connectors.sh; then
+            echo "PASS Android connector account-switch requests"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/security-test/run-gmail.sh; then
+            echo "PASS Gmail authorization and import account isolation"
+          else
+            fails=$((fails+1))
+          fi
 
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]
