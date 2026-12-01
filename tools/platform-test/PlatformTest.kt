@@ -92,14 +92,25 @@ fun main() {
     // AI routing
     val connected = setOf("gemini", "openai")
     val price = mapOf("gemini" to 0.1, "openai" to 0.6, "anthropic" to 1.0)
-    check("manual uses only the chosen provider", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price) == listOf("openai"))
-    check("manual with an unconnected choice uses nothing", AiRouting.order(AiRouting.Mode.MANUAL, "anthropic", connected, emptySet(), price).isEmpty())
-    check("preferred falls back only to allowed", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, emptySet(), price) == listOf("openai"))
-    check("preferred then allowed fallback", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, setOf("gemini"), price) == listOf("openai", "gemini"))
-    check("auto cheapest first, connected only", AiRouting.order(AiRouting.Mode.AUTO, "openai", connected, setOf("gemini", "anthropic"), price) == listOf("gemini", "openai"))
+    check("manual uses only the chosen provider", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = false) == listOf("openai"))
+    check("manual with an unconnected choice uses nothing", AiRouting.order(AiRouting.Mode.MANUAL, "anthropic", connected, emptySet(), price, freeOnly = false).isEmpty())
+    check("preferred falls back only to allowed", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, emptySet(), price, freeOnly = false) == listOf("openai"))
+    check("preferred then allowed fallback", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, setOf("gemini"), price, freeOnly = false) == listOf("openai", "gemini"))
+    check("auto cheapest first, connected only", AiRouting.order(AiRouting.Mode.AUTO, "openai", connected, setOf("gemini", "anthropic"), price, freeOnly = false) == listOf("gemini", "openai"))
     check("cost estimate", kotlin.math.abs(AiRouting.cost(1_000_000, 500_000, 0.15, 0.6) - 0.45) < 1e-9)
     check("health needs consent", !AiRouting.mayShare("health", emptySet(), "openai") && AiRouting.mayShare("health", setOf("openai:health"), "openai"))
     check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
+
+    // The default is intentionally free-only: callers must not opt in to paid routing by omission.
+    check("free-only is the default for manual routing",
+        AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price).isEmpty())
+    check("free-only default filters a paid preferred choice and fallback",
+        AiRouting.order(AiRouting.Mode.PREFERRED, "anthropic", setOf("anthropic", "gemini", "groq"),
+            setOf("openai", "groq"), price) == listOf("groq"))
+    check("free-only default cannot select unknown paid providers",
+        AiRouting.order(AiRouting.Mode.AUTO, "unknown-paid", setOf("gemini", "openai", "unknown-paid"),
+            setOf("openai", "gemini", "unknown-paid"), price).toSet() == setOf("gemini"))
+
     check("free-only manual blocks paid OpenAI", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = true).isEmpty())
     check("free-only preferred filters paid primary and fallbacks", AiRouting.order(AiRouting.Mode.PREFERRED, "anthropic", setOf("anthropic", "gemini", "groq"), setOf("openai", "groq"), price, freeOnly = true) == listOf("groq"))
     check("free-only auto never selects paid providers", AiRouting.order(AiRouting.Mode.AUTO, "openai", setOf("openai", "anthropic", "gemini", "groq", "openrouter"), setOf("openai", "anthropic", "gemini", "groq", "openrouter"), price, freeOnly = true).toSet() == setOf("gemini", "groq", "openrouter"))
