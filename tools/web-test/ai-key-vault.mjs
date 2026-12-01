@@ -7,13 +7,34 @@ import { loadGeminiCredential, loadGeminiKey, saveGeminiKey } from "../../web/ai
 // delivery is simulated; the hosted fixture separately exercises native IDB.
 function vault(t) {
   const records = new Map(), original = globalThis.indexedDB;
-  let created = false;
-  const db = { createObjectStore() {}, close() {}, transaction() {
-    const tx = { objectStore() { return {
-      get(uid) { const request = { result: structuredClone(records.get(uid)) }; queueMicrotask(() => tx.oncomplete?.()); return request; },
-      put(value, uid) { const request = { result: uid }; queueMicrotask(() => { records.set(uid, structuredClone(value)); tx.oncomplete?.(); }); return request; },
-      delete(uid) { const request = {}; queueMicrotask(() => { records.delete(uid); tx.oncomplete?.(); }); return request; }
+  const transactions = [];
+  let created = false, active = null;
+  function start() {
+    if (active || !transactions.length) return;
+    active = transactions.shift();
+    active.values = new Map([...records].map(([uid, value]) => [uid, structuredClone(value)]));
+    queueMicrotask(step);
+  }
+  function step() {
+    const tx = active;
+    if (tx.aborted) { active = null; tx.onabort?.(); start(); return; }
+    const next = tx.requests.shift();
+    if (next) {
+      try { next.request.result = next.operation(tx.values); next.request.onsuccess?.(); }
+      catch (error) { tx.error = error; tx.aborted = true; }
+      queueMicrotask(step); return;
+    }
+    if (tx.mode === "readwrite") { records.clear(); for (const [uid, value] of tx.values) records.set(uid, value); }
+    active = null; tx.oncomplete?.(); start();
+  }
+  const db = { createObjectStore() {}, close() {}, transaction(_name, mode) {
+    const request = (operation) => { const value = {}; tx.requests.push({ request: value, operation }); return value; };
+    const tx = { mode, requests: [], aborted: false, abort() { this.aborted = true; }, objectStore() { return {
+      get(uid) { return request(values => structuredClone(values.get(uid))); },
+      put(value, uid) { return request(values => { values.set(uid, structuredClone(value)); return uid; }); },
+      delete(uid) { return request(values => { values.delete(uid); }); }
     }; } };
+    transactions.push(tx); queueMicrotask(start);
     return tx;
   } };
   globalThis.indexedDB = { open() {
@@ -23,6 +44,27 @@ function vault(t) {
   } };
   t.after(() => { if (original === undefined) delete globalThis.indexedDB; else globalThis.indexedDB = original; });
   return records;
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+async function independentVault() {
+  return import(`../../web/ai-key-vault.mjs?realm=${crypto.randomUUID()}`);
+}
+
+function holdNextEncryption(t) {
+  const entered = deferred(), release = deferred(), original = crypto.subtle.encrypt;
+  let held = false;
+  crypto.subtle.encrypt = async function (...args) {
+    if (!held) { held = true; entered.resolve(); await release.promise; }
+    return original.apply(this, args);
+  };
+  t.after(() => { crypto.subtle.encrypt = original; release.resolve(); });
+  return { entered: entered.promise, release: () => release.resolve(), fail: (error) => release.reject(error) };
 }
 
 async function legacy(uid, value) {
@@ -83,7 +125,72 @@ test("concurrent same-owner saves preserve revocation order before a subsequent 
   vault(t);
   const confirming = saveGeminiKey("alice", "key", true);
   const revoking = saveGeminiKey("alice", "key", false);
+  const completions = Promise.allSettled([confirming, revoking]);
   const loaded = await loadGeminiCredential("alice");
   assert.deepEqual(loaded, { key: "key", freeTierConfirmed: false, revision: (await revoking).revision });
-  await Promise.all([confirming, revoking]);
+  assert.equal((await completions)[1].status, "fulfilled");
+});
+
+test("an older cross-tab confirmation stalled in encryption cannot overwrite a completed revocation", async (t) => {
+  vault(t);
+  const first = await independentVault(), second = await independentVault();
+  await first.saveGeminiKey("alice", "same-key", true);
+  const held = holdNextEncryption(t);
+  const older = first.saveGeminiKey("alice", "same-key", true);
+  const settled = Promise.allSettled([older]);
+  await held.entered;
+  const revoked = await second.saveGeminiKey("alice", "same-key", false);
+  assert.equal((await second.loadGeminiCredential("alice")).freeTierConfirmed, false);
+  held.release();
+  assert.equal((await settled)[0].status, "rejected", "the stale write must fail its atomic reservation check");
+  assert.deepEqual(await second.loadGeminiCredential("alice"), revoked,
+    "an older in-flight confirmation must not replace the completed revocation");
+});
+
+test("older local saves reserve immediately instead of queuing behind encryption past a cross-tab revocation", async (t) => {
+  vault(t);
+  const first = await independentVault(), second = await independentVault();
+  await first.saveGeminiKey("alice", "same-key", true);
+  const held = holdNextEncryption(t);
+  const older = first.saveGeminiKey("alice", "same-key", true);
+  const oldResult = Promise.allSettled([older]);
+  await held.entered;
+  const formerlyQueued = first.saveGeminiKey("alice", "same-key", true);
+  const queuedResult = Promise.allSettled([formerlyQueued]);
+  const revoked = await second.saveGeminiKey("alice", "same-key", false);
+  held.release(); await Promise.all([oldResult, queuedResult]);
+  assert.deepEqual(await second.loadGeminiCredential("alice"), revoked);
+});
+
+for (const recreate of [false, true]) test(`an older confirmation cannot resurrect a removed key${recreate ? " or replace its newly created successor" : ""}`, async (t) => {
+  vault(t);
+  const first = await independentVault(), second = await independentVault();
+  await first.saveGeminiKey("alice", "old-key", true);
+  const held = holdNextEncryption(t);
+  const older = first.saveGeminiKey("alice", "old-key", true);
+  const result = Promise.allSettled([older]);
+  await held.entered;
+  await second.saveGeminiKey("alice", "");
+  const expected = recreate ? await second.saveGeminiKey("alice", "new-key", true) : { key: "", freeTierConfirmed: false, revision: "" };
+  held.release();
+  assert.equal((await result)[0].status, "rejected");
+  assert.deepEqual(await second.loadGeminiCredential("alice"), expected);
+});
+
+test("a pending or failed encryption leaves the previous saved key unconfirmed for a fresh vault instance", async (t) => {
+  vault(t);
+  const first = await independentVault(), second = await independentVault();
+  await first.saveGeminiKey("alice", "saved-key", true);
+  const held = holdNextEncryption(t);
+  const saving = first.saveGeminiKey("alice", "saved-key", false);
+  const result = Promise.allSettled([saving]);
+  await held.entered;
+  const pending = await second.loadGeminiCredential("alice");
+  assert.equal(pending.key, "saved-key");
+  assert.equal(pending.freeTierConfirmed, false, "pending plaintext metadata may only suppress the encrypted confirmation");
+  held.fail(new Error("Fixture encryption failure"));
+  assert.equal((await result)[0].status, "rejected");
+  assert.equal((await second.loadGeminiCredential("alice")).freeTierConfirmed, false);
+  const confirmed = await second.saveGeminiKey("alice", "saved-key", true);
+  assert.deepEqual(await second.loadGeminiCredential("alice"), confirmed, "a later explicit successful save replaces the failed intent");
 });

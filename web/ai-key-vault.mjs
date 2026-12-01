@@ -9,13 +9,29 @@ async function storeOperation(mode, operation) {
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("accounts", mode);
-      const request = operation(tx.objectStore("accounts"));
+      const request = operation(tx.objectStore("accounts"), tx);
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = () => reject(tx.error || new Error("Credential transaction cancelled"));
     });
   } finally {
     db.close();
   }
+}
+
+async function changeRecord(uid, update) {
+  let failure;
+  try {
+    await storeOperation("readwrite", (store, tx) => {
+      const request = store.get(uid);
+      request.onsuccess = () => {
+        try {
+          const next = update(request.result);
+          if (next === undefined) store.delete(uid); else store.put(next, uid);
+        } catch (error) { failure = error; tx.abort(); }
+      };
+      return request;
+    });
+  } catch (error) { throw failure || error; }
 }
 
 const writes = new Map();
@@ -49,7 +65,7 @@ export async function loadGeminiCredential(uid) {
   if (!uid) return emptyCredential();
   await writes.get(uid)?.catch(() => {});
   const record = await storeOperation("readonly", store => store.get(uid));
-  if (!record) return emptyCredential();
+  if (!record || (record.pendingRevision && !record.ciphertext)) return emptyCredential();
   const legacy = record.version === undefined || record.version === 1;
   if (!legacy && record.version !== 2) throw new Error("Unsupported AI credential version");
   const bytes = await crypto.subtle.decrypt(
@@ -62,7 +78,7 @@ export async function loadGeminiCredential(uid) {
   if (!payload || typeof payload.key !== "string" || typeof payload.freeTierConfirmed !== "boolean" ||
       typeof payload.revision !== "string" || !payload.revision) throw new Error("Invalid AI credential payload");
   const key = payload.key.trim();
-  return { key, freeTierConfirmed: !!key && payload.freeTierConfirmed === true, revision: payload.revision };
+  return { key, freeTierConfirmed: !!key && payload.freeTierConfirmed === true && !record.pendingRevision, revision: payload.revision };
 }
 
 export async function loadGeminiKey(uid) { return (await loadGeminiCredential(uid)).key; }
@@ -70,19 +86,29 @@ export async function loadGeminiKey(uid) { return (await loadGeminiCredential(ui
 export async function saveGeminiKey(uid, value, freeTierConfirmed = false) {
   if (!uid) throw new Error("Sign in to save an AI key");
   const raw = String(value || "").trim(), confirmed = !!raw && freeTierConfirmed === true;
-  const credential = raw ? { key: raw, freeTierConfirmed: confirmed, revision: crypto.randomUUID() } : emptyCredential();
+  const revision = crypto.randomUUID();
+  const credential = raw ? { key: raw, freeTierConfirmed: confirmed, revision } : emptyCredential();
   notifyCredentialChange(uid);
-  // Keep writes for one owner ordered even across rapid account round trips.
-  const pending = (writes.get(uid) || Promise.resolve()).catch(() => {}).then(async () => {
-    if (!raw) { await storeOperation("readwrite", store => store.delete(uid)); return credential; }
-    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ciphertext = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: credentialData(uid) }, key,
-      new TextEncoder().encode(JSON.stringify(credential)));
-    await storeOperation("readwrite", store => store.put({ version: 2, key, iv, ciphertext }, uid));
+  const pending = (async () => {
+    // Reserve this intent now, before slow encryption and without waiting for
+    // an older local save. The shared transaction orders writers in every tab.
+    // Pending metadata can only disable the older encrypted configuration.
+    await changeRecord(uid, record => ({ ...record, pendingRevision: revision }));
+    let next;
+    if (raw) {
+      const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: credentialData(uid) }, key,
+        new TextEncoder().encode(JSON.stringify(credential)));
+      next = { version: 2, key, iv, ciphertext };
+    }
+    await changeRecord(uid, record => {
+      if (record?.pendingRevision !== revision) throw new Error("AI key settings changed during this save. Review and save again.");
+      return next;
+    });
     return credential;
-  });
+  })();
   writes.set(uid, pending);
   try { return await pending; } finally { if (writes.get(uid) === pending) writes.delete(uid); }
 }

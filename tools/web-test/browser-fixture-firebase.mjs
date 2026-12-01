@@ -23,7 +23,8 @@ const fixture = window.familyHubFixture = {
 };
 for (const [name, uid] of Object.entries(ids)) {
   const label = name === "alice" ? "Alice" : "Bob", familyId = `family-${uid}`;
-  records.set(`users/${uid}`, { name: label, activeFamilyId: familyId, familyIds: [familyId] });
+  // The real profile listener renders the saved name after Auth, so keep both fixture identities consistent.
+  records.set(`users/${uid}`, { name: users[uid].displayName, activeFamilyId: familyId, familyIds: [familyId] });
   records.set(`families/${familyId}`, { name: `${label} fixture family`, ownerUid: uid });
   records.set(`families/${familyId}/members/${uid}`, { uid, familyId, name: label, status: "ACTIVE", role: "OWNER", perms: {} });
   records.set(`users/${uid}/aiChats/fixture-history`, { t: `${label} private history`, u: 1, p: false, ar: false,
