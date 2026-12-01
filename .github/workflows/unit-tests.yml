@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, work/sarah-ai-free-only-routing]
   workflow_dispatch:
 
 jobs:

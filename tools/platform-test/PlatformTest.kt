@@ -100,6 +100,9 @@ fun main() {
     check("cost estimate", kotlin.math.abs(AiRouting.cost(1_000_000, 500_000, 0.15, 0.6) - 0.45) < 1e-9)
     check("health needs consent", !AiRouting.mayShare("health", emptySet(), "openai") && AiRouting.mayShare("health", setOf("openai:health"), "openai"))
     check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
+    check("free-only manual blocks paid OpenAI", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = true).isEmpty())
+    check("free-only preferred filters paid primary and fallbacks", AiRouting.order(AiRouting.Mode.PREFERRED, "anthropic", setOf("anthropic", "gemini", "groq"), setOf("openai", "groq"), price, freeOnly = true) == listOf("groq"))
+    check("free-only auto never selects paid providers", AiRouting.order(AiRouting.Mode.AUTO, "openai", setOf("openai", "anthropic", "gemini", "groq", "openrouter"), setOf("openai", "anthropic", "gemini", "groq", "openrouter"), price, freeOnly = true).toSet() == setOf("gemini", "groq", "openrouter"))
 
     learningChecks()
     // Action gateway: deletion requests are recognised, never answered as "show bills".

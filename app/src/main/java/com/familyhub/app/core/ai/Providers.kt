@@ -281,21 +281,30 @@ object ProviderSettings {
 object AiRouter {
     fun provider(id: String): AiProvider = when (id) { "openai" -> OpenAiClient; "openrouter" -> OpenRouterClient; "groq" -> GroqClient; "anthropic" -> AnthropicClient; else -> GeminiClient }
 
+    /** SARAH AI is configured for zero-cost providers only; paid OpenAI/Anthropic routes are excluded. */
     fun order(ctx: Context): List<String> = AiRouting.order(ProviderSettings.mode(ctx), ProviderSettings.chosen(ctx), ProviderKeys.connected(ctx),
-        ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first })
+        ProviderSettings.fallback(ctx), ProviderKeys.ALL.associateWith { ProviderSettings.price(ctx, it).first }, freeOnly = true)
 
-    fun anyConnected(ctx: Context) = ProviderKeys.connected(ctx).isNotEmpty()
+    fun anyConnected(ctx: Context) = order(ctx).isNotEmpty()
 
     /** Streams with every provider (Gemini, OpenAI and Claude). Web search only with Gemini. */
     suspend fun chatStream(ctx: Context, req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply {
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
-            if (ProviderKeys.connected(ctx).isEmpty()) "Add your own AI key (Gemini, OpenAI or Claude) in AI settings to use the assistant."
-            else "Your chosen AI provider isn't connected. Add its key or pick another in AI settings → Providers.")
+            if (ProviderKeys.connected(ctx).isEmpty()) "Connect a free-tier Gemini, Groq or OpenRouter key in AI settings → Providers."
+            else "SARAH AI is in free-only mode. Choose Gemini, Groq or OpenRouter; paid OpenAI and Anthropic routes are disabled.")
         var last: Exception? = null
         for ((n, id) in ids.withIndex()) {
             try {
-                val r2 = req.copy(webSearch = false, model = if (n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL) req.model else "")
+                val r2 = req.copy(
+                    webSearch = false,
+                    model = when {
+                        // Never let a saved custom OpenRouter model switch the zero-cost route to a paid model.
+                        id == "openrouter" -> "openrouter/free"
+                        n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL -> req.model
+                        else -> ""
+                    }
+                )
                 val r = when (id) {
                     "gemini" -> GeminiClient.chatStream(req, onText)
                     "openai" -> OpenAiClient.chatStream(r2, onText)

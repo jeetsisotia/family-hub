@@ -2,6 +2,33 @@
 
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
+
+## 1 Dec 2026: account-isolated AI agent progress
+
+- Replaced the device-wide plaintext agent task/job/mode/metadata store with an Android Keystore-encrypted blob per signed-in account, using a versioned schema.
+- Added separate per-account task flows so switching accounts cannot briefly display the previous account's tasks; agent centre, approvals, notifications and browser-form history now request the active account's flow.
+- Added a one-time legacy migration that assigns old global agent data only to the first account that claims it, stores a hashed migration-owner marker durably, and clears plaintext only after the encrypted blob is synchronously committed.
+- Preserved backward-compatible task decoding, including the default `assistant` owner for older steps. Career profiles remain in their existing separate encrypted account slots.
+- Added deterministic tests for account-key separation, migration ownership and schema-version rejection. Real-device account-switch and legacy-migration verification remains a release gate.
+
+
+## 1 Dec 2026: free-only AI routing hardening
+
+- Enforced the selected zero-cost development constraint in the app router, not just the default price ordering: Gemini, Groq and OpenRouter are the only eligible providers; OpenAI and Anthropic are filtered even if connected or selected.
+- OpenRouter is pinned to `openrouter/free` so a previously saved paid model selection cannot bypass the free-only setting.
+- Gemini chat and API-key tests are restricted to the known free-tier Flash/Flash-Lite model list and do not fall back to arbitrary discovered models.
+- Model Lab and the provider settings UI are restricted to free-tier providers; paid-provider API calls are not exposed in these paths.
+- Added deterministic routing tests for Manual, Preferred and Auto free-only behaviour.
+- Free tiers have provider-specific quotas and terms; this does not guarantee unlimited service or prevent charges if a provider's account is configured for billing. Confirm the provider's current quota and billing settings.
+
+## 1 Dec 2026: SARAH AI continuation
+
+- The current product identity is **SARAH AI**. Historical ALZÉRA and Family Hub entries below describe earlier work and are not the current brand or navigation specification. The current README and `docs/SARAH_AI_COMPLETION_PLAN.md` are the release references.
+- Current `main` at `cda43f32`: Build APK #202 passed, including emulator smoke test, Android 9 compatibility and release publication; Unit Tests #363 passed.
+- The existing super-app layer already includes multi-provider AI routing, AI memory, Model Lab, declarative plugins, agents, automations, research, knowledge vault and universal capture. Do not duplicate these modules.
+- Started branch `work/sarah-ai-memory-isolation`: AI memory is being moved from a device-wide plaintext preference to Android Keystore-encrypted storage scoped to the signed-in account. The pause setting is account-specific; Personal memory and active-family memory are filtered per account. Memory uses a collision-resistant SHA-256-derived encrypted slot, separate from existing API-key storage. A one-time migration preserves the old pause state and removes the legacy plaintext item field.
+- Next verification: inspect the branch diff, run Android build/emulator and unit tests, then verify account switching and legacy-memory migration on a real device before merging.
+
 ## 29 Nov 2026: final prompt, autonomous mode, free only (bundle p101)
 
 - New logo and animated opening (`BrandMotion.kt`).
@@ -1276,3 +1303,12 @@ From bundle p23, the bundle workflow can tag the version before each bundle (`.f
 - Added pure Kotlin and Node regression tests for schedule generation, equipment filtering, movement exclusions, cardio, mobility and age-appropriate safety guidance. Added both suites to GitHub Actions.
 - Bumped PWA asset versions and service-worker cache; added the fitness coach module to the offline shell.
 - CI results and the consolidated APK/emulator smoke test are pending. See docs/SARAH_AI_COMPLETION_PLAN.md for verified code work, release gates and external owner setup.
+
+
+## 1 Dec 2026: multi-agent orchestration foundation
+
+- Added a typed AgentRegistry for travel, calendar, finance, documents, browser, cab and jobs agents.
+- Added dependency-aware orchestration plans with validation for unknown agents, duplicate IDs, missing dependencies and cycles; stable topological ordering and ready-step selection.
+- Converted the existing trip planner steps to an orchestrated dependency graph and persisted agent ownership on each task step, with backward-compatible loading for existing tasks.
+- Added deterministic tests for agent registration, valid plans, dependency unlocking, booking gates, unknown agents, missing dependencies and cycles.
+- This is the orchestration foundation; executing independent ready steps concurrently and connecting more real app actions remain future work. Sensitive booking/application/payment/send/share steps continue to require the user's approval.

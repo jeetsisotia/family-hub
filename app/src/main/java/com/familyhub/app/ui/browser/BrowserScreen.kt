@@ -615,10 +615,10 @@ out.push({r:r,l:lab.trim().slice(0,60),t:ty,a:(e.autocomplete||'')});}return JSO
 @Composable
 private fun PageAgentSheet(env: AppEnv, tab: BrowserTab, close: () -> Unit) {
     val ctx = LocalContext.current
-    var text by remember { mutableStateOf<String?>(null) }
-    var fields by remember { mutableStateOf<List<PageField>?>(null) }
-    var stop by remember { mutableStateOf<String?>(null) }
-    val mode = remember { AgentStore.mode(ctx) }
+    var text by remember(env.uid) { mutableStateOf<String?>(null) }
+    var fields by remember(env.uid) { mutableStateOf<List<PageField>?>(null) }
+    var stop by remember(env.uid) { mutableStateOf<String?>(null) }
+    val mode = remember(env.uid) { AgentStore.mode(ctx, env.uid) }
     Text("Assistant on this page", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     Text("Mode: ${mode.label}. The assistant reads this page only when you tap Read, never reads or fills passwords, codes or card details, and never taps Submit, Pay, Book or Send.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -659,8 +659,8 @@ private fun PageAgentSheet(env: AppEnv, tab: BrowserTab, close: () -> Unit) {
     if (fs != null) {
         if (fs.isEmpty()) Text("No fields here that the assistant may fill.", modifier = Modifier.padding(vertical = 8.dp))
         else {
-            val values = remember(fs) { mutableStateMapOf<String, String>() }
-            val profile = remember { AgentStore.profile(ctx, env.uid) }
+            val values = remember(env.uid, fs) { mutableStateMapOf<String, String>() }
+            val profile = remember(env.uid) { AgentStore.profile(ctx, env.uid) }
             Text("Type or pick values. Nothing is filled until you tap Approve and fill.", style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.heightIn(max = 300.dp)) {
                 items(fs, key = { it.ref }) { f ->
@@ -684,7 +684,7 @@ private fun PageAgentSheet(env: AppEnv, tab: BrowserTab, close: () -> Unit) {
                     AgentStore.upsert(ctx, AgentLogic.Task("t" + System.currentTimeMillis(), "Filled a form on ${BrowserStore.origin(tab.url).removePrefix("https://")}", "browser",
                         listOf(AgentLogic.Step(AgentLogic.StepKind.FILL_FORM, "Filled $n field(s) you approved", state = AgentLogic.StepState.DONE),
                             AgentLogic.Step(AgentLogic.StepKind.CONFIRM_RESULT, "You check the page and submit it yourself", state = AgentLogic.StepState.DONE)),
-                        AgentLogic.TaskState.DONE, System.currentTimeMillis(), System.currentTimeMillis(), "Filled $n field(s). Not submitted."))
+                        AgentLogic.TaskState.DONE, System.currentTimeMillis(), System.currentTimeMillis(), "Filled $n field(s). Not submitted."), env.uid)
                     Toast.makeText(ctx, "Filled $n field(s). Check them and submit on the page yourself.", Toast.LENGTH_LONG).show()
                     close()
                 }
