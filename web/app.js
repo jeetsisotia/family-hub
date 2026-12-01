@@ -195,6 +195,8 @@ function renderAppDirectory() {
       `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
   const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
   $("recordDirectory").innerHTML = catalog;
+  const recordIntro = document.querySelector('[data-view="apps"] .directory-intro');
+  if (recordIntro) recordIntro.hidden = !catalog;
   $("appDirectoryStatus").textContent = sections.length || catalog ? "" : "No apps or tools match your search.";
 }
 $("appSearch").addEventListener("input", renderAppDirectory);
