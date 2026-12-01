@@ -227,6 +227,9 @@ try {
   await open("money"); await noOverflow("Desktop Money"); await screenshot("desktop-money");
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
+  assert.equal(await page.locator("#appDirectory").evaluate(n =>
+    Boolean(n.compareDocumentPosition(document.querySelector("#recordDirectory")) & Node.DOCUMENT_POSITION_FOLLOWING)), true,
+    "Primary category shortcuts should appear before the long record catalog");
   assert.equal(await page.locator("#appDirectory .app-category-card").count(), 9,
     "all nine organized categories should be navigable");
   assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
