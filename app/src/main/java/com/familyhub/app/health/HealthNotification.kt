@@ -64,10 +64,5 @@ class WaterReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         StepTracker.addWater(context, 1)
         HealthNotification.refresh(context)
-        try {
-            StepService.sync(context)
-        } catch (e: Exception) {
-            // Saved on the phone; it syncs next time.
-        }
     }
 }

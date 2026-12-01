@@ -45,9 +45,10 @@ class StepService : Service(), SensorEventListener {
             ctx.stopService(Intent(ctx, StepService::class.java))
         }
 
-        /** Saves today's steps and water to the private activity log and, if shared, to the family cards. */
+        /** Saves sensor totals. Manual water deltas sync separately, without overwriting web edits. */
         fun sync(ctx: Context) {
             val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+            StepTracker.syncWater(ctx)
             val db = FirebaseFirestore.getInstance()
             val day = dayKey()
             val steps = StepTracker.today(ctx)
@@ -56,7 +57,6 @@ class StepService : Service(), SensorEventListener {
                 mapOf(
                     "day" to day,
                     "steps" to steps,
-                    "water" to StepTracker.water(ctx),
                     "goal" to StepTracker.goal(ctx),
                     "updatedAt" to System.currentTimeMillis()
                 ),

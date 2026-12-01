@@ -6,15 +6,22 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Build
+import android.util.Log
 import com.familyhub.app.ui.common.dayKey
 import com.familyhub.app.ui.modules.DAY_MS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Counts steps with the phone's own step sensor and keeps 60 days of daily totals on the phone.
- * Water glasses per day are kept here too. The service syncs them to the person's private activity log.
+ * Manual water changes have an account-bound queue and merge with the private activity log.
  */
 object StepTracker {
     private const val PREFS = "family_hub_steps"
@@ -25,7 +32,6 @@ object StepTracker {
     private const val KEY_DAY = "day"
     private const val KEY_TODAY = "today"
     private const val KEY_HISTORY = "history"
-    private const val KEY_WATER = "water"
     private const val KEY_FAMILIES = "familyIds"
     private const val KEY_WATER_GOAL = "waterGoal"
     private const val KEY_EXTERNAL = "external"
@@ -33,6 +39,17 @@ object StepTracker {
 
     private val _today = MutableStateFlow(0L)
     val todayFlow: StateFlow<Long> = _today
+    private val _water = MutableStateFlow(0)
+    val waterFlow: StateFlow<Int> = _water
+    private val _waterOwner = MutableStateFlow("")
+    val waterOwnerFlow: StateFlow<String> = _waterOwner
+    private val _waterPending = MutableStateFlow(false)
+    val waterPendingFlow: StateFlow<Boolean> = _waterPending
+    private var waterListener: ListenerRegistration? = null
+    private var waterBinding = ""
+    private var waterGeneration = 0L
+    private var waterAuthInstalled = false
+    private val waterInFlight = mutableSetOf<String>()
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -81,8 +98,10 @@ object StepTracker {
     fun setShare(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SHARE, on).apply()
 
     /** Families to update with today's steps (the app saves this each time it opens). */
-    fun setFamilies(ctx: Context, ids: List<String>) =
+    fun setFamilies(ctx: Context, ids: List<String>) {
         prefs(ctx).edit().putString(KEY_FAMILIES, ids.filter { it.isNotBlank() }.distinct().joinToString(",")).apply()
+        syncWater(ctx)
+    }
 
     fun families(ctx: Context): List<String> =
         prefs(ctx).getString(KEY_FAMILIES, "").orEmpty().split(",").filter { it.isNotBlank() }
@@ -148,15 +167,165 @@ object StepTracker {
 
     fun week(ctx: Context): Long = lastDays(ctx, 7).sumOf { it.second }
 
-    fun water(ctx: Context, day: String = dayKey()): Int {
-        val p = prefs(ctx)
-        return if (p.getString("$KEY_WATER-day", "") == day) p.getInt(KEY_WATER, 0) else 0
+    private fun waterUid(): String = runCatching { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }.getOrDefault("")
+
+    private fun waterQueue(ctx: Context, uid: String): List<WaterSync.Change> {
+        if (uid.isBlank()) return emptyList()
+        val array = runCatching { JSONArray(prefs(ctx).getString("water_queue_$uid", "[]")) }.getOrDefault(JSONArray())
+        return (0 until array.length()).mapNotNull { i ->
+            val row = array.optJSONObject(i) ?: return@mapNotNull null
+            WaterSync.Change(row.optString("id"), row.optString("uid"), row.optString("day"), row.optInt("delta"), row.optLong("at"))
+        }.filter { WaterSync.forDay(listOf(it), uid, it.day).isNotEmpty() }
     }
 
-    fun addWater(ctx: Context, delta: Int): Int {
+    private fun saveWaterQueue(ctx: Context, uid: String, changes: List<WaterSync.Change>) {
+        val array = JSONArray()
+        changes.filter { it.uid == uid }.forEach { change ->
+            array.put(JSONObject().put("id", change.id).put("uid", uid).put("day", change.day).put("delta", change.delta).put("at", change.at))
+        }
+        prefs(ctx).edit().putString("water_queue_$uid", array.toString()).apply()
+    }
+
+    private fun cachedWater(ctx: Context, uid: String, day: String): WaterSync.Result {
+        val cached = runCatching { JSONObject(prefs(ctx).getString("water_cache_${uid}_$day", "{}")) }.getOrDefault(JSONObject())
+        val ops = cached.optJSONObject("operations") ?: JSONObject()
+        return WaterSync.Result(cached.optInt("water", 0), ops.keys().asSequence().associateWith { ops.optLong(it) })
+    }
+
+    private fun cacheWater(ctx: Context, uid: String, day: String, value: WaterSync.Result) {
+        val cached = JSONObject().put("water", value.water).put("operations", JSONObject(value.operations))
+        prefs(ctx).edit().putString("water_cache_${uid}_$day", cached.toString()).apply()
+    }
+
+    @Synchronized
+    private fun publishWater(ctx: Context) {
+        val uid = waterUid()
+        if (_waterOwner.value != uid) {
+            _water.value = 0; _waterPending.value = false; _waterOwner.value = uid
+        }
+        if (uid.isBlank()) { _water.value = 0; _waterPending.value = false; return }
         val day = dayKey()
-        val v = (water(ctx, day) + delta).coerceIn(0, 30)
-        prefs(ctx).edit().putString("$KEY_WATER-day", day).putInt(KEY_WATER, v).apply()
-        return v
+        val cached = cachedWater(ctx, uid, day)
+        val queued = waterQueue(ctx, uid)
+        _water.value = WaterSync.merge(uid, day, cached.water, cached.operations, queued).water
+        _waterPending.value = queued.isNotEmpty()
+    }
+
+    @Synchronized
+    private fun waterSessionCurrent(uid: String, generation: Long): Boolean = waterUid() == uid && waterGeneration == generation
+
+    /** Observe today's server/cache row even when step collection is switched off. */
+    @Synchronized
+    fun syncWater(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!waterAuthInstalled) {
+            waterAuthInstalled = true
+            runCatching { FirebaseAuth.getInstance().addAuthStateListener { syncWater(app) } }
+                .onFailure { waterAuthInstalled = false }
+        }
+        val uid = waterUid()
+        val day = dayKey()
+        val binding = "$uid:$day"
+        if (binding != waterBinding) {
+            waterListener?.remove(); waterListener = null
+            waterBinding = binding; waterGeneration++
+            publishWater(app)
+            if (uid.isNotBlank()) {
+                val generation = waterGeneration
+                waterListener = FirebaseFirestore.getInstance().collection("users").document(uid).collection("activity").document(day)
+                    .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                        synchronized(this) {
+                            if (!waterSessionCurrent(uid, generation)) return@addSnapshotListener
+                            if (error != null) { Log.w("WaterSync", "Private water log could not refresh", error); return@addSnapshotListener }
+                            if (snapshot == null) return@addSnapshotListener
+                            if (!snapshot.exists() && snapshot.metadata.isFromCache) { publishWater(app); return@addSnapshotListener }
+                            val raw = snapshot.get("_waterOperations") as? Map<*, *> ?: emptyMap<Any?, Any?>()
+                            val operations = raw.entries.mapNotNull { (key, value) ->
+                                if (key is String && value is Number) key to value.toLong() else null
+                            }.toMap()
+                            val value = WaterSync.Result((snapshot.get("water") as? Number)?.toInt()?.coerceIn(0, 30) ?: 0, operations)
+                            cacheWater(app, uid, day, value)
+                            publishWater(app)
+                            HealthNotification.refresh(app)
+                            if (!snapshot.metadata.isFromCache) flushWater(app)
+                        }
+                    }
+            }
+        }
+        publishWater(app)
+        flushWater(app)
+    }
+
+    /** Queue survives offline/app restart; the captured account and day never change. */
+    @Synchronized
+    fun addWater(ctx: Context, delta: Int): Int {
+        syncWater(ctx)
+        val uid = waterUid()
+        if (uid.isBlank()) return 0
+        val day = dayKey()
+        val current = _water.value
+        val change = (current + delta.coerceIn(-30, 30)).coerceIn(0, 30) - current
+        if (change == 0) return current
+        val queued = waterQueue(ctx, uid) + WaterSync.Change(UUID.randomUUID().toString(), uid, day, change, System.currentTimeMillis())
+        saveWaterQueue(ctx, uid, queued)
+        publishWater(ctx)
+        flushWater(ctx.applicationContext)
+        return _water.value
+    }
+
+    fun water(ctx: Context, day: String = dayKey()): Int {
+        syncWater(ctx)
+        val uid = waterUid()
+        if (uid.isBlank()) return 0
+        val cached = cachedWater(ctx, uid, day)
+        return WaterSync.merge(uid, day, cached.water, cached.operations, waterQueue(ctx, uid)).water
+    }
+
+    @Synchronized
+    private fun flushWater(ctx: Context) {
+        val uid = waterUid()
+        if (uid.isBlank()) return
+        val queued = waterQueue(ctx, uid)
+        val day = queued.firstOrNull()?.day ?: return
+        val pending = WaterSync.forDay(queued, uid, day)
+        if (pending.isEmpty()) return
+        val key = "$uid:$day"
+        if (!waterInFlight.add(key)) return
+        val generation = waterGeneration
+        val reference = FirebaseFirestore.getInstance().collection("users").document(uid).collection("activity").document(day)
+        FirebaseFirestore.getInstance().runTransaction { transaction ->
+            check(waterSessionCurrent(uid, generation)) { "Water account changed" }
+            val snapshot = transaction.get(reference)
+            val raw = snapshot.get("_waterOperations") as? Map<*, *> ?: emptyMap<Any?, Any?>()
+            val operations = raw.entries.mapNotNull { (k, v) -> if (k is String && v is Number) k to v.toLong() else null }.toMap()
+            val result = WaterSync.merge(uid, day, (snapshot.get("water") as? Number)?.toInt(), operations, pending)
+            val data = mapOf("day" to day, "water" to result.water, "_waterOperations" to result.operations,
+                "updatedAt" to System.currentTimeMillis(), "updatedByUid" to uid)
+            check(waterSessionCurrent(uid, generation)) { "Water account changed" }
+            if (snapshot.exists()) transaction.update(reference, data) else transaction.set(reference, data)
+            result
+        }.addOnSuccessListener { result ->
+            synchronized(this) {
+                cacheWater(ctx, uid, day, WaterSync.afterAcknowledgement(cachedWater(ctx, uid, day), result, pending))
+                val ids = pending.map { change -> change.id }.toSet()
+                saveWaterQueue(ctx, uid, waterQueue(ctx, uid).filter { change -> change.id !in ids })
+                waterInFlight.remove(key)
+                if (waterUid() == uid) {
+                    publishWater(ctx)
+                    HealthNotification.refresh(ctx)
+                    flushWater(ctx)
+                }
+            }
+        }.addOnFailureListener { error ->
+            synchronized(this) {
+                waterInFlight.remove(key)
+                if (waterUid() == uid) {
+                    publishWater(ctx)
+                    if (waterGeneration != generation) flushWater(ctx)
+                }
+            }
+            // Keep the queue: a fresh server snapshot, another tap or app reopen retries.
+            Log.w("WaterSync", "Water check-in kept locally until sync is available", error)
+        }
     }
 }

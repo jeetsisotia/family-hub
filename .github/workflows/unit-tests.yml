@@ -115,6 +115,9 @@ jobs:
           (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
+          kotlinc "$A/health/WaterSync.kt" tools/health-test/WaterSyncTest.kt -include-runtime -d "$W/water.jar"
+          run "Mobile and web water synchronization" "$W/water.jar"
+
           for suite in tools/web-test/*.mjs; do
             case "$suite" in */browser.mjs) continue ;; esac
             if node "$suite"; then echo "PASS $suite"; else fails=$((fails+1)); fi

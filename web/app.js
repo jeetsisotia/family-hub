@@ -13,6 +13,8 @@ import { mountHealthPanel } from "./health-panel.mjs";
 import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
 import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
 import { mountLifePanel } from "./life-panel.mjs";
+import { createFamilyService } from "./family-tools.mjs";
+import { mountFamilyPanel } from "./family-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -105,7 +107,7 @@ const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
   const rows = key => [...(S.shared[key] || []).map(row => ({ ...row, _private: false })), ...(S.mine[key] || []).map(row => ({ ...row, _private: true }))];
-  return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { ...S.user, name: S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
+  return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { uid: S.user.uid, displayName: S.user.displayName || "", email: S.user.email || "", photoURL: S.user.photoURL || "", name: S.profile?.displayName || S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
 }
 
 // ---------- theme ----------
@@ -195,7 +197,7 @@ document.querySelectorAll("[data-record-group]").forEach(node => { node.innerHTM
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(entries => {
   const height = entries[0]?.target?.getBoundingClientRect().height;
   if (height) document.documentElement.style.setProperty("--header-height", `${Math.ceil(height)}px`);
-}).observe(document.querySelector(".top"));
+}).observe(document.querySelector("header.top"));
 
 // ---------- welcome (once per browser session) ----------
 const splashFull = !sessionStorage.getItem("sara_welcome") && !DEMO_QUICK();
@@ -263,26 +265,41 @@ function startDemo() {
   const now = Date.now(), d = DAY;
   S.user = { uid: "demo", displayName: "Demo User", email: "demo@example.com" };
   S.profile = { name: "Demo User" };
-  S.families = [{ id: "demo", name: "Demo family", monthlyBudget: 60000 }];
+  S.families = [{ id: "demo", name: "Demo family", ownerUid: "demo", monthlyBudget: 60000, yearlyBudget: 720000, inviteCode: "DEMO-ONLY" }];
   S.familyId = "demo";
-  const tx = (title, cat, amt, days, extra = {}) => ({ id: title + days, type: "EXPENSE", title, category: cat, amountInr: amt, dateMillis: now - days * d, account: "None", card: "None", paymentMethod: "UPI", ...extra });
+  S.access = { uid: "demo", familyId: "demo", verified: true, active: true, admin: true, perms: {} };
+  S.members = [{ id: "demo", uid: "demo", name: "Demo User", status: "ACTIVE", role: "OWNER", isAdmin: true }, { id: "priya", uid: "priya", name: "Priya", status: "ACTIVE", role: "ADULT" }, { id: "ravi", uid: "ravi", name: "Ravi", status: "ACTIVE", role: "ADULT" }];
+  const sampleAt = days => now - Math.min(days, new Date(now).getDate() - 1) * d;
+  const monthStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
+  const tx = (title, cat, amt, days, extra = {}) => ({ id: title + days, type: "EXPENSE", title, category: cat, amountInr: amt, dateMillis: sampleAt(days), account: "None", card: "None", paymentMethod: "UPI", ...extra });
   S.shared.expenses = [
     tx("DMart", "Groceries", 2450, 1, { card: "HDFC Millennia", paymentMethod: "Credit card" }),
     tx("Swiggy", "Dining", 640, 2), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
     tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
-    { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: now - 2 * d, account: "SBI Savings", card: "None" },
-    { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: now - 5 * d, account: "SBI Savings", card: "None" }
+    { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: sampleAt(2), account: "SBI Savings", card: "HDFC Millennia", cardId: "c1", accountId: "a1" },
+    { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" }
   ];
   S.mine.expenses = [tx("Gym", "Health", 1500, 2)];
   S.shared.items = [
-    { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270" },
-    { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007" },
-    { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071" },
+    { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270", openingBalance: 146000, openingDateMillis: monthStart },
+    { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007", statementDay: 20, dueDay: 7, limitInr: 200000, openingOutstanding: 18400, openingDateMillis: monthStart },
+    { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071", statementDay: 15, dueDay: 2, limitInr: 100000, openingOutstanding: 0, openingDateMillis: monthStart },
+    { id: "s1", type: "subscription", title: "Family music plan", category: "Music", status: "Active", amountInr: 299, cycle: "Monthly", renewalMillis: now + 8 * d },
+    { id: "g1", type: "goal", title: "Summer holiday", amountInr: 150000, savedInr: 64000, targetMillis: now + 180 * d },
     { id: "r1", type: "reminder", title: "Pay HDFC card bill", dateMillis: now + d, time: "10:00", repeat: "Monthly", done: false },
     { id: "r2", type: "reminder", title: "Car service", dateMillis: now + 6 * d, time: "", repeat: "None", done: false },
     { id: "doc1", type: "document", title: "Car insurance", category: "Insurance", expiryMillis: now + 20 * d },
     { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryMillis: now + 900 * d }
   ];
+  S.mine.items = [
+    { id: "med1", type: "medicine", title: "Daily supplement", memberName: "Demo User", times: "09:00", frequency: "Daily", stock: 24, taken: {}, createdAt: now - 7 * d },
+    { id: "habit1", type: "habit", title: "Evening walk", memberName: "Demo User", goal: "20 minutes", doneDays: [], createdAt: now },
+    { id: "work1", type: "workout", title: "Morning walk", category: "Walking", minutes: 25, minutesText: "25 min", dateMillis: now, memberName: "Demo User" },
+    { id: "food1", type: "food", title: "Oats and fruit", meal: "Breakfast", dateMillis: now, kcal: 320, kcalText: "320 kcal", memberName: "Demo User" },
+    { id: "flash1", type: "flashcard", deck: "Everyday Spanish", title: "How do you say hello?", question: "How do you say hello?", answer: "Hola", memberName: "Demo User", box: 0, nextReviewMillis: now - d },
+    { id: "note1", type: "note", title: "Weekend ideas", notes: "Visit the park, try a new recipe, and plan the next family trip.", category: "Personal", createdAt: now, updatedAt: now }
+  ];
+  privateItemsReady = true;
   S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d }];
   S.shared.tasks = [{ id: "t1", type: "TASK", title: "Book car service", assignedToName: "Ravi", dueDateMillis: now + d, isCompleted: false },
     { id: "t2", type: "SHOPPING", title: "Milk", listName: "Groceries", isCompleted: false }, { id: "t3", type: "SHOPPING", title: "Atta 5 kg", isCompleted: true }];
@@ -401,10 +418,10 @@ onAuthStateChanged(auth, async (user) => {
   $("greet").textContent = (h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening") + (name ? ", " + name : "");
   $("who").textContent = (user.displayName || "") + " · " + (user.email || "");
   const sel = $("family");
-  sel.innerHTML = S.families.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Family")}</option>`).join("");
-  sel.classList.toggle("hidden", S.families.length < 2);
+  sel.innerHTML = S.families.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Family")}</option>`).join("") || '<option value="">No family yet</option>';
+  sel.classList.remove("hidden");
   if (!S.families.length) {
-    toast("No family found for this account. Create or join one in the SARAH AI app first.");
+    toast("Your personal space is ready. Open Family to create or join a family.");
   }
   const want = localStorage.getItem("fh_family");
   S.familyId = S.families.some((f) => f.id === want) ? want : (S.profile.activeFamilyId && S.families.some((f) => f.id === S.profile.activeFamilyId) ? S.profile.activeFamilyId : (S.families[0]?.id || ""));
@@ -417,13 +434,13 @@ onAuthStateChanged(auth, async (user) => {
 // One active family for the account: switching here switches the phone app too, and the other way round
 // (users/{uid}.activeFamilyId, which the Android app already follows live).
 function switchFamily(id, fromOtherDevice) {
-  if (!id || id === S.familyId || !S.families.some((f) => f.id === id)) return;
+  if (id === S.familyId || id && !S.families.some((f) => f.id === id)) return;
   // A call belongs to the family that started it. Never carry a call or incoming ring into another family.
   if (CALL.id && CALL.f !== id) void endCall(true);
   if ((GC.id && GC.f !== id) || GC.ringing) void leaveGroup(false);
   S.familyId = id; localStorage.setItem("fh_family", id); $("family").value = id;
   S.aiPending = ""; listen(); render();
-  if (fromOtherDevice) toast("Switched to " + (S.families.find((f) => f.id === id)?.name || "family") + " (changed on another device)");
+  if (fromOtherDevice) toast(id ? "Switched to " + (S.families.find((f) => f.id === id)?.name || "family") + " (updated for this account)" : "Family cleared. Your personal records are still available.");
   else if (!DEMO) updateDoc(doc(db, "users", S.user.uid), { activeFamilyId: id }).catch(() => {});
 }
 $("family").addEventListener("change", (e) => switchFamily(e.target.value, false));
@@ -445,17 +462,40 @@ async function followRemoteFamily(id, uid) {
 
 function watchProfile(uid) {
   if (profileUnsub) profileUnsub();
-  const session = accountSession.capture();
+  const session = accountSession.capture(); let revision = 0;
   const initial = S.profile?.activeFamilyId || null;
-  lastActive = S.families.some((f) => f.id === initial) ? initial : null;
+  lastActive = S.families.some((family) => family.id === initial) ? initial : null;
   profileUnsub = onSnapshot(doc(db, "users", uid), async (snap) => {
     if (!accountSession.isCurrent(session) || uid !== S.user?.uid) return;
-    const p = snap.data() || {}; const active = p.activeFamilyId || null;
-    // Seeded from the profile read during sign-in: if the active family changed between that read
-    // and this listener's first snapshot, follow it instead of silently accepting a stale selection.
-    if (!shouldFollowRemoteFamily(lastActive, active)) return;
-    lastActive = active;
-    if (active) await followRemoteFamily(active, uid);
+    const version = ++revision, profile = snap.exists?.() === false ? {} : snap.data() || {};
+    const active = typeof profile.activeFamilyId === "string" ? profile.activeFamilyId : "";
+    const previousIds = JSON.stringify([S.profile?.activeFamilyId || "", ...(S.profile?.familyIds || [])]);
+    S.profile = { ...profile };
+    const name = (profile.displayName || profile.name || S.user.displayName || "").trim().split(/\s+/)[0], hour = new Date().getHours();
+    $("greet").textContent = (hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening") + (name ? ", " + name : "");
+    $("who").textContent = (profile.displayName || profile.name || S.user.displayName || "") + " · " + (S.user.email || "");
+    const ids = [...new Set([active, ...(Array.isArray(profile.familyIds) ? profile.familyIds : [])].filter(id => typeof id === "string" && id && !id.includes("/")))];
+    const current = () => accountSession.isCurrent(session) && uid === S.user?.uid && version === revision;
+    if (previousIds !== JSON.stringify([active, ...(profile.familyIds || [])]) || ids.some(id => !S.families.some(family => family.id === id))) {
+      const known = S.families;
+      const families = await Promise.all(ids.map(async id => {
+        try { const fresh = await getDocFromServer(doc(db, "families", id)); return fresh.exists() ? { ...fresh.data(), id } : null; }
+        catch (error) { return error.code === "permission-denied" ? null : known.find(family => family.id === id) || null; }
+      }));
+      if (!current()) return;
+      S.families = families.filter(Boolean);
+    } else S.families = S.families.filter(family => ids.includes(family.id));
+    if (!current()) return;
+    $("family").innerHTML = S.families.map(family => `<option value="${esc(family.id)}">${esc(family.name || "Family")}</option>`).join("") || '<option value="">No family yet</option>';
+    $("family").classList.remove("hidden");
+    if (active !== (lastActive || "")) {
+      lastActive = active || null;
+      if (active) await followRemoteFamily(active, uid);
+      else switchFamily("", true);
+    } else if (S.familyId && !ids.includes(S.familyId)) switchFamily("", true);
+    if (!current()) return;
+    $("family").value = S.familyId;
+    familyPanel?.refresh?.(); render();
   }, () => {});
 }
 
@@ -2705,7 +2745,7 @@ function validatePlannedReference(reference) {
 async function commitPanelIntent(intent, scope, planner, overlay, collections) {
   assertMutationScope(scope);
   if (DEMO) return { result: "Demo: nothing is saved" };
-  const snapshot = await freshPanelState(scope, collections);
+  const snapshot = collections.length ? await freshPanelState(scope, collections) : panelState();
   const proposed = planner(intent, snapshot);
   const sections = new Set(proposed.mutations.filter(change => !change.private).map(change => COLLECTION_SECTIONS[change.collection] || itemSection(change.recordType || change.data?.type || snapshot.items.find(row => row.id === change.id && !row._private)?.type)));
   for (const reference of proposed.reads) validatePlannedReference(reference);
@@ -2723,13 +2763,14 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
       if (!readKeys.has(plannedRefKey(change))) throw new Error("This action needs a fresh record check. Reopen it before saving.");
       const original = documents.find(document => plannedRefKey(document) === plannedRefKey(change));
       if (change.createOnly && original?.data) throw new Error("This entry already exists. It was not recorded twice.");
-      if (change.op === "update" && !original?.data) throw new Error("This record was removed before the change could be saved.");
+      if (["update", "delete"].includes(change.op) && !original?.data) throw new Error("This record was removed before the change could be saved.");
       const section = COLLECTION_SECTIONS[change.collection] || itemSection(change.recordType || change.data?.type || original?.data?.type);
       if (!change.private && (!sections.has(section) || !canEditSection(section))) throw new Error("Family access changed. Reopen this tool before saving.");
       assertMutationScope(scope);
       const ref = recRef(change.collection, change.id, change.private, scope), data = { ...change.data, ...recordAudit(scope) };
       if (change.op === "set") transaction.set(ref, data);
       else if (change.op === "update") transaction.update(ref, data);
+      else if (change.op === "delete") transaction.delete(ref);
       else throw new Error("Unsupported record action.");
     }
     return plan;
@@ -2749,12 +2790,15 @@ financePanel = mountFinancePanel($("financeWorkspace"), {
 healthPanel = mountHealthPanel($("healthWorkspace"), {
   getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
   canWrite: canWriteRecord, openRecord,
-  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, healthPlan, withHealthDocuments, ["items", "activity"])
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, healthPlan, withHealthDocuments, [])
 });
 const lifeAdapter = { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: canWriteRecord,
-  openRecords: type => show(`records/${type}`), commitIntent: (intent, scope) => commitPanelIntent(intent, scope, lifePlan, withLifeDocuments, ["items"]) };
+  openRecords: type => show(`records/${type}`), commitIntent: (intent, scope) => commitPanelIntent(intent, scope, lifePlan, withLifeDocuments, []) };
 lifePanel = mountLifePanel($("lifeWorkspace"), lifeAdapter, { mode: "decisions" });
 learningPanel = mountLifePanel($("learningWorkspace"), lifeAdapter, { mode: "study" });
+const familyState = () => ({ ...panelState(), demo: DEMO });
+const familyService = createFamilyService({ db, firestore: { doc, collection, getDocFromServer, runTransaction, serverTimestamp, arrayUnion, arrayRemove, deleteField }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+familyPanel = mountFamilyPanel($("familyWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, commitIntent: familyService.execute, loadFamilies: familyService.loadFamilies });
 dataPanel = mountDataPanel($("dataTools"), createDataAdapter({ getState: () => S, captureScope: captureMutationScope, assertScope: assertMutationScope,
   db, doc, collection, query, where, getDocsFromServer, getDocFromServer, runTransaction, Timestamp, serverTimestamp, demo: DEMO }));
 $("btnBackup").addEventListener("click", () => void dataPanel.download());

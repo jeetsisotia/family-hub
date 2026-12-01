@@ -53,6 +53,9 @@ private fun manualVital(items: List<Rec>, kindStarts: String, since: Long): Pair
 @Composable
 fun HealthToday(env: AppEnv, steps: Long, stepGoal: Int, refreshKey: Any?) {
     val context = LocalContext.current
+    val waterCount by StepTracker.waterFlow.collectAsState()
+    val waterOwner by StepTracker.waterOwnerFlow.collectAsState()
+    val water = if (waterOwner == env.uid) waterCount else 0
     val fmt = remember { NumberFormat.getIntegerInstance() }
     val items = env.data["items"].orEmpty()
     val now = remember(refreshKey) { System.currentTimeMillis() }
@@ -116,7 +119,7 @@ fun HealthToday(env: AppEnv, steps: Long, stepGoal: Int, refreshKey: Any?) {
                     },
                     Modifier.weight(1f)
                 )
-                Tile("Water", "${StepTracker.water(context)} / ${StepTracker.waterGoal(context)}", "glasses", Modifier.weight(1f))
+                Tile("Water", "$water / ${StepTracker.waterGoal(context)}", "glasses", Modifier.weight(1f))
             }
             Text(
                 "Numbers come from Health Connect (Google Fit, watches) or what you log here. BMI is a general guide, not a diagnosis.",

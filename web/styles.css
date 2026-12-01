@@ -62,9 +62,9 @@ input:focus, select:focus, .btn:focus-visible { outline: 2px solid var(--accent)
 .side-footer { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 18px 25px; border-top: 1px solid var(--line); font-size: .68rem; color: var(--muted); }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 #main { padding: 0 30px 70px; width: 100%; min-width: 0; }
-.top { position: sticky; top: 0; z-index: 35; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: 0 -30px 28px; padding: 23px 30px 20px; gap: 18px; background: var(--chrome); border-bottom: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+header.top { position: sticky; top: 0; z-index: 35; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: 0 -30px 28px; padding: 23px 30px 20px; gap: 18px; background: var(--chrome); border-bottom: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .top-title { flex: 1 0 180px; min-width: 0; }
-.top h2 { font-size: 1.85rem; font-weight: 700; margin: 5px 0 0; line-height: 1.2; letter-spacing: -.04em; }
+header.top h2 { font-size: 1.85rem; font-weight: 700; margin: 5px 0 0; line-height: 1.2; letter-spacing: -.04em; }
 .eyebrow { color: var(--muted); font-size: .77rem; }
 .top-right { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
 .context-picker { display: grid; gap: 4px; min-width: 100px; }
@@ -176,7 +176,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
   .brand { padding-inline: 16px; gap: 9px; }
   .brand strong { font-size: .95rem; }
   .brand small { font-size: .54rem; }
-  .top { gap: 12px; }
+  header.top { gap: 12px; }
   .top-right { justify-content: flex-end; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-columns { grid-template-columns: 1fr; }
@@ -187,7 +187,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
   #app { grid-template-columns: 1fr; }
   #side { display: none; }
   #main { padding: 0 16px 96px; }
-  .top { margin: 0 -16px 20px; padding: 14px 16px; gap: 12px; }
+  header.top { margin: 0 -16px 20px; padding: 14px 16px; gap: 12px; }
   .top-title { flex-basis: 100%; }
   .mobile-brand { display: flex; gap: 6px; align-items: center; float: right; margin-top: 8px; font-family: Georgia, serif; letter-spacing: .08em; font-size: .65rem; }
   .mobile-brand img { border-radius: 7px; }
@@ -196,7 +196,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
   .context-picker select { width: 100%; max-width: 100% !important; padding-right: 18px; }
   .header-search { display: none; }
   .pill { max-width: 105px; font-size: .6rem; padding: 5px 7px; }
-  .top h2 { font-size: 1.45rem; }
+  header.top h2 { font-size: 1.45rem; }
   #bottom { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; justify-content: space-around;
     background: var(--card); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
   #bottom .nav { flex-direction: column; gap: 2px; font-size: .72rem; padding: 6px 8px; }
@@ -238,7 +238,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
 @media print {
   #side, #bottom, .top-right, .tools, #btnAddTx, #txFilter, #txMonth, #txSource, #aurora, #toast { display: none !important; }
   #app { display: block; } #main { padding: 0; max-width: none; }
-  .top { position: static; margin: 0 0 20px; padding: 0; background: none; backdrop-filter: none; }
+  header.top { position: static; margin: 0 0 20px; padding: 0; background: none; backdrop-filter: none; }
   .card { box-shadow: none; backdrop-filter: none; border: 1px solid #ccc; break-inside: avoid; }
   body { background: #fff; color: #000; }
 }

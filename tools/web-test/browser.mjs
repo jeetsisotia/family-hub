@@ -65,10 +65,10 @@ try {
   assert.ok(Math.abs(brandBefore.y - brandAfter.y) < 1, "Logo/brand moved with the category list");
   findings.push({ check: "Mouse wheel scrolls categories while branding stays fixed", passed: true });
   await page.locator('#sideNav [data-tab="money"]').click();
-  const headerBefore = await page.locator(".top").boundingBox();
+  const headerBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(1050, 400); await page.mouse.wheel(0, 1700);
   await page.waitForFunction(() => scrollY > 100);
-  const headerAfter = await page.locator(".top").boundingBox();
+  const headerAfter = await page.locator("header.top").boundingBox();
   assert.ok(Math.abs(headerBefore.y - headerAfter.y) < 1, "Greeting/title/selectors moved on page scroll");
   for (const id of ["greet", "title", "space", "family"]) assert.equal(await page.locator("#" + id).isVisible(), true);
   findings.push({ check: "Greeting, Money title and both selectors remain fixed on scroll", passed: true });
@@ -91,10 +91,10 @@ try {
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
   await open("home"); await noOverflow("Mobile Home"); await screenshot("mobile-home");
-  const mobileHeaderBefore = await page.locator(".top").boundingBox();
+  const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
   await page.waitForFunction(() => scrollY > 30);
-  const mobileHeaderAfter = await page.locator(".top").boundingBox();
+  const mobileHeaderAfter = await page.locator("header.top").boundingBox();
   assert.ok(Math.abs(mobileHeaderBefore.y - mobileHeaderAfter.y) < 1, "Mobile page controls moved on scroll");
   assert.equal(await page.locator(".mobile-brand").isVisible(), true);
   assert.equal(await page.locator("#space").isVisible(), true);

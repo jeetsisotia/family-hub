@@ -80,7 +80,11 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     var goal by remember { mutableStateOf(StepTracker.goal(context)) }
     var share by remember { mutableStateOf(StepTracker.shareWithFamily(context)) }
     val steps by StepTracker.todayFlow.collectAsState()
-    var water by remember { mutableStateOf(StepTracker.water(context)) }
+    val waterCount by StepTracker.waterFlow.collectAsState()
+    val waterOwner by StepTracker.waterOwnerFlow.collectAsState()
+    val waterWaiting by StepTracker.waterPendingFlow.collectAsState()
+    val water = if (waterOwner == env.uid) waterCount else 0
+    val waterPending = waterOwner == env.uid && waterWaiting
     var waterGoal by remember { mutableStateOf(StepTracker.waterGoal(context)) }
     var inBar by remember { mutableStateOf(StepTracker.showInBar(context)) }
     var editSteps by remember { mutableStateOf(false) }
@@ -107,8 +111,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         else Toast.makeText(context, "Allow Steps in Health Connect to sync with Google Fit.", Toast.LENGTH_LONG).show()
         scope.launch { hcMissing = com.familyhub.app.health.HealthConnectSync.missingExtras(context) }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(env.uid) {
         StepTracker.today(context)
+        StepTracker.syncWater(context)
         StepTracker.setFamilies(context, env.familyIds)
         hcLinked = com.familyhub.app.health.HealthConnectSync.hasPermission(context)
         hcMissing = hcLinked && com.familyhub.app.health.HealthConnectSync.missingExtras(context)
@@ -407,15 +412,16 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                 color = Color(0xFF0A84FF)
                             )
+                            if (waterPending) Text("Waiting to sync", style = MaterialTheme.typography.labelSmall)
                         }
                         IconButton(onClick = {
-                            water = StepTracker.addWater(context, -1); saveWater(env, water)
+                            StepTracker.addWater(context, -1)
                             com.familyhub.app.health.HealthNotification.refresh(context)
                         }) {
                             Icon(Icons.Outlined.Remove, contentDescription = "One glass less")
                         }
                         FilledIconButton(onClick = {
-                            water = StepTracker.addWater(context, 1); saveWater(env, water)
+                            StepTracker.addWater(context, 1)
                             com.familyhub.app.health.HealthNotification.refresh(context)
                         }) {
                             Icon(Icons.Outlined.Add, contentDescription = "One more glass")
@@ -696,11 +702,6 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             }
         }
     }
-}
-
-private fun saveWater(env: AppEnv, glasses: Int) {
-    val day = dayKey()
-    env.repo.putPrivate(env.uid, "activity", day, mapOf("day" to day, "water" to glasses))
 }
 
 @Composable
