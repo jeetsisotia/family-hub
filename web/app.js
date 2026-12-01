@@ -15,6 +15,7 @@ import { mountHealthPanel } from "./health-panel.mjs";
 import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
 import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
 import { mountLifePanel } from "./life-panel.mjs";
+import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -107,6 +108,7 @@ const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+let localPhotoPanel = null, localOutdoorPanel = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -129,19 +131,20 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
   if (recordType && Object.hasOwn(RECORD_SPECS, recordType)) tab = "records";
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
+  if (tab !== "outdoor") localOutdoorPanel?.pause();
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools", "studio", "outdoor"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "studio", "outdoor", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -164,7 +167,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["apps", "notes", "products", "memories", "studio", "outdoor", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -173,9 +176,9 @@ more.addEventListener("click", (e) => {
 const APP_DIRECTORY = [
   ["Communication & family", ["chat", "family", "tasks", "decisions"]],
   ["Productivity & AI", ["ai", "notes", "plan", "docs", "learning", "tools", "search"]],
-  ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Money, health & travel", ["money", "insights", "health", "trips", "outdoor"]],
   ["Shopping", ["products"]],
-  ["Media", ["memories"]],
+  ["Media", ["memories", "studio"]],
   ["Settings", ["settings"]]
 ];
 function renderAppDirectory() {
@@ -197,6 +200,8 @@ function renderAppDirectory() {
 $("appSearch").addEventListener("input", renderAppDirectory);
 $("homeAppHub").addEventListener("click", () => show("apps"));
 renderAppDirectory();
+localPhotoPanel = mountLocalMedia($("localPhotoWorkspace"));
+localOutdoorPanel = mountOutdoorTrack($("localOutdoorWorkspace"));
 $("homeQuickTools").innerHTML = homeQuickToolsMarkup();
 document.querySelectorAll("[data-record-group]").forEach(node => { node.innerHTML = recordShortcutMarkup(node.dataset.recordGroup); });
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(entries => {
@@ -365,6 +370,8 @@ function closeFamilyUi() {
 }
 
 function resetRealtimeSession() {
+  localPhotoPanel?.reset();
+  localOutdoorPanel?.reset();
   aiRequestController?.abort(); aiRequestController = null;
   if (CALL.id) void endCall(true, true);
   else ringTone(false);

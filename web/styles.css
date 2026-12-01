@@ -534,3 +534,14 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 @media print {
   #side, header.top, .card, .quick-tool, .module-link { box-shadow: none; backdrop-filter: none; }
 }
+
+/* Private, device-only media and outdoor workspaces; preserve existing theme tokens. */
+.local-studio { max-width: 1000px; margin-inline: auto; display: grid; gap: 14px; }
+.local-studio label { display: grid; gap: 7px; min-width: 0; }
+.local-studio input[type="file"] { max-width: 100%; }
+.local-preview { background: var(--bg); border: 1px dashed var(--line); min-height: 140px; display: grid; place-items: center; border-radius: var(--radius); overflow: hidden; }
+.local-preview canvas { max-width: 100%; max-height: 55vh; width: auto; height: auto; display: block; }
+.local-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }
+.local-sliders input { width: 100%; }
+.local-sliders output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.track-preview { width: 100%; max-width: 720px; height: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
