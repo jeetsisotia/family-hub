@@ -3,6 +3,12 @@
 The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
 
 
+## 1 Dec 2026: assistant integration on the current main branch
+
+This integration replaces the first-sign-in migration described below. Unattributed legacy history remains on the device pending verified ownership. Browser task activity, repeats and dismissals use the same account-encrypted store as the agent centre. Android AI credentials, career profiles and provider settings use collision-resistant account identifiers. Re-enter keys and profile fields previously saved under unverified short-hash identifiers. The web app uses account-scoped encrypted credentials in IndexedDB.
+
+Streaming and nonstreaming Gemini requests share a single allowlist. The OpenRouter client validates the model before sending either request type. The PR verification workflow builds a debug APK and runs Android lint without tagging, publishing, or deploying.
+
 ## 1 Dec 2026: account-isolated AI agent progress
 
 - Replaced the device-wide plaintext agent task/job/mode/metadata store with an Android Keystore-encrypted blob per signed-in account, using a versioned schema.
