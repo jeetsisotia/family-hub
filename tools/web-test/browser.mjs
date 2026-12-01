@@ -43,7 +43,7 @@ await context.route("**/*", async route => {
   else { blockedNetwork.push(url); await route.abort(); }
 });
 const page = await context.newPage(), errors = [], findings = [];
-let productionCalls = 0;
+let productionCalls = 0, navigationId = 0;
 page.on("pageerror", error => errors.push(error.message));
 async function routeReady(route, title = null) {
   const view = route.startsWith("records/") ? "records" : route;
@@ -65,7 +65,10 @@ async function topOfPage() {
 }
 async function open(route) {
   productionCalls += await page.evaluate(() => globalThis.__firebaseTestWrites || 0).catch(() => 0);
-  await page.goto(`${origin}/?demo&nowelcome#${route}`);
+  // A changed hash alone is same-document navigation. Give each independent
+  // scenario a fresh demo document so a previous modal or local draft cannot
+  // conceal the target page. In-page route clicks are tested separately below.
+  await page.goto(`${origin}/?demo&nowelcome&ui-case=${++navigationId}#${route}`);
   await routeReady(route);
   await topOfPage();
 }
@@ -223,7 +226,7 @@ try {
   await open("studio");
   const studio = page.locator("#knowledgeWorkspace");
   await studio.locator('[data-k="captureTitle"]').fill("A useful preview note");
-  await studio.locator('[data-k="captureText"]').fill('Keep this note <img src="https://suggestion-probe.invalid/capture">\nhttps://example.com/article');
+  await studio.locator('[data-k="captureText"]').fill('https://example.com/article\nKeep this note <img src="https://suggestion-probe.invalid/capture">');
   await studio.locator('[data-k="captureAdd"]').click();
   assert.equal(await studio.locator("[data-capture-save]").count(), 1);
   assert.equal(await studio.locator('[data-k="captures"] img').count(), 0);
@@ -315,7 +318,7 @@ try {
   await page.locator("#space").selectOption("personal"); await routeReady("services");
   assert.equal(await services.locator("[data-service-handoff]").count(), 0); assert.equal(await services.locator('[data-service="maps-destination"]').inputValue(), "");
   await page.locator("#space").selectOption("all"); await routeReady("services");
-  findings.push({ check: "All56 website shortcuts are discoverable; reviewed handoffs contain only entered fields and clear on a space change without contacting external services", passed: true });
+  findings.push({ check: "All 56 website shortcuts are discoverable; reviewed handoffs contain only entered fields and clear on a space change without contacting external services", passed: true });
 
   await open("automations");
   const automations = page.locator("#automationWorkspace");
