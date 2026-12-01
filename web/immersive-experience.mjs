@@ -177,12 +177,27 @@ if(home && columns && !home.querySelector("#sarahUniverse")){
   }
   stage.append(intro,space,chapters);
   columns.insertAdjacentElement("beforebegin",stage);
-  if("IntersectionObserver" in window && !reduceMotion.matches) {
-    const observer=new IntersectionObserver(entries=>{
-      for(const entry of entries)if(entry.isIntersecting){
-        stage.dataset.scene=entry.target.dataset.destination;
-      }
-    },{rootMargin:"-32% 0px -32% 0px",threshold:0});
-    chapters.querySelectorAll(".sarah-universe-chapter").forEach(el=>observer.observe(el));
-  } else stage.dataset.scene="apps";
+  const chapterNodes=[...chapters.querySelectorAll(".sarah-universe-chapter")];
+  let sceneFrame=0;
+  function refreshScene(){
+    sceneFrame=0;
+    if(!stage.isConnected||stage.closest(".view")?.classList.contains("hidden"))return;
+    const middle=(window.visualViewport?.height||innerHeight)*.5;
+    let closest=chapterNodes[0],distance=Infinity;
+    for(const candidate of chapterNodes){
+      const rect=candidate.getBoundingClientRect();
+      const offset=Math.abs(rect.top+rect.height*.5-middle);
+      if(offset<distance){distance=offset;closest=candidate}
+    }
+    stage.dataset.scene=closest.dataset.destination;
+  }
+  function scheduleScene(){
+    if(sceneFrame)return;
+    sceneFrame=requestAnimationFrame(refreshScene);
+  }
+  stage.dataset.scene="apps";
+  window.addEventListener("scroll",scheduleScene,{passive:true});
+  window.addEventListener("resize",scheduleScene,{passive:true});
+  window.addEventListener("hashchange",scheduleScene);
+  scheduleScene();
 }
