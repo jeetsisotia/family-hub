@@ -77,7 +77,7 @@ function appHarness() {
     initializeApp: () => ({}), getAuth: () => ({}), initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = fn; },
     signOut: async () => state.authCallback(null),
-    doc: (_, ...path) => ({ path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
+    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
     getDoc: (ref) => state.read(ref),
     setDoc: async (ref, data) => { writes.push({ path: ref.path, data }); return state.write(ref, data); },
     updateDoc: async (ref, data) => { updates.push({ path: ref.path, data }); return state.update(ref, data); },
@@ -108,6 +108,43 @@ test("late sign-in reads and Firestore snapshots cannot repopulate another accou
   await h.state.authCallback(user("carol"));
   bobExpenses[2]({ docs: [{ id: "private", data: () => ({ title: "Bob's private data" }) }], metadata: {} });
   assert.equal(h.run("S.mine.expenses.length"), 0);
+});
+
+test("web private notes use the owner path and the Android record format", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.shared.items = [{ id: "note", type: "note", title: "Shared note" }];');
+  await h.run('writePrivateNote({ title: "Packing", body: "First line\\nSecond line" })');
+  const saved = h.writes[0];
+  assert.equal(saved.path.join("/"), "users/alice/items/auto-id");
+  assert.equal(saved.data.type, "note");
+  assert.equal(saved.data.createdByUid, "alice");
+  assert.equal(saved.data.notes, "First line\nSecond line");
+
+  await h.run('writePrivateNote({ id: "note", title: "Attempt to change shared note" })');
+  assert.equal(h.updates.length, 0);
+  h.run('S.mine.items = [{ id: "note", type: "note", title: "<b>Private</b>" }]; renderPrivateNotes();');
+  assert.match(h.node("privateNotes").innerHTML, /&lt;b&gt;Private&lt;\/b&gt;/);
+  assert.doesNotMatch(h.node("privateNotes").innerHTML, /Shared note/);
+  await h.run('writePrivateNote({ id: "note", title: "Edited", body: "Updated" })');
+  assert.equal(h.updates[0].path.join("/"), "users/alice/items/note");
+  await h.run('writePrivateNote({ id: "note", remove: true })');
+  assert.equal(h.deletes[0].join("/"), "users/alice/items/note");
+});
+
+test("a pending private note save cannot reset another account's draft", async () => {
+  const h = appHarness(), pending = deferred();
+  await h.state.authCallback(user("alice"));
+  h.state.write = () => pending.promise;
+  const saving = h.run('writePrivateNote({ title: "Alice note", body: "Private" })');
+  await h.state.authCallback(user("bob"));
+  h.node("noteTitle").value = "Bob draft";
+  pending.resolve();
+  await saving;
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.node("noteTitle").value, "Bob draft");
+  assert.equal(h.node("noteStatus").textContent, "");
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {

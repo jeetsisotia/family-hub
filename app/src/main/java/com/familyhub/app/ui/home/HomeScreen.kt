@@ -128,6 +128,16 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { TodayBlock(env, fam, mine, alerts, accent) }
                 item { QuickBlock(env, fam, accent) { editing = true } }
+                item {
+                    OutlinedButton(
+                        onClick = { env.navigate(com.familyhub.app.ui.hub.Hubs.apps.route) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.Apps, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Explore App Hub")
+                    }
+                }
                 item { WeatherCard(env) }
                 item { com.familyhub.app.ui.platform.SuggestedTasksCard(env) }
                 item { AiBlock(env) }
