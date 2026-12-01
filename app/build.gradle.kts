@@ -135,7 +135,7 @@ dependencies {
     // Reads card and bank statement PDFs (including password-locked ones) on the phone. Apache 2.0, free.
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // Steps from Google Fit, watches and other apps via Health Connect (Google Fit's own APIs are being retired).
-    implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
+    implementation("androidx.health.connect:connect-client:1.2.0-alpha06")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("com.google.android.gms:play-services-auth:21.2.0")
