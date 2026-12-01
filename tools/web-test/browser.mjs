@@ -62,6 +62,28 @@ async function noOverflow(label) {
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
 try {
   await open("home");
+  // Signature Suite: every existing feature view receives the same design language.
+  assert.equal(
+    await page.locator('.view:not([data-view="home"]) .suite-masthead').count(),
+    (await page.locator('.view:not([data-view="home"])').count()),
+    "One premium masthead must exist for every app category"
+  );
+  assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').count(), 1);
+  await page.locator(".luxury-menu summary").click();
+  await page.locator('.luxury-menu [data-luxury-choice="champagne"]').click();
+  assert.equal(await page.locator("html").getAttribute("data-luxury"), "champagne");
+  await page.locator(".luxury-menu summary").click();
+  await page.locator('.luxury-menu [data-luxury-choice="sapphire"]').click();
+  assert.equal(await page.locator("html").getAttribute("data-luxury"), "sapphire");
+  await noOverflow("Sapphire signature shell");
+  await page.keyboard.press("Control+k");
+  await page.locator("#suiteCommandInput").waitFor({ state: "visible" });
+  await page.locator("#suiteCommandInput").fill("health");
+  await page.locator("#suiteCommandInput").press("Enter");
+  await waitForRoute("health", "Health");
+  assert.equal(await page.locator('.view[data-view="health"] .suite-masthead').isVisible(), true);
+  await open("home");
+  findings.push({ check: "All categories styled; theme switching and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
   assert.equal(await page.locator("#family").isVisible(), true);
   await noOverflow("Desktop Home"); await screenshot("desktop-home");
