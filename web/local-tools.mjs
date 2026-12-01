@@ -38,9 +38,12 @@ export function distanceMeters(a, b) {
 }
 export function trackPoint(position) {
   const c = position?.coords;
-  const lat = Number(c?.latitude), lon = Number(c?.longitude);
-  const accuracy = Number(c?.accuracy), time = Number(position?.timestamp);
-  if (![lat, lon, accuracy, time].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || accuracy < 0 || time <= 0) return null;
+  // Reject null, strings and empty values instead of Number() coercing them to
+  // believable coordinates (e.g. missing latitude/longitude can become 0,0).
+  const lat = c?.latitude, lon = c?.longitude;
+  const accuracy = c?.accuracy, time = position?.timestamp;
+  if (![lat, lon, accuracy, time].every(value => typeof value === "number" && Number.isFinite(value)) ||
+      Math.abs(lat) > 90 || Math.abs(lon) > 180 || accuracy < 0 || time <= 0) return null;
   return { lat, lon, accuracy, time };
 }
 /** Reject imprecise fixes, duplicates, out-of-order samples and implausible GPS jumps. */
