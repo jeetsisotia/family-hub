@@ -1,0 +1,33 @@
+# Local builds and caches
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+node_modules/
+.firebase/
+*-debug.log
+*.log
+__pycache__/
+*.pyc
+
+# Credentials, signing material, and local environment files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*-firebase-adminsdk-*.json
+*service-account*.json
+credentials.json
+
+# Firebase client configuration is intentionally tracked; it is not an admin key.
+# Never add service-account credentials alongside it.
+
+# The legacy direct-to-main bundle import is retired.
+fhbundle*.tgz
+.fhbundle/

@@ -88,11 +88,13 @@ data class Conversation(val id: String, val title: String, val updatedAt: Long, 
  * or not saved at all.
  */
 object ChatStore {
-    private fun file(ctx: Context, uid: String): File =
-        File(File(ctx.filesDir, "ai_chats").apply { mkdirs() }, uid.hashCode().toString(16) + ".json")
+    private fun file(ctx: Context, uid: String): File? =
+        com.familyhub.app.core.security.AccountScope.key(uid)?.let { owner ->
+            File(File(ctx.filesDir, "ai_chats").apply { mkdirs() }, "$owner.json")
+        }
 
     fun load(ctx: Context, uid: String): List<Conversation> = try {
-        val arr = JSONArray(file(ctx, uid).takeIf { it.exists() }?.readText() ?: "[]")
+        val arr = JSONArray(file(ctx, uid)?.takeIf { it.exists() }?.readText() ?: "[]")
         (0 until arr.length()).map { i -> fromJson(arr.getJSONObject(i)) }.sortedByDescending { it.updatedAt }
     } catch (e: Exception) { emptyList() }
 
@@ -129,19 +131,31 @@ object ChatStore {
     fun save(ctx: Context, uid: String, all: List<Conversation>) {
         val arr = JSONArray()
         all.sortedByDescending { it.updatedAt }.take(100).forEach { arr.put(toJson(it)) }
-        try { file(ctx, uid).writeText(arr.toString()) } catch (_: Exception) { }
+        try { file(ctx, uid)?.writeText(arr.toString()) } catch (_: Exception) { }
     }
 
     fun clear(ctx: Context, uid: String) {
-        try { file(ctx, uid).delete() } catch (_: Exception) { }
+        try { file(ctx, uid)?.delete() } catch (_: Exception) { }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ai_chat_prefs", Context.MODE_PRIVATE)
-    fun keepHistory(ctx: Context, uid: String) = prefs(ctx).getBoolean("keep_" + uid.hashCode(), true)
-    fun setKeepHistory(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("keep_" + uid.hashCode(), on).apply()
-    /** Sync with the account (Android, web and desktop): on by default, owner-only in Firestore. */
-    fun syncOn(ctx: Context, uid: String) = keepHistory(ctx, uid) && prefs(ctx).getBoolean("sync_" + uid.hashCode(), true)
-    fun setSync(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("sync_" + uid.hashCode(), on).apply()
+    private fun enabled(ctx: Context, uid: String, setting: String): Boolean {
+        val owner = com.familyhub.app.core.security.AccountScope.key(uid) ?: return false
+        val p = prefs(ctx)
+        // Preserve any legacy opt-out. A short-hash match must never enable an opt-in.
+        return p.getBoolean("${setting}_$owner", p.getBoolean("${setting}_" + uid.hashCode(), true))
+    }
+
+    private fun setEnabled(ctx: Context, uid: String, setting: String, on: Boolean) {
+        val owner = com.familyhub.app.core.security.AccountScope.key(uid) ?: return
+        prefs(ctx).edit().putBoolean("${setting}_$owner", on).apply()
+    }
+
+    fun keepHistory(ctx: Context, uid: String) = enabled(ctx, uid, "keep")
+    fun setKeepHistory(ctx: Context, uid: String, on: Boolean) = setEnabled(ctx, uid, "keep", on)
+    /** Cloud access is restricted to the account that owns the conversation. */
+    fun syncOn(ctx: Context, uid: String) = keepHistory(ctx, uid) && enabled(ctx, uid, "sync")
+    fun setSync(ctx: Context, uid: String, on: Boolean) = setEnabled(ctx, uid, "sync", on)
 }
 
 // ---------- markdown ----------
@@ -296,23 +310,26 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     var googleDialog by remember { mutableStateOf(false) }
     var googleBusy by remember { mutableStateOf<String?>(null) }
     // The fetch to finish once Google's consent screen returns a token.
-    var afterConsent by remember { mutableStateOf<Pair<GoogleLinks.Service, (String) -> Unit>?>(null) }
+    var afterConsent by remember { mutableStateOf<Triple<GoogleLinks.Service, AiSession.Lease, (String) -> Unit>?>(null) }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val pending = afterConsent
         afterConsent = null
-        val token = pending?.let { GoogleLinks.tokenFromConsent(context, it.first, res.data) }
-        if (pending != null && token != null) pending.second(token)
+        val token = pending?.let { GoogleLinks.tokenFromConsent(context, it.first, res.data, it.second) }
+        if (pending != null && token != null) pending.third(token)
         else { googleBusy = null; Toast.makeText(context, "Google access was not given.", Toast.LENGTH_SHORT).show() }
     }
 
     /** Gets a token for the service (asking on Google's screen if needed), fetches, and attaches the text as data. */
     fun fetchGoogle(service: GoogleLinks.Service, what: String, fetch: suspend (String) -> String, defaultAsk: String) {
         val activity = context as? Activity ?: return
+        val lease = runCatching { AiSession.lease() }.getOrNull()?.takeIf { it.uid == env.uid } ?: return
         googleBusy = "Reading ${service.label}…"
         val run: (String) -> Unit = { token ->
             scope.launch {
                 try {
+                    AiSession.requireActive(lease)
                     val text = fetch(token)
+                    AiSession.requireActive(lease)
                     val data = GoogleLinks.asData(service, what, text)
                     attachment = Triple("${service.label}: $what", "text/plain", Base64.encodeToString(data.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
                     if (input.isBlank()) input = defaultAsk
@@ -327,12 +344,12 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         }
         scope.launch {
             try {
-                when (val a = GoogleLinks.authorize(activity, service)) {
+                when (val a = GoogleLinks.authorize(activity, service, lease)) {
                     is GoogleLinks.Auth.Token -> run(a.token)
                     is GoogleLinks.Auth.NeedsConsent -> {
                         val pi = a.result.pendingIntent
                         if (pi == null) { googleBusy = null; Toast.makeText(context, "Google could not ask for access.", Toast.LENGTH_SHORT).show() }
-                        else { afterConsent = service to run; consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+                        else { afterConsent = Triple(service, lease, run); consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
                     }
                 }
             } catch (e: Exception) {
@@ -363,13 +380,17 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         }
     }
 
+    fun accountActive() = previewConnected || com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid
+
     fun persist(c: Conversation) {
+        if (!accountActive()) return
         current = c
         conversations = listOf(c) + conversations.filter { it.id != c.id }
         if (ChatStore.keepHistory(context, env.uid)) ChatStore.save(context, env.uid, conversations)
         if (syncOn) try { ChatCloud.push(env.uid, c) } catch (_: Exception) { }
     }
     fun forget(ids: List<String>) {
+        if (!accountActive()) return
         val now = System.currentTimeMillis()
         conversations = conversations.filter { it.id !in ids }
         if (current?.id in ids) current = null
@@ -380,6 +401,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     DisposableEffect(env.uid, syncOn) {
         val reg = if (!syncOn || env.uid.isBlank()) null else try {
             ChatCloud.listen(env.uid) { remote ->
+                if (!accountActive()) return@listen
                 val merged = ChatCloud.merge(env.uid, conversations, remote, deletedHere)
                 conversations = merged
                 // The open conversation follows a newer copy from another device, unless an answer is on its way.
@@ -392,7 +414,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     }
 
     fun ask(regenerate: Boolean = false) {
-        if (busy) return
+        if (busy || (!previewConnected && !accountActive())) return
         var conv = current ?: Conversation(UUID.randomUUID().toString(), "", System.currentTimeMillis(), emptyList())
         var msgs = conv.messages
         val sendAttachment: Triple<String, String, String>?
@@ -486,8 +508,8 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 val familyAllowed = firstProvider == "gemini" || "$firstProvider:family" in com.familyhub.app.core.ai.ProviderSettings.consent(context)
                 val family = if (useFamily && familyAllowed) AiContext.build(env) else null
                 partial = ""
-                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family) + com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId), req, AiSession.model, searchNow)) { t ->
-                    if (activeRequest == requestId) partial = t
+                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family) + com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId, env.uid), req, AiSession.model, searchNow)) { t ->
+                    if (activeRequest == requestId && accountActive()) partial = t
                 }
                 // A reply that arrives after Stop is ignored.
                 if (activeRequest != requestId) return@launch
@@ -681,7 +703,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                     // Short labels so all three fit on a 360dp phone; when web search is off in settings, tapping says so.
                     GlassFilterChip(selected = web && AiSession.webSearchAllowed, onClick = {
                             if (AiSession.webSearchAllowed) web = !web
-                            else Toast.makeText(context, "Web search is turned off in AI settings.", Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(context, "Web search grounding is disabled in free-only mode.", Toast.LENGTH_SHORT).show()
                         },
                         label = { Text("Web search", maxLines = 1, softWrap = false) },
                         leadingIcon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) })
@@ -858,7 +880,6 @@ fun AiSettingsScreen(env: AppEnv) {
     var working by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var model by remember { mutableStateOf(AiSession.model) }
-    var web by remember { mutableStateOf(AiSession.webSearchAllowed) }
     var daily by remember { mutableStateOf(AiSession.dailyLimit.toString()) }
     var monthly by remember { mutableStateOf(AiSession.monthlyLimit.toString()) }
     val usage = remember(status, working) { AiSession.usage() }
@@ -947,10 +968,10 @@ fun AiSettingsScreen(env: AppEnv) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Allow web search", fontWeight = FontWeight.Bold)
-                            Text("Lets you turn on Google Search for a question, with sources. On the free tier Google may not offer it for newer models; on a paid key it can cost money after Google's free allowance.",
+                            Text("Google Search grounding is disabled for free-only AI requests.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = web, onCheckedChange = { web = it; AiSession.webSearchAllowed = it })
+                        Switch(checked = false, onCheckedChange = null, enabled = false)
                     }
                 }
             }
@@ -1010,7 +1031,7 @@ fun AiSettingsScreen(env: AppEnv) {
                 }
             }
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(14.dp)) { AiActivityList() }
+                Box(modifier = Modifier.padding(14.dp)) { AiActivityList(env.uid) }
             }
         }
     }

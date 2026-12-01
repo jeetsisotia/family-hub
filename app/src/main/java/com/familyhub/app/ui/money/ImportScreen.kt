@@ -207,7 +207,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 acceptAlerts(GmailReader.fetchAlerts(token, days, if (days > 90) 300 else 150) + AlertParser.accounts(mailTxns), "Email")
                 // Statement PDFs attached to emails (card bills like CRED reads them): opened with your saved passwords.
                 val pdfs = runCatching { GmailReader.fetchStatementPdfs(token, days) }.getOrDefault(emptyList())
-                val pw = com.familyhub.app.money.PdfText.passwords(context)
+                val pw = com.familyhub.app.money.PdfText.passwords(context, env.uid)
                 var locked = 0
                 val pdfAlerts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     pdfs.mapNotNull { p ->
@@ -518,7 +518,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 }
             }
             item {
-                var pwText by remember { mutableStateOf(com.familyhub.app.money.PdfText.passwords(context).joinToString("\n")) }
+                var pwText by remember { mutableStateOf(com.familyhub.app.money.PdfText.passwords(context, env.uid).joinToString("\n")) }
                 var show by remember { mutableStateOf(false) }
                 TextButton(onClick = { show = !show }) { Text(if (show) "Hide statement PDF passwords" else "Statement PDF passwords (for locked card bills)") }
                 if (show) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -526,7 +526,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         "Put one password per line. They stay encrypted on this phone and are only used to open your statements.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(pwText, { pwText = it }, Modifier.fillMaxWidth(), minLines = 2,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                    Button(onClick = { com.familyhub.app.money.PdfText.savePasswords(context, pwText.lines()); message = "Saved. Scan Gmail again to read locked statements." }) { Text("Save") }
+                    Button(onClick = { com.familyhub.app.money.PdfText.savePasswords(context, env.uid, pwText.lines()); message = "Saved. Scan Gmail again to read locked statements." }) { Text("Save") }
                 }
             }
             item {

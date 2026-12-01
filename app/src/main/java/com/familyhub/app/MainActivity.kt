@@ -149,15 +149,16 @@ class MainActivity : FragmentActivity() {
                 val scope = rememberCoroutineScope()
                 var lastCrash by remember { mutableStateOf(CrashLog.read(context)) }
                 var showIntro by rememberSaveable { mutableStateOf(true) }
-                var unlocked by rememberSaveable { mutableStateOf(!AppLock.isEnabled(context)) }
+                // Authentication is process-local; never restore an unlocked state from saved instance state.
+                var unlocked by remember { mutableStateOf(!AppLock.isEnabled(context)) }
                 // Lock again when the app comes back after more than a minute in the background.
                 val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     var stoppedAt = 0L
                     val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                        if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) stoppedAt = System.currentTimeMillis()
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) stoppedAt = android.os.SystemClock.elapsedRealtime()
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_START && stoppedAt > 0L &&
-                            AppLock.isEnabled(context) && System.currentTimeMillis() - stoppedAt > 60_000L
+                            AppLock.isEnabled(context) && android.os.SystemClock.elapsedRealtime() - stoppedAt > 60_000L
                         ) {
                             unlocked = false
                         }
@@ -168,10 +169,10 @@ class MainActivity : FragmentActivity() {
                 val firebaseUser by authRepository.authStateFlow.collectAsState(initial = null)
                 var isLoading by remember { mutableStateOf(false) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
-                var selectedTab by remember { mutableStateOf(PrimaryTab.HOME) }
-                var subRoute by remember { mutableStateOf<String?>(null) }
+                var selectedTab by remember(firebaseUser?.uid) { mutableStateOf(PrimaryTab.HOME) }
+                var subRoute by remember(firebaseUser?.uid) { mutableStateOf<String?>(null) }
                 // Screens opened from another screen (for example Medicines from the Health hub), so Back returns there.
-                val backStack = remember { mutableStateListOf<String>() }
+                val backStack = remember(firebaseUser?.uid) { mutableStateListOf<String>() }
                 val goBack: () -> Unit = {
                     subRoute = if (backStack.isEmpty()) null else backStack.removeAt(backStack.size - 1)
                 }
@@ -199,7 +200,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     )
-                } else {
+                } else androidx.compose.runtime.key(fbUser.uid) {
                     val uid = fbUser.uid
 
                     LaunchedEffect(uid) {

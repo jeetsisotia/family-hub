@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -29,7 +30,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.familyhub.app.core.security.BrowserIntents
+import com.familyhub.app.core.security.BrowserSessions
+import com.familyhub.app.core.security.WebUrlPolicy
 import com.familyhub.app.core.theme.FamilyHubTheme
+import com.google.firebase.auth.FirebaseAuth
 
 /**
  * The official website of a service, opened inside Family Hub with the details the assistant prepared.
@@ -57,17 +62,45 @@ class AgentBrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val start = intent.getStringExtra(EXTRA_URL).orEmpty()
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Official site" }
-        if (!start.startsWith("https://")) {
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Website" }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        if (uid.isBlank() || !WebUrlPolicy.isHttpsUrl(start)) {
             finish()
             return
         }
         setContent {
             FamilyHubTheme {
+                val session by BrowserSessions.status.collectAsState()
+                LaunchedEffect(uid) { BrowserSessions.prepare(this@AgentBrowserActivity, uid) }
+                LaunchedEffect(session.generation) {
+                    if (FirebaseAuth.getInstance().currentUser?.uid != uid) finish()
+                }
+                if (!session.ready || !BrowserSessions.isReadyFor(uid)) {
+                    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center) {
+                        if (session.error) {
+                            Text(if (session.needsUpdate) "Update Android System WebView to use the in-app browser. You can open the page in your device browser now."
+                                else "The browser could not be prepared safely. Please retry.")
+                            TextButton(onClick = { BrowserSessions.prepare(this@AgentBrowserActivity, uid) }) { Text("Retry") }
+                            TextButton(onClick = {
+                                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(start)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                            }) { Text("Open in device browser") }
+                        } else {
+                            CircularProgressIndicator()
+                            Text("Preparing your browser…", Modifier.padding(top = 16.dp))
+                        }
+                        TextButton(onClick = { finish() }) { Text("Close") }
+                    }
+                    return@FamilyHubTheme
+                }
                 var web by remember { mutableStateOf<WebView?>(null) }
                 var host by remember { mutableStateOf(Uri.parse(start).host.orEmpty()) }
                 var progress by remember { mutableStateOf(0) }
                 var canBack by remember { mutableStateOf(false) }
+                var external by remember { mutableStateOf<Uri?>(null) }
+                DisposableEffect(Unit) {
+                    onDispose { web?.let(BrowserSessions::release); web = null }
+                }
                 BackHandler(enabled = canBack) { web?.goBack() }
                 Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -82,8 +115,9 @@ class AgentBrowserActivity : ComponentActivity() {
                         }
                         IconButton(onClick = {
                             val u = web?.url ?: start
+                            if (!WebUrlPolicy.isHttpsUrl(u)) return@IconButton
                             try {
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE))
                             } catch (e: Exception) {
                                 // No other app can open it; stay here.
                             }
@@ -91,23 +125,30 @@ class AgentBrowserActivity : ComponentActivity() {
                     }
                     if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "You're on the official site. Sign in and check the details, then tap Book, Pay or Apply yourself. " +
+                        "Check the website address before signing in. Review the details, then tap Book, Pay or Apply yourself. " +
                             "SARAH AI never taps those for you.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp)
                     )
-                    AndroidView(
+                    key(session.generation) { AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                web = this
+                                if (!BrowserSessions.attach(this, uid) {
+                                    web = null
+                                    if (FirebaseAuth.getInstance().currentUser?.uid != uid) finish()
+                                }) return@apply
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.safeBrowsingEnabled = true
                                 settings.setSupportMultipleWindows(false)
                                 CookieManager.getInstance().setAcceptCookie(true)
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         progress = newProgress
@@ -115,32 +156,44 @@ class AgentBrowserActivity : ComponentActivity() {
                                 }
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                        val u = request?.url ?: return false
-                                        if (u.scheme == "https") return false
-                                        // App links (upi://, tel:, intent://) open in their own app, where the person confirms.
-                                        try {
-                                            val i = if (u.scheme == "intent") Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME)
-                                            else Intent(Intent.ACTION_VIEW, u)
-                                            i.addCategory(Intent.CATEGORY_BROWSABLE)
-                                            i.component = null
-                                            i.selector = null
-                                            startActivity(i)
-                                        } catch (e: Exception) {
-                                            // Nothing can open it.
+                                        if (!BrowserSessions.isReadyFor(uid)) return true
+                                        val r = request ?: return true
+                                        val u = r.url
+                                        if (WebUrlPolicy.isHttpsUrl(u.toString())) return false
+                                        // Never allow a redirect or subframe to launch an Android action.
+                                        if (r.isForMainFrame && r.hasGesture() &&
+                                            BrowserIntents.forAppLink(u, packageName) != null &&
+                                            !WebUrlPolicy.isWebUrl(u.toString())) {
+                                            external = u
                                         }
                                         return true
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
+                                        if (!BrowserSessions.isReadyFor(uid)) return
                                         host = Uri.parse(url.orEmpty()).host.orEmpty()
                                         canBack = view?.canGoBack() == true
                                         CookieManager.getInstance().flush()
                                     }
                                 }
                                 loadUrl(start)
-                                web = this
                             }
                         }
+                    ) }
+                }
+                external?.let { uri ->
+                    AlertDialog(
+                        onDismissRequest = { external = null },
+                        title = { Text("Open another app?") },
+                        text = { Text("This website wants to open an app on your phone. Continue only if you intended to follow this link.") },
+                        confirmButton = { TextButton(onClick = {
+                            external = null
+                            if (!BrowserSessions.isReadyFor(uid)) return@TextButton
+                            BrowserIntents.forAppLink(uri, packageName)?.let { i ->
+                                runCatching { startActivity(i) }
+                            }
+                        }) { Text("Open") } },
+                        dismissButton = { TextButton(onClick = { external = null }) { Text("Stay here") } }
                     )
                 }
             }

@@ -179,6 +179,16 @@ object AiRouting {
      * allowed for fallback. Auto: allowed providers by lowest price. Only connected providers are ever used.
      */
     val FREE_TIER_PROVIDERS = setOf("gemini", "groq", "openrouter")
+    val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.6-flash")
+    const val OPENROUTER_FREE_MODEL = "openrouter/free"
+    const val GROQ_FREE_MODEL = "qwen/qwen3.8-27b"
+
+    fun isFreeModel(provider: String, model: String): Boolean = when (provider) {
+        "gemini" -> model in GEMINI_MODELS
+        "groq" -> model == GROQ_FREE_MODEL
+        "openrouter" -> model == OPENROUTER_FREE_MODEL
+        else -> false
+    }
 
     fun order(
         mode: Mode,

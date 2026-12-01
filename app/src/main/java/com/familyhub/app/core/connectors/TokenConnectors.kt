@@ -2,6 +2,8 @@ package com.familyhub.app.core.connectors
 
 import android.content.Context
 import com.familyhub.app.core.ai.KeyVault
+import com.familyhub.app.core.security.AccountScope
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -30,10 +32,11 @@ object TokenConnectors {
             "trello.com/power-ups/admin → create a Power-Up to get an API key, then press Token. Paste as key:token.", "https://trello.com/power-ups/admin", twoPart = true)
     )
 
-    private fun slot(id: String) = "conn_$id"
-    fun token(ctx: Context, id: String): String? = KeyVault.load(ctx, slot(id))?.takeIf { it.isNotBlank() }
+    private fun owner() = FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }
+    private fun slot(id: String, uid: String) = "connector:${AccountScope.key(uid)}:$id"
+    fun token(ctx: Context, id: String): String? = owner()?.let { KeyVault.load(ctx, slot(id, it))?.takeIf(String::isNotBlank) }
     fun connected(ctx: Context, id: String) = token(ctx, id) != null
-    fun disconnect(ctx: Context, id: String) = KeyVault.clear(ctx, slot(id))
+    fun disconnect(ctx: Context, id: String) { owner()?.let { KeyVault.clear(ctx, slot(id, it)) } }
 
     private fun call(url: String, headers: Map<String, String>, body: String? = null): String {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -62,6 +65,7 @@ object TokenConnectors {
 
     /** Checks the token with a harmless read and saves it only if it works. Returns who it belongs to. */
     suspend fun connect(ctx: Context, id: String, token: String): String = withContext(Dispatchers.IO) {
+        val uid = owner() ?: throw IllegalStateException("Sign in before connecting an account.")
         val t = token.trim()
         val who = when (id) {
             "github" -> JSONObject(call("https://api.github.com/user", gh(t))).optString("login")
@@ -70,7 +74,8 @@ object TokenConnectors {
             "trello" -> { require(':' in t) { "Paste it as key:token" }; JSONObject(call("https://api.trello.com/1/members/me", tr(t))).optString("username") }
             else -> throw IllegalArgumentException("Unknown connector")
         }
-        KeyVault.save(ctx, slot(id), t); who
+        check(owner() == uid) { "The signed-in account changed. Connect again." }
+        KeyVault.save(ctx, slot(id, uid), t); who
     }
 
     /** Recent or matching items (query blank = what needs you). */

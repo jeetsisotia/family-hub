@@ -45,6 +45,28 @@ beforeEach(async () => {
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
+test('assistant history: each account can sync its own conversation with the same ID', async () => {
+  const memberPath = 'users/member/aiChats/shared-id';
+  const adminPath = 'users/admin/aiChats/shared-id';
+  await assertSucceeds(setDoc(doc(as('member'), memberPath), { t: 'Member conversation', m: '[]', dev: 'web' }));
+  await assertSucceeds(setDoc(doc(as('admin'), adminPath), { t: 'Admin conversation', m: '[]', dev: 'android' }));
+  const memberCopy = await assertSucceeds(getDoc(doc(as('member'), memberPath)));
+  const adminCopy = await assertSucceeds(getDoc(doc(as('admin'), adminPath)));
+  if (memberCopy.data().t !== 'Member conversation' || adminCopy.data().t !== 'Admin conversation') {
+    throw new Error('Assistant conversations crossed accounts');
+  }
+});
+
+test('assistant history: family roles cannot read, list, overwrite or delete another user’s chat', async () => {
+  const path = 'users/member/aiChats/private';
+  await assertSucceeds(setDoc(doc(as('member'), path), { t: 'Private conversation', m: '[]' }));
+  await assertFails(getDoc(doc(anon(), path)));
+  await assertFails(getDoc(doc(as('owner'), path)));
+  await assertFails(getDocs(collection(as('admin'), 'users/member/aiChats')));
+  await assertFails(setDoc(doc(as('admin'), path), { t: 'Overwrite' }));
+  await assertFails(deleteDoc(doc(as('owner'), path)));
+});
+
 // ---------- families ----------
 test('signed out: cannot read a family', async () => {
   await assertFails(getDoc(doc(anon(), `families/${F}`)));
@@ -97,6 +119,27 @@ test('admin: cannot make an invite whose code is not the family\'s code', async 
 test('invite: extra fields are refused', async () => {
   await assertFails(setDoc(doc(as('owner'), `invites/${CODE}`), { familyId: F, familyName: 'Test Family', createdByUid: 'owner', updatedAt: 2, secret: 'x' }));
 });
+test('invite: admins may update their existing family label without changing its family', async () => {
+  await assertSucceeds(updateDoc(doc(as('admin'), `invites/${CODE}`), { familyName: 'Renamed family', updatedAt: 2 }));
+  await assertFails(updateDoc(doc(as('stranger'), `invites/${CODE}`), { familyName: 'Other family', updatedAt: 3 }));
+});
+test('invite: an existing code cannot be reassigned to another family', async () => {
+  // A fixture with a duplicate code still must not allow its existing mapping to change families.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'families/other'), { inviteCode: CODE });
+  });
+  await assertFails(setDoc(doc(as('stranger'), `invites/${CODE}`), {
+    familyId: 'other', familyName: 'Other', createdByUid: 'stranger', updatedAt: 2,
+  }));
+});
+test('invite: an admin can rotate their family to a new unused code', async () => {
+  const db = as('owner');
+  const b = writeBatch(db);
+  b.update(doc(db, `families/${F}`), { inviteCode: 'FH-ROTATE1' });
+  b.set(doc(db, 'invites/FH-ROTATE1'), { familyId: F, familyName: 'Test Family', createdByUid: 'owner', updatedAt: 2 });
+  b.delete(doc(db, `invites/${CODE}`));
+  await assertSucceeds(b.commit());
+});
 test('new family: creating the family, its owner and its invite in one batch works', async () => {
   const db = as('newbie');
   const b = writeBatch(db);
@@ -109,6 +152,31 @@ test('new family: creating the family, its owner and its invite in one batch wor
 // ---------- joining ----------
 test('joining: a person can ask to join (pending)', async () => {
   await assertSucceeds(setDoc(doc(as('joiner'), `families/${F}/members/joiner`), { uid: 'joiner', status: 'PENDING_APPROVAL' }));
+});
+test('joining: the Android pending-member fields are accepted without admin privileges', async () => {
+  await assertSucceeds(setDoc(doc(as('joiner'), `families/${F}/members/joiner`), {
+    uid: 'joiner', familyId: F, name: 'New member', relation: 'Member',
+    status: 'PENDING_APPROVAL', role: 'ADULT', isAdmin: false,
+    canEditFinance: false, canViewPrivateDocs: false, child: false, guardians: [], perms: {},
+  }));
+});
+test('joining: pending membership cannot request admin privileges', async () => {
+  const pending = { uid: 'joiner', status: 'PENDING_APPROVAL', role: 'ADULT' };
+  const member = doc(as('joiner'), `families/${F}/members/joiner`);
+  await assertFails(setDoc(member, { ...pending, isAdmin: true }));
+  await assertFails(setDoc(member, { ...pending, isAdmin: 'true' }));
+});
+test('joining: pending membership accepts only non-owner roles', async () => {
+  const pending = { uid: 'joiner', status: 'PENDING_APPROVAL', isAdmin: false };
+  const member = doc(as('joiner'), `families/${F}/members/joiner`);
+  await assertFails(setDoc(member, { ...pending, role: 'OWNER' }));
+  await assertFails(setDoc(member, { ...pending, role: 'ADMIN' }));
+  await assertFails(setDoc(member, { ...pending, role: true }));
+});
+test('joining: existing pending members cannot add elevated privileges later', async () => {
+  const member = doc(as('pending'), `families/${F}/members/pending`);
+  await assertFails(updateDoc(member, { isAdmin: true }));
+  await assertFails(updateDoc(member, { role: 'OWNER' }));
 });
 test('joining: a person cannot make themselves an active member', async () => {
   await assertFails(setDoc(doc(as('joiner'), `families/${F}/members/joiner`), { uid: 'joiner', status: 'ACTIVE' }));
@@ -282,6 +350,36 @@ test('perms: Chat "None" hides the family chat; "View" reads but cannot send', a
   await restrict('member', { chat: 'view' });
   await assertSucceeds(getDoc(doc(as('member'), `families/${F}/chats/family/messages/g1`)));
   await assertFails(setDoc(doc(as('member'), `families/${F}/chats/family/messages/n1`), { senderUid: 'member', senderName: 'M', text: 'hi', at: 1, clientAt: 1 }));
+});
+test('perms: Chat "None" also hides family and direct-chat metadata', async () => {
+  await restrict('member', { chat: 'none' });
+  await assertFails(getDoc(doc(as('member'), `families/${F}/chats/family`)));
+  await assertFails(getDoc(doc(as('member'), `families/${F}/chats/${DM}`)));
+  await assertFails(getDoc(doc(as('member'), `families/${F}/chats/dm_member_owner`)));
+});
+test('perms: Chat "View" permits metadata for the family and the member\'s direct chats', async () => {
+  await restrict('member', { chat: 'view' });
+  await assertSucceeds(getDoc(doc(as('member'), `families/${F}/chats/family`)));
+  await assertSucceeds(getDoc(doc(as('member'), `families/${F}/chats/${DM}`)));
+  await assertSucceeds(getDoc(doc(as('member'), `families/${F}/chats/dm_member_owner`)));
+});
+test('perms: Chat "None" and "View" cannot upload attachment parts', async () => {
+  for (const level of ['none', 'view']) {
+    await restrict('member', { chat: level });
+    for (const chatId of ['family', DM]) {
+      await assertFails(setDoc(doc(as('member'), `families/${F}/chats/${chatId}/parts/denied_0`), {
+        senderUid: 'member', data: 'AAAA', at: 1,
+      }));
+    }
+  }
+});
+test('perms: Chat "Edit" permits attachment parts in the member\'s chats', async () => {
+  await restrict('member', { chat: 'edit' });
+  for (const chatId of ['family', DM]) {
+    await assertSucceeds(setDoc(doc(as('member'), `families/${F}/chats/${chatId}/parts/allowed_0`), {
+      senderUid: 'member', data: 'AAAA', at: 1,
+    }));
+  }
 });
 test('perms: admins always have full access and set access for others; nobody changes their own', async () => {
   await restrict('admin', { health: 'none' });
