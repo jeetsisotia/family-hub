@@ -60,6 +60,7 @@ async function noOverflow(label) {
   assert.ok(dimensions.page <= dimensions.viewport + 1, `${label}: horizontal page overflow ${JSON.stringify(dimensions)}`);
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
+async function viewportScreenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: false }); }
 async function expectAppearance(finish, theme, preference) {
   await page.waitForFunction(({ finish, theme, preference }) =>
     document.documentElement.dataset.luxury === finish &&
@@ -144,10 +145,24 @@ try {
   await waitForRoute("health", "Health");
   assert.equal(await page.locator('.view[data-view="health"] .suite-masthead').isVisible(), true);
   await open("home");
-  findings.push({ check: "All categories styled; theme switching and Ctrl+K navigation work", passed: true });
+  assert.equal(await page.locator(".product-launchpad .product-app").count(), 8, "Home should offer eight clickable app icons");
+  assert.equal(await page.locator(".product-actionbar .product-action").count(), 5, "Quick dock should expose five functional actions");
+  const heroHeight = (await page.locator(".sarah-hero").boundingBox()).height;
+  assert.ok(heroHeight < 360, "Hero should no longer consume most of the desktop viewport");
+  await page.locator('.product-app[aria-label="Open Money"]').click();
+  await waitForRoute("money", "Money");
+  assert.ok((await page.locator('.view[data-view="money"] .suite-masthead').boundingBox()).height < 145,
+    "Category headers should look like toolbars, not report covers");
+  await open("home");
+  findings.push({ check: "All categories styled; theme switching, launcher, quick dock and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
   assert.equal(await page.locator("#family").isVisible(), true);
-  await noOverflow("Desktop Home"); await screenshot("desktop-home");
+  await page.locator(".luxury-menu summary").click();
+  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
+  await expectAppearance("black-gold","dark","dark");
+  await noOverflow("Desktop Home");
+  await viewportScreenshot("desktop-home-viewport");
+  await screenshot("desktop-home");
   await page.setViewportSize({ width: 1440, height: 620 });
   const brandBefore = await page.locator("#side .brand").boundingBox();
   const navBox = await page.locator("#sideNav").boundingBox();
@@ -187,7 +202,12 @@ try {
   await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
-  await open("home"); await noOverflow("Mobile Home"); await screenshot("mobile-home");
+  await open("home");
+  assert.equal(await page.locator(".product-launchpad .product-app").count(),8);
+  assert.ok((await page.locator(".sarah-hero").boundingBox()).height < 320, "Mobile hero should leave room for apps");
+  await noOverflow("Mobile Home");
+  await viewportScreenshot("mobile-home-viewport");
+  await screenshot("mobile-home");
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
   await page.waitForFunction(() => scrollY > 30);
