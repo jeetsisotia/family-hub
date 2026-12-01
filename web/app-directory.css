@@ -1,0 +1,83 @@
+/* SARAH AI App Hub: compact, accessible, category-first layout.
+ * Scoped to the app directory; existing themes and other pages stay unchanged.
+ */
+[data-view="apps"] .page-intro {
+  margin-bottom: 14px;
+}
+[data-view="apps"] .app-search {
+  max-width: none;
+  margin: 0 0 16px;
+  font-weight: 600;
+}
+[data-view="apps"] #appSearch {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 13px;
+}
+[data-view="apps"] #appDirectory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+[data-view="apps"] .app-category-card {
+  min-width: 0;
+  padding: 16px;
+  margin: 0;
+}
+[data-view="apps"] .app-category-card h3 {
+  font-size: .92rem;
+  line-height: 1.3;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+[data-view="apps"] .app-category-card .app-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 8px;
+}
+[data-view="apps"] .app-category-card .app-links a {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  min-height: 42px;
+  justify-content: flex-start;
+  line-height: 1.25;
+  font-size: .86rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-view="apps"] .app-category-card .app-links a:focus-visible,
+[data-view="apps"] .module-link:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 3px;
+}
+[data-view="apps"] .directory-intro {
+  margin: 28px 0 4px;
+}
+[data-view="apps"] .directory-intro .section-kicker {
+  margin-bottom: 4px;
+}
+[data-view="apps"] .directory-intro h3 {
+  margin: 0;
+  font-size: 1.06rem;
+}
+[data-view="apps"] .directory-intro[hidden] { display: none; }
+[data-view="apps"] #recordDirectory {
+  margin-top: 6px;
+}
+[data-view="apps"] .directory-group {
+  margin: 22px 0;
+}
+[data-view="apps"] .module-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 10px;
+}
+@media (max-width: 420px) {
+  [data-view="apps"] #appDirectory { grid-template-columns: minmax(0, 1fr); }
+  [data-view="apps"] .app-category-card { padding: 12px; }
+  [data-view="apps"] .app-category-card .app-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-view="apps"] * { scroll-behavior: auto; }
+}

@@ -2,6 +2,7 @@ import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } f
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
+import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
@@ -171,12 +172,15 @@ more.addEventListener("click", (e) => {
 }, true);
 
 const APP_DIRECTORY = [
-  ["Communication & family", ["chat", "family", "tasks", "decisions"]],
-  ["Productivity & AI", ["today", "inbox", "ai", "notes", "plan", "docs", "learning", "tools", "search"]],
-  ["Money, health & travel", ["money", "insights", "health", "trips"]],
-  ["Shopping", ["products"]],
-  ["Media", ["memories"]],
-  ["Settings", ["settings"]]
+  ["SARAH AI & agents", ["ai", "search"]],
+  ["Chats & family", ["chat", "family", "inbox", "decisions"]],
+  ["Plans, work & documents", ["today", "plan", "notes", "docs", "tasks"]],
+  ["Learn & research", ["learning"]],
+  ["Money & business", ["money", "insights"]],
+  ["Health & wellbeing", ["health"]],
+  ["Travel & places", ["trips"]],
+  ["Home, shopping & memories", ["products", "memories"]],
+  ["Apps, utilities & privacy", ["tools", "settings"]]
 ];
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -188,10 +192,12 @@ function renderAppDirectory() {
     return matches.length ? [[title, matches]] : [];
   });
   $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
-    `<section class="card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
+    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
       `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
   const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
   $("recordDirectory").innerHTML = catalog;
+  const recordIntro = document.querySelector('[data-view="apps"] .directory-intro');
+  if (recordIntro) recordIntro.hidden = !catalog;
   $("appDirectoryStatus").textContent = sections.length || catalog ? "" : "No apps or tools match your search.";
 }
 $("appSearch").addEventListener("input", renderAppDirectory);
@@ -524,18 +530,57 @@ const syncSources = new Map();
 
 function updateSyncStatus() {
   const sources = [...syncSources.values()];
-  const pending = sources.some((source) => source.pending);
+  // Snapshot metadata reports this browser's listeners only. Another phone may
+  // still have queued offline writes, even when every web listener is current.
+  const status = describeSyncSources(sources, { online: navigator.onLine !== false, demo: DEMO });
   S.errors.clear();
   sources.filter((source) => source.error).forEach((source) => S.errors.add(source.tag));
-  $("sync").classList.toggle("pending", pending);
-  const offline = navigator.onLine === false;
-  $("sync").title = pending ? (offline ? "Offline · changes waiting to sync" : "Saving changes…")
-    : offline ? "Offline · showing previously loaded records"
-    : S.errors.size ? "Some sections could not sync"
-    : sources.some((source) => !source.ready) ? "Connecting…"
-    : sources.some((source) => source.fromCache) ? "Showing saved records · checking the server"
-    : sources.length ? "All changes saved" : "Connecting…";
+  const badge = $("sync");
+  badge.textContent = status.label;
+  badge.title = status.description + " Open details in Settings.";
+  badge.dataset.syncState = status.code;
+  badge.classList.toggle("pending", status.pending > 0);
+  badge.setAttribute("aria-label", "Open sync details. " + status.label);
+  const card = $("syncCenter");
+  if (!card) return;
+  card.dataset.syncState = status.code;
+  $("syncHealthState").textContent = status.label;
+  $("syncHealthSummary").textContent = status.description;
+  $("syncHealthVerified").textContent = String(status.verified);
+  $("syncHealthPending").textContent = String(status.pending);
+  $("syncHealthErrors").textContent = String(status.errors);
+  $("syncHealthCount").textContent = status.sourceCount + " active data " + (status.sourceCount === 1 ? "stream" : "streams");
+  const list = $("syncHealthSources");
+  const fragment = document.createDocumentFragment();
+  for (const row of status.rows) {
+    const item = document.createElement("li");
+    item.dataset.syncSource = row.code;
+    const label = document.createElement("span");
+    label.textContent = row.tag;
+    const state = document.createElement("small");
+    state.textContent = row.label;
+    item.append(label, state);
+    fragment.append(item);
+  }
+  if (!status.rows.length) {
+    const item = document.createElement("li");
+    item.className = "muted";
+    item.textContent = DEMO ? "Preview mode. No live Firebase data is read." : "No active data streams yet.";
+    fragment.append(item);
+  }
+  list.replaceChildren(fragment);
+  $("syncHealthVerifiedAt").textContent = status.latestConfirmedAt
+    ? "Latest server confirmation in this browser: " + new Date(status.latestConfirmedAt).toLocaleString()
+    : "No server confirmation in this browser session.";
 }
+$("sync").addEventListener("click", () => {
+  show("settings");
+  requestAnimationFrame(() => $("syncCenter")?.scrollIntoView({
+    block: "start",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+  }));
+});
+updateSyncStatus();
 
 function stopSharedListening() {
   sharedGeneration++;
@@ -554,7 +599,7 @@ function stopListening() {
 
 function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = false, onError = () => {} } = {}) {
   const session = accountSession.capture(), generation = listenerGeneration, accessGeneration = sharedGeneration;
-  const source = { tag, ready: false, pending: false, fromCache: true, error: null };
+  const source = { tag, ready: false, pending: false, fromCache: true, error: null, lastVerifiedAt: null };
   let stopped = false, failed = false, unsubscribe;
   syncSources.set(source, source);
   const current = () => !stopped && !failed && accountSession.isCurrent(session) && generation === listenerGeneration &&
@@ -565,6 +610,7 @@ function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = fal
     if (!current()) return;
     source.pending = snap.metadata?.hasPendingWrites === true;
     source.fromCache = snap.metadata?.fromCache !== false;
+    if (!source.fromCache && !source.pending) source.lastVerifiedAt = Date.now();
     // A previous account's disk cache cannot grant family access or populate shared views.
     // Private cache remains available offline; shared views keep only previously server-verified rows.
     if ((shared || serverOnly) && (source.fromCache || (serverOnly && source.pending))) { updateSyncStatus(); return; }
