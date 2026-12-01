@@ -11,7 +11,7 @@
 
 export const MONEY_CATEGORIES = ["Groceries", "Rent", "Utilities", "Education", "Health", "Transport", "Travel", "Fuel", "Dining", "Shopping", "Entertainment", "EMI", "Insurance", "Salary", "Other"];
 export const PAYMENT_METHODS = ["UPI", "Credit card", "Debit card", "Net banking", "Wallet", "FASTag", "Cash", "EMI", "Pay later", "Cheque", "Auto-debit", "Other"];
-export const RECORD_GROUPS = [{"id": "money", "title": "Money"}, {"id": "home", "title": "Home & living"}, {"id": "family", "title": "Family life"}, {"id": "health", "title": "Health & fitness"}, {"id": "plan", "title": "Reminders & documents"}, {"id": "tools", "title": "Apps & productivity"}, {"id": "learning", "title": "Learning"}];
+export const RECORD_GROUPS = [{"id": "money", "title": "Money & business"}, {"id": "home", "title": "Home, shopping & living"}, {"id": "family", "title": "Chats & family"}, {"id": "health", "title": "Health & wellbeing"}, {"id": "plan", "title": "Plans, work & documents"}, {"id": "tools", "title": "Apps & utilities"}, {"id": "learning", "title": "Learn & research"}];
 
 export const RECORD_SPECS = {
   vault: {
