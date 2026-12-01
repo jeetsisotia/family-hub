@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=177">
+  <link rel="stylesheet" href="styles.css?v=178">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -109,6 +109,10 @@
           <p class="small muted">Private products sync with Saved Products on Android. Prices are entered manually.</p>
           <ul id="productList" class="list"></ul>
         </div>
+      </section>
+
+      <section data-view="memories" class="view hidden">
+        <div class="card"><h3>Photo albums</h3><ul id="memoryList" class="list"></ul></div>
       </section>
 
       <!-- Home -->
@@ -487,6 +491,17 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=181"></script>
+  <dialog id="memoryDialog" aria-labelledby="memoryHeading">
+    <h3 id="memoryHeading">Memory photos</h3>
+    <p id="memoryPhotoState" class="small muted" role="status"></p>
+    <img id="memoryImage" class="hidden" alt="">
+    <div class="row wrap">
+      <button id="memoryPrev" class="btn" type="button">Previous photo</button>
+      <button id="memoryNext" class="btn" type="button">Next photo</button>
+      <button id="memoryClose" class="btn" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=182"></script>
 </body>
 </html>

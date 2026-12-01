@@ -278,3 +278,8 @@ table.dt input { width: 100%; min-width: 60px; }
 #productList li { flex-wrap: wrap; }
 #productList li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
 #productDialog { max-height: calc(100dvh - 24px); }
+
+#memoryList li > div { min-width: 0; overflow-wrap: anywhere; }
+#memoryDialog { max-height: calc(100dvh - 24px); }
+#memoryImage { display: block; max-width: 100%; max-height: 58dvh; margin: 12px auto; object-fit: contain; }
+#memoryImage.hidden { display: none; }

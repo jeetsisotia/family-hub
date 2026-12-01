@@ -8,7 +8,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
   collection, query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, where, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -105,14 +105,15 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", products: "Saved products", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
+  if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "products", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "products", "memories", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -132,7 +133,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["apps", "notes", "products", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -143,6 +144,7 @@ const APP_DIRECTORY = [
   ["Productivity & AI", ["ai", "notes", "plan", "docs", "search"]],
   ["Money, health & travel", ["money", "insights", "health", "trips"]],
   ["Shopping", ["products"]],
+  ["Media", ["memories"]],
   ["Settings", ["settings"]]
 ];
 function renderAppDirectory() {
@@ -284,6 +286,9 @@ function closeFamilyUi() {
   $("tripNew").classList.add("hidden");
   productEditor = null;
   $("productForm").reset();
+  clearMemoryViewer();
+  $("memoryList").replaceChildren();
+  delete $("memoryList").dataset.rendered;
   $("tripList").replaceChildren();
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
@@ -452,6 +457,8 @@ function listen() {
   watch(collection(db, "users", uid, "aiChats"), (r) => { S.aiChats = r; aiSynced = true; }, "AI conversations");
   if (!f) return;
   watch(collection(db, "families", f, "expenses"), (r) => (S.shared.expenses = r), "expenses");
+  watch(query(collection(db, "families", f, "items"), where("type", "==", "memory")),
+    (r) => { S.shared.memories = r; }, "family memories");
   watch(collection(db, "families", f, "items"), (r) => (S.shared.items = r), "items");
   watch(collection(db, "families", f, "events"), (r) => (S.shared.events = r), "events");
   watch(collection(db, "families", f, "tasks"), (r) => (S.shared.tasks = r), "tasks");
@@ -506,6 +513,7 @@ function doRender() {
   if (tab === "docs") renderDocs();
   if (tab === "notes") renderPrivateNotes();
   if (tab === "products") renderProducts();
+  if (tab === "memories") renderMemories();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -1036,7 +1044,7 @@ function renderSearch() {
   const out = [];
   allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
   S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
-  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : r.type === "product" && r._private ? "products" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
+  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : r.type === "product" && r._private ? "products" : r.type === "memory" ? "memories" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
   allEvents().filter((e) => hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
   $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
 }
@@ -1741,6 +1749,130 @@ $("productForm").addEventListener("submit", async (event) => {
     }
   }
 });
+
+// Android Memories are stored as records with separately loaded JPEG parts.
+let memoryViewer = null;
+let memoryUrl = null;
+let memoryRequest = 0;
+
+function canSeeFamilyMemories() {
+  if (!S.familyId || S.errors.has("family memories")) return false;
+  const me = S.members.find((member) => member.uid === S.user?.uid);
+  const owner = S.families.find((family) => family.id === S.familyId)?.ownerUid === S.user?.uid;
+  return me?.status === "ACTIVE" && (owner || me.isAdmin === true || (me.perms?.memories ?? "edit") !== "none");
+}
+
+function visibleMemories() {
+  const family = S.space !== "personal" && canSeeFamilyMemories() ? (S.shared.memories || [])
+    .map((row) => ({ ...row, _private: false })) : [];
+  const personal = S.space !== "family" ? S.mine.items.filter((row) => row.type === "memory")
+    .map((row) => ({ ...row, _private: true })) : [];
+  return [...family, ...personal].filter((row) => !row.isDeleted).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
+}
+
+function memoryPhotos(row) {
+  return (Array.isArray(row.photos) ? row.photos : []).filter((photo) => {
+    try { attachmentPartCount(photo); return true; } catch { return false; }
+  });
+}
+
+function renderMemories() {
+  const memories = visibleMemories();
+  if (memoryViewer && !memories.some((row) => row.id === memoryViewer.id && row._private === memoryViewer.private)) {
+    clearMemoryViewer();
+    const dialog = $("memoryDialog");
+    if (dialog.open) dialog.close();
+  }
+  const html = memories.map((row) => {
+    const count = memoryPhotos(row).length;
+    return `<li><div><b>${esc(row.title || "Memory")}</b>
+      <div class="small muted">${[row._private ? "Only me" : "Family", row.album, fmtDate(num(row.dateMillis))]
+        .filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="small note-body">${esc(row.notes)}</div></div>
+      ${count ? `<button class="btn" type="button" data-memory-id="${esc(row.id)}" data-private="${row._private}">Photos (${count})</button>` : ""}</li>`;
+  }).join("") || '<li class="muted">No memories to show in this space.</li>';
+  const list = $("memoryList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function clearMemoryImage() {
+  if (memoryUrl) URL.revokeObjectURL(memoryUrl);
+  memoryUrl = null;
+  const image = $("memoryImage");
+  image.removeAttribute("src");
+  image.alt = "";
+  image.classList.add("hidden");
+}
+
+function clearMemoryViewer() {
+  memoryViewer = null;
+  memoryRequest++;
+  clearMemoryImage();
+  $("memoryHeading").textContent = "Memory photos";
+  $("memoryPhotoState").textContent = "";
+}
+
+async function openMemoryPhoto(index) {
+  const viewer = memoryViewer;
+  if (!viewer || !viewer.photos[index]) return;
+  const request = ++memoryRequest;
+  const isCurrent = () => memoryViewer === viewer && request === memoryRequest &&
+    accountSession.isCurrent(viewer.session) && viewer.familyId === S.familyId &&
+    (viewer.private || canSeeFamilyMemories());
+  viewer.index = index;
+  clearMemoryImage();
+  $("memoryPrev").disabled = index === 0;
+  $("memoryNext").disabled = index === viewer.photos.length - 1;
+  $("memoryPhotoState").textContent = "Loading photo…";
+  const photo = viewer.photos[index];
+  const parent = viewer.private ? ["users", viewer.uid] : ["families", viewer.familyId];
+  try {
+    const parts = await Promise.all(Array.from({ length: attachmentPartCount(photo) }, async (_, part) => {
+      const snapshot = await getDocFromServer(doc(db, ...parent, "memoryParts", photo.id + "_" + part));
+      const data = snapshot.data();
+      if (!snapshot.exists() || data?.memoryId !== viewer.id ||
+          typeof data.data !== "string" || !data.data || data.data.length > 850000) throw new Error("Invalid photo part");
+      return Uint8Array.from(atob(data.data), (character) => character.charCodeAt(0));
+    }));
+    if (!isCurrent()) return;
+    if (parts[0]?.[0] !== 0xff || parts[0]?.[1] !== 0xd8 || parts[0]?.[2] !== 0xff) throw new Error("Invalid JPEG");
+    memoryUrl = URL.createObjectURL(new Blob(parts, { type: "image/jpeg" }));
+    const image = $("memoryImage");
+    image.src = memoryUrl;
+    image.alt = viewer.title + ", photo " + (index + 1);
+    await image.decode();
+    if (!isCurrent()) return;
+    image.classList.remove("hidden");
+    $("memoryPhotoState").textContent = "Photo " + (index + 1) + " of " + viewer.photos.length;
+  } catch {
+    if (isCurrent()) {
+      clearMemoryImage();
+      $("memoryPhotoState").textContent = "Could not load this photo. Check your connection and access.";
+    }
+  }
+}
+
+$("memoryList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-memory-id]");
+  if (!button || !S.user || DEMO) return;
+  const row = visibleMemories().find((record) => record.id === button.dataset.memoryId &&
+    record._private === (button.dataset.private === "true"));
+  if (!row) return;
+  const photos = memoryPhotos(row);
+  if (!photos.length) return;
+  memoryViewer = { id: row.id, private: row._private, title: row.title || "Memory", photos,
+    uid: S.user.uid, familyId: S.familyId, session: accountSession.capture(), index: 0 };
+  $("memoryHeading").textContent = memoryViewer.title;
+  $("memoryDialog").showModal();
+  void openMemoryPhoto(0);
+});
+$("memoryPrev").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index - 1); });
+$("memoryNext").addEventListener("click", () => { if (memoryViewer) void openMemoryPhoto(memoryViewer.index + 1); });
+$("memoryClose").addEventListener("click", () => { clearMemoryViewer(); $("memoryDialog").close(); });
+$("memoryDialog").addEventListener("cancel", clearMemoryViewer);
 
 // ---------- install as an app ----------
 let installEvt = null;

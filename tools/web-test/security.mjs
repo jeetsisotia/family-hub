@@ -56,7 +56,7 @@ function appHarness() {
       addEventListener(type, fn) { this.handlers.set(type, fn); },
       querySelector() { return node("nested"); }, querySelectorAll() { return []; },
       reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, showModal() {}, focus() {},
-      removeAttribute() {}, pause() {}, load() {}, matches() { return false; }
+      removeAttribute() {}, pause() {}, load() {}, async decode() {}, matches() { return false; }
     });
     return nodes.get(id);
   }
@@ -78,7 +78,7 @@ function appHarness() {
     onAuthStateChanged: (_, fn) => { state.authCallback = fn; },
     signOut: async () => state.authCallback(null),
     doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
-    getDoc: (ref) => state.read(ref),
+    getDoc: (ref) => state.read(ref), getDocFromServer: (ref) => state.read(ref),
     setDoc: async (ref, data) => { writes.push({ path: ref.path, data }); return state.write(ref, data); },
     updateDoc: async (ref, data) => { updates.push({ path: ref.path, data }); return state.update(ref, data); },
     deleteDoc: async (ref) => { deletes.push(ref.path); return state.remove(ref); },
@@ -207,6 +207,36 @@ test("saved product links must use HTTPS and writes stay in the owner collection
   assert.equal(h.writes[0].data.link, "https://example.test/store");
   h.run('S.mine.items = [{ id: "x", type: "product", title: "Old product", link: "javascript:alert(1)" }]; renderProducts();');
   assert.doesNotMatch(h.node("productList").innerHTML, /javascript:|Open store/);
+});
+
+test("memory photos validate ownership, format, and account boundaries", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { memories: "none" } }];');
+  h.run('S.shared.memories = [{ id: "shared", type: "memory" }]; S.mine.items = [{ id: "mine", type: "memory" }];');
+  assert.equal(h.run('visibleMemories().map((row) => row.id).join(",")'), "mine");
+
+  const makeViewer = () => h.run('memoryViewer = { id: "mine", title: "Album", private: true, uid: "alice", familyId: "family", photos: [{ id: "photo", parts: 1 }], session: accountSession.capture() };');
+  makeViewer();
+  h.state.read = async (ref) => {
+    assert.equal(ref.path.join("/"), "users/alice/memoryParts/photo_0");
+    return { exists: () => true, data: () => ({ memoryId: "wrong", data: "/9j/4A==" }) };
+  };
+  await h.run("openMemoryPhoto(0)");
+  assert.equal(h.run("memoryUrl"), null);
+  h.state.read = async () => ({ exists: () => true, data: () => ({ memoryId: "mine", data: "/9j/4A==" }) });
+  await h.run("openMemoryPhoto(0)");
+  assert.equal(h.run("memoryUrl"), "blob:https://app.test/safe");
+
+  const photo = deferred();
+  h.state.read = (ref) => ref.path.includes("memoryParts") ? photo.promise : Promise.resolve({ exists: () => true, data: () => ({}) });
+  const loading = h.run("openMemoryPhoto(0)");
+  await h.state.authCallback(user("bob"));
+  photo.resolve({ exists: () => true, data: () => ({ memoryId: "mine", data: "/9j/4A==" }) });
+  await loading;
+  assert.equal(h.run("memoryViewer"), null);
+  assert.equal(h.run("memoryUrl"), null);
+  assert.deepEqual(h.revoked, ["blob:https://app.test/safe"]);
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
