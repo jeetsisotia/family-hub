@@ -748,3 +748,113 @@ html[data-luxury="pearl"] body.sarah-v2 .s2-brand-icon{filter:hue-rotate(160deg)
 html[data-luxury="champagne"] body.sarah-v2 .s2-brand-icon{filter:sepia(.18) saturate(.87) brightness(1.05)}
 html[data-luxury="obsidian"] body.sarah-v2 .s2-brand-icon{filter:grayscale(.75) brightness(.99)}
 html[data-luxury="sapphire"] body.sarah-v2 .s2-brand-icon{filter:saturate(1.3) brightness(.95)}
+
+/* Real information, given the same generous hierarchy as the product pages. */
+body.sarah-v2 .today-hub{padding-block:clamp(22px,3.4vw,54px)}
+body.sarah-v2 .today-heading{
+  display:flex;align-items:end;justify-content:space-between;gap:18px;
+  margin-bottom:24px;padding-bottom:13px
+}
+body.sarah-v2 .today-heading .kicker,
+body.sarah-v2 .today-hub .kicker{
+  font-size:10px;letter-spacing:.16em;font-weight:760;text-transform:uppercase;color:var(--accent)
+}
+body.sarah-v2 .today-heading h3{
+  font-size:clamp(30px,3.9vw,55px);font-weight:760;letter-spacing:-.066em;
+  line-height:1.08;margin:7px 0 10px
+}
+body.sarah-v2 .today-heading p:last-child{font-size:13px;line-height:1.55;color:var(--muted);max-width:570px}
+body.sarah-v2 .today-actions{display:flex;gap:8px;flex-wrap:wrap}
+body.sarah-v2 .today-actions button{
+  border:1px solid var(--s2-hair);border-radius:999px;padding:11px 17px;
+  background:var(--s2-soft);color:var(--fg);font-size:12px;font-weight:680
+}
+body.sarah-v2 .today-actions button:hover{border-color:var(--accent);color:var(--accent)}
+body.sarah-v2 .today-grid{gap:15px;margin-bottom:24px}
+body.sarah-v2 .today-item{
+  border:1px solid var(--s2-hair);border-radius:23px!important;
+  background:var(--s2-panel);padding:clamp(18px,2vw,27px)!important;
+  box-shadow:none;min-height:143px!important
+}
+body.sarah-v2 .today-item-value{font-size:clamp(21px,2.4vw,37px);letter-spacing:-.06em;font-weight:750}
+body.sarah-v2 .today-item-link{color:var(--accent);font-weight:740}
+body.sarah-v2 .view[data-view="home"] .stat-grid{
+  width:min(100%,var(--s2-max));margin:20px auto!important;gap:14px
+}
+body.sarah-v2 .view[data-view="home"] .stat-grid .stat{
+  min-height:169px;padding:25px!important;border-radius:24px!important;
+  background:var(--s2-panel)!important;display:flex;flex-direction:column;justify-content:space-between;gap:4px
+}
+body.sarah-v2 .stat-grid .stat-mark{
+  width:40px;height:40px;border-radius:12px;margin:0 0 12px;
+  background:color-mix(in srgb,var(--accent) 13%,var(--card));color:var(--accent)
+}
+body.sarah-v2 .stat-grid .label{font-size:12px;color:var(--muted);font-weight:570}
+body.sarah-v2 .stat-grid .big{
+  font-size:clamp(25px,2.6vw,41px)!important;letter-spacing:-.063em;line-height:1.15;font-weight:760
+}
+body.sarah-v2 .stat-grid .stat-caption{font-size:11px;color:var(--muted)}
+body.sarah-v2 .stat-grid .stat-message{font-size:13px;line-height:1.55}
+body.sarah-v2 .home-columns{gap:16px!important;margin-top:18px!important}
+body.sarah-v2 .home-columns>.card{padding:clamp(23px,3vw,36px)!important;min-height:270px!important}
+body.sarah-v2 .home-columns .card h3{font-size:clamp(20px,2vw,29px)!important;letter-spacing:-.05em}
+body.sarah-v2 .home-columns .card-heading{margin-bottom:17px}
+body.sarah-v2 .list>li{
+  border-color:var(--s2-hair)!important;line-height:1.42;min-height:48px;padding:12px 1px
+}
+body.sarah-v2 .module-shortcuts a{
+  min-height:36px;padding:9px 13px;border:1px solid var(--s2-hair);
+  border-radius:999px;background:var(--s2-soft);font-size:12px;color:var(--muted)
+}
+body.sarah-v2 .module-shortcuts a:hover{border-color:var(--accent);color:var(--accent)}
+body.sarah-v2 .module-grid{gap:12px!important}
+body.sarah-v2 .module-link{
+  min-height:89px!important;padding:17px!important;
+  background:var(--s2-panel)!important;border:1px solid var(--s2-hair)!important;
+  border-radius:18px!important;box-shadow:none!important
+}
+body.sarah-v2 .module-link:hover{border-color:color-mix(in srgb,var(--accent) 48%,transparent)!important;box-shadow:0 12px 29px rgba(0,0,0,.1)!important}
+body.sarah-v2 .module-symbol{
+  width:45px;height:45px;flex:0 0 45px;border-radius:14px;
+  background:color-mix(in srgb,var(--accent) 12%,var(--card))
+}
+body.sarah-v2 .module-symbol svg{width:23px;height:23px}
+body.sarah-v2 #recordDirectory .module-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))!important}
+body.sarah-v2 .app-category-card{padding:25px!important}
+body.sarah-v2 .app-category-card h3{
+  font-size:22px!important;line-height:1.2;letter-spacing:-.05em;
+  font-weight:730;margin-bottom:18px!important
+}
+body.sarah-v2 .app-category-card .app-links{gap:9px}
+body.sarah-v2 .app-category-card .app-links a{
+  min-height:44px;padding:11px 13px;border-radius:13px;
+  background:color-mix(in srgb,var(--fg) 3%,var(--card));
+  border:1px solid var(--s2-hair);font-size:12px!important;text-decoration:none
+}
+body.sarah-v2 .app-category-card .app-links a:hover{
+  border-color:color-mix(in srgb,var(--accent) 40%,transparent);color:var(--accent)
+}
+body.sarah-v2 .directory-intro{padding-top:18px;border-top:1px solid var(--s2-hair);margin-top:45px}
+body.sarah-v2 .directory-intro h3{font-size:clamp(25px,3vw,39px)!important;letter-spacing:-.06em;font-weight:750}
+body.sarah-v2 .view .card:not(.chat):not(.stat){padding:clamp(18px,2.2vw,29px)}
+body.sarah-v2 :is(#recDialog,#txDialog,#statementDialog,dialog:not(.s2-launcher)){
+  border:1px solid color-mix(in srgb,var(--accent) 22%,var(--s2-hair));
+  border-radius:23px;box-shadow:0 25px 85px rgba(0,0,0,.3)
+}
+body.sarah-v2 dialog::backdrop{backdrop-filter:blur(11px);background:rgba(0,0,0,.66)}
+@media(max-width:760px){
+  body.sarah-v2 .today-hub{padding-top:19px;padding-bottom:22px}
+  body.sarah-v2 .today-heading{align-items:start;flex-direction:column;gap:12px}
+  body.sarah-v2 .today-heading h3{font-size:clamp(27px,8vw,41px)}
+  body.sarah-v2 .today-item{min-height:125px!important;padding:17px!important}
+  body.sarah-v2 .view[data-view="home"] .stat-grid{gap:9px}
+  body.sarah-v2 .view[data-view="home"] .stat-grid .stat{min-height:136px;padding:17px!important}
+  body.sarah-v2 .stat-grid .big{font-size:clamp(23px,5vw,31px)!important}
+  body.sarah-v2 .home-columns>.card{padding:19px!important}
+  body.sarah-v2 .app-category-card{padding:18px!important}
+  body.sarah-v2 .app-category-card h3{font-size:19px!important}
+  body.sarah-v2 #recordDirectory .module-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  body.sarah-v2 .module-link{min-height:85px!important;padding:12px!important}
+  body.sarah-v2 .module-symbol{width:34px;height:34px;flex-basis:34px}
+  body.sarah-v2 .module-symbol svg{width:18px;height:18px}
+}
