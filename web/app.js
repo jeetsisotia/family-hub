@@ -191,7 +191,7 @@ function renderAppDirectory() {
     return matches.length ? [[title, matches]] : [];
   });
   $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
-    `<section class="card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
+    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
       `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
   const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
   $("recordDirectory").innerHTML = catalog;
