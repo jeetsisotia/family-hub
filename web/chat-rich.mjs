@@ -130,7 +130,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     modal.close();
   });
   auxiliary.addEventListener("click",toggleMenu);
-  sticker.addEventListener("click",()=>{showEmoji();});
+  sticker.addEventListener("click",()=>{document.getElementById("stickerPanel")?.classList.add("hidden");showEmoji();});
   // Existing native sticker panel is still available via the Stickers tab.
   emojiButton.addEventListener("click",()=>{emojiButton.setAttribute("aria-pressed","true");stickerButton.setAttribute("aria-pressed","false");document.getElementById("stickerPanel")?.classList.add("hidden");panel.classList.remove("hidden");});
   stickerButton.addEventListener("click",()=>{stickerButton.setAttribute("aria-pressed","true");emojiButton.setAttribute("aria-pressed","false");panel.classList.add("hidden");document.getElementById("stickerPanel")?.classList.remove("hidden");});
@@ -183,6 +183,18 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   // Trusted GIF links are rendered only after user opts into loading third-party media.
   // Until then the existing escaped text remains visible on both web and Android.
   function enhanceMessages(){
+    // Link verified one-time map locations without interpreting arbitrary HTML.
+    for(const element of messages.querySelectorAll(".msg[data-mid]")){
+      if(element.querySelector(".sarah-map-link"))continue;
+      const match=(element.textContent||"").match(/https:\/\/www\.openstreetmap\.org\/\?mlat=(-?\d+\.\d+)&mlon=(-?\d+\.\d+)#map=16\/(-?\d+\.\d+)\/(-?\d+\.\d+)/);
+      if(!match)continue;
+      const lat=Number(match[1]),lon=Number(match[2]);
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)continue;
+      const a=dom("a","sarah-map-link","📍 Open shared location ↗");
+      a.href="https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=16/"+lat+"/"+lon;
+      a.target="_blank";a.rel="noopener noreferrer";element.append(a);
+    }
+
     for(const element of messages.querySelectorAll(".msg[data-mid]")){
       if(element.querySelector(".sarah-gif-preview"))continue;
       const text=element.textContent||"";
