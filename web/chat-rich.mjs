@@ -193,6 +193,18 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   // Trusted GIF links are rendered only after user opts into loading third-party media.
   // Until then the existing escaped text remains visible on both web and Android.
   function enhanceMessages(){
+    for(const element of messages.querySelectorAll(".msg[data-mid]")){
+      if(element.querySelector(".sarah-contact-card"))continue;
+      const match=(element.textContent||"").match(/👤 Contact: ([^\n]+)\s+Phone: (\+?[0-9]{7,15})/);
+      if(!match)continue;
+      const card=dom("div","sarah-contact-card");
+      const avatar=dom("span","sarah-contact-avatar",match[1].trim().slice(0,1).toUpperCase());
+      const detail=dom("div","sarah-contact-details");
+      detail.append(dom("strong",null,match[1].slice(0,90)),dom("span",null,match[2]));
+      const call=dom("a","sarah-contact-call","Call ↗");call.href="tel:"+match[2];call.setAttribute("aria-label","Call "+match[1].slice(0,90));
+      card.append(avatar,detail,call);element.append(card);
+    }
+
     // Link verified one-time map locations without interpreting arbitrary HTML.
     for(const element of messages.querySelectorAll(".msg[data-mid]")){
       if(element.querySelector(".sarah-map-link"))continue;
