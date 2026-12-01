@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=179">
+  <link rel="stylesheet" href="styles.css?v=181">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -47,10 +47,13 @@
 
   <!-- Signed in -->
   <div id="app" class="hidden">
-    <nav id="side" aria-label="Main">
-      <div class="brand"><img src="icon-192.png" alt=""><span>SARAH AI</span></div>
+    <aside id="side" aria-label="SARAH AI sidebar">
+      <div class="brand"><img src="icon-192.png" alt="SARAH AI logo" width="42" height="42"><div class="brand-copy"><strong>SARAH AI</strong><small>Your Life. One Intelligence.</small></div></div>
+      <nav id="sideNav" class="side-nav" aria-label="Main" tabindex="0">
+      <p class="nav-group">Overview</p>
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
       <button data-tab="apps" class="nav"><span>▦</span>App Hub</button>
+      <p class="nav-group">Your everyday</p>
       <button data-tab="money" class="nav"><span>₹</span>Money</button>
       <button data-tab="insights" class="nav"><span>◔</span>Insights</button>
       <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
@@ -63,28 +66,40 @@
       <button data-tab="docs" class="nav"><span>▤</span>Documents</button>
       <button data-tab="ai" class="nav"><span>✦</span>Assistant</button>
       <button data-tab="search" class="nav"><span>⌕</span>Search</button>
+      <p class="nav-group">Preferences</p>
       <button data-tab="settings" class="nav"><span>⚙</span>Settings</button>
-    </nav>
+      </nav>
+      <div class="side-footer"><span class="status-dot" aria-hidden="true"></span>Personal &amp; family spaces</div>
+    </aside>
 
     <main id="main">
-      <header class="top">
-        <div>
+      <header class="top" aria-label="Page and space controls">
+        <div class="top-title">
+          <div class="mobile-brand"><img src="icon-192.png" alt="" width="24" height="24"><span>SARAH AI</span></div>
           <div class="eyebrow" id="greet">Hello</div>
           <h2 id="title">Home</h2>
         </div>
         <div class="top-right">
-          <select id="space" aria-label="Space" title="Personal Space or Family Space">
-            <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select>
-          <select id="family" aria-label="Family"></select>
-          <span id="sync" class="pill" title="Sync status">●</span>
+          <label class="context-picker"><span>Space</span><select id="space" aria-label="Space" title="Personal Space or Family Space">
+            <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select></label>
+          <label class="context-picker"><span>Family</span><select id="family" aria-label="Family"></select></label>
+          <button class="nav header-search" data-tab="search" type="button" aria-label="Search everything"><span>⌕</span></button>
+          <span id="sync" class="pill" title="Sync status" role="status" aria-live="polite">Connecting</span>
         </div>
       </header>
 
       <section data-view="apps" class="view hidden">
-        <label class="app-search">Search apps and tools<input type="search" id="appSearch"></label>
+        <div class="page-intro"><div><p class="section-kicker">Your personal workspace</p><h3>Find your next thing.</h3><p class="muted">Everyday tools, shared plans and your own records, together.</p></div></div>
+        <label class="app-search">Search apps and tools<input type="search" id="appSearch" placeholder="Money, health, plans, notes…"></label>
+        <div id="recordDirectory"></div>
         <div id="appDirectory" class="grid two"></div>
         <p id="appDirectoryStatus" class="small muted" role="status"></p>
       </section>
+
+      <section data-view="records" class="view hidden"><div id="recordsWorkspace"></div></section>
+      <section data-view="decisions" class="view hidden"><div id="lifeWorkspace"></div></section>
+      <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
+      <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -117,19 +132,22 @@
 
       <!-- Home -->
       <section data-view="home" class="view">
-        <button class="btn" id="homeAppHub" type="button">Explore App Hub</button>
-        <div class="grid">
-          <div class="card stat"><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
-          <div class="card stat"><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div></div>
-          <div class="card stat"><div class="label">Reminders due</div><div class="big" id="hDue">0</div></div>
-          <div class="card stat"><div class="label">Family chat</div><div class="small" id="hChat">No messages yet</div></div>
+        <div class="home-intro"><div><p class="section-kicker">Your day at a glance</p><h3>A little more clarity.<br>A little more together.</h3><p>Keep your money, plans and family within reach.</p></div><button class="btn primary" id="homeAppHub" type="button">Explore your apps <span aria-hidden="true">↗</span></button></div>
+        <div class="grid stat-grid">
+          <div class="card stat"><span class="stat-mark blue" aria-hidden="true">₹</span><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
+          <div class="card stat"><span class="stat-mark green" aria-hidden="true">↙</span><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div><div class="stat-caption">Your incoming funds</div></div>
+          <div class="card stat"><span class="stat-mark amber" aria-hidden="true">◷</span><div class="label">Reminders due</div><div class="big" id="hDue">0</div><div class="stat-caption">One thing at a time</div></div>
+          <div class="card stat"><span class="stat-mark violet" aria-hidden="true">♡</span><div class="label">Family chat</div><div class="small stat-message" id="hChat">No messages yet</div></div>
         </div>
-        <div class="card"><h3>Top categories</h3><div id="hCats" class="bars"></div></div>
-        <div class="card"><h3>Coming up</h3><ul id="hUpcoming" class="list"></ul></div>
+        <div class="home-columns"><div class="card"><div class="card-heading"><div><p class="section-kicker">Money overview</p><h3>Top categories</h3></div><button class="nav text-action" data-tab="money" type="button">View money ↗</button></div><div id="hCats" class="bars"></div></div>
+        <div class="card"><div class="card-heading"><div><p class="section-kicker">On your calendar</p><h3>Coming up</h3></div><button class="nav text-action" data-tab="plan" type="button">View all ↗</button></div><ul id="hUpcoming" class="list"></ul></div></div>
+        <div id="homeQuickTools" class="quick-tools"></div>
       </section>
 
       <!-- Money -->
       <section data-view="money" class="view hidden">
+        <div class="module-shortcuts" data-record-group="money"></div>
+        <div id="financeWorkspace"></div>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
           <button class="btn" id="statementOpen" type="button">Import CSV</button>
@@ -231,7 +249,9 @@
 
       <!-- Family: members, roles, invite code, budget and savings goals -->
       <section data-view="family" class="view hidden">
-        <div class="grid two">
+        <div id="familyWorkspace"></div>
+        <div class="module-shortcuts" data-record-group="family"></div>
+        <div class="grid two hidden" aria-hidden="true">
           <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
             <p class="small muted">Approving new members, roles and section access are changed by a Family Admin in the app.</p></div>
           <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in SARAH AI → Join a family.</p>
@@ -243,29 +263,14 @@
 
       <!-- Health: medicines, vitals, workouts (Only me unless shared); steps and Health Connect stay on the phone -->
       <section data-view="health" class="view hidden">
+        <div id="healthWorkspace"></div>
+        <div class="module-shortcuts" data-record-group="health"></div>
         <div class="grid two">
           <div class="card"><h3>Medicines</h3><ul id="medList" class="list"></ul></div>
           <div class="card"><h3>Latest readings</h3><ul id="vitalList" class="list"></ul></div>
         </div>
         <div class="card"><h3>Recent workouts</h3><ul id="workoutList" class="list"></ul>
           <p class="small muted">Steps, sleep and heart rate come from Health Connect on the phone. SARAH AI never diagnoses; ask a doctor about readings.</p></div>
-        <div class="card">
-          <h3>Gym workout</h3>
-          <p class="small muted">Log sets in kilograms. Your workout syncs privately to Android Gym History.</p>
-          <form id="gymSetForm" class="row wrap">
-            <label>Exercise<input id="gymExercise" required maxlength="120"></label>
-            <label>Weight (kg)<input id="gymWeight" type="number" min="0" max="5000" step="0.01" required></label>
-            <label>Reps<input id="gymReps" type="number" min="1" max="1000" step="1" required></label>
-            <button id="gymAdd" class="btn" type="submit">Add set</button>
-          </form>
-          <ul id="gymSets" class="list"></ul>
-          <div class="row wrap">
-            <label>Duration (minutes)<input id="gymMinutes" type="number" min="1" max="1440" step="1" value="30"></label>
-            <button id="gymSave" class="btn primary" type="button" disabled>Save workout</button>
-          </div>
-          <p id="gymStatus" class="small muted" role="status"></p>
-          <h4>Personal strength history</h4><ul id="gymHistory" class="list"></ul>
-        </div>
         <div class="card">
           <h3>Personal fitness coach</h3>
           <p class="small muted">Build a plan for your goals, experience, schedule, location and equipment. Your coach profile is saved only in this browser. It is not sent to an AI model.</p>
@@ -319,6 +324,8 @@
 
       <!-- Documents -->
       <section data-view="docs" class="view hidden">
+        <div class="module-shortcuts" data-record-group="home"></div>
+        <div class="module-shortcuts" data-record-group="plan"></div>
         <div class="row"><button class="btn primary" type="button" id="btnAddDoc">+ Add document</button></div>
         <div class="card"><h3>Documents and renewals</h3><p class="small muted">Details saved in the app (files stay on the phone that added them).</p><ul id="docList" class="list"></ul></div>
       </section>
@@ -358,6 +365,7 @@
 
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
+        <div id="dataTools"></div>
         <div class="card">
           <h3>Account</h3>
           <p id="who" class="muted"></p>
@@ -376,8 +384,11 @@
         </div>
         <div class="card">
           <h3>Assistant</h3>
-          <p class="small muted">Use your own free Google Gemini key (aistudio.google.com → Get API key). It is encrypted in this browser for your signed-in account and sent only to Google. If you saved a key in an earlier version, enter it again.</p>
-          <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key"><button class="btn" id="btnSaveKey">Save</button></div>
+          <p class="small muted">Your Gemini key stays encrypted in this browser for your signed-in account. Saving a key alone does not enable cloud requests. Existing saved keys also need your confirmation below.</p>
+          <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key" autocomplete="off"><button class="btn" id="btnSaveKey">Save key and confirmation</button></div>
+          <label class="row small"><input id="geminiFreeTierConfirmed" type="checkbox">I confirm this saved key's Gemini project uses the Free tier and has billing disabled.</label>
+          <p class="small muted">This records your account configuration. The app cannot verify provider billing or guarantee a zero bill. Clear the checkbox before enabling billing or paid account features; clearing it pauses cloud AI immediately. Editing a key requires a new confirmation. Local assistance remains available.</p>
+          <p class="small" id="geminiKeyStatus" role="status" aria-live="polite">Cloud AI paused.</p>
         </div>
         <div class="card">
           <h3>Reminder alerts in this browser</h3>
@@ -409,10 +420,11 @@
   <!-- Add transaction -->
   <dialog id="recDialog"><form id="recForm" method="dialog">
     <h3 id="recHead">Edit</h3><div id="recFields" class="rec-fields"></div>
+    <p id="recError" class="form-error hidden" role="alert"></p>
     <label class="check" id="recPrivateRow"><input id="recPrivate" type="checkbox"> Only me</label>
     <div id="recExtra" class="row wrap"></div>
     <div class="row"><button class="btn danger-btn hidden" type="button" id="recDelete">Delete</button><span class="grow"></span>
-      <button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" type="submit" value="save">Save</button></div>
+      <button class="btn" value="cancel" formnovalidate>Cancel</button><button id="recSave" class="btn primary" type="submit" value="save">Save</button></div>
   </form></dialog>
   <dialog id="txDialog">
     <form id="txForm" method="dialog" class="stack">
@@ -532,6 +544,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=186"></script>
+  <script type="module" src="app.js?v=193"></script>
 </body>
 </html>

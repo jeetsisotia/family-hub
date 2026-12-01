@@ -105,4 +105,10 @@ object KeyVault {
         }
     }
 
+    /** A revocation is acknowledged only after the encrypted slot removal reaches persistent storage. */
+    fun clearBlobDurable(ctx: Context, namespace: String, identifier: String): Boolean {
+        if (namespace.isBlank() || identifier.isBlank()) return false
+        return prefs(ctx).edit().remove(blobSlot(namespace, identifier)).commit()
+    }
+
 }

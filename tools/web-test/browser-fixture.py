@@ -85,5 +85,5 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8765)
     options = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", options.port), Handler)
-    print(f"Fixture only: http://127.0.0.1:{options.port}/", flush=True)
+    print(f"Fixture only: http://127.0.0.1:{server.server_port}/", flush=True)
     server.serve_forever()

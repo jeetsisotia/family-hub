@@ -1,0 +1,62 @@
+name: Web preview checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["web/**", "tools/web-test/**", ".github/workflows/web-preview-checks.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install browser test runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/web-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify layout and portable tools with sample data
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser.mjs
+      - name: Save screenshots and results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-preview-screenshots
+          path: .artifacts/web-ui
+          retention-days: 7
+          if-no-files-found: warn
+  web-account-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install browser test runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/web-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify nine account-isolation scenarios in the real PWA
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser-fixture-ci.mjs
+      - name: Save account-isolation screenshot and results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-account-isolation-results
+          path: .artifacts/web-ui
+          retention-days: 7
+          if-no-files-found: warn

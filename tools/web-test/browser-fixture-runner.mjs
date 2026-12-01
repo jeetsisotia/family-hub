@@ -1,4 +1,4 @@
-import { loadGeminiKey, saveGeminiKey } from "/fixture/ai-key-vault.mjs";
+import { loadGeminiCredential, loadGeminiKey, saveGeminiKey } from "/fixture/ai-key-vault.mjs";
 
 const frame = document.querySelector("#app"), output = document.querySelector("#result"), status = document.querySelector("#status");
 const controls = [...document.querySelectorAll("button")];
@@ -26,9 +26,22 @@ async function select(name) {
   el("aiConvs").querySelector('[data-id="fixture-history"]').click();
   check(el("aiLog").textContent.includes(name === "alice" ? "Alice private history fixture" : "Bob private history fixture"), "The restored conversation belongs to another account");
 }
-async function setKey(name, value) {
-  show("settings"); el("geminiKey").value = value; el("btnSaveKey").click();
-  await until(async () => !el("btnSaveKey").disabled && await loadGeminiKey(fixture().ids[name]) === value, "Key save/removal did not finish");
+function change(element, event) { element.dispatchEvent(new frame.contentWindow.Event(event, { bubbles: true })); }
+async function setKey(name, value, confirmed = !!value) {
+  show("settings"); el("geminiKey").value = value; change(el("geminiKey"), "input");
+  el("geminiFreeTierConfirmed").checked = !!value && confirmed; change(el("geminiFreeTierConfirmed"), "change");
+  el("btnSaveKey").click();
+  await until(async () => {
+    const stored = await loadGeminiCredential(fixture().ids[name]);
+    return !el("btnSaveKey").disabled && stored.key === value && stored.freeTierConfirmed === (!!value && confirmed);
+  }, "Key/confirmation save did not finish");
+}
+async function confirmKey(name, confirmed) {
+  show("settings"); check(el("geminiKey").value === "••••••••", "Expected the saved masked key");
+  el("geminiFreeTierConfirmed").checked = confirmed; change(el("geminiFreeTierConfirmed"), "change");
+  if (confirmed) el("btnSaveKey").click();
+  await until(async () => !el("btnSaveKey").disabled && (await loadGeminiCredential(fixture().ids[name])).freeTierConfirmed === confirmed,
+    "Masked key confirmation/revocation did not finish");
 }
 function ask(text) {
   show("ai"); el("aiNew").click(); el("aiText").value = text; el("aiForm").requestSubmit();
@@ -38,6 +51,19 @@ async function vaultRecord(uid) {
   const db = await new Promise((resolve, reject) => { const request = indexedDB.open("sarah-ai-credentials", 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
   try {
     return await new Promise((resolve, reject) => { const request = db.transaction("accounts").objectStore("accounts").get(uid); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+  } finally { db.close(); }
+}
+async function seedLegacyKey(uid, value) {
+  await saveGeminiKey(uid, value); // Create the native store, then replace only this fixture UID with the older format.
+  const { key } = await vaultRecord(uid), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(uid) }, key, new TextEncoder().encode(value));
+  const db = await new Promise((resolve, reject) => { const request = indexedDB.open("sarah-ai-credentials", 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("accounts", "readwrite");
+      tx.objectStore("accounts").put({ key, iv, ciphertext }, uid);
+      tx.oncomplete = resolve; tx.onabort = () => reject(tx.error);
+    });
   } finally { db.close(); }
 }
 async function offline(value) {
@@ -50,13 +76,38 @@ async function run() {
   output.textContent = "Running real-browser account tests…\n"; status.textContent = "Tests running";
   const passed = [];
   const pass = (label) => { passed.push(label); output.textContent += `PASS · ${label}\n`; };
-  let ids;
+  let ids, peerFrame;
   try {
     await offline(false);
     const previous = fixture();
     frame.src = `/fixture/?fixtureRun=${crypto.randomUUID()}#ai`;
     await until(() => fixture() && fixture() !== previous, "The fixture iframe did not reload");
     await ready(); ids = fixture().ids;
+    await seedLegacyKey(ids.alice, "fixture-legacy-key");
+    await select("alice");
+    check(!el("geminiFreeTierConfirmed").checked, "Legacy credentials inherited a billing confirmation");
+    const initialRequests = fixture().requests.length;
+    ask("Please test an unconfirmed legacy key with a fixture lighthouse story");
+    await until(() => el("aiLog").textContent.includes("Cloud AI is paused"), "An unconfirmed key did not stay local");
+    check(fixture().requests.length === initialRequests, "An unconfirmed legacy key made a cloud request");
+    await confirmKey("alice", true);
+    ask("Please tell an explicitly confirmed fixture lighthouse story"); await answered();
+    check(fixture().requests.at(-1).key === "fixture-legacy-key", "Explicit confirmation did not enable the saved key");
+    fixture().holdReply = true;
+    ask("Please delay this confirmed fixture request while its configuration is revoked");
+    await until(() => fixture().heldReply, "The pre-revocation request was not captured");
+    const revokedRequest = fixture().requests.at(-1), writesBeforeRevocation = fixture().writes.length;
+    await confirmKey("alice", false);
+    check(revokedRequest.signal.aborted, "Revocation did not cancel the active cloud request");
+    fixture().heldReply(); await delay(100);
+    check(fixture().writes.length === writesBeforeRevocation, "A revoked answer was saved");
+    await setKey("alice", "fixture-replacement-key", false);
+    const requestsBeforeReplacement = fixture().requests.length;
+    ask("Please test a replacement key without another confirmation");
+    await until(() => el("aiLog").textContent.includes("Cloud AI is paused"), "A replacement key inherited eligibility");
+    check(fixture().requests.length === requestsBeforeReplacement, "An unconfirmed replacement made a cloud request");
+    pass("Legacy and replacement keys stay blocked until explicit confirmation; revocation cancels an active request");
+
     await select("alice");
     check(!el("aiConvs").textContent.includes("Bob private history"), "Alice can see Bob's history");
     await setKey("alice", "fixture-alice-key");
@@ -65,7 +116,7 @@ async function run() {
     check(!el("aiConvs").textContent.includes("Alice private history"), "Bob can see Alice's history");
     await setKey("bob", "fixture-bob-key");
     const stored = await vaultRecord(ids.alice);
-    check(stored.key.extractable === false && stored.ciphertext instanceof ArrayBuffer && stored.iv.length === 12, "Expected native non-exportable AES-GCM credential storage");
+    check(stored.version === 2 && stored.key.extractable === false && stored.ciphertext instanceof ArrayBuffer && stored.iv.length === 12, "Expected native versioned non-exportable AES-GCM credential storage");
     check(await loadGeminiKey(ids.alice) === "fixture-alice-key" && await loadGeminiKey(ids.bob) === "fixture-bob-key", "Encrypted owner keys did not round-trip");
     pass("Real IndexedDB/WebCrypto stores separate encrypted credentials for Alice and Bob");
 
@@ -102,7 +153,61 @@ async function run() {
     check(routed.length === 2 && routed[0].model === "gemini-3.5-flash-lite" && routed[1].model === "gemini-3.6-flash", "Unexpected model fallback route");
     check(routed.every((request) => request.redirect === "error" && !request.body.tools && request.key === "fixture-bob-key"), "A request enabled tools, redirects, or another owner's key");
     check(fixture().forbidden.length === 0, "An unapproved external endpoint was requested");
-    pass("Quota fallback uses only the pinned free-tier models with no paid tools or redirected credentials");
+    pass("Quota fallback uses only the pinned models with explicit confirmation and no paid tools or redirected credentials");
+
+    await select("alice");
+    peerFrame = document.createElement("iframe"); peerFrame.title = "Second account-isolation test tab";
+    document.body.appendChild(peerFrame);
+    const peerFixture = () => peerFrame.contentWindow.familyHubFixture;
+    const peerEl = (id) => peerFrame.contentDocument.getElementById(id);
+    const openPeer = async () => {
+      const previousPeer = peerFixture();
+      peerFrame.src = `/fixture/?fixtureOwner=${encodeURIComponent(fixture().ownerRun)}&peerRun=${crypto.randomUUID()}#ai`;
+      await until(() => peerFixture() && peerFixture() !== previousPeer && peerEl("signin"), "The second PWA did not initialize");
+      await peerFixture().select("alice");
+      await until(() => !peerEl("btnSaveKey").disabled && peerEl("geminiFreeTierConfirmed").checked,
+        "The second PWA did not restore the same owner's confirmed native credential");
+    };
+    const askPeer = (text) => {
+      peerFrame.contentDocument.querySelector('button[data-tab="ai"]').click();
+      peerEl("aiNew").click(); peerEl("aiText").value = text; peerEl("aiForm").requestSubmit();
+    };
+    await openPeer();
+    peerFixture().holdReply = true;
+    askPeer("Please hold the second tab's fixture lighthouse answer during revocation");
+    await until(() => peerFixture().heldReply, "The second tab's request was not captured");
+    const peerRequest = peerFixture().requests.at(-1), peerWrites = peerFixture().writes.length;
+    await confirmKey("alice", false);
+    await until(() => peerRequest.signal.aborted && !peerEl("geminiFreeTierConfirmed").checked,
+      "The native key-free notice did not pause the second tab");
+    const peerRequests = peerFixture().requests.length;
+    askPeer("Please attempt a fresh second-tab request after the saved key was revoked");
+    await until(() => peerEl("aiLog").textContent.includes("Cloud AI is paused"), "The revoked second tab did not stay local");
+    check(peerFixture().requests.length === peerRequests, "The second tab sent a new request after revocation");
+    const afterLocalWrites = peerFixture().writes.length;
+    peerFixture().heldReply(); await delay(100);
+    check(peerFixture().writes.length === afterLocalWrites && afterLocalWrites > peerWrites, "A revoked peer answer was saved");
+    check(peerFixture().errors.length === 0 && peerFixture().forbidden.length === 0, "The second tab had a runtime or endpoint error");
+
+    await confirmKey("alice", true);
+    await openPeer();
+    peerFixture().holdCredentialNotices = true; peerFixture().holdReply = true;
+    const peerRevision = (await loadGeminiCredential(ids.alice)).revision;
+    askPeer("Please hold the second tab's answer across same-key revoke and reconfirm");
+    await until(() => peerFixture().heldReply, "The same-key delayed peer reply was not captured");
+    const delayedRequest = peerFixture().requests.at(-1), writesBeforeEpochChange = peerFixture().writes.length;
+    await confirmKey("alice", false); await confirmKey("alice", true);
+    check((await loadGeminiCredential(ids.alice)).revision !== peerRevision, "Same-key reconfirmation reused the stored credential revision");
+    await until(() => peerFixture().heldCredentialNotices.length >= 2, "The native peer notices were not delayed");
+    check(!delayedRequest.signal.aborted, "The notification delay did not preserve the stale in-memory request for the revision check");
+    peerFixture().heldReply();
+    await until(() => delayedRequest.signal.aborted && !peerEl("geminiFreeTierConfirmed").checked,
+      "The authoritative encrypted revision did not reject the stale same-key response");
+    check(peerFixture().writes.length === writesBeforeEpochChange, "A prior same-key credential revision saved a response");
+    peerFixture().releaseCredentialNotices();
+    check(peerFixture().errors.length === 0 && peerFixture().forbidden.length === 0, "The delayed-notice peer had a runtime or endpoint error");
+    peerFrame.remove(); peerFrame = null;
+    pass("A second PWA tab honors revocation and rejects old same-key replies even when native change notices are delayed");
 
     await select("alice"); await setKey("alice", "");
     await select("bob");
@@ -137,6 +242,7 @@ async function run() {
     status.textContent = "FAIL · see result below";
     output.textContent += `\nFAIL · ${error.message}\n`;
   } finally {
+    peerFrame?.remove();
     await offline(false).catch(() => {});
     if (ids) await Promise.all(Object.values(ids).map((uid) => saveGeminiKey(uid, ""))).catch(() => {});
     controls.forEach((button) => { button.disabled = false; });

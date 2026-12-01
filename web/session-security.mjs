@@ -1,10 +1,10 @@
 /** An account lifetime, including sign-out/sign-in to the same account. The active credential belongs to this account lifetime. */
 export function createAccountSession(authenticatedUid = null) {
-  let uid = null, generation = 0, key = "";
+  let uid = null, generation = 0, key = "", freeTierConfirmed = false, credentialGeneration = 0, revision = "";
   const ownerMatches = () => !authenticatedUid || authenticatedUid() === uid;
   return {
     begin(nextUid) {
-      if (nextUid !== uid) key = "";
+      if (nextUid !== uid) { key = ""; freeTierConfirmed = false; revision = ""; credentialGeneration++; }
       uid = nextUid || null;
       generation++;
       return this.capture();
@@ -12,9 +12,17 @@ export function createAccountSession(authenticatedUid = null) {
     capture() { return Object.freeze({ uid, generation }); },
     isCurrent(session) { return !!uid && session?.uid === uid && session.generation === generation && ownerMatches(); },
     getKey() { return uid && ownerMatches() ? key : ""; },
-    setKey(value) {
+    getCloudKey() { return freeTierConfirmed ? this.getKey() : ""; },
+    captureCloud() { return Object.freeze({ ...this.capture(), credentialGeneration, revision, key: this.getCloudKey() }); },
+    isCloudCurrent(request) {
+      return !!request?.key && this.isCurrent(request) && request.credentialGeneration === credentialGeneration && request.revision === revision && this.getCloudKey() === request.key;
+    },
+    setKey(value, confirmed = false, storedRevision = "") {
       if (!uid || !ownerMatches()) throw new Error("Sign in before adding an API key");
       key = String(value || "").trim();
+      freeTierConfirmed = !!key && confirmed === true;
+      revision = String(storedRevision || "");
+      credentialGeneration++;
     }
   };
 }
