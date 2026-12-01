@@ -314,8 +314,8 @@ try {
   await page.locator(".sarah-more-button").click();
   await page.locator('[data-share="contact"]').click();
   assert.equal(await page.locator("#sarahChatShareDialog").isVisible(),true);
-  await page.locator("#sarahChatShareDialog input").first().fill("Asha");
-  await page.locator("#sarahChatShareDialog input").nth(1).fill("+919876543210");
+  await page.locator('#sarahChatShareDialog input[aria-label="Contact name"]').fill("Asha");
+  await page.locator('#sarahChatShareDialog input[aria-label="Phone number"]').fill("+919876543210");
   await page.locator("#sarahChatShareDialog button[type=submit]").click();
   assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
     "Contacts should be previewed in composer before explicit send");
