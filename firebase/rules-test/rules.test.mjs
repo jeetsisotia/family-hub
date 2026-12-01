@@ -911,3 +911,80 @@ test('approvals: strangers cannot see family requests', async () => {
   await assertFails(getDoc(doc(as('stranger'), `families/${F}/approvals/a1`)));
   await assertSucceeds(getDoc(doc(as('aunt'), `families/${F}/approvals/a1`)));
 });
+
+test('sharing: restricted queries use source collection and section instead of treating every copy as an item', async () => {
+  await restrict('limited', { finance: 'view', health: 'none', calendar: 'none', tasks: 'none' });
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, sharedPath('member_expenses_e1')), shareCopy('member', { srcCollection: 'expenses', srcId: 'e1', section: 'finance', type: 'EXPENSE' }));
+    await setDoc(doc(db, sharedPath('member_events_e1')), shareCopy('member', { srcCollection: 'events', srcId: 'e1', section: 'calendar' }));
+    await setDoc(doc(db, sharedPath('member_tasks_t1')), shareCopy('member', { srcCollection: 'tasks', srcId: 't1', section: 'tasks', type: 'TASK' }));
+    await setDoc(doc(db, sharedPath('member_items_h1')), shareCopy('member', { srcId: 'h1', section: 'health', type: 'vital' }));
+    await setDoc(doc(db, sharedPath('member_items_a1')), shareCopy('member', { srcId: 'a1', section: 'finance', type: 'account' }));
+  });
+  const db = as('limited'), copies = collection(db, `families/${F}/shared`);
+  await assertSucceeds(getDocs(query(copies, where('srcCollection', '==', 'expenses'), where('section', '==', 'finance'))));
+  await assertSucceeds(getDocs(query(copies, where('srcCollection', '==', 'items'), where('type', 'in', ['account', 'card']))));
+  await assertFails(getDocs(copies));
+  for (const id of ['member_events_e1', 'member_tasks_t1', 'member_items_h1']) await assertFails(getDoc(doc(db, sharedPath(id))));
+});
+
+test('sharing: an owner can review and revoke their own copy after losing section visibility', async () => {
+  await restrict('limited', { health: 'none' });
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), sharedPath('limited_items_h1')), shareCopy('limited', { srcId: 'h1', type: 'vital', section: 'health' })); });
+  const db = as('limited');
+  await assertSucceeds(getDocs(query(collection(db, `families/${F}/shared`), where('ownerUid', '==', 'limited'))));
+  await assertSucceeds(deleteDoc(doc(db, sharedPath('limited_items_h1'))));
+  await assertSucceeds(getDoc(doc(db, sharedPath('limited_items_missing'))));
+  await assertFails(getDoc(doc(as('stranger'), sharedPath('limited_items_missing'))));
+});
+
+test('sharing: mismatched task and finance classifications do not expose a copy', async () => {
+  await restrict('limited', { tasks: 'none', health: 'none' });
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), sharedPath('member_tasks_wrong')), shareCopy('member', { srcCollection: 'tasks', srcId: 'wrong', section: 'finance', type: 'EXPENSE' })); });
+  await assertFails(getDoc(doc(as('limited'), sharedPath('member_tasks_wrong'))));
+});
+
+test('approvals: a CHILD role cannot approve even when its child flag is missing', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await updateDoc(doc(db, `families/${F}/members/member`), { role: 'CHILD', isAdmin: true });
+    await setDoc(doc(db, `families/${F}/approvals/role-child`), req());
+  });
+  await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/role-child`), { status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+});
+
+test('approvals: removing a guardian revokes decisions for requests that still contain their old UID', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore(); await setDoc(doc(db, `families/${F}/approvals/revoked-guardian`), req());
+    await updateDoc(doc(db, `families/${F}/members/kid`), { guardians: [] });
+  });
+  await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/revoked-guardian`), { status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+  await assertSucceeds(updateDoc(doc(as('admin'), `families/${F}/approvals/revoked-guardian`), { status: 'approved', decidedByUid: 'admin', decidedByName: 'A', decidedAt: 2 }));
+});
+
+test('approvals: only pending requests cancel and only approved requests with current authority complete', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    for (const status of ['pending', 'approved', 'declined', 'cancelled', 'done']) await setDoc(doc(db, `families/${F}/approvals/state-${status}`), req({ status, decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+  });
+  const db = as('kid');
+  await assertFails(updateDoc(doc(db, `families/${F}/approvals/state-pending`), { status: 'done' }));
+  for (const status of ['declined', 'cancelled', 'done']) await assertFails(updateDoc(doc(db, `families/${F}/approvals/state-${status}`), { status: 'done' }));
+  await assertFails(updateDoc(doc(db, `families/${F}/approvals/state-approved`), { status: 'cancelled' }));
+  await assertSucceeds(updateDoc(doc(db, `families/${F}/approvals/state-approved`), { status: 'done' }));
+  await assertSucceeds(updateDoc(doc(db, `families/${F}/approvals/state-pending`), { status: 'cancelled' }));
+});
+
+test('approvals: an approved request cannot complete after its deciding guardian is removed', async () => {
+  await seedKid();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, `families/${F}/approvals/stale-decision`), req({ status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
+    await updateDoc(doc(db, `families/${F}/members/member`), { status: 'REMOVED' });
+  });
+  await assertFails(updateDoc(doc(as('kid'), `families/${F}/approvals/stale-decision`), { status: 'done' }));
+});

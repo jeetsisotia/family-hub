@@ -1,7 +1,11 @@
 package com.familyhub.app.data.remote
 
 import android.util.Log
+import com.familyhub.app.core.platform.ApprovalExecutionRules
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
@@ -17,10 +21,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A raw Firestore document as a map. The document id is added under the key "id". */
 typealias Rec = Map<String, Any?>
@@ -30,6 +36,8 @@ const val PRIVATE_FLAG = "_private"
 
 /** A family the signed-in person belongs to. */
 data class FamilyInfo(val id: String, val name: String, val ownerUid: String)
+
+data class FamilyApprovalExecution(val action: ApprovalExecutionRules.Action, val completed: Boolean, val alreadyCompleted: Boolean = false)
 
 /**
  * Generic access to records. Family records live under families/{familyId}/{collection};
@@ -44,18 +52,26 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     private fun userRef(uid: String) = firestore.collection("users").document(uid)
     private fun privateCol(uid: String, collection: String) = userRef(uid).collection(collection)
 
-    private fun listen(ref: Query, private: Boolean, tag: String): Flow<List<Rec>> = callbackFlow<List<Rec>> {
+    private fun listen(ref: Query, private: Boolean, tag: String, verifiedUser: FirebaseUser? = null): Flow<List<Rec>> = callbackFlow<List<Rec>> {
         var sent = false
+        val active = AtomicBoolean(true)
         val syncKey = tag + "#" + System.identityHashCode(this)
         // Metadata changes included so the sync status sees when offline changes reach the server.
         val reg = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
+            if (!active.get()) return@addSnapshotListener
+            // Server-verified family views are tied to this exact signed-in user
+            // object. A sign-out/re-sign-in cannot reuse an old callback.
+            if (verifiedUser != null && FirebaseAuth.getInstance().currentUser !== verifiedUser) {
+                sent = false; trySend(emptyList()); return@addSnapshotListener
+            }
             if (e != null) {
                 Log.w("RecordRepository", "$tag listener failed", e)
                 // Never leave screens waiting forever; an empty list is better than a spinner.
-                if (!sent) trySend(emptyList())
+                if (!sent || verifiedUser != null) { sent = false; trySend(emptyList()) }
                 return@addSnapshotListener
             }
             SyncStatus.reportPending(syncKey, snap?.documents.orEmpty().count { it.metadata.hasPendingWrites() })
+            if (verifiedUser != null && (snap == null || snap.metadata.isFromCache || snap.metadata.hasPendingWrites())) return@addSnapshotListener
             // A change only in sync state (not in the data) does not need to redraw the screens.
             if (sent && snap != null && snap.documentChanges.isEmpty()) return@addSnapshotListener
             val list = snap?.documents.orEmpty().map { d ->
@@ -68,8 +84,55 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             sent = true
             trySend(list)
         }
-        awaitClose { reg.remove(); SyncStatus.reportPending(syncKey, 0) }
+        awaitClose { active.set(false); reg.remove(); SyncStatus.reportPending(syncKey, 0) }
     }
+
+    private fun accountUser(uid: String): Flow<FirebaseUser?> = callbackFlow {
+        val auth = FirebaseAuth.getInstance()
+        val active = AtomicBoolean(true)
+        val listener = FirebaseAuth.AuthStateListener {
+            if (active.get()) trySend(it.currentUser?.takeIf { user -> user.uid == uid })
+        }
+        auth.addAuthStateListener(listener)
+        awaitClose { active.set(false); auth.removeAuthStateListener(listener) }
+    }.distinctUntilChanged()
+
+    /** Personal-to-family copies have their own collection/section contracts.
+     * A broad query fails for restricted members; owners still need to see all
+     * their own copies so they can revoke them. New permission generations emit
+     * an empty list before their server-confirmed rows, dropping revoked data.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeSharedCopies(familyId: String, uid: String): Flow<List<Rec>> =
+        if (familyId.isBlank() || uid.isBlank()) flowOf(emptyList())
+        else combine(AccessState.flow, accountUser(uid)) { access, user -> access to user }.flatMapLatest { (access, user) ->
+            if (user == null) flowOf(emptyList())
+            else {
+                val target = col(familyId, "shared")
+                val queries: List<Query> = if (!access.restricted) listOf(target) else buildList {
+                    add(target.whereEqualTo("ownerUid", uid))
+                    for ((source, section) in listOf("expenses" to "finance", "events" to "calendar", "tasks" to "tasks")) {
+                        if (access.canSee(section)) add(target.whereEqualTo("srcCollection", source).whereEqualTo("section", section))
+                    }
+                    for (types in Permissions.chunks(Permissions.visibleItemTypes(access.perms, access.admin))) {
+                        add(target.whereEqualTo("srcCollection", "items").whereIn(FieldPath.of("type"), types))
+                    }
+                }
+                combine(queries.mapIndexed { index, query -> listen(query, false, "shared copies $index", user) }) { rows ->
+                    rows.flatMap { it }.distinctBy { it["id"] }
+                }.onStart { emit(emptyList()) }
+            }
+        }
+
+    /** Requests have no section filter, but cached snapshots must never reveal
+     * another account's old requests or leave revoked rows on screen. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeFamilyApprovals(familyId: String, uid: String): Flow<List<Rec>> =
+        if (familyId.isBlank() || uid.isBlank()) flowOf(emptyList())
+        else accountUser(uid).flatMapLatest { user ->
+            if (user == null) flowOf(emptyList())
+            else listen(col(familyId, "approvals"), false, "family approvals", user).onStart { emit(emptyList()) }
+        }
 
     private fun emptyFlow(): Flow<List<Rec>> = callbackFlow<List<Rec>> {
         trySend(emptyList())
@@ -310,6 +373,77 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     suspend fun updateApproval(familyId: String, id: String, fields: Map<String, Any?>) {
         col(familyId, "approvals").document(id).update(fields).await()
+    }
+
+    /** Cloud outputs and `done` commit together. Phone-local actions first use
+     * this as an authority preflight, then call again with localCompleted=true
+     * only after their account-scoped local operation succeeded. No transaction
+     * callback performs a notification or other non-repeatable side effect.
+     */
+    suspend fun executeApprovedAction(
+        familyId: String, uid: String, requestId: String, reviewedSignature: String,
+        now: Long, localCompleted: Boolean = false, assertScope: () -> Unit = {}
+    ): FamilyApprovalExecution {
+        require(ApprovalExecutionRules.validId(familyId) && ApprovalExecutionRules.validId(uid) && ApprovalExecutionRules.validId(requestId)) { "The request identity is invalid." }
+        val auth = FirebaseAuth.getInstance()
+        val account = auth.currentUser
+        fun checkAccount() {
+            check(account != null && account.uid == uid && auth.currentUser === account) { "The signed-in account changed. Review this action again." }
+            assertScope()
+        }
+        checkAccount()
+        val requestRef = col(familyId, "approvals").document(requestId)
+        val result = firestore.runTransaction { transaction ->
+            checkAccount()
+            fun read(ref: DocumentReference): Rec? {
+                val snapshot = transaction.get(ref)
+                checkAccount()
+                check(!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) { "This action needs confirmed server records." }
+                return snapshot.data
+            }
+            val profile = read(userRef(uid)) ?: error("Your account profile is unavailable.")
+            check(profile["activeFamilyId"] == familyId) { "The selected family changed. Review this action again." }
+            val family = read(familyRef(familyId)) ?: error("This family is unavailable.")
+            val requester = read(col(familyId, "members").document(uid)) ?: error("This family membership is unavailable.")
+            check(requester["status"] == "ACTIVE" && (requester["uid"] == null || requester["uid"] == uid) &&
+                (requester["familyId"] == null || requester["familyId"] == familyId)) { "This family membership is no longer active." }
+            val request = read(requestRef) ?: error("This request was removed.")
+            check(request["requesterUid"] == uid) { "Only the requester can execute this action." }
+            check(ApprovalExecutionRules.signature(request) == reviewedSignature) { "The approved action changed. Review it again." }
+            val action = ApprovalExecutionRules.parse(request)
+            if (request["status"] == "done") return@runTransaction FamilyApprovalExecution(action, true, true)
+            check(request["status"] == "approved") { "This request is no longer approved." }
+            val approverUid = request["decidedByUid"] as? String ?: error("This request has no verified decision maker.")
+            require(ApprovalExecutionRules.validId(approverUid)) { "The decision maker is invalid." }
+            val approver = read(col(familyId, "members").document(approverUid)) ?: error("The approving member is no longer available.")
+            check((approver["uid"] == null || approver["uid"] == approverUid) && (approver["familyId"] == null || approver["familyId"] == familyId) &&
+                ApprovalExecutionRules.decisionAuthority(approverUid, request, requester, approver, family["ownerUid"] as? String ?: "")) {
+                "The approving guardian no longer has authority. Ask for a new approval."
+            }
+            if (action.cloud) {
+                val output = ApprovalExecutionRules.output(action, uid, now)
+                val target = privateCol(uid, output.collection).document(ApprovalExecutionRules.outputId(familyId, requestId))
+                val existing = read(target)
+                if (existing != null) check(existing["isDeleted"] != true && existing["type"] == output.data["type"] &&
+                    existing["_nativeFamilyApprovalSignature"] == reviewedSignature &&
+                    existing["_nativeFamilyApprovalFamilyId"] == familyId && existing["_nativeFamilyApprovalId"] == requestId) {
+                    "The destination is already used or was deleted. No personal record was overwritten."
+                }
+                checkAccount()
+                if (existing == null) transaction.set(target, output.data + mapOf(
+                    "_nativeFamilyApprovalSignature" to reviewedSignature, "_nativeFamilyApprovalFamilyId" to familyId,
+                    "_nativeFamilyApprovalId" to requestId
+                ))
+                transaction.update(requestRef, mapOf("status" to "done"))
+                FamilyApprovalExecution(action, true)
+            } else {
+                checkAccount()
+                if (localCompleted) transaction.update(requestRef, mapOf("status" to "done"))
+                FamilyApprovalExecution(action, localCompleted)
+            }
+        }.await()
+        checkAccount()
+        return result
     }
 
     /** Writes a private record with a fixed id (for example one step-count record per day). */

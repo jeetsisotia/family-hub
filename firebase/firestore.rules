@@ -200,7 +200,18 @@ service cloud.firestore {
       // Members read it within their own section access; only the owner writes or removes their copies (admins may
       // also remove). The original stays in users/{ownerUid}; records marked Only me are never copied.
       match /shared/{sid} {
-        allow read: if isFamilyMember(familyId) && (isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
+        function readableCopy(data) {
+          let p = myPerms(familyId);
+          let source = data.get('srcCollection', 'items');
+          return data.get('ownerUid', '') == request.auth.uid || isFamilyAdmin(familyId) || !('none' in p.values()) ||
+            (source == 'items' && itemReadP(p, data.get('type', ''))) ||
+            (source == 'expenses' && data.get('section', '') == 'finance' && p.get('finance', 'edit') != 'none') ||
+            (source == 'events' && data.get('section', '') == 'calendar' && p.get('calendar', 'edit') != 'none') ||
+            (source == 'tasks' && data.get('section', '') == 'tasks' && p.get('tasks', 'edit') != 'none');
+        }
+        // A missing deterministic copy ID can be checked before an atomic create.
+        allow get: if isFamilyMember(familyId) && (resource == null || readableCopy(resource.data));
+        allow list: if isFamilyMember(familyId) && readableCopy(resource.data);
         allow create: if isFamilyMember(familyId) && request.resource.data.ownerUid == request.auth.uid &&
           sid.matches(request.auth.uid + '_.+');
         allow update: if isFamilyMember(familyId) && resource.data.ownerUid == request.auth.uid &&
@@ -211,6 +222,14 @@ service cloud.firestore {
       // Requests that wait for a parent, guardian or admin (children's purchases, documents, agent and automation steps).
       // Nobody approves their own request, and a child never approves.
       match /approvals/{reqId} {
+        function decisionAuthority(uid, data) {
+          let actor = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+          let requester = get(/databases/$(database)/documents/families/$(familyId)/members/$(data.requesterUid)).data;
+          return uid != data.requesterUid && actor.status == 'ACTIVE' && requester.status == 'ACTIVE' &&
+            actor.get('child', false) != true && actor.get('role', '') != 'CHILD' &&
+            (familyOwnerUid(familyId) == uid || actor.get('isAdmin', false) == true ||
+              (uid in data.get('guardians', []) && uid in requester.get('guardians', [])));
+        }
         allow read: if isFamilyMember(familyId);
         allow create: if isFamilyMember(familyId) && request.resource.data.requesterUid == request.auth.uid &&
           request.resource.data.status == 'pending' &&
@@ -218,15 +237,15 @@ service cloud.firestore {
           // Guardians come from the requester's own member card (set by admins), never from the request.
           request.resource.data.get('guardians', []) == myMemberDoc(familyId).data.get('guardians', []);
         allow update: if isFamilyMember(familyId) && (
-          (request.auth.uid != resource.data.requesterUid &&
-            myMemberDoc(familyId).data.get('child', false) != true &&
-            (isFamilyAdmin(familyId) || request.auth.uid in resource.data.get('guardians', [])) &&
+          (decisionAuthority(request.auth.uid, resource.data) &&
             resource.data.status == 'pending' &&
             request.resource.data.status in ['approved', 'declined'] &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedByUid', 'decidedByName', 'decidedAt']) &&
             request.resource.data.decidedByUid == request.auth.uid) ||
           (request.auth.uid == resource.data.requesterUid &&
-            request.resource.data.status in ['cancelled', 'done'] &&
+            ((resource.data.status == 'pending' && request.resource.data.status == 'cancelled') ||
+              (resource.data.status == 'approved' && request.resource.data.status == 'done' &&
+                decisionAuthority(resource.data.get('decidedByUid', ''), resource.data))) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])));
         allow delete: if isFamilyAdmin(familyId) || (isFamilyMember(familyId) && request.auth.uid == resource.data.requesterUid);
       }

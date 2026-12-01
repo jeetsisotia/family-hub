@@ -43,7 +43,8 @@ fun PlannerScreen(env: AppEnv) {
     val followUps = items.filter { it.str("type") == "meeting_note" && inDay(it.lng("followUpMillis")) }
     val habits = items.filter { it.str("type") == "habit" }
     val prefs = remember { ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE) }
-    var focus by remember(day) { mutableStateOf(prefs.getString("focus_$day", "") ?: "") }
+    val focusKey = com.familyhub.app.core.platform.ApprovalExecutionRules.focusKey(env.uid, day)
+    var focus by remember(env.uid, day) { mutableStateOf(prefs.getString(focusKey, "") ?: "") }
     val df = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()) }
     val tf = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
@@ -56,8 +57,11 @@ fun PlannerScreen(env: AppEnv) {
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                OutlinedTextField(focus, { focus = it; prefs.edit().putString("focus_$day", it).apply() }, Modifier.fillMaxWidth(),
-                    label = { Text("Focus for the day (only on this phone)") }, minLines = 2)
+                OutlinedTextField(focus, {
+                    if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid) {
+                        focus = it; prefs.edit().putString(focusKey, it).apply()
+                    }
+                }, Modifier.fillMaxWidth(), label = { Text("Focus for the day (this account on this phone)") }, minLines = 2)
             }
             section("Calendar", events, "Nothing on the calendar.") { e ->
                 Text((e.lng("startTimeMillis")?.let { tf.format(Date(it)) } ?: "") + "  " + e.str("title"))
