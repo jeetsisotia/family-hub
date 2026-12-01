@@ -120,7 +120,7 @@ function applyTheme(v) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.querySelector('meta[name="theme-color"]').content = dark ? "#070B1A" : "#f4f6fb";
 }
-const savedTheme = localStorage.getItem("fh_theme") || "auto";
+const savedTheme = localStorage.getItem("fh_theme") || "dark";
 applyTheme(savedTheme);
 document.querySelectorAll('input[name="theme"]').forEach((r) => {
   r.checked = r.value === savedTheme;
@@ -129,7 +129,7 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
@@ -164,7 +164,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -172,7 +172,7 @@ more.addEventListener("click", (e) => {
 
 const APP_DIRECTORY = [
   ["Communication & family", ["chat", "family", "tasks", "decisions"]],
-  ["Productivity & AI", ["ai", "notes", "plan", "docs", "learning", "tools", "search"]],
+  ["Productivity & AI", ["today", "inbox", "ai", "notes", "plan", "docs", "learning", "tools", "search"]],
   ["Money, health & travel", ["money", "insights", "health", "trips"]],
   ["Shopping", ["products"]],
   ["Media", ["memories"]],
@@ -708,6 +708,7 @@ function doRender() {
   const income = incomeOf(thisMonth);
   const fam = S.families.find((x) => x.id === S.familyId) || {};
   const rems = remindersList();
+  renderAttention(rems);
   const due = rems.filter((r) => !r.done && num(r.dateMillis) < Date.now() + DAY).length;
 
   if (tab === "home") {
@@ -739,6 +740,94 @@ function doRender() {
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
 }
+
+// The Today / Inbox summaries use the same permission-filtered personal/family
+// collections as the existing screens. They do not create copies or new writes.
+function renderAttention(reminders) {
+  const now = Date.now();
+  const today = new Date(now);
+  const dayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime();
+  const weekEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 8).getTime();
+  const openTasks = allTasks().filter((t) => !done(t) && String(t.type || "TASK").toUpperCase() !== "SHOPPING");
+  const openReminders = reminders.filter((r) => !r.done);
+  const comingEvents = allEvents().filter((e) => num(e.startTimeMillis) >= now - 3600000);
+  const dueTasks = openTasks.filter((t) => num(t.dueDateMillis) > 0 && num(t.dueDateMillis) < dayEnd);
+  const dueReminders = openReminders.filter((r) => num(r.dateMillis) > 0 && num(r.dateMillis) < dayEnd);
+  const eventsWeek = comingEvents.filter((e) => num(e.startTimeMillis) < weekEnd);
+  const latestChat = S.space === "personal" ? null : S.messages[S.messages.length - 1];
+  const cards = [
+    { label: "Reminders due", value: String(dueReminders.length), detail: dueReminders.length ? "Today or overdue" : "Nothing due today", route: "plan", symbol: "◷" },
+    { label: "Tasks due", value: String(dueTasks.length), detail: dueTasks.length ? "Today or overdue" : "No tasks due today", route: "tasks", symbol: "✓" },
+    { label: "Upcoming events", value: String(eventsWeek.length), detail: "Within the next seven days", route: "plan", symbol: "▦" },
+    { label: "Family conversation", value: latestChat ? "Latest update" : "No updates", detail: latestChat ? "Open your family chat" : "No family messages to show", route: "chat", symbol: "✉" }
+  ];
+  function fillCards(id) {
+    const root = $(id);
+    if (!root) return;
+    const fragment = document.createDocumentFragment();
+    for (const entry of cards) {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "today-item";
+      button.dataset.attention = String((entry.route === "plan" || entry.route === "tasks") && Number(entry.value) > 0);
+      const head = document.createElement("span"); head.className = "today-item-head";
+      const label = document.createElement("span"); label.textContent = entry.label;
+      const symbol = document.createElement("span"); symbol.textContent = entry.symbol;
+      head.append(label, symbol);
+      const value = document.createElement("strong"); value.className = "today-item-value"; value.textContent = entry.value;
+      const detail = document.createElement("span"); detail.className = "today-item-detail"; detail.textContent = entry.detail;
+      const link = document.createElement("span"); link.className = "today-item-link"; link.textContent = "Open " + TITLES[entry.route] + " ↗";
+      button.append(head, value, detail, link);
+      button.addEventListener("click", () => show(entry.route));
+      fragment.append(button);
+    }
+    root.replaceChildren(fragment);
+  }
+  fillCards("homeTodayCards");
+  fillCards("todayCards");
+  fillCards("inboxCards");
+  const entries = [
+    ...openReminders.filter(r => num(r.dateMillis) > 0 && num(r.dateMillis) < weekEnd)
+      .map(r => ({ title: r.title || "Reminder", at: num(r.dateMillis), route: "plan", kind: "Reminder" })),
+    ...openTasks.filter(t => num(t.dueDateMillis) > 0 && num(t.dueDateMillis) < weekEnd)
+      .map(t => ({ title: t.title || "Task", at: num(t.dueDateMillis), route: "tasks", kind: "Task" })),
+    ...eventsWeek.map(e => ({ title: e.title || "Event", at: num(e.startTimeMillis), route: "plan", kind: "Event" }))
+  ].sort((a,b)=>a.at-b.at).slice(0,12);
+  function fillList(id, includeChat) {
+    const list = $(id);
+    if (!list) return;
+    const fragment = document.createDocumentFragment();
+    for (const entry of entries) {
+      const li = document.createElement("li");
+      const button = document.createElement("button"); button.type = "button";
+      button.className = "btn"; button.style.textAlign = "left";
+      button.style.width = "100%";
+      const label = entry.at < now && entry.kind !== "Event" ? "Overdue" : fmtDate(entry.at);
+      button.textContent = entry.kind + " · " + entry.title + " · " + label + " ↗";
+      button.addEventListener("click", () => show(entry.route));
+      li.append(button); fragment.append(li);
+    }
+    if (includeChat && latestChat) {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "btn"; button.style.width="100%"; button.style.textAlign="left";
+      button.textContent = "Family chat · " + (latestChat.deletedForAll ? "Message deleted" : String(previewText(latestChat.text || "")).slice(0,90)) + " ↗";
+      button.addEventListener("click", () => show("chat"));
+      li.append(button); fragment.append(li);
+    }
+    if (!fragment.childNodes.length) {
+      const li = document.createElement("li"); li.className = "today-empty";
+      li.textContent = "Nothing needing attention in the next seven days.";
+      fragment.append(li);
+    }
+    list.replaceChildren(fragment);
+  }
+  fillList("todayItems", false);
+  fillList("inboxItems", true);
+}
+document.querySelectorAll("[data-today-go]").forEach((button) => {
+  button.addEventListener("click", () => show(button.dataset.todayGo));
+});
+
 // Month-end forecast, same method as the phone (money/Forecast.kt): usual daily spending of the last 3 complete
 // months for the days left (this month's own pace with no history).
 function forecast(ex, now = Date.now()) {
