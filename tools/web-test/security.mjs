@@ -55,7 +55,7 @@ function appHarness() {
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       addEventListener(type, fn) { this.handlers.set(type, fn); },
       querySelector() { return node("nested"); }, querySelectorAll() { return []; },
-      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, focus() {},
+      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, showModal() {}, focus() {},
       removeAttribute() {}, pause() {}, load() {}, matches() { return false; }
     });
     return nodes.get(id);
@@ -145,6 +145,45 @@ test("a pending private note save cannot reset another account's draft", async (
   assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
   assert.equal(h.node("noteTitle").value, "Bob draft");
   assert.equal(h.node("noteStatus").textContent, "");
+});
+
+test("web trip editor uses Android fields and honors family access", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "view" } }];');
+  h.node("tripNew").handlers.get("click")();
+  assert.equal(h.run("tripEditor"), null);
+  h.run('S.members[0].perms.travel = "edit"; openTripEditor();');
+  h.node("tripDestination").value = "Pune";
+  h.node("tripItinerary").value = "Visit family";
+  h.node("tripStart").value = "2027-02-30";
+  h.node("tripEnd").value = "2027-03-05";
+  const submit = () => h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+  await submit();
+  assert.equal(h.writes.length, 0);
+  h.node("tripStart").value = "2027-03-02";
+  h.node("tripBudget").value = "4500.50";
+  await submit();
+  assert.equal(h.writes[0].path.join("/"), "families/family/trips/auto-id");
+  assert.equal(h.writes[0].data.destination, "Pune");
+  assert.equal(h.writes[0].data.itineraryNotes, "Visit family");
+  assert.equal(h.writes[0].data.estimatedBudgetInr, 4500.5);
+  assert.equal(h.run("tripEditor"), null);
+});
+
+test("switching families invalidates a pending trip editor", async () => {
+  const h = appHarness(), pending = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE" }]; openTripEditor({ id: "trip", destination: "Pune" });');
+  h.state.update = () => pending.promise;
+  const saving = h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+  h.run('closeFamilyUi(); S.familyId = "another"; openTripEditor();');
+  h.node("tripStatus").textContent = "New draft";
+  pending.resolve();
+  await saving;
+  assert.equal(h.updates[0].path.join("/"), "families/family/trips/trip");
+  assert.equal(h.run("tripEditor.familyId"), "another");
+  assert.equal(h.node("tripStatus").textContent, "New draft");
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {

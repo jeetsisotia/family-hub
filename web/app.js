@@ -278,6 +278,11 @@ function closeFamilyUi() {
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
+  tripEditor = null;
+  $("tripForm").reset();
+  $("tripNew").classList.add("hidden");
+  $("tripList").replaceChildren();
+  delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
   S.sel.clear(); S.selecting = false; updateBulk();
@@ -876,13 +881,122 @@ $("fitnessPlan")?.addEventListener("click", async (e) => {
   catch(err) { b.disabled=false; toast("Could not save workout: "+(err.code||err.message)); }
 });
 
-function renderTrips() {
-  if (!$("tripList")) return;
-  const trips = (S.space === "personal" ? [] : (S.shared.trips || [])).filter((t) => !t.isDeleted).sort((a, b) => num(a.startDateMillis || a.startMillis) - num(b.startDateMillis || b.startMillis));
-  $("tripList").innerHTML = trips.map((t) => { const st = num(t.startDateMillis || t.startMillis), en = num(t.endDateMillis || t.endMillis);
-    return `<li><div><b>${esc(t.title || t.destination || "Trip")}</b><div class="small muted">${[t.title && t.destination && t.destination !== t.title ? t.destination : "", st ? fmtDate(st) : "", en ? "to " + fmtDate(en) : "", num(t.estimatedBudgetInr || t.budget) ? "Budget " + inr(num(t.estimatedBudgetInr || t.budget)) : "", t.travellers || ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`; }).join("")
-    || `<li class="muted small">${S.space === "personal" ? "Trips are family records. Switch to Everything or Family space." : "No trips yet."}</li>`;
+let tripEditor = null;
+const tripFields = {
+  destination: "tripDestination", travellers: "tripTravellers", documentsNeeded: "tripDocuments",
+  transportDetails: "tripTransport", hotelDetails: "tripHotel", itineraryNotes: "tripItinerary", packingNotes: "tripPacking"
+};
+const visibleTrips = () => S.space === "personal" ? [] : S.shared.trips
+  .filter((trip) => !trip.isDeleted)
+  .sort((a, b) => num(a.startDateMillis ?? a.startMillis) - num(b.startDateMillis ?? b.startMillis));
+
+function canEditTrips() {
+  if (DEMO || S.space === "personal" || !S.familyId || !S.user) return false;
+  const me = S.members.find((member) => member.uid === S.user.uid);
+  const owner = S.families.find((family) => family.id === S.familyId)?.ownerUid === S.user.uid;
+  return me?.status === "ACTIVE" && (owner || me.isAdmin === true || (me.perms?.travel ?? "edit") === "edit");
 }
+
+function tripInputDate(ms) {
+  if (!ms) return "";
+  const date = new Date(ms);
+  return monthKey(ms) + "-" + String(date.getDate()).padStart(2, "0");
+}
+
+function tripMillis(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = noon(value);
+  return Number.isFinite(ms) && tripInputDate(ms) === value ? ms : null;
+}
+
+function renderTrips() {
+  const editable = canEditTrips();
+  $("tripNew").classList.toggle("hidden", !editable);
+  const rows = visibleTrips();
+  const html = rows.map((trip) => {
+    const start = num(trip.startDateMillis ?? trip.startMillis), end = num(trip.endDateMillis ?? trip.endMillis);
+    const budget = num(trip.estimatedBudgetInr ?? trip.budget);
+    const summary = [start ? fmtDate(start) : "", end ? "to " + fmtDate(end) : "",
+      budget ? "Budget " + inr(budget) : "", trip.travellers].filter(Boolean).map(esc).join(" · ");
+    const details = [["Itinerary", trip.itineraryNotes], ["Packing list", trip.packingNotes],
+      ["Transport", trip.transportDetails], ["Hotel", trip.hotelDetails], ["Documents", trip.documentsNeeded]]
+      .filter(([, value]) => value);
+    return `<li><div class="trip-summary"><b>${esc(trip.destination || trip.title || "Trip")}</b>
+      <div class="small muted">${summary}</div>
+      ${details.length ? `<details><summary>Trip details</summary>${details.map(([label, value]) =>
+        `<p><b>${label}</b><br>${esc(value)}</p>`).join("")}</details>` : ""}</div>
+      ${editable ? `<button class="btn" type="button" data-trip-edit="${esc(trip.id)}">Edit</button>` : ""}</li>`;
+  }).join("") || `<li class="muted small">${S.space === "personal"
+    ? "Switch to Everything or Family space to see trips."
+    : S.errors.has("trips") ? "Trips are unavailable for this family." : "No trips to show."}</li>`;
+  const list = $("tripList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function openTripEditor(trip = null) {
+  if (!canEditTrips()) return;
+  const dialog = $("tripDialog");
+  $("tripForm").reset();
+  $("tripStatus").textContent = "";
+  $("tripSave").disabled = false;
+  $("tripHeading").textContent = trip ? "Edit trip" : "Add trip";
+  for (const [key, input] of Object.entries(tripFields)) $(input).value = trip?.[key] || "";
+  $("tripDestination").value = trip?.destination || trip?.title || "";
+  $("tripStart").value = tripInputDate(num(trip?.startDateMillis ?? trip?.startMillis)) || todayStr();
+  $("tripEnd").value = tripInputDate(num(trip?.endDateMillis ?? trip?.endMillis)) || $("tripStart").value;
+  $("tripBudget").value = trip?.estimatedBudgetInr ?? trip?.budget ?? "";
+  tripEditor = {
+    id: trip?.id, familyId: S.familyId, uid: S.user.uid,
+    generation: listenerGeneration, session: accountSession.capture()
+  };
+  dialog.showModal();
+}
+
+const currentTripEditor = (editor) => editor && tripEditor === editor
+  && editor.familyId === S.familyId && editor.generation === listenerGeneration && accountSession.isCurrent(editor.session);
+
+$("tripNew").addEventListener("click", () => openTripEditor());
+$("tripCancel").addEventListener("click", () => { tripEditor = null; $("tripDialog").close(); });
+$("tripDialog").addEventListener("cancel", () => { tripEditor = null; });
+$("tripList").addEventListener("click", (event) => {
+  const id = event.target.closest("[data-trip-edit]")?.dataset.tripEdit;
+  const trip = visibleTrips().find((row) => row.id === id);
+  if (trip) openTripEditor(trip);
+});
+$("tripForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const editor = tripEditor;
+  if (!currentTripEditor(editor) || !canEditTrips() || $("tripSave").disabled) return;
+  const fields = Object.fromEntries(Object.entries(tripFields).map(([key, input]) => [key, $(input).value.trim()]));
+  const startDateMillis = tripMillis($("tripStart").value), endDateMillis = tripMillis($("tripEnd").value);
+  const rawBudget = $("tripBudget").value, estimatedBudgetInr = rawBudget === "" ? null : Number(rawBudget);
+  if (!fields.destination || startDateMillis === null || endDateMillis === null || endDateMillis < startDateMillis ||
+      (estimatedBudgetInr !== null && (!Number.isFinite(estimatedBudgetInr) || estimatedBudgetInr < 0))) {
+    $("tripStatus").textContent = "Enter a destination, valid dates in order, and a nonnegative budget.";
+    return;
+  }
+  const data = { ...fields, startDateMillis, endDateMillis, estimatedBudgetInr };
+  $("tripSave").disabled = true;
+  $("tripStatus").textContent = "Saving trip…";
+  const trips = collection(db, "families", editor.familyId, "trips");
+  try {
+    if (editor.id) await updateDoc(doc(trips, editor.id), data);
+    else await setDoc(doc(trips), { ...data, createdByUid: editor.uid, createdByName: S.profile?.name || S.user.displayName || "" });
+    if (!currentTripEditor(editor)) return;
+    tripEditor = null;
+    $("tripDialog").close();
+    toast("Trip saved.");
+  } catch {
+    if (currentTripEditor(editor)) {
+      $("tripSave").disabled = false;
+      $("tripStatus").textContent = "Could not save this trip. Check family access and try again.";
+    }
+  }
+});
+
 $("space").value = S.space;
 $("space").addEventListener("change", (e) => { S.space = e.target.value; localStorage.setItem("fh_space", S.space); toast(S.space === "personal" ? "Personal space: only your Only-me records" : S.space === "family" ? "Family space: records shared with the family" : "Everything you can see"); render(); });
 
