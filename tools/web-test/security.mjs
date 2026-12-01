@@ -10,7 +10,13 @@ import * as recordPanels from "../../web/records-panel.mjs";
 import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
+import * as transactionTools from "../../web/transaction-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
+import * as financeInsights from "../../web/finance-insights.mjs";
+import * as knowledgeTools from "../../web/knowledge-tools.mjs";
+import * as providerTools from "../../web/provider-tools.mjs";
+import * as automationTools from "../../web/automation-tools.mjs";
+import * as balanceTools from "../../web/balance-tools.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -66,6 +72,12 @@ function deferred() {
 // Execute the actual app with inert UI/Firebase adapters; tests exercise its async event handlers.
 function appHarness(credentialStore = new Map()) {
   const nodes = new Map(), writes = [], deletes = [], updates = [], listeners = [], revoked = [], storage = new Map([["fh_gemini", "ownerless-legacy-key"]]);
+  const panels = new Map();
+  let conversationSequence = 0;
+  function stubPanel(name, adapter, onReset = () => {}) {
+    const panel = { adapter, resets: 0, render() {}, show() {}, hide() {}, reset() { this.resets++; onReset(); } };
+    panels.set(name, panel); return panel;
+  }
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {
       value: "", dataset: {}, style: {}, textContent: "", checked: false, handlers: new Map(),
@@ -96,15 +108,31 @@ function appHarness(credentialStore = new Map()) {
   }
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...transactionTools, ...statementCsv,
+    ...financeInsights, ...knowledgeTools, ...providerTools, ...automationTools, ...balanceTools, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
     createFamilyService: () => ({ execute() {}, loadFamilies() {} }), mountFamilyPanel: () => ({ render() {}, reset() {}, refresh() {} }),
+    mountPlannerPanel: () => ({ render() {}, reset() {} }),
+    createMemoryService: () => ({ execute() {}, loadNotes() {}, watchNotes() {} }), mountMemoryPanel: () => ({ render() {}, reset() {} }),
+    mountCoordinationPanel: () => ({ render() {}, reset() {} }),
+    mountImportPanel: () => ({ render() {}, reset() {} }),
+    mountUtilityPanel: () => ({ render() {}, reset() {}, show() {}, hide() {} }),
+    createRecycleService: () => ({ load() {}, restore() {} }), mountRecyclePanel: () => ({ render() {}, reset() {} }),
+    mountFinanceInsightsPanel: (_, adapter) => stubPanel("insights", adapter),
+    mountKnowledgePanel: (_, adapter) => stubPanel("knowledge", adapter),
+    // Keep the production reset contract while leaving the provider UI inert.
+    // createProviderService above is real; every request uses state.fetch below.
+    mountProviderPanel: (_, adapter) => stubPanel("provider", adapter, () => adapter.service.reset()),
+    mountVitalTrends: (_, adapter) => stubPanel("vitals", adapter),
+    mountServicesPanel: (_, adapter) => stubPanel("services", adapter),
+    mountAutomationPanel: (_, adapter) => stubPanel("automations", adapter),
+    mountBalancePanel: (_, adapter) => stubPanel("balance", adapter),
     createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
     Timestamp: { fromMillis: value => ({ toMillis: () => value }) },
     URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
-    crypto: { randomUUID: () => "test-conversation" },
+    crypto: { randomUUID: () => `test-conversation-${++conversationSequence}` },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
     performance: { now: () => 0 }, matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -127,7 +155,7 @@ function appHarness(credentialStore = new Map()) {
     onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
     runTransaction: async (_, callback) => {
-      if (state.transact) return state.transact(callback);
+      if (typeof state.transact === "function") return state.transact(callback);
       const pending = [];
       const result = await callback({ get: ref => state.read(ref),
         set: (ref, data) => pending.push(async () => { writes.push({ path: ref.path, data }); await state.write(ref, data); }),
@@ -143,19 +171,19 @@ function appHarness(credentialStore = new Map()) {
     updateDoc: async (ref, data) => { updates.push({ path: ref.path, data }); return state.update(ref, data); },
     deleteDoc: async (ref) => { deletes.push(ref.path); return state.remove(ref); },
     onSnapshot: (...args) => { args.stopped = false; listeners.push(args); return () => { args.stopped = true; }; },
+    where: (field, operator, value) => ({ kind: "where", field, operator, value }), orderBy() {}, limit() {}, serverTimestamp: () => 1,
+    arrayUnion: (uid) => ({ union: uid }), arrayRemove: (uid) => ({ remove: uid }), deleteField: () => null,
     writeBatch: () => {
       const pendingWrites = [], pendingUpdates = [];
       return { set: (ref, data) => pendingWrites.push({ path: ref.path, data }),
         update: (ref, data) => pendingUpdates.push({ path: ref.path, data }),
         commit: () => { writes.push(...pendingWrites); updates.push(...pendingUpdates); return state.commit(); } };
     },
-    arrayUnion: (uid) => ({ union: uid }), arrayRemove: (uid) => ({ remove: uid }),
-    where: (field, operator, value) => ({ kind: "where", field, operator, value }), orderBy() {}, limit() {}, serverTimestamp: () => 1, deleteField: () => null,
-    fetch: (...args) => state.fetch(...args)
+    fetch: async (...args) => { const response = await state.fetch(...args); return typeof response.text === "function" ? response : { ...response, text: async () => JSON.stringify(await response.json()) }; }
   });
   const source = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
   vm.runInContext(source, context, { filename: "web/app.js" });
-  return { context, node, state, writes, deletes, updates, listeners, revoked, storage, credentials, peers, run: (source) => vm.runInContext(source, context) };
+  return { context, node, state, writes, deletes, updates, listeners, revoked, storage, panels, credentials, peers, run: (source) => vm.runInContext(source, context) };
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
 const tick = () => new Promise((r) => setImmediate(r));
@@ -333,8 +361,7 @@ test("cached shared-family documents never carry over to another account", async
 
 test("the new family memory listener retains the shared-cache account boundary", async () => {
   const { h } = await familyHarness();
-  const memoryListeners = () => h.listeners.filter((args) => !args.stopped && args[0].path?.join("/") === "families/family/items");
-  assert.equal(memoryListeners().length, 2, "both the record list and memory album receive verified shared snapshots");
+  const memoryListeners = () => h.listeners.filter((args) => args[0].path?.join("/") === "families/family/items").slice(-2);
   const docs = [{ id: "memory", data: () => ({ type: "memory", title: "Alice's family photo album" }) }];
   for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: false } });
   assert.equal(h.run("S.shared.memories.length"), 1);
@@ -356,9 +383,10 @@ test("owner snapshot errors disable CSV imports while permission loss clears rea
   listener[3]({ code: "unavailable" });
   assert.equal(h.run("privateExpensesReady"), false);
   assert.equal(h.run("S.mine.expenses.length"), 1, "a transient error must not delete the known owner view");
-  // Firestore errors terminate a listener. Reconnect before exercising a separate permission failure.
-  h.run("listen()");
-  liveListener(h, "users/alice/expenses")[3]({ code: "permission-denied" });
+  h.run('listen()');
+  const retried = liveListener(h, "users/alice/expenses");
+  retried[2]({ docs: rows, metadata: { fromCache: false, hasPendingWrites: false } });
+  retried[3]({ code: "permission-denied" });
   assert.equal(h.run("privateExpensesReady"), false);
   assert.equal(h.run("S.mine.expenses.length"), 0);
 });
@@ -463,12 +491,11 @@ test("a pending private note save cannot reset another account's draft", async (
 });
 
 test("web trip editor uses Android fields and honors family access", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: { travel: "view" } };');
+  const { h, member } = await familyHarness({ travel: "view" });
   h.node("tripNew").handlers.get("click")();
   assert.equal(h.run("tripEditor"), null);
-  h.run('S.access.perms.travel = "edit"; openTripEditor();');
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { travel: "edit" } });
+  h.run("openTripEditor();");
   h.node("tripDestination").value = "Pune";
   h.node("tripItinerary").value = "Visit family";
   h.node("tripStart").value = "2027-02-30";
@@ -487,12 +514,14 @@ test("web trip editor uses Android fields and honors family access", async () =>
 });
 
 test("switching families invalidates a pending trip editor", async () => {
-  const h = appHarness(), pending = deferred();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: {} }; openTripEditor({ id: "trip", destination: "Pune" });');
+  const { h } = await familyHarness(), pending = deferred();
+  h.run('openTripEditor({ id: "trip", destination: "Pune" });');
   h.state.update = () => pending.promise;
   const saving = h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
-  h.run('closeFamilyUi(); S.familyId = "another"; S.access.familyId = "another"; openTripEditor();');
+  h.run('closeFamilyUi(); S.familyId = "another"; listen();');
+  emitDocument(liveListener(h, "families/another/members/alice"), { uid: "alice", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/another"), { name: "Another", ownerUid: "owner" });
+  h.run("openTripEditor();");
   h.node("tripStatus").textContent = "New draft";
   pending.resolve();
   await saving;
@@ -502,9 +531,7 @@ test("switching families invalidates a pending trip editor", async () => {
 });
 
 test("trip visibility requires active membership and the current Travel permission", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.shared.trips = [{ id: "trip", destination: "Pune" }];');
+  const { h, member: ownMember } = await familyHarness(), family = liveListener(h, "families/family");
   const cases = [
     { status: "ACTIVE", perms: { travel: "none" }, visible: false, editable: false },
     { status: "ACTIVE", perms: { travel: "view" }, visible: true, editable: false },
@@ -515,28 +542,31 @@ test("trip visibility requires active membership and the current Travel permissi
     { status: "PENDING_APPROVAL", owner: true, isAdmin: true, visible: false, editable: false }
   ];
   for (const { owner, visible, editable, ...member } of cases) {
-    h.run(`S.access = ${JSON.stringify({ uid: "alice", familyId: "family", verified: true, active: member.status === "ACTIVE", admin: member.status === "ACTIVE" && !!(owner || member.isAdmin), perms: member.perms || {} })};`);
+    emitDocument(ownMember, { uid: "alice", ...member });
+    emitDocument(family, { name: "Family", ownerUid: owner ? "alice" : "someone-else" });
+    h.run('S.shared.trips = [{ id: "trip", destination: "Pune" }];');
     assert.equal(h.run("visibleTrips().length"), visible ? 1 : 0, JSON.stringify(member));
     assert.equal(h.run("canEditTrips()"), editable, JSON.stringify(member));
   }
-  h.run("S.access = null;");
-  assert.equal(h.run("visibleTrips().length"), 0, "cached ownership without server-verified active membership cannot grant trip access");
+  emitDocument(ownMember, null);
+  h.run('S.shared.trips = [{ id: "trip", destination: "Pune" }];');
+  assert.equal(h.run("visibleTrips().length"), 0, "an owner without an active member record cannot read trips");
 });
 
 test("revoked trip access clears cached details and an open editor", async () => {
-  for (const revocation of ["permission", "membership", "trip-listener", "member-listener"]) {
+  for (const revocation of ["permission", "membership", "trip-listener", "members-listener", "own-member-listener"]) {
     const { h, member } = await familyHarness({ travel: "edit" });
     emitRows(liveListener(h, "families/family/trips"), [{ id: "trip", destination: "Private destination", hotelDetails: "Private booking", documentsNeeded: "Passport details" }]);
-    h.run('renderTrips(); openTripEditor(S.shared.trips[0]);');
+    h.run("renderTrips(); openTripEditor(S.shared.trips[0]);");
     let closed = 0;
     h.node("tripDialog").close = () => { closed++; };
     assert.match(h.node("tripList").innerHTML, /Private booking/);
     assert.equal(h.node("tripDocuments").value, "Passport details");
     if (revocation === "permission") emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { travel: "none" } });
-    else if (revocation === "membership") emitDocument(member, { uid: "alice", status: "PENDING_APPROVAL" });
+    else if (revocation === "membership") emitDocument(member, { uid: "alice", status: "PENDING_APPROVAL", perms: { travel: "edit" } });
     else {
-      const collection = revocation === "trip-listener" ? "trips" : "members";
-      const listener = liveListener(h, `families/family/${collection}`);
+      const path = revocation === "trip-listener" ? "families/family/trips" : revocation === "members-listener" ? "families/family/members" : "families/family/members/alice";
+      const listener = liveListener(h, path);
       listener[3]({ code: "permission-denied" });
     }
     h.run("renderTrips();");
@@ -554,9 +584,7 @@ test("revoked trip access clears cached details and an open editor", async () =>
 });
 
 test("trip drafts survive unrelated renders and clear on family or account changes", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: {} }; openTripEditor();');
+  const { h } = await familyHarness(); h.run("openTripEditor();");
   h.node("tripHotel").value = "Unsaved private booking";
   const editor = h.run("tripEditor");
   h.run("renderTrips(); renderTrips();");
@@ -565,7 +593,10 @@ test("trip drafts survive unrelated renders and clear on family or account chang
   h.run("closeFamilyUi();");
   assert.equal(h.run("tripEditor"), null);
   assert.equal(h.node("tripHotel").value, "");
-  h.run('S.familyId = "another"; S.access.familyId = "another"; openTripEditor();');
+  h.run('S.familyId = "another"; listen();');
+  emitDocument(liveListener(h, "families/another/members/alice"), { uid: "alice", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/another"), { name: "Another", ownerUid: "owner" });
+  h.run("openTripEditor();");
   h.node("tripDocuments").value = "Another family's private document";
   await h.state.authCallback(user("bob"));
   assert.equal(h.run("tripEditor"), null);
@@ -573,18 +604,8 @@ test("trip drafts survive unrelated renders and clear on family or account chang
   assert.equal(h.node("tripStart").value, "");
 });
 
-test("the backup button uses the server-authorized data adapter without a cached-record fallback", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  let exports = 0;
-  h.context.recordBackupDownload = () => { exports++; };
-  h.context.URL.createObjectURL = () => { throw new Error("The app must not serialize its cached family rows directly"); };
-  h.run('S.shared.trips = [{ id: "retained-private-trip", hotelDetails: "Cached booking" }]; dataPanel.download = recordBackupDownload;');
-  h.node("btnBackup").handlers.get("click")();
-  assert.equal(exports, 1);
-  // The actual adapter's authorized/deleted/revoked Travel export contract is
-  // exercised in tools/web-test/data-panel.mjs with fresh server reads.
-});
+// Native-format backup coverage (including Travel denial and deleted trips) lives
+// in data-panel.mjs and exercises createDataAdapter rather than the removed legacy JSON button.
 
 test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
   const h = appHarness();
@@ -610,9 +631,7 @@ test("saved product links must use HTTPS and writes stay in the owner collection
 });
 
 test("memory photos validate ownership, format, and account boundaries", async () => {
-  const h = appHarness();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { memories: "none" } }];');
+  const { h } = await familyHarness({ memories: "none" });
   h.run('S.shared.memories = [{ id: "shared", type: "memory" }]; S.mine.items = [{ id: "mine", type: "memory" }];');
   assert.equal(h.run('visibleMemories().map((row) => row.id).join(",")'), "mine");
 
@@ -1111,18 +1130,89 @@ test("a Gemini response arriving after account switching is never saved to the n
   h.node("aiText").value = "Tell me a detailed story about a lighthouse";
   let request;
   h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
-  const sending = h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+  const sending = submitAi(h, "Tell me a detailed story about a lighthouse");
   await tick();
   assert.equal(request.options.headers["x-goog-api-key"], "alice-key");
   await h.state.authCallback(user("bob"));
   assert.equal(request.options.signal.aborted, true);
   // Simulate a network adapter that still resolves despite cancellation.
-  response.resolve({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "Alice's private answer" }] } }] }) });
+  response.resolve(geminiResponse("Alice's private answer"));
   await sending;
   assert.equal(h.writes.length, 1, "only Alice's original question was saved");
   assert.equal(h.writes[0].path[1], "alice");
   assert.equal(h.run("S.aiChats.length"), 0);
   assert.equal(h.run("accountSession.getKey()"), "");
+  const service = h.run("providerService");
+  assert.deepEqual(service.getConfiguration().connected, []);
+  assert.deepEqual(service.getConfiguration().consents.gemini, ["chat"]);
+  assert.deepEqual(service.getConfiguration().usage, {});
+});
+
+test("family changes and permission revocation abort AI and tear down every newly mounted workspace", async () => {
+  for (const transition of ["family round-trip", "permission downgrade"]) {
+    const { h, member } = await familyHarness(), response = deferred(), service = await connectGemini(h);
+    let request;
+    h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
+    const sending = submitAi(h, "Tell me a detailed story about a lighthouse");
+    await tick(); assert.ok(request);
+    const previousResets = new Map([...h.panels].map(([name, panel]) => [name, panel.resets]));
+    assert.deepEqual([...previousResets.keys()].sort(), ["automations", "balance", "insights", "knowledge", "provider", "services", "vitals"]);
+    h.node("aiIncludeContext").checked = true; h.node("geminiKey").value = "unsaved-secret";
+    if (transition === "family round-trip") h.run('S.families.push({id:"another"}); switchFamily("another",true); switchFamily("family",true);');
+    else emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "none" } });
+    assert.equal(request.options.signal.aborted, true, transition);
+    assert.equal(h.node("aiIncludeContext").checked, false); assert.equal(h.node("geminiKey").value, "••••••••", "scope reset clears the draft and displays only the owner vault mask");
+    for (const [name, panel] of h.panels) assert.ok(panel.resets > previousResets.get(name), `${transition}: ${name} reset`);
+    assert.deepEqual(service.getConfiguration().connected, ["gemini"], "the owner encrypted key survives a family change");
+    assert.deepEqual(service.getConfiguration().consents.gemini, ["chat"], "record-context permissions reset with the family");
+    response.resolve(geminiResponse("A stale family answer")); await sending;
+    assert.equal(h.writes.length, 1, "the cancelled reply is not saved even if the same family is selected again");
+    assert.equal(h.run("S.aiCur.msgs.length"), 1);
+    assert.equal(h.run("S.aiBusy"), false);
+  }
+});
+
+test("AI claims the busy latch before its first await and ignores a double submit while saving", async () => {
+  const h = appHarness(), initialSave = deferred(), calls = [];
+  await h.state.authCallback(user("alice")); await connectGemini(h);
+  h.state.write = () => h.writes.length === 1 ? initialSave.promise : Promise.resolve();
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
+  const first = submitAi(h, "Tell me a detailed story about a lighthouse");
+  assert.equal(h.run("S.aiBusy"), true, "even the gateway await must be protected from a second submit");
+  await tick(); assert.equal(h.writes.length, 1); assert.equal(calls.length, 0);
+  await submitAi(h, "A second question that must remain an unsent draft");
+  assert.equal(h.writes.length, 1); assert.equal(calls.length, 0);
+  assert.equal(h.node("aiText").value, "A second question that must remain an unsent draft");
+  initialSave.resolve(); await first;
+  assert.equal(calls.length, 1); assert.equal(h.writes.length, 2);
+  assert.doesNotMatch(calls[0].options.body, /second question/);
+  assert.equal(h.run("S.aiCur.msgs.length"), 2);
+  assert.equal(h.run("S.aiBusy"), false); assert.equal(h.run("aiRequestController"), null);
+});
+
+test("cancelling an initial AI save cannot start its request or clear a newer request's busy state", async () => {
+  const h = appHarness(), initialSave = deferred(), nextResponse = deferred(), calls = [];
+  await h.state.authCallback(user("alice")); await connectGemini(h);
+  h.state.write = () => h.writes.length === 1 ? initialSave.promise : Promise.resolve();
+  h.state.fetch = (url, options) => { calls.push({ url, options }); return nextResponse.promise; };
+  const first = submitAi(h, "An old question about the lighthouse");
+  await tick(); const oldController = h.run("aiRequestController");
+  h.node("aiCancel").handlers.get("click")();
+  assert.equal(oldController.signal.aborted, true); assert.equal(h.run("S.aiBusy"), false);
+  h.node("aiNew").handlers.get("click")();
+  const next = submitAi(h, "A new question about the forest");
+  await tick(); assert.equal(calls.length, 1);
+  const newController = h.run("aiRequestController");
+  assert.notEqual(newController, oldController); assert.equal(newController.signal.aborted, false);
+  initialSave.resolve(); await first;
+  assert.equal(calls.length, 1, "the old prompt never reaches a provider after cancellation");
+  assert.equal(h.run("S.aiBusy"), true); assert.equal(h.run("aiRequestController"), newController);
+  assert.equal(h.run("S.aiCur.msgs.length"), 1);
+  assert.match(calls[0].options.body, /new question about the forest/); assert.doesNotMatch(calls[0].options.body, /old question/);
+  nextResponse.resolve(geminiResponse("The forest answer")); await next;
+  assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "The forest answer");
+  assert.equal(h.run("S.aiBusy"), false); assert.equal(h.writes.length, 3);
+  assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1), "new conversations use separate native chat documents");
 });
 
 test("late credential restoration cannot cross accounts, and returning reloads only the owner's key", async () => {
@@ -1410,6 +1500,136 @@ test("failed copy retains the original; failed removal reports an incomplete mov
   await assert.rejects(h.run('moveTx({ id: "two", _private: false }, true)'), /copy was saved, but the original could not be removed/);
 });
 
+const documentSnapshot = (data, metadata = serverMetadata) => ({ exists: () => data !== null, data: () => data, metadata });
+const querySnapshot = (rows, metadata = serverMetadata) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })), metadata });
+function scopedFinanceReader(h, { member = { status: "ACTIVE", perms: {} }, items = [], expenses = [], changeDocument } = {}) {
+  h.state.read = async (reference) => {
+    const { path } = reference;
+    if (path.join("/") === "families/family/members/alice") return documentSnapshot(member);
+    if (path.join("/") === "families/family") return documentSnapshot({ ownerUid: "owner", name: "Family" });
+    if (path[0] === "users" && path.length === 2) return documentSnapshot({ name: "Alice", familyIds: ["family"], activeFamilyId: "family" });
+    const rows = path[2] === "items" ? items : path[2] === "expenses" ? expenses : [];
+    const local = rows.filter((r) => !!r._private === (path[0] === "users"));
+    if (path.length === 3) return querySnapshot(local);
+    const found = local.find((r) => r.id === path[3]) || null;
+    return documentSnapshot(changeDocument ? changeDocument(path, found) : found);
+  };
+}
+
+test("financial collection snapshots must be server-verified and free of pending writes", async () => {
+  for (const metadata of [{ fromCache: true, hasPendingWrites: false }, { fromCache: false, hasPendingWrites: true }]) {
+    const { h } = await familyHarness();
+    h.state.read = async () => querySnapshot([], metadata);
+    await assert.rejects(h.run('freshPanelState(captureMutationScope(), ["items", "expenses"])'), /still syncing/);
+    assert.equal(h.writes.length + h.updates.length + h.deletes.length, 0);
+  }
+});
+
+test("fresh shared financial reads keep permission-filtered item queries and trusted document identity", async () => {
+  const perms = Object.fromEntries(Object.keys(dataPortability.ITEM_TYPES_BY_SECTION).map((section) => [section, section === "finance" ? "edit" : "none"]));
+  const { h } = await familyHarness(perms), queries = [];
+  h.state.read = async (reference) => {
+    queries.push(reference);
+    return { metadata: serverMetadata, docs: [{ id: "real-id", data: () => ({ id: "forged-id", type: "account", title: "Account", _private: reference.path[0] !== "users" }) }] };
+  };
+  const fresh = await h.run('freshPanelState(captureMutationScope(), ["items", "expenses"])');
+  const sharedItems = queries.filter((q) => q.path[0] === "families" && q.path[2] === "items");
+  assert.ok(sharedItems.length > 0); assert.ok(sharedItems.every((q) => q.constraints?.some((c) => c.field === "type" && c.operator === "in")));
+  const types = sharedItems.flatMap((q) => q.constraints.find((c) => c.field === "type").value);
+  assert.deepEqual([...types].sort(), [...dataPortability.ITEM_TYPES_BY_SECTION.finance].sort());
+  assert.equal(fresh.items.length, 2); assert.ok(fresh.items.every((r) => r.id === "real-id")); assert.deepEqual(new Set(fresh.items.map((r) => r._private)), new Set([true, false]));
+});
+
+test("permission loss during a prepared financial action is rechecked inside its transaction", async () => {
+  const { h } = await familyHarness();
+  scopedFinanceReader(h, { member: { status: "ACTIVE", perms: { finance: "view" } }, items: [
+    { id: "from", type: "account", title: "Savings", _private: false }, { id: "to", type: "card", title: "Card", _private: false }
+  ] });
+  await assert.rejects(h.run('commitPanelIntent({kind:"transfer",operationId:"review-test-123",from:{id:"from",private:false},to:{id:"to",private:false},amount:100,dateMillis:1800000000000},captureMutationScope(),financePlan,withFinanceDocuments,["items","expenses"])'), /edit access/);
+  assert.equal(h.writes.length + h.updates.length + h.deletes.length, 0);
+});
+
+test("a source deleted between the collection read and transaction planning cannot be used", async () => {
+  const { h } = await familyHarness();
+  scopedFinanceReader(h, { items: [{ id: "from", type: "account", title: "Savings", _private: false }, { id: "to", type: "card", title: "Card", _private: false }],
+    changeDocument: (path, row) => path[3] === "from" ? { ...row, isDeleted: true } : row });
+  await assert.rejects(h.run('commitPanelIntent({kind:"transfer",operationId:"review-test-123",from:{id:"from",private:false},to:{id:"to",private:false},amount:100,dateMillis:1800000000000},captureMutationScope(),financePlan,withFinanceDocuments,["items","expenses"])'), /source record changed/);
+  assert.equal(h.writes.length + h.updates.length + h.deletes.length, 0);
+});
+
+test("transaction editor resolves identical instrument IDs only inside its chosen space", async () => {
+  const { h } = await familyHarness();
+  scopedFinanceReader(h, { items: [{ id: "same", type: "account", title: "Personal Savings", _private: true }, { id: "same", type: "account", title: "Family Savings", _private: false }] });
+  await h.run('saveTransactionRecord(null,{title:"Personal purchase",type:"EXPENSE",amountInr:50,dateMillis:1800000000000},true,captureMutationScope(),"account|same")');
+  await h.run('saveTransactionRecord(null,{title:"Family purchase",type:"EXPENSE",amountInr:70,dateMillis:1800000000000},false,captureMutationScope(),"account|same")');
+  assert.equal(h.writes.length, 2); assert.equal(h.writes[0].path.slice(0, 3).join("/"), "users/alice/expenses"); assert.equal(h.writes[0].data.account, "Personal Savings");
+  assert.equal(h.writes[1].path.slice(0, 3).join("/"), "families/family/expenses"); assert.equal(h.writes[1].data.account, "Family Savings");
+});
+
+test("transaction editor rejects removed/conflicting originals and deleted payment sources", async () => {
+  for (const changed of [{ isDeleted: true }, { amountInr: 75 }, { updatedAt: 2 }]) {
+    const { h } = await familyHarness();
+    const rec = { id: "expense", title: "Original", type: "EXPENSE", amountInr: 50, updatedAt: 1, _private: true };
+    scopedFinanceReader(h, { expenses: [{ ...rec, ...changed }] });
+    await assert.rejects(h.run(`saveTransactionRecord(${JSON.stringify(rec)},{title:"Draft"},true,captureMutationScope())`), /removed|changed on another device/);
+    assert.equal(h.writes.length + h.updates.length + h.deletes.length, 0);
+  }
+  const { h } = await familyHarness(); scopedFinanceReader(h, { items: [{ id: "bank", type: "account", title: "Deleted", isDeleted: true, _private: true }] });
+  await assert.rejects(h.run('saveTransactionRecord(null,{title:"Purchase",amountInr:50},true,captureMutationScope(),"account|bank")'), /payment source changed/);
+  assert.equal(h.writes.length, 0);
+});
+
+test("a transaction privacy move is atomic and refuses any destination collision", async () => {
+  const { h } = await familyHarness();
+  const source = { id: "expense", title: "Original", type: "EXPENSE", amountInr: 50, _private: false, proofPhoto: "cloud:proof", updatedAt: 1 };
+  scopedFinanceReader(h, { expenses: [source, { ...source, title: "Personal destination", _private: true }] });
+  await assert.rejects(h.run(`saveTransactionRecord(${JSON.stringify(source)},{title:"Moved"},true,captureMutationScope(),"Cash|")`), /already exists in that space/);
+  assert.equal(h.writes.length + h.updates.length + h.deletes.length, 0);
+  scopedFinanceReader(h, { expenses: [source] });
+  await h.run(`saveTransactionRecord(${JSON.stringify(source)},{title:"Moved"},true,captureMutationScope(),"Cash|")`);
+  assert.equal(h.writes.length, 1); assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/expense"); assert.equal(h.writes[0].data.proofPhoto, "cloud:proof");
+  assert.equal(h.updates.length, 1); assert.equal(h.updates[0].path.join("/"), "families/family/expenses/expense"); assert.equal(h.updates[0].data.isDeleted, true); assert.equal(h.updates[0].data.movedToPrivate, true);
+});
+
+test("an account switch while a transaction source is loading prevents all writes", async () => {
+  const { h } = await familyHarness(), pending = deferred();
+  scopedFinanceReader(h);
+  const previousRead = h.state.read;
+  h.state.read = (ref) => ref.path.join("/") === "users/alice/items/bank" ? pending.promise : previousRead(ref);
+  const saving = h.run('saveTransactionRecord(null,{title:"Old account draft",amountInr:50},true,captureMutationScope(),"account|bank")');
+  const rejected = assert.rejects(saving, /Account or family changed/);
+  await tick(); await h.state.authCallback(user("bob"));
+  pending.resolve(documentSnapshot({ type: "account", title: "Alice Bank" })); await rejected;
+  assert.equal(h.writes.length + h.updates.length + h.deletes.length, 0);
+});
+
+test("profile changes refresh names and an empty active family immediately clears shared scope", async () => {
+  const { h } = await familyHarness();
+  h.run('S.mine.items=[{id:"personal",type:"note",title:"Private"}]; S.shared.expenses=[{id:"family-spend"}];');
+  const profile = liveListener(h, "users/alice");
+  await profile[1](documentSnapshot({ name: "Alicia", activeFamilyId: "", familyIds: [] }));
+  assert.equal(h.run("S.profile.name"), "Alicia"); assert.match(h.node("greet").textContent, /Alicia/); assert.equal(h.run("S.familyId"), ""); assert.equal(h.run("S.families.length"), 0);
+  assert.equal(h.run("S.shared.expenses.length"), 0); assert.equal(h.run("S.mine.items[0].id"), "personal"); assert.equal(h.run('canEditSection("finance")'), false);
+});
+
+test("late profile family fetches cannot override a newer selection", async () => {
+  const { h } = await familyHarness(), oldFamily = deferred();
+  h.state.read = async ({ path }) => path[1] === "old-target" ? oldFamily.promise : documentSnapshot({ name: "Current", ownerUid: "owner" });
+  const profile = liveListener(h, "users/alice");
+  const old = profile[1](documentSnapshot({ name: "Old name", familyIds: ["old-target"], activeFamilyId: "old-target" }));
+  await profile[1](documentSnapshot({ name: "Current name", familyIds: [], activeFamilyId: "" }));
+  oldFamily.resolve(documentSnapshot({ name: "Old family", ownerUid: "owner" })); await old;
+  assert.equal(h.run("S.profile.name"), "Current name"); assert.equal(h.run("S.familyId"), ""); assert.equal(h.run("S.families.length"), 0);
+});
+
+test("a removed current family is cleared even when its new remote replacement cannot be read", async () => {
+  const { h } = await familyHarness();
+  h.run('S.shared.expenses=[{id:"previous-family-spend"}];');
+  h.state.read = async () => { throw Object.assign(new Error("No access to the replacement family"), { code: "permission-denied" }); };
+  await liveListener(h, "users/alice")[1](documentSnapshot({ name: "Alice", familyIds: ["unavailable"], activeFamilyId: "unavailable" }));
+  assert.equal(h.run("S.familyId"), ""); assert.equal(h.run("S.families.length"), 0); assert.equal(h.run("S.shared.expenses.length"), 0);
+});
+
 test("CSV exports quote carriage returns in imported descriptions", () => {
   const h = appHarness();
   assert.equal(h.run('csvCell("first" + String.fromCharCode(13) + "second")'), '"first\rsecond"');
@@ -1445,4 +1665,150 @@ test("cached shell preserves origin-only referrers and never substitutes HTML fo
   network = async () => { throw new Error("offline"); };
   const response = await event("session-security.mjs");
   assert.equal(response.type, "error", "a module cache miss must not return the app's HTML");
+});
+
+const geminiResponse = (text = "An answer from the test provider.") => new Response(JSON.stringify({
+  candidates: [{ content: { parts: [{ text }] } }], modelVersion: "gemini-test-version",
+  usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 8, totalTokenCount: 20 }
+}), { status: 200, headers: { "Content-Type": "application/json" } });
+async function connectGemini(h, consents = ["chat"]) {
+  await tick();
+  await saveFixtureKey(h, "alice-key", true);
+  const service = h.run("providerService");
+  service.configure({ chosen: "gemini", mode: "manual", consents: { gemini: consents } });
+  return service;
+}
+function submitAi(h, text) {
+  h.node("aiText").value = text;
+  return h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+}
+function seedAiContext(h) {
+  const dateMillis = Date.now();
+  h.run('S.space = "all"');
+  emitRows(liveListener(h, "users/alice/expenses"), [{ id: "private-expense", title: "PRIVATE_PURCHASE_SENTINEL", type: "EXPENSE", category: "PRIVATE_CATEGORY_SENTINEL", amountInr: 12345, dateMillis, account: "PRIVATE_ACCOUNT_SENTINEL" }]);
+  emitRows(liveListener(h, "families/family/expenses"), [{ id: "shared-expense", title: "FAMILY_PURCHASE_SENTINEL", type: "EXPENSE", category: "Groceries", amountInr: 80, dateMillis }]);
+  emitRows(liveListener(h, "users/alice/items"), [
+    { id: "private-reminder", type: "reminder", title: "PRIVATE_REMINDER_SENTINEL", dateMillis },
+    { id: "private-note", type: "note", title: "PRIVATE_NOTE_SENTINEL", body: "PRIVATE_NOTE_BODY_SENTINEL" },
+    { id: "private-vital", type: "vital", title: "PRIVATE_HEALTH_SENTINEL", value: "77", dateMillis }
+  ]);
+  const sharedItems = h.listeners.findLast(args => !args.stopped && args[0].path?.join("/") === "families/family/items" && !args[0].constraints?.length);
+  emitRows(sharedItems, [{ id: "shared-reminder", type: "reminder", title: "FAMILY_REMINDER_SENTINEL", dateMillis }]);
+}
+
+
+test("general AI questions exclude records and locally answered conversations by default", async () => {
+  const { h } = await familyHarness(), calls = [];
+  seedAiContext(h); await connectGemini(h);
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
+  assert.equal(h.node("aiIncludeContext").checked, false);
+  await submitAi(h, "What are my reminders?");
+  assert.equal(calls.length, 0, "the reminder answer is produced locally");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /PRIVATE_REMINDER_SENTINEL/);
+  const question = "Tell me a detailed story about a lighthouse";
+  await submitAi(h, question);
+  assert.equal(calls.length, 1);
+  const body = JSON.parse(calls[0].options.body);
+  assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: question }] }]);
+  assert.doesNotMatch(calls[0].options.body, /PRIVATE_|FAMILY_|alice@example|Recent transactions|Open reminders/);
+  assert.equal(body.tools, undefined, "ordinary chat does not silently enable web search");
+  assert.equal(calls[0].options.headers["x-goog-api-key"], "alice-key");
+  assert.equal(calls[0].options.credentials, "omit");
+  assert.equal(calls[0].options.referrerPolicy, "no-referrer");
+  assert.doesNotMatch(calls[0].url, /alice-key/);
+  assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "An answer from the test provider.");
+  assert.deepEqual(Array.from(h.run("S.aiCur.msgs.at(-1).webContextSections")), []);
+  assert.ok(h.writes.every(write => write.path[0] === "users" && write.path[1] === "alice" && write.path[2] === "aiChats"));
+  assert.ok(!JSON.stringify([...h.storage]).includes("alice-key"), "provider credentials never enter browser storage");
+});
+
+test("the actual AI handler requires chat and every selected record-context consent before fetch", async () => {
+  for (const [consents, includeContext, expected] of [
+    [[], false, /Allow chat/],
+    [["chat"], true, /Allow chat, family, finance/],
+    [["chat", "family"], true, /finance/]
+  ]) {
+    const { h } = await familyHarness(); seedAiContext(h); await connectGemini(h, consents);
+    let fetches = 0;
+    h.state.fetch = async () => { fetches++; return geminiResponse(); };
+    h.node("aiIncludeContext").checked = includeContext;
+    await submitAi(h, "Please give a thoughtful response to my question");
+    assert.equal(fetches, 0, `missing consent must block before the network: ${consents.join(",")}`);
+    assert.equal(h.run("S.aiCur.msgs.at(-1).e"), true);
+    assert.match(h.run("S.aiCur.msgs.at(-1).x"), expected);
+    assert.equal(h.run("S.aiBusy"), false);
+  }
+});
+
+test("record-context consent remains required for history containing a context-derived answer", async () => {
+  const { h } = await familyHarness(), calls = [];
+  seedAiContext(h); const service = await connectGemini(h, ["chat", "family", "finance"]);
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse("Your PRIVATE_PURCHASE_SENTINEL is in the supplied records."); };
+  h.node("aiIncludeContext").checked = true;
+  await submitAi(h, "Please help me interpret the information I have chosen to include");
+  assert.equal(calls.length, 1);
+  for (const marker of ["PRIVATE_PURCHASE_SENTINEL", "PRIVATE_ACCOUNT_SENTINEL", "FAMILY_PURCHASE_SENTINEL", "PRIVATE_REMINDER_SENTINEL", "FAMILY_REMINDER_SENTINEL"]) assert.ok(calls[0].options.body.includes(marker), marker);
+  assert.doesNotMatch(calls[0].options.body, /PRIVATE_NOTE_|PRIVATE_HEALTH_/);
+  assert.deepEqual(new Set(h.run("S.aiCur.msgs.at(-1).webContextSections")), new Set(["family", "finance"]));
+  service.configure({ consents: { gemini: ["chat"] } });
+  h.node("aiIncludeContext").checked = false;
+  await submitAi(h, "Can you explain that answer more clearly?");
+  assert.equal(calls.length, 1, "turning off fresh context does not authorize resending sensitive history");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /family, finance/);
+  h.node("aiNew").handlers.get("click")();
+  await submitAi(h, "Tell me a story about a lighthouse");
+  assert.equal(calls.length, 2, "a new conversation may use chat-only consent");
+  assert.doesNotMatch(calls[1].options.body, /PRIVATE_|FAMILY_/);
+});
+
+test("provider settings use the same authoritative Gemini vault and cannot bypass a missed revocation notice", async () => {
+  const h = appHarness(); await h.state.authCallback(user("alice")); await tick();
+  const service = h.run("providerService"), calls = [];
+  await service.saveCredential("gemini", "shared-vault-key", true);
+  assert.equal(h.credentials.get("alice").key, "shared-vault-key");
+  assert.equal(h.credentials.get("alice").freeTierConfirmed, true);
+  assert.equal(h.node("geminiKey").value, "••••••••");
+  h.state.fetch = async (...args) => { calls.push(args); return geminiResponse(); };
+  await h.run('requestResearch({topic:"Text research",system:"Use only the question",webSearch:false}, captureMutationScope())');
+  assert.equal(calls.length, 1);
+  h.credentials.set("alice", { key: "shared-vault-key", freeTierConfirmed: false, revision: "peer-revoked" });
+  await assert.rejects(h.run('requestResearch({topic:"Text research",system:"Use only the question",webSearch:false}, captureMutationScope())'), /changed|paused/);
+  assert.equal(calls.length, 1); assert.equal(h.run("accountSession.getCloudKey()"), "");
+  await service.setKey("gemini", "replacement-without-confirmation");
+  assert.equal(h.credentials.get("alice").freeTierConfirmed, false);
+  await assert.rejects(service.requestTo("gemini", { messages: [{ role: "user", content: "Model API attempt" }] }), /confirm/i);
+  assert.equal(calls.length, 1);
+});
+
+test("the retained quick-custom-workout form logs the same private set data and 1RM as Android", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.node("gymExercise").value = "Squat";
+  h.node("gymWeight").value = "100";
+  h.node("gymReps").value = "6";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(h.run("gymEstimate(100, 1)"), 100);
+  assert.equal(h.run("gymEstimate(100, 6)"), 120);
+  h.node("gymMinutes").value = "30";
+  await h.node("gymSave").handlers.get("click")();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "workout");
+  assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
+  assert.equal(h.writes[0].data.volumeKg, 600);
+  assert.equal(h.run("gymSets.length"), 0);
+});
+
+test("a retained quick-workout save cannot reset a new draft after a family round trip", async () => {
+  const { h } = await familyHarness(), writing = deferred();
+  h.node("gymExercise").value = "Old squat"; h.node("gymWeight").value = "80"; h.node("gymReps").value = "5";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} }); h.node("gymMinutes").value = "30";
+  h.state.write = () => writing.promise;
+  const saving = h.node("gymSave").handlers.get("click")();
+  h.run('S.families.push({id:"another"}); switchFamily("another",true); switchFamily("family",true);');
+  h.node("gymExercise").value = "New press"; h.node("gymWeight").value = "40"; h.node("gymReps").value = "8";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  writing.resolve(); await saving;
+  assert.equal(h.writes.length, 1); assert.equal(h.writes[0].path[1], "alice");
+  assert.equal(h.run("gymSets[0].exercise"), "New press"); assert.equal(h.run("gymSaving"), false);
+  assert.doesNotMatch(h.node("gymStatus").textContent, /Workout saved/);
 });

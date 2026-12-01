@@ -98,6 +98,10 @@ object ApprovalExecutionRules {
         require(validId(uid) && validId(familyId) && validId(requestId)) { "The request identity is invalid." }
         return "approval_" + digest(canonical(listOf(uid, familyId, requestId)))
     }
+    fun focusKey(uid: String, day: Long): String {
+        require(uid.isNotBlank()) { "Sign in before saving day focus." }
+        return "focus_" + digest(uid) + "_" + day
+    }
     fun requiresLocalRun(signature: String, savedSignature: String?): Boolean {
         require(savedSignature.isNullOrBlank() || savedSignature == signature) { "This request changed after a local action ran. Ask for a new request." }
         return savedSignature != signature

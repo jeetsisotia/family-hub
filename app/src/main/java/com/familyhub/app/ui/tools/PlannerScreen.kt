@@ -73,7 +73,7 @@ fun PlannerScreen(env: AppEnv) {
                 OutlinedTextField(if (focusAvailable) focus else "", { value ->
                     focus = if (focusStore.write(focusLease, value)) value else ""
                 }, Modifier.fillMaxWidth(), enabled = focusAvailable,
-                    label = { Text("Focus for the day (your account on this phone)") }, minLines = 2)
+                    label = { Text("Focus for the day (this account on this phone)") }, minLines = 2)
             }
             section("Calendar", events, "Nothing on the calendar.") { e ->
                 Text((e.lng("startTimeMillis")?.let { tf.format(Date(it)) } ?: "") + "  " + e.str("title"))

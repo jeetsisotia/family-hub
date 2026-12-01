@@ -1,5 +1,6 @@
 import android.content.SharedPreferences
 import com.familyhub.app.core.platform.PlannerFocusStore
+import com.familyhub.app.core.security.AccountScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 
@@ -104,6 +105,46 @@ fun main() {
         }
         expect(prefs.memory["focus_$DAY"] == "Unknown old owner's text", "Legacy bytes were removed or rewritten")
         expect(prefs.disk["focus_$DAY"] == "Unknown old owner's text", "Legacy disk value changed")
+    }
+
+    test("previous account-owned focus remains readable without adopting another owner's text") {
+        val prefs = Preferences()
+        val aliceSlot = "focus_${AccountScope.key("alice")}_$DAY"
+        val bobSlot = "focus_${AccountScope.key("bob")}_$DAY"
+        prefs.edit().putString(aliceSlot, "Alice previous focus").putString(bobSlot, "Bob previous focus").apply()
+        val before = prefs.memory.toMap(); val writes = prefs.writes
+        val store = PlannerFocusStore(prefs)
+        signIn("alice"); val alice = store.bind("alice", DAY)
+        expect(store.read(alice) == "Alice previous focus", "Alice's account-owned focus disappeared")
+        signIn("bob"); val bob = store.bind("bob", DAY)
+        expect(store.read(bob) == "Bob previous focus" && store.read(alice).isEmpty(), "The fallback crossed account boundaries")
+        expect(prefs.memory == before && prefs.writes == writes, "Reading fallback mutated existing data")
+        signIn("alice"); val returned = store.bind("alice", DAY)
+        expect(store.append(returned, "• New action"), "Appending to existing owned focus failed")
+        expect(store.read(returned) == "Alice previous focus\n• New action", "Append discarded previous owned focus")
+        expect(prefs.memory[aliceSlot] == before[aliceSlot] && prefs.memory[bobSlot] == before[bobSlot], "Previous slots were rewritten")
+    }
+
+    test("an explicitly cleared current focus never restores previous account-owned text") {
+        val prefs = Preferences(); val previous = "focus_${AccountScope.key("alice")}_$DAY"
+        prefs.edit().putString(previous, "Old owned text").apply()
+        val store = PlannerFocusStore(prefs); signIn("alice"); val lease = store.bind("alice", DAY)
+        expect(store.read(lease) == "Old owned text", "Previous owned text was not visible")
+        expect(store.write(lease, ""), "Clearing focus failed")
+        expect(store.read(lease).isEmpty(), "Clearing the current slot revived old text")
+        val reopened = PlannerFocusStore(prefs.reopen())
+        expect(reopened.read(reopened.bind("alice", DAY)).isEmpty(), "Reopening revived cleared text")
+        expect(prefs.memory[previous] == "Old owned text", "Clear removed previous bytes")
+    }
+
+    test("account changes during previous-format fallback cannot expose its result") {
+        val prefs = Preferences(); val previous = "focus_${AccountScope.key("alice")}_$DAY"
+        prefs.edit().putString(previous, "Private earlier focus").apply()
+        val store = PlannerFocusStore(prefs); signIn("alice"); val lease = store.bind("alice", DAY)
+        prefs.afterRead = { prefs.afterRead = { signIn("bob") } }
+        expect(store.read(lease).isEmpty(), "A fallback read published after account replacement")
+        expect(!store.write(lease, "late"), "A stale fallback lease could write")
+        expect(prefs.memory[previous] == "Private earlier focus", "The stale fallback modified existing data")
     }
 
     test("fresh auth identity and explicit invalidation reject same-UID stale sessions") {

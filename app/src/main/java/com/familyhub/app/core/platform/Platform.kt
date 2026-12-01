@@ -8,7 +8,6 @@ import com.familyhub.app.ui.modules.ModuleByRoute
 import com.familyhub.app.ui.modules.allAlerts
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
-import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.work.Notifier
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -161,6 +160,7 @@ object AutomationEngine {
                     a.route == "due_calendar" -> "bill"
                     else -> a.route
                 }
+                if (!Automations.includeGenericAlert(type)) return@forEach
                 out.add(Automations.Item("al:" + a.route + ":" + a.title + ":" + a.dateMillis / 86_400_000L, type, a.title, a.dateMillis, null, false, 0L))
             }
         }
@@ -168,17 +168,18 @@ object AutomationEngine {
             out.add(Automations.Item("task:" + it.str("id"), "TASK", it.str("title"), it.lng("dueDateMillis"), null, it.bool("isCompleted"), it.lng("createdAt") ?: 0L, it.str("source")))
         }
         data["expenses"].orEmpty().filter { !it.bool("isDeleted") }.forEach {
-            out.add(Automations.Item("exp:" + it.str("id"), it.str("type").ifBlank { "EXPENSE" }, it.str("title"), null, it.num("amount"), false, it.lng("createdAt") ?: 0L, it.str("source")))
+            out.add(Automations.Item("exp:" + it.str("id"), it.str("type").ifBlank { "EXPENSE" }, it.str("title"), null, Automations.amountOf(it), false, it.lng("createdAt") ?: 0L, it.str("source")))
         }
         data["items"].orEmpty().filter { !it.bool("isDeleted") && it.str("type") == "order" }.forEach {
             val st = it.str("status")
-            out.add(Automations.Item("ord:" + it.str("id"), "order", "Return " + it.str("title"), it.lng("returnByMillis"), it.num("amount"),
+            out.add(Automations.Item("ord:" + it.str("id"), "order", "Return " + it.str("title"), it.lng("returnByMillis"), Automations.amountOf(it),
                 st in setOf("Returned", "Refunded", "Cancelled"), it.lng("createdAt") ?: 0L, it.str("source")))
         }
         return out
     }
 
     fun run(ctx: Context, data: Map<String, List<Rec>>, actor: PermissionEngine.Actor, space: PermissionEngine.Space, now: Long = System.currentTimeMillis()) {
+        if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != actor.uid) return
         val focusStore = PlannerFocusStore(ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE))
         val focusLease = focusStore.bind(actor.uid, com.familyhub.app.ui.modules.startOfDay(now))
         AutomationStore.load(ctx)
@@ -196,8 +197,8 @@ object AutomationEngine {
                 notify(ctx, r.name, "Waiting for your approval: ${i.title}")
                 AuditLog.add(ctx, "Automation: ${r.name}", i.title, "Waiting for approval")
             } else if (r.act == Automations.Act.NOTIFY) {
-                notify(ctx, r.name, i.title)
-                AuditLog.add(ctx, "Automation: ${r.name}", i.title, "Notified")
+                val shown = notify(ctx, r.name, i.title)
+                AuditLog.add(ctx, "Automation: ${r.name}", i.title, if (shown) "Notified" else "Notification unavailable")
             } else {
                 AutomationStore.addPending(ctx, AutomationStore.Pending(Automations.runKey(r, i), r.id, r.name, r.act, i.title, i.dueMillis, now))
             }

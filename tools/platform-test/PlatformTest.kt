@@ -8,6 +8,7 @@ import com.familyhub.app.core.platform.PermissionEngine.Approver
 import com.familyhub.app.core.platform.Gateway
 import com.familyhub.app.core.platform.Automations
 import com.familyhub.app.core.platform.AiRouting
+import com.familyhub.app.core.platform.ApprovalExecutionRules as FAR
 import com.familyhub.app.core.platform.ActionIntent as A
 
 var fails = 0
@@ -75,6 +76,11 @@ fun main() {
     check("automation-made records never re-trigger", !Automations.matches(docRule, doc.copy(source = "automation"), now))
     check("done items ignored", !Automations.matches(docRule, doc.copy(done = true), now))
     val big = Automations.TEMPLATES.first { it.id == "tpl_big" }
+    check("automation reads current INR field", Automations.amountOf(mapOf("amountInr" to 25_000.0)) == 25_000.0)
+    check("automation retains legacy imported amounts", Automations.amountOf(mapOf("amount" to 12_000.0)) == 12_000.0)
+    check("current amount wins over a stale legacy value", Automations.amountOf(mapOf("amountInr" to 0.0, "amount" to 12_000.0)) == 0.0)
+    check("current-schema expense triggers amount rule", Automations.matches(big, Automations.Item("e-current", "EXPENSE", "Laptop", null,
+        Automations.amountOf(mapOf("amountInr" to 25_000.0)), false, now - 1000), now))
     check("big expense over limit", Automations.matches(big, Automations.Item("e1", "EXPENSE", "TV", null, 25_000.0, false, now - 1000), now))
     check("small expense ignored", !Automations.matches(big, Automations.Item("e2", "EXPENSE", "Tea", null, 20.0, false, now - 1000), now))
     val overdue = Automations.TEMPLATES.first { it.id == "tpl_overdue" }
@@ -88,6 +94,15 @@ fun main() {
     check("daily rule after its hour", Automations.dailyDue(morning, null, now, 8))
     check("daily rule not before its hour", !Automations.dailyDue(morning, null, now, 6))
     check("daily rule once a day", !Automations.dailyDue(morning, now / day, now, 9))
+    val returns = Automations.TEMPLATES.first { it.id == "tpl_return" }
+    val orderAlert = Automations.Item("al:orders:Shoes", "order", "Shoes", now + day, null, false, 0L)
+    val returnWindow = Automations.Item("ord:shoes", "order", "Return Shoes", now + 2 * day,
+        Automations.amountOf(mapOf("amount" to 1200.0)), false, now - day)
+    val orderSources = listOf(orderAlert).filter { Automations.includeGenericAlert(it.type) } + returnWindow
+    check("generic document alerts remain eligible", Automations.includeGenericAlert("document"))
+    check("order delivery alert does not duplicate return source", Automations.plan(listOf(returns), orderSources, emptySet(), emptyList(), now).size == 1)
+    check("native order amount remains supported", returnWindow.amount == 1200.0)
+    check("returned orders no longer trigger", Automations.plan(listOf(returns), listOf(returnWindow.copy(done = true)), emptySet(), emptyList(), now).isEmpty())
 
     // AI routing
     val connected = setOf("gemini", "openai")
@@ -123,6 +138,7 @@ fun main() {
         AiRouting.requestForProvider("gemini", emptySet(), basic, null) == basic)
 
     learningChecks()
+    approvalExecutionChecks()
     // Action gateway: deletion requests are recognised, never answered as "show bills".
     val a1 = A.parse("Remove all bill reminders older than a week")
     check("gateway: delete old bill reminders understood", a1 != null && a1.verb == A.Verb.DELETE && a1.olderThanDays == 7 && "bill" in a1.keywords)
@@ -175,4 +191,57 @@ fun learningChecks() {
     check("leader by votes", D.leader(listOf("Goa", "Manali"), mapOf("a" to "Goa", "b" to "Goa", "c" to "Manali")) == "Goa")
     check("tie has no leader", D.leader(listOf("Goa", "Manali"), mapOf("a" to "Goa", "b" to "Manali")) == null)
     check("no votes no leader", D.leader(listOf("Goa"), emptyMap()) == null)
+}
+
+fun approvalExecutionChecks() {
+    val day = 86_400_000L
+    val now = FAR.startOfDay(1_800_000_000_000L) + 12 * 3_600_000L
+    val payload: Map<String, Any?> = mapOf("act" to "CREATE_REMINDER", "title" to "School visit", "dueMillis" to now + 4 * day,
+        "key" to "run", "ruleId" to "rule", "ruleName" to "School reminder")
+    val request: Map<String, Any?> = mapOf("requesterUid" to "alice", "requesterName" to "Alice", "title" to "School visit", "detail" to "Next week",
+        "kind" to "automation", "payload" to payload, "status" to "approved", "createdAt" to now - day,
+        "guardians" to listOf("guardian"), "decidedByUid" to "guardian", "decidedByName" to "Guardian", "decidedAt" to now - 1000)
+    val reminder = FAR.parse(request)
+    val output = FAR.output(reminder, "alice", now)
+    check("family approval: native reminder fields and date", output.collection == "items" && output.data["type"] == "reminder" &&
+        output.data["dateMillis"] == now + 3 * day && output.data["time"] == "09:00" && output.data["repeat"] == "Once" &&
+        output.data["createdByUid"] == "alice" && output.data["source"] == "automation")
+    check("family approval: reminder day never precedes today", FAR.output(reminder.copy(dueMillis = now - 4 * day), "alice", now).data["dateMillis"] == now)
+    val task = FAR.output(reminder.copy(act = Automations.Act.CREATE_TASK), "alice", now)
+    check("family approval: task fields preserve actual due date", task.collection == "tasks" && task.data["type"] == "TASK" &&
+        task.data["dueDateMillis"] == now + 4 * day && task.data["isCompleted"] == false && task.data["status"] == "Pending")
+    check("family approval: a task's overdue date is not silently changed", FAR.output(reminder.copy(act = Automations.Act.CREATE_TASK, dueMillis = now - day), "alice", now).data["dueDateMillis"] == now - day)
+    check("family approval: missing task date uses today", FAR.output(reminder.copy(act = Automations.Act.CREATE_TASK, dueMillis = null), "alice", now).data["dueDateMillis"] == now)
+    check("family approval: unsupported connector remains unexecuted", runCatching { FAR.parse(request + ("kind" to "connector")) }.isFailure)
+    check("family approval: unknown automation remains unexecuted", runCatching { FAR.parse(request + ("payload" to (payload + ("act" to "PURCHASE")))) }.isFailure)
+    check("family approval: future payload fields fail closed", runCatching { FAR.parse(request + ("payload" to (payload + ("url" to "https://example.com")))) }.isFailure)
+    check("family approval: invalid dates fail closed", listOf<Any>(Double.NaN, now.toDouble() + 0.5, "tomorrow").all { invalid ->
+        runCatching { FAR.parse(request + ("payload" to (payload + ("dueMillis" to invalid)))) }.isFailure
+    })
+    val notify = FAR.parse(request + ("payload" to (payload + ("act" to "NOTIFY"))))
+    val focus = FAR.parse(request + ("payload" to (payload + ("act" to "ADD_TO_PLANNER"))))
+    check("family approval: local actions remain supported without a cloud output", !notify.cloud && !focus.cloud && runCatching { FAR.output(notify, "alice", now) }.isFailure)
+    val requester: Map<String, Any?> = mapOf("status" to "ACTIVE", "guardians" to listOf("guardian"))
+    val adult: Map<String, Any?> = mapOf("status" to "ACTIVE", "child" to false, "role" to "ADULT", "isAdmin" to false)
+    check("family approval: active assigned guardian", FAR.decisionAuthority("guardian", request, requester, adult, "owner"))
+    check("family approval: removing guardian revokes decision authority", !FAR.decisionAuthority("guardian", request, requester + ("guardians" to emptyList<String>()), adult, "owner"))
+    check("family approval: a removed requester cannot execute", !FAR.decisionAuthority("guardian", request, requester + ("status" to "LEFT"), adult, "owner"))
+    check("family approval: a removed approver cannot authorise", !FAR.decisionAuthority("guardian", request, requester, adult + ("status" to "LEFT"), "owner"))
+    check("family approval: CHILD role and flag each block approval", !FAR.decisionAuthority("guardian", request, requester, adult + ("role" to "CHILD"), "owner") &&
+        !FAR.decisionAuthority("guardian", request, requester, adult + ("child" to true), "owner"))
+    check("family approval: nobody approves their own request", !FAR.decisionAuthority("alice", request, requester, adult + ("isAdmin" to true), "alice"))
+    check("family approval: active adult owner can approve", FAR.decisionAuthority("owner", request, requester, adult, "owner"))
+    val signature = FAR.signature(request)
+    check("family approval: status completion preserves the exact reviewed signature", signature == FAR.signature(request + ("status" to "done")))
+    check("family approval: changed title or deciding adult invalidates signature", signature != FAR.signature(request + ("payload" to (payload + ("title" to "Different action")))) &&
+        signature != FAR.signature(request + ("decidedByUid" to "other")))
+    check("family approval: map order does not change signature", signature == FAR.signature(request.entries.reversed().associate { it.toPair() }))
+    check("family approval: deterministic output is family-specific and unambiguous", FAR.outputId("a", "b_c") != FAR.outputId("a_b", "c") && FAR.outputId("f", "r") == FAR.outputId("f", "r"))
+    check("family approval: a local retry skips an already executed action", FAR.requiresLocalRun(signature, null) && !FAR.requiresLocalRun(signature, signature))
+    check("family approval: changed local action cannot reuse a completion marker", runCatching { FAR.requiresLocalRun(signature, "different") }.isFailure)
+    check("family approval: local markers isolate accounts and families", FAR.localMarker("alice", "f", "r") != FAR.localMarker("bob", "f", "r") &&
+        FAR.localMarker("alice", "f", "r") != FAR.localMarker("alice", "other", "r"))
+    check("day focus: account-specific keys resist Java hash collisions", "Aa".hashCode() == "BB".hashCode() && FAR.focusKey("Aa", now) != FAR.focusKey("BB", now))
+    check("day focus: legacy unowned draft is never selected", FAR.focusKey("alice", now) != "focus_$now" && runCatching { FAR.focusKey("", now) }.isFailure)
+    check("family approval: invalid paths are rejected", !FAR.validId("../request") && !FAR.validId("__reserved__") && FAR.validId("request-id"))
 }

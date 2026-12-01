@@ -23,6 +23,8 @@ The [web guide](WEB-AND-DESKTOP.md) explains supported formats, permissions and 
 
 The web parity integration also adds portable record editors, finance actions, manual health workflows, decisions/study, family administration and native-compatible backup/restore. It was merged in [PR #53](https://github.com/jeetsisotia/family-hub/pull/53) on 1 December 2026 and published as PWA v193 by [Deploy web app #71](https://github.com/jeetsisotia/family-hub/actions/runs/46657477326), from main commit `0b70dcdf`. Publication of this scoped integration does not complete every blueprint phase; the nine-area gaps below remain. [WEB_APP_PARITY.md](WEB_APP_PARITY.md) separates record editors from specialist workflows and platform-dependent features.
 
+The broader feature branch in [draft PR #48](https://github.com/jeetsisotia/family-hub/pull/48) adds further specialist workflows, layout and account-isolation protections. Its source coverage must not be attributed to the earlier v193 publication. It remains subject to the PR's source-specific verification and explicit merge approval.
+
 | Area | Already in SARAH AI | Next improvement |
 | --- | --- | --- |
 | Communication | Family chat, attachments, voice notes and calls on Android and web. Android also has additional chat screens. | Add cross-platform encrypted message storage with a reviewed key/device recovery model, and check call behavior on restrictive networks. |

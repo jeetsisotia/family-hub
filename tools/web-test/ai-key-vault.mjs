@@ -74,6 +74,35 @@ async function legacy(uid, value) {
   return { key, iv, ciphertext };
 }
 
+test("a credential changed during decryption cannot return its old confirmed revision without channel notices", async (t) => {
+  vault(t);
+  const reader = await independentVault(), writer = await independentVault();
+  const original = crypto.subtle.decrypt;
+  t.after(() => { crypto.subtle.decrypt = original; });
+  for (const change of ["revoke", "same-key-reconfirm", "replace", "remove"]) {
+    await writer.saveGeminiKey("alice", "same-key", true);
+    const entered = deferred(), release = deferred();
+    let held = false;
+    crypto.subtle.decrypt = async function (...args) {
+      if (!held) { held = true; entered.resolve(); await release.promise; }
+      return original.apply(this, args);
+    };
+    const loading = reader.loadGeminiCredential("alice");
+    await entered.promise;
+    if (change === "remove") await writer.saveGeminiKey("alice", "");
+    else if (change === "replace") await writer.saveGeminiKey("alice", "replacement", true);
+    else {
+      await writer.saveGeminiKey("alice", "same-key", false);
+      if (change === "same-key-reconfirm") await writer.saveGeminiKey("alice", "same-key", true);
+    }
+    release.resolve();
+    const result = await loading;
+    assert.equal(result.freeTierConfirmed, false, change);
+    assert.equal(result.key, "", "a stale decrypt cannot restore a removed or superseded key");
+    crypto.subtle.decrypt = original;
+  }
+});
+
 test("new vault keys default to unconfirmed and explicit confirmation is encrypted with the exact owner key", async (t) => {
   const records = vault(t);
   const unconfirmed = await saveGeminiKey("alice", "alice-key");

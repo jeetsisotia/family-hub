@@ -39,6 +39,12 @@ const sender = crypto.randomUUID();
 const channelName = "sarah-ai-credential-changes";
 const credentialData = (uid) => new TextEncoder().encode(JSON.stringify(["sarah-ai-credentials", 2, uid]));
 const emptyCredential = () => ({ key: "", freeTierConfirmed: false, revision: "" });
+function sameBytes(left, right) {
+  if (!left || !right || left.byteLength !== right.byteLength) return false;
+  const a = new Uint8Array(left.buffer || left, left.byteOffset || 0, left.byteLength);
+  const b = new Uint8Array(right.buffer || right, right.byteOffset || 0, right.byteLength);
+  return a.every((value, index) => value === b[index]);
+}
 
 export function observeGeminiCredentialChanges(listener) {
   if (typeof BroadcastChannel !== "function") return () => {};
@@ -71,6 +77,11 @@ export async function loadGeminiCredential(uid) {
   const bytes = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: record.iv, additionalData: legacy ? new TextEncoder().encode(uid) : credentialData(uid) },
     record.key, record.ciphertext);
+  // Decryption is asynchronous. A different tab can revoke/reconfirm or remove
+  // this key while it is pending, even when BroadcastChannel is unavailable.
+  // Never return eligibility from a ciphertext that is no longer authoritative.
+  const current = await storeOperation("readonly", store => store.get(uid));
+  if (!current || current.version !== record.version || !sameBytes(current.iv, record.iv) || !sameBytes(current.ciphertext, record.ciphertext)) return emptyCredential();
   const value = new TextDecoder().decode(bytes);
   // Legacy ciphertext contains only a key. No unauthenticated metadata may promote it.
   if (legacy) return { key: value.trim(), freeTierConfirmed: false, revision: "" };
@@ -78,7 +89,7 @@ export async function loadGeminiCredential(uid) {
   if (!payload || typeof payload.key !== "string" || typeof payload.freeTierConfirmed !== "boolean" ||
       typeof payload.revision !== "string" || !payload.revision) throw new Error("Invalid AI credential payload");
   const key = payload.key.trim();
-  return { key, freeTierConfirmed: !!key && payload.freeTierConfirmed === true && !record.pendingRevision, revision: payload.revision };
+  return { key, freeTierConfirmed: !!key && payload.freeTierConfirmed === true && !record.pendingRevision && !current.pendingRevision, revision: payload.revision };
 }
 
 export async function loadGeminiKey(uid) { return (await loadGeminiCredential(uid)).key; }

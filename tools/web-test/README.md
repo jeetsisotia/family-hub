@@ -14,7 +14,7 @@ done
 The security suite executes the actual application handlers with inert DOM,
 Firebase and media adapters. It covers stale callbacks, owner-scoped keys and
 history, shared-cache boundaries, account/family round trips, call cleanup and
-free-model routing. These tests do not establish browser or Android behavior.
+free-model routing. The provider suites reject paid/custom-model/tool overrides, require exact-key confirmation, cancel stale replies/retries and check the authoritative Gemini vault path. The vault suite uses native WebCrypto with simulated IndexedDB transaction delivery, including peer changes during decryption. These tests do not establish browser or Android behavior.
 The other Node suites cover record editors, finance, health, family authority,
 backup/restore, and offline shell assets. `browser.mjs` runs the separate hosted
 layout check; `browser-fixture-*.mjs` are browser modules served by the fixture
@@ -82,11 +82,7 @@ worker's normal shell-cache version handling remains unchanged. A failed run
 may leave fake records if the browser is closed before cleanup; they cannot
 be adopted by a later run because the next UIDs are new.
 
-**Verification status:** fixture JavaScript/Python syntax and real application
-module imports have been checked. The hosted nine-scenario gate is now wired
-into CI; adding the driver does not establish a browser pass. Its first hosted
-execution is pending. Require a successful `web-account-isolation` result for
-the exact integrated commit before claiming native-browser verification.
+**Verification status:** local reconciliation uses syntax/HTTP checks and Node regressions only; no local browser execution is claimed. The existing nine-scenario hosted gate must pass for the exact integrated commit before claiming native-browser verification. A pass from a predecessor commit does not certify a newly merged application. The layout job exercises the expanded UI with inert demo data; its provider scenario uses a synthetic memory-only Groq key, while the separate account fixture tests explicit Gemini vault persistence.
 
 This is an adapter-based regression fixture, not a live Firebase authorization
 test, Google OAuth test, provider-billing check, or real WebRTC/device test.

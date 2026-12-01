@@ -12,7 +12,7 @@ This document separates work that is implemented in the repository from steps th
 - A personal fitness coach is available in Android Gym & Fitness and the web Health page. It builds offline weekly routines from age, optional measurements, goals, experience, location, schedule, equipment and movement limitations. It provides alternatives, recovery and general nutrition guidance. Coach profiles stay in device/browser-local storage; completed workouts and user-selected weekly workout reminders are stored as owner-only records and sync to the other signed-in devices.
 - Fitness profile and injury details are not sent to Gemini, OpenAI, Anthropic or another AI provider. Health Connect readings remain on the Android device and are not supplied to the coach.
 - Web shell assets and service-worker cache have been versioned so the new fitness screen and brand changes are not hidden behind an old PWA cache.
-- The native hardening candidate scopes planner focus by account and day across direct edits, automation and approval writers. Family approval decisions/execution recheck the current account, family and authority; supported cloud outputs use atomic, retry-safe completion. Shared-copy and family-approval views wait for server-confirmed data. These source changes still require their own APK release and Firestore rules rollout; see [Native account and approval boundaries](NATIVE_ACCOUNT_AND_APPROVALS.md).
+- The native hardening candidate scopes planner focus by account and day across direct edits, automation and approval writers. Family approval decisions/execution recheck the current account, family and authority; supported cloud outputs use atomic, retry-safe completion. Shared-copy and family-approval views wait for server-confirmed data. These source changes still require their own APK release; the active rules readback is recorded below. See [Native account and approval boundaries](NATIVE_ACCOUNT_AND_APPROVALS.md).
 
 ## Published integration evidence
 
@@ -22,14 +22,15 @@ This document separates work that is implemented in the repository from steps th
 
 ## Native hardening verification and release gates
 
-- [x] Nine focused planner storage/session cases, using the production helper with lightweight auth and preferences adapters, passed locally on 1 Dec 2026.
+- [x] Twelve focused planner storage/session cases, including previous known-owner focus retention, explicit clearing and fallback-read account changes, passed locally on 1 Dec 2026 for the reconciled PR #48 source. A temporary fallback-removal negative control failed as intended.
 - [x] Seventy-five production approval/session/listener helper checks passed locally on 1 Dec 2026.
+- [x] Sixty-seven production approval-lifetime checks passed for the reconciled PR #48 source, preserving all earlier cases and exercising the actual local-completion helper with concurrent family invalidation and durable owner receipts.
 - [x] All 143 Firestore emulator test cases passed locally on 1 Dec 2026 for the follow-up rules. The [technical note](NATIVE_ACCOUNT_AND_APPROVALS.md) records commands, coverage and limits.
 - [ ] Hosted unit, rules, security and Android checks for the exact final hardening commit. Earlier integration and Build APK #213 results do not satisfy this gate.
 - [ ] Compile and sign the candidate's standard and SMS-enabled APKs with the existing app identity and signing key.
 - [ ] Run the candidate APK permission/signature audit, full Android emulator smoke test and Android 9 compatibility check.
 - [ ] Inspect final emulator screenshots and check for any failed or skipped test, not only a green compile.
-- [ ] Deploy the reviewed follow-up `firebase/firestore.rules` separately and verify the deployment. An APK install does not deploy rules; the previous PR #53 rules deployment does not include these changes.
+- [x] Read back the active Firestore rules on 1 Dec 2026. The console version shown as 8:20 PM Asia/Calcutta matches the tested 543-line file, SHA-256 `dec6dd436706893ceb0fcb08558d4d55ef0ab540362532693b72ff401c75b470`. No production changes were made by this verification and this exact revision needs no additional rules deployment. An APK install does not deploy rules.
 - [ ] Publish the Android release only after its gates pass. The [Build APK workflow](../.github/workflows/build-apk.yml) publishes from main only after the full smoke-test and Android 9 jobs succeed. A reserved tag or uploaded workflow artifact is not a published release.
 
 ## Owner-controlled setup and real-device gates

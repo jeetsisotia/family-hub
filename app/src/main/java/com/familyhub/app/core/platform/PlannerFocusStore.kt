@@ -14,7 +14,8 @@ class PlannerFocusStore(
         internal val uid: String,
         internal val user: FirebaseUser,
         internal val owner: String,
-        internal val slot: String
+        internal val slot: String,
+        internal val previousSlot: String
     )
 
     private var active: Lease? = null
@@ -24,7 +25,7 @@ class PlannerFocusStore(
         val uid = expectedUid?.takeIf { it.isNotBlank() } ?: return@synchronized null
         val user = currentUser()?.takeIf { it.uid == uid } ?: return@synchronized null
         val owner = AccountScope.key(uid) ?: return@synchronized null
-        Lease(uid, user, owner, "focus_v2_${owner}_$day").also { active = it }
+        Lease(uid, user, owner, "focus_v2_${owner}_$day", "focus_${owner}_$day").also { active = it }
     }
 
     fun invalidate() = synchronized(preferences) { active = null }
@@ -39,7 +40,13 @@ class PlannerFocusStore(
 
     fun read(lease: Lease?): String = synchronized(preferences) {
         if (!valid(lease)) return@synchronized ""
-        val value = runCatching { preferences.getString(lease!!.slot, "").orEmpty() }.getOrDefault("")
+        // The earlier account-scoped format used the same SHA-256 owner. Read
+        // it only when the current slot is absent; an explicit empty value wins.
+        // Neither this fallback nor a write adopts/deletes an ownerless slot.
+        val value = runCatching {
+            preferences.getString(lease!!.slot, null)
+                ?: preferences.getString(lease.previousSlot, "").orEmpty()
+        }.getOrDefault("")
         if (valid(lease)) value else ""
     }
 

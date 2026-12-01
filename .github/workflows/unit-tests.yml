@@ -83,6 +83,21 @@ jobs:
           run "Universal search (search-test)" $W/search.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
+          if bash tools/call-test/run-session-isolation.sh; then
+            echo "PASS Native call account and family lifetime"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/call-test/run-auth-isolation.sh; then
+            echo "PASS Native call authentication and membership callbacks"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/call-test/run-cleanup-isolation.sh; then
+            echo "PASS Native call repository cleanup account isolation"
+          else
+            fails=$((fails+1))
+          fi
           (cd tools/perms-test && kotlinc $A/family/Permissions.kt PermsTest.kt -include-runtime -d $W/perms.jar 2>&1 | grep -v warning || true)
           run "Section access (perms-test)" $W/perms.jar $PWD/firebase/firestore.rules
           (cd tools/update-test && kotlinc $A/update/UpdateMath.kt UpdateTest.kt -include-runtime -d $W/upd.jar 2>&1 | grep -v warning || true)
@@ -109,7 +124,7 @@ jobs:
           (cd tools/agent-test && kotlinc $A/core/agent/AgentLogic.kt $A/core/agent/BrowserAgentLogic.kt $A/core/agent/AgentIntents.kt $A/core/agent/TaskSuggester.kt $A/core/chat/Disappearing.kt $A/core/connectors/FreeParse.kt $A/ui/tools/ToolMath.kt AgentTest.kt -include-runtime -d $W/agent.jar 2>&1 | grep -v warning || true)
           run "AI agent rules, calculator and converters (agent-test)" $W/agent.jar
 
-          (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
+          (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt $A/core/platform/ApprovalExecutionRules.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
           run "ALZÉRA permission engine, gateway, automations and AI routing (platform-test)" $W/platform.jar
 
           (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
@@ -128,6 +143,11 @@ jobs:
           run "Android URL and permission boundaries" "$W/security.jar"
           if kotlinc "$A/core/security/AccountSecrets.kt" "$A/core/security/AccountSessionGate.kt" tools/security-test/AccountSecretsTest.kt -include-runtime -d "$W/account-security.jar" && java -jar "$W/account-security.jar"; then
             echo "PASS Android account-bound secrets and session lifecycle"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/security-test/run-approval-lifetime.sh; then
+            echo "PASS Android family-approval execution lifetime"
           else
             fails=$((fails+1))
           fi

@@ -178,7 +178,7 @@ export function mountLifePanel(container, adapter, { mode = "decisions" } = {}) 
     on($("manage"), "click", () => adapter.openRecords?.("flashcard"));
     on($("study"), "click", (event) => {
       if (busy || !currentCard) return;
-      if (event.target.closest("[data-life-reveal]")) { revealed = !revealed; render(); return; }
+      if (event.target.closest("[data-life-reveal]")) { revealed = !revealed; render(); container.querySelector("[data-life-reveal]")?.focus?.(); return; }
       const grade = event.target.closest("[data-life-grade]");
       if (!grade || grade.disabled || !revealed) return;
       const card = currentCard, shownStamp = currentStamp;
