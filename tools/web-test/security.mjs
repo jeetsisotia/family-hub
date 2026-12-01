@@ -4,6 +4,7 @@ import vm from "node:vm";
 import test from "node:test";
 import * as sessionSecurity from "../../web/session-security.mjs";
 import * as syncState from "../../web/sync-state.mjs";
+import * as statementCsv from "../../web/statement-csv.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -55,8 +56,8 @@ function appHarness() {
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       addEventListener(type, fn) { this.handlers.set(type, fn); },
       querySelector() { return node("nested"); }, querySelectorAll() { return []; },
-      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, focus() {},
-      removeAttribute() {}, pause() {}, load() {}, matches() { return false; }
+      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, showModal() {}, focus() {},
+      removeAttribute() {}, pause() {}, load() {}, async decode() {}, matches() { return false; }
     });
     return nodes.get(id);
   }
@@ -64,6 +65,7 @@ function appHarness() {
   const credentials = new Map();
   const state = { authCallback: null, readKey: async (uid) => credentials.get(uid) || "", read: async () => ({ exists: () => false, data: () => ({}) }),
     readServer: null, writeKey: async () => {}, write: async () => {}, remove: async () => {}, update: async () => {}, commit: async () => {},
+    transact: async (callback) => callback({ get: async () => ({ exists: () => false }), set: (ref, data) => writes.push({ path: ref.path, data }) }),
     fetch: async () => { throw new Error("unexpected fetch"); }, media: async () => { throw new Error("unexpected media request"); },
     offer: async () => ({ type: "offer", sdp: "fixture-offer" }) };
   const peers = [];
@@ -78,8 +80,8 @@ function appHarness() {
   }
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
-    URL: { createObjectURL: () => "blob:https://app.test/safe", revokeObjectURL: (url) => revoked.push(url) },
+    ...sessionSecurity, ...syncState, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
     crypto: { randomUUID: () => "test-conversation" },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
@@ -93,6 +95,7 @@ function appHarness() {
     initializeApp: () => ({}), getAuth: () => auth, initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
+    runTransaction: (_, callback) => state.transact(callback),
     doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
     getDoc: (ref) => state.read(ref),
     getDocFromServer: (ref) => (state.readServer || state.read)(ref),
@@ -151,6 +154,36 @@ test("cached shared-family documents never carry over to another account", async
   await h.state.authCallback(user("bob"));
   latestExpenses()[2]({ docs, metadata: { fromCache: true } });
   assert.equal(h.run("S.shared.expenses.length"), 0);
+});
+
+test("the new family memory listener retains the shared-cache account boundary", async () => {
+  const h = appHarness();
+  h.state.read = ({ path }) => Promise.resolve({ exists: () => true, data: () =>
+    path[0] === "users" ? { activeFamilyId: "family" } : { name: "Family" } });
+  await h.state.authCallback(user("alice"));
+  const memoryListeners = () => h.listeners.filter((args) => args[0].path?.join("/") === "families/family/items").slice(-2);
+  const docs = [{ id: "memory", data: () => ({ type: "memory", title: "Alice's family photo album" }) }];
+  for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: false } });
+  assert.equal(h.run("S.shared.memories.length"), 1);
+  await h.state.authCallback(user("bob"));
+  for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: true } });
+  assert.equal(h.run("S.shared.memories?.length || 0"), 0);
+  assert.equal(h.run("S.shared.items.length"), 0);
+});
+
+test("owner snapshot errors disable CSV imports while permission loss clears readable rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const listener = h.listeners.find((args) => args[0].path?.join("/") === "users/alice/expenses");
+  const rows = [{ id: "expense", data: () => ({ title: "Private expense" }) }];
+  listener[2]({ docs: rows, metadata: { fromCache: false, hasPendingWrites: false } });
+  assert.equal(h.run("privateExpensesReady"), true);
+  listener[3]({ code: "unavailable" });
+  assert.equal(h.run("privateExpensesReady"), false);
+  assert.equal(h.run("S.mine.expenses.length"), 1, "a transient error must not delete the known owner view");
+  listener[3]({ code: "permission-denied" });
+  assert.equal(h.run("privateExpensesReady"), false);
+  assert.equal(h.run("S.mine.expenses.length"), 0);
 });
 
 test("family metadata needs server authorization even when an old account populated the cache", async () => {
@@ -250,6 +283,428 @@ test("a pending private note save cannot reset another account's draft", async (
   assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
   assert.equal(h.node("noteTitle").value, "Bob draft");
   assert.equal(h.node("noteStatus").textContent, "");
+});
+
+test("web trip editor uses Android fields and honors family access", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "view" } }];');
+  h.node("tripNew").handlers.get("click")();
+  assert.equal(h.run("tripEditor"), null);
+  h.run('S.members[0].perms.travel = "edit"; openTripEditor();');
+  h.node("tripDestination").value = "Pune";
+  h.node("tripItinerary").value = "Visit family";
+  h.node("tripStart").value = "2027-02-30";
+  h.node("tripEnd").value = "2027-03-05";
+  const submit = () => h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+  await submit();
+  assert.equal(h.writes.length, 0);
+  h.node("tripStart").value = "2027-03-02";
+  h.node("tripBudget").value = "4500.50";
+  await submit();
+  assert.equal(h.writes[0].path.join("/"), "families/family/trips/auto-id");
+  assert.equal(h.writes[0].data.destination, "Pune");
+  assert.equal(h.writes[0].data.itineraryNotes, "Visit family");
+  assert.equal(h.writes[0].data.estimatedBudgetInr, 4500.5);
+  assert.equal(h.run("tripEditor"), null);
+});
+
+test("switching families invalidates a pending trip editor", async () => {
+  const h = appHarness(), pending = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE" }]; openTripEditor({ id: "trip", destination: "Pune" });');
+  h.state.update = () => pending.promise;
+  const saving = h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+  h.run('closeFamilyUi(); S.familyId = "another"; openTripEditor();');
+  h.node("tripStatus").textContent = "New draft";
+  pending.resolve();
+  await saving;
+  assert.equal(h.updates[0].path.join("/"), "families/family/trips/trip");
+  assert.equal(h.run("tripEditor.familyId"), "another");
+  assert.equal(h.node("tripStatus").textContent, "New draft");
+});
+
+test("trip visibility requires active membership and the current Travel permission", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.shared.trips = [{ id: "trip", destination: "Pune" }];');
+  const cases = [
+    { status: "ACTIVE", perms: { travel: "none" }, visible: false, editable: false },
+    { status: "ACTIVE", perms: { travel: "view" }, visible: true, editable: false },
+    { status: "ACTIVE", perms: { travel: "edit" }, visible: true, editable: true },
+    { status: "ACTIVE", perms: {}, visible: true, editable: true },
+    { status: "ACTIVE", isAdmin: true, perms: { travel: "none" }, visible: true, editable: true },
+    { status: "ACTIVE", owner: true, perms: { travel: "none" }, visible: true, editable: true },
+    { status: "PENDING_APPROVAL", owner: true, isAdmin: true, visible: false, editable: false }
+  ];
+  for (const { owner, visible, editable, ...member } of cases) {
+    h.run(`S.members = [${JSON.stringify({ uid: "alice", ...member })}]; S.families = [{ id: "family", ownerUid: ${JSON.stringify(owner ? "alice" : "someone-else")} }];`);
+    assert.equal(h.run("visibleTrips().length"), visible ? 1 : 0, JSON.stringify(member));
+    assert.equal(h.run("canEditTrips()"), editable, JSON.stringify(member));
+  }
+  h.run("S.members = [];");
+  assert.equal(h.run("visibleTrips().length"), 0, "an owner without an active member record cannot read trips");
+});
+
+test("revoked trip access clears cached details and an open editor", async () => {
+  for (const revocation of ["permission", "membership", "trip-listener", "member-listener"]) {
+    const h = appHarness();
+    await h.state.authCallback(user("alice"));
+    h.run('S.familyId = "family"; listen(); S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "edit" } }]; S.shared.trips = [{ id: "trip", destination: "Private destination", hotelDetails: "Private booking", documentsNeeded: "Passport details" }]; renderTrips(); openTripEditor(S.shared.trips[0]);');
+    let closed = 0;
+    h.node("tripDialog").close = () => { closed++; };
+    assert.match(h.node("tripList").innerHTML, /Private booking/);
+    assert.equal(h.node("tripDocuments").value, "Passport details");
+    if (revocation === "permission") h.run('S.members[0].perms.travel = "none";');
+    else if (revocation === "membership") h.run('S.members[0].status = "PENDING_APPROVAL";');
+    else {
+      const collection = revocation === "trip-listener" ? "trips" : "members";
+      const listener = h.listeners.find(([ref]) => ref.path.join("/") === `families/family/${collection}`);
+      listener[3]({ code: "permission-denied" });
+    }
+    h.run("renderTrips();");
+    assert.equal(h.run("visibleTrips().length"), 0, revocation);
+    assert.doesNotMatch(h.node("tripList").innerHTML, /Private destination|Private booking|Passport details/, revocation);
+    assert.equal(h.run("tripEditor"), null, revocation);
+    for (const id of ["tripDestination", "tripHotel", "tripDocuments", "tripStart", "tripEnd", "tripBudget"]) {
+      assert.equal(h.node(id).value, "", `${revocation}: ${id}`);
+    }
+    assert.equal(h.node("tripSave").disabled, true, revocation);
+    assert.equal(closed, 1, revocation);
+    await h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
+    assert.equal(h.writes.length + h.updates.length, 0, "revoked editor cannot save");
+  }
+});
+
+test("trip drafts survive unrelated renders and clear on family or account changes", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE" }]; openTripEditor();');
+  h.node("tripHotel").value = "Unsaved private booking";
+  const editor = h.run("tripEditor");
+  h.run("renderTrips(); renderTrips();");
+  assert.equal(h.run("tripEditor"), editor);
+  assert.equal(h.node("tripHotel").value, "Unsaved private booking");
+  h.run("closeFamilyUi();");
+  assert.equal(h.run("tripEditor"), null);
+  assert.equal(h.node("tripHotel").value, "");
+  h.run('S.familyId = "another"; openTripEditor();');
+  h.node("tripDocuments").value = "Another family's private document";
+  await h.state.authCallback(user("bob"));
+  assert.equal(h.run("tripEditor"), null);
+  assert.equal(h.node("tripDocuments").value, "");
+  assert.equal(h.node("tripStart").value, "");
+});
+
+test("backup exports only authorized trips, including deleted trips regardless of the space filter", async () => {
+  const h = appHarness(), downloads = [];
+  await h.state.authCallback(user("alice"));
+  h.context.URL.createObjectURL = (blob) => { downloads.push(blob); return "blob:https://app.test/backup"; };
+  h.node("a").click = () => {};
+  h.run('S.familyId = "family"; listen(); S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "view" } }]; S.shared.trips = [{ id: "trip", hotelDetails: "Private booking" }, { id: "deleted", hotelDetails: "Deleted booking", isDeleted: true }]; S.space = "personal";');
+  const backup = async () => {
+    h.node("btnBackup").handlers.get("click")();
+    return JSON.parse(await downloads.at(-1).text());
+  };
+  assert.equal(h.run("visibleTrips().length"), 0, "Personal space still hides the family trip list");
+  const allowed = await backup();
+  assert.deepEqual(allowed.family.trips.map((trip) => trip.id), ["trip", "deleted"]);
+  assert.equal(allowed.family.trips[1].isDeleted, true, "authorized backups retain recoverable records");
+  h.run('S.members[0].perms.travel = "none";');
+  const revoked = await backup();
+  assert.deepEqual(revoked.family.trips, []);
+  assert.doesNotMatch(JSON.stringify(revoked), /Private booking|Deleted booking/);
+  assert.equal(h.run("S.shared.trips.length"), 2, "the export must reject retained cached records");
+  h.run('S.members[0].perms.travel = "view";');
+  const listener = h.listeners.find(([ref]) => ref.path.join("/") === "families/family/trips");
+  listener[3]({ code: "permission-denied" });
+  assert.deepEqual((await backup()).family.trips, [], "a failed trips listener invalidates backup access");
+  h.run('S.errors.clear(); S.members[0].status = "PENDING_APPROVAL";');
+  assert.deepEqual((await backup()).family.trips, [], "inactive members cannot export cached trips");
+});
+
+test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; openProductEditor();');
+  h.node("productTitle").value = "Backpack";
+  h.node("productPrice").value = "1150.99";
+  h.node("productTarget").value = "1000";
+  const submit = () => h.node("productForm").handlers.get("submit")({ preventDefault() {} });
+  for (const value of ["javascript:alert(1)", "http://example.test", "https://user:pass@example.test"]) {
+    h.node("productLink").value = value;
+    await submit();
+  }
+  assert.equal(h.writes.length, 0);
+  h.node("productLink").value = "https://example.test/store";
+  await submit();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "product");
+  assert.equal(h.writes[0].data.price, 1150.99);
+  assert.equal(h.writes[0].data.link, "https://example.test/store");
+  h.run('S.mine.items = [{ id: "x", type: "product", title: "Old product", link: "javascript:alert(1)" }]; renderProducts();');
+  assert.doesNotMatch(h.node("productList").innerHTML, /javascript:|Open store/);
+});
+
+test("memory photos validate ownership, format, and account boundaries", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { memories: "none" } }];');
+  h.run('S.shared.memories = [{ id: "shared", type: "memory" }]; S.mine.items = [{ id: "mine", type: "memory" }];');
+  assert.equal(h.run('visibleMemories().map((row) => row.id).join(",")'), "mine");
+
+  const makeViewer = () => h.run('memoryViewer = { id: "mine", title: "Album", private: true, uid: "alice", familyId: "family", photos: [{ id: "photo", parts: 1 }], session: accountSession.capture() };');
+  makeViewer();
+  h.state.read = async (ref) => {
+    assert.equal(ref.path.join("/"), "users/alice/memoryParts/photo_0");
+    return { exists: () => true, data: () => ({ memoryId: "wrong", data: "/9j/4A==" }) };
+  };
+  await h.run("openMemoryPhoto(0)");
+  assert.equal(h.run("memoryUrl"), null);
+  h.state.read = async () => ({ exists: () => true, data: () => ({ memoryId: "mine", data: "/9j/4A==" }) });
+  await h.run("openMemoryPhoto(0)");
+  assert.equal(h.run("memoryUrl"), "blob:https://app.test/safe");
+
+  const photo = deferred();
+  h.state.read = (ref) => ref.path.includes("memoryParts") ? photo.promise : Promise.resolve({ exists: () => true, data: () => ({}) });
+  const loading = h.run("openMemoryPhoto(0)");
+  await h.state.authCallback(user("bob"));
+  photo.resolve({ exists: () => true, data: () => ({ memoryId: "mine", data: "/9j/4A==" }) });
+  await loading;
+  assert.equal(h.run("memoryViewer"), null);
+  assert.equal(h.run("memoryUrl"), null);
+  assert.deepEqual(h.revoked, ["blob:https://app.test/safe"]);
+});
+
+test("web gym logs the same private set data and 1RM as Android", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.node("gymExercise").value = "Squat";
+  h.node("gymWeight").value = "100";
+  h.node("gymReps").value = "6";
+  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(h.run("gymEstimate(100, 1)"), 100);
+  assert.equal(h.run("gymEstimate(100, 6)"), 120);
+  h.node("gymMinutes").value = "30";
+  await h.node("gymSave").handlers.get("click")();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "workout");
+  assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
+  assert.equal(h.writes[0].data.volumeKg, 600);
+  assert.equal(h.run("gymSets.length"), 0);
+});
+
+test("statement CSV handles quotes, exact INR amounts, invalid rows and stable import IDs", async () => {
+  const rows = statementCsv.parseStatementCsv([
+    "\uFEFFDate,Description,Debit,Credit,Reference",
+    '02/03/2027,"Groceries, market","1,234.09",,A',
+    '2027-03-02,"Salary ""March""",,"1,23,456.78",B',
+    "2027-02-30,Impossible,12,,C",
+    "2027-03-03,Ambiguous,12,14,D",
+    "2027-03-04,Precision,12.005,,E",
+    "2027-03-04,Unrepresentable paise,90071992547409.90,,F"
+  ].join("\r\n"));
+  assert.equal(rows[0].day, "2027-03-02");
+  assert.equal(rows[0].minor, 123409);
+  assert.equal(rows[1].title, 'Salary "March"');
+  assert.equal(rows[1].minor, 12345678);
+  assert.ok(rows.slice(2).every((row) => row.error));
+  assert.equal(await statementCsv.statementId(rows[0]), await statementCsv.statementId({ ...rows[0], title: "GROCERIES,   MARKET" }));
+  assert.notEqual(await statementCsv.statementId(rows[0]), await statementCsv.statementId({ ...rows[0], reference: "Other" }));
+  assert.throws(() => statementCsv.parseStatementCsv('Date,Description,Debit,Credit\n2027-01-01,"unfinished'), /quoted field/);
+});
+
+test("statement import writes only selected owner records and retains existing rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; privateExpensesReady = true; statementDraft = { uid: "alice", session: accountSession.capture(), reviewed: true, rows: [' +
+    '{ id: "statement_a", day: "2027-03-02", title: "Existing", type: "EXPENSE", minor: 145, reference: "" },' +
+    '{ id: "statement_b", day: "2027-03-02", title: "New", type: "INCOME", minor: 305, reference: "ref" },' +
+    '{ id: "statement_c", day: "2027-03-02", title: "Unselected", type: "EXPENSE", minor: 10, reference: "" }] };');
+  h.node("statementRows").querySelectorAll = () => [0, 1].map((index) => ({ dataset: { statementRow: String(index) } }));
+  h.state.transact = (callback) => callback({
+    get: async (ref) => ({ exists: () => ref.path.at(-1) === "statement_a" }),
+    set: (ref, data) => h.writes.push({ path: ref.path, data })
+  });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/statement_b");
+  assert.equal(h.writes[0].data.amountInr, 3.05);
+  assert.equal(h.writes[0].data.type, "INCOME");
+});
+
+function statementExpenses(h, records, metadata = { fromCache: false, hasPendingWrites: false }) {
+  const listener = h.listeners.filter((args) => args[0].path?.join("/") === "users/alice/expenses").at(-1);
+  listener[2]({ docs: records.map(({ id, ...data }) => ({ id, data: () => data })), metadata });
+}
+async function loadStatement(h, csv) {
+  h.node("statementOpen").handlers.get("click")();
+  h.node("statementFile").files = [{ size: Buffer.byteLength(csv), text: async () => csv }];
+  await h.node("statementFile").handlers.get("change")();
+}
+function chooseStatementRows(h, indexes) {
+  h.node("statementRows").querySelectorAll = () => indexes.map((index) => ({ dataset: { statementRow: String(index) } }));
+}
+const statementHeader = "Date,Description,Debit,Credit,Reference\n";
+
+test("statement IDs preserve repeated purchases and distinguish different statement files", async () => {
+  const rows = statementCsv.parseStatementCsv(statementHeader + "2027-03-02,Coffee,100,,\n2027-03-02,Coffee,100,,");
+  const first = await statementCsv.statementRowsWithIds(rows), retry = await statementCsv.statementRowsWithIds(rows);
+  assert.equal(first[1].id, first[0].id + "_2");
+  assert.deepEqual(first.map((row) => row.id), retry.map((row) => row.id));
+  const differentFile = await statementCsv.statementRowsWithIds([...rows, { ...rows[0], day: "2027-03-07" }]);
+  assert.notEqual(first[0].id, differentFile[0].id, "another statement must permit review of an identical real purchase");
+  assert.equal(statementCsv.statementPossibleMatch(first[0], differentFile[0]), true);
+  assert.equal(statementCsv.statementPossibleMatch(first[0], { ...first[0], day: "2027-03-03", reference: "ref" }), true);
+  assert.equal(statementCsv.statementPossibleMatch({ ...first[0], reference: "ref" }, { ...first[0], day: "2027-03-03", reference: "ref" }), true);
+  assert.equal(statementCsv.statementPossibleMatch({ ...first[0], reference: "ref" }, { ...first[0], day: "2027-03-05", reference: "ref" }), false);
+  assert.equal(statementCsv.statementPossibleMatch(first[0], { ...first[0], day: "2027-02-30" }), false);
+});
+
+test("statement duplicate review understands Android references and merchant titles without dropping rows", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, [
+    { id: "android-swiggy", title: "Swiggy", merchant: "Swiggy", refNo: "432112345678", amountInr: 640, type: "EXPENSE", dateMillis: new Date(2027, 2, 1, 12).getTime() },
+    { id: "android-coffee", title: "Coffee", refNo: "REF2", amountInr: 100, type: "EXPENSE", dateMillis: new Date(2027, 2, 2, 12).getTime() }
+  ]);
+  await loadStatement(h, statementHeader + "2027-03-02,UPI/DR/432112345678/SWIGGY/YESB/swiggy@yesb,640,,432112345678\n2027-03-02,Coffee,100,,REF1");
+  assert.equal(h.run("statementDraft.rows[0].selected"), false);
+  assert.equal(h.run("statementDraft.rows[0].overlaps.length"), 1);
+  assert.equal(h.run("statementDraft.rows[1].selected"), true, "different known references are separate payments");
+  assert.match(h.node("statementRows").innerHTML, /data-statement-row="0"><span>.*Possible duplicate/);
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1, "a reviewed possible duplicate remains selectable");
+  assert.equal(h.writes[0].data.refNo, "432112345678", "Android can compare the same reference");
+  assert.equal(statementCsv.statementPossibleMatch(
+    { day: "2027-03-02", title: "UPI/DR/432112345678/SWIGGY/YESB/swiggy@yesb", type: "EXPENSE", minor: 64000, reference: "" },
+    { day: "2027-03-02", title: "Swiggy", merchant: "Swiggy", type: "EXPENSE", minor: 64000, reference: "" }
+  ), true);
+});
+
+test("confirmed identical statement rows save separately and uncertain-commit retries remain idempotent", async () => {
+  const h = appHarness(), stored = new Map();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  const csv = statementHeader + "2027-03-02,Coffee,100,,\n2027-03-02,Coffee,100,,";
+  await loadStatement(h, csv);
+  assert.equal(h.run("statementDraft.rows[0].selected"), true);
+  assert.equal(h.run("statementDraft.rows[1].selected"), false);
+  assert.match(h.node("statementRows").innerHTML, /data-statement-row="1"/);
+  chooseStatementRows(h, [0, 1]);
+  let loseAcknowledgement = true;
+  h.state.transact = async (callback) => {
+    const saved = await callback({
+      get: async (ref) => ({ exists: () => stored.has(ref.path.at(-1)) }),
+      set: (ref, data) => { stored.set(ref.path.at(-1), data); h.writes.push({ path: ref.path, data }); }
+    });
+    if (loseAcknowledgement) { loseAcknowledgement = false; throw new Error("Commit acknowledgement lost"); }
+    return saved;
+  };
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 2);
+  assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1));
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 2, "retry must not overwrite either committed transaction");
+  statementExpenses(h, [...stored].map(([id, data]) => ({ id, ...data })));
+  await loadStatement(h, csv);
+  assert.equal(h.run("statementDraft.rows.every((row) => row.alreadySaved)"), true);
+  assert.equal(h.node("statementSave").disabled, true);
+  assert.doesNotMatch(h.node("statementRows").innerHTML, /data-statement-row/);
+  await loadStatement(h, csv + "\n2027-03-10,Books,150,,");
+  assert.equal(h.run("statementDraft.rows[0].alreadySaved"), false);
+  assert.equal(h.run("statementDraft.rows[0].selected"), false, "overlap from another file is a reviewable warning");
+  assert.match(h.node("statementRows").innerHTML, /data-statement-row="0"/);
+});
+
+test("statement saving waits for a live owner snapshot and stops again when it becomes cached", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,");
+  assert.equal(h.node("statementSave").disabled, true);
+  assert.equal(h.run("statementDraft.reviewed"), false);
+  statementExpenses(h, [], { fromCache: true, hasPendingWrites: false });
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+  statementExpenses(h, []);
+  assert.equal(h.node("statementSave").disabled, false);
+  statementExpenses(h, [], { fromCache: false, hasPendingWrites: true });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0, "unacknowledged owner writes cannot be treated as the complete server state");
+  statementExpenses(h, []);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+});
+
+test("a newly synced overlapping transaction requires another review before statement saving", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,REF1");
+  chooseStatementRows(h, [0]);
+  statementExpenses(h, [{ id: "late-manual", title: "Coffee", amountInr: 100, type: "EXPENSE", refNo: "REF1", dateMillis: new Date(2027, 2, 2, 12).getTime() }]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft.rows[0].selected"), false);
+  assert.match(h.node("statementStatus").textContent, /changed.*Review/);
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1, "an explicit second review can confirm a genuinely separate transaction");
+});
+
+test("a new overlap arriving during transaction reads prevents the statement commit", async () => {
+  const h = appHarness(), reading = deferred();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,REF1");
+  chooseStatementRows(h, [0]);
+  h.state.transact = (callback) => callback({ get: () => reading.promise, set: (ref, data) => h.writes.push({ path: ref.path, data }) });
+  const saving = h.node("statementSave").handlers.get("click")();
+  statementExpenses(h, [{ id: "late-manual", title: "Coffee", amountInr: 100, type: "EXPENSE", refNo: "REF1", dateMillis: new Date(2027, 2, 2, 12).getTime() }]);
+  reading.resolve({ exists: () => false });
+  await saving;
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft.rows[0].selected"), false);
+  assert.match(h.node("statementStatus").textContent, /changed.*Review/);
+});
+
+test("statement files and pending transaction reads cannot cross account lifetimes", async () => {
+  const h = appHarness(), fileRead = deferred();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  h.node("statementOpen").handlers.get("click")();
+  h.node("statementFile").files = [{ size: 80, text: () => fileRead.promise }];
+  const parsing = h.node("statementFile").handlers.get("change")();
+  await h.state.authCallback(user("bob"));
+  fileRead.resolve(statementHeader + "2027-03-02,Coffee,100,,");
+  await parsing;
+  assert.equal(h.run("statementDraft"), null);
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,");
+  chooseStatementRows(h, [0]);
+  const transactionRead = deferred();
+  h.state.transact = (callback) => callback({ get: () => transactionRead.promise, set: (ref, data) => h.writes.push({ path: ref.path, data }) });
+  const saving = h.node("statementSave").handlers.get("click")();
+  await h.state.authCallback(user("bob"));
+  transactionRead.resolve({ exists: () => false });
+  await saving;
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft"), null);
+});
+
+test("statement previews escape malicious descriptions and enforce the transaction batch limit", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + '2027-03-02,"<img src=x onerror=alert(1)>",100,,');
+  assert.doesNotMatch(h.node("statementRows").innerHTML, /<img/);
+  assert.match(h.node("statementRows").innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  const transactions = Array.from({ length: 200 }, (_, index) => `2027-03-02,Entry ${index},1,,`).join("\n");
+  assert.equal(statementCsv.parseStatementCsv(statementHeader + transactions).length, 200);
+  assert.throws(() => statementCsv.parseStatementCsv(statementHeader + transactions + "\n2027-03-02,Extra,1,,"), /at most 200/);
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
@@ -546,6 +1001,12 @@ test("failed copy retains the original; failed removal reports an incomplete mov
   h.state.remove = async () => { throw new Error("delete denied"); };
   h.state.update = async () => { throw new Error("update denied"); };
   await assert.rejects(h.run('moveTx({ id: "two", _private: false }, true)'), /copy was saved, but the original could not be removed/);
+});
+
+test("CSV exports quote carriage returns in imported descriptions", () => {
+  const h = appHarness();
+  assert.equal(h.run('csvCell("first" + String.fromCharCode(13) + "second")'), '"first\rsecond"');
+  assert.equal(h.run('csvCell("=1+1")'), '"\'=1+1"');
 });
 
 test("cached shell preserves origin-only referrers and never substitutes HTML for missing scripts", async () => {

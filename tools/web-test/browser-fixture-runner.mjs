@@ -119,10 +119,12 @@ async function run() {
     check(shellName, "The application shell was not cached");
     const shell = await caches.open(shellName), entries = await shell.keys();
     check(entries.some((entry) => entry.url.endsWith("/fixture/ai-key-vault.mjs")), "The shell omitted its credential module");
+    check(entries.some((entry) => entry.url.endsWith("/fixture/statement-csv.mjs")), "The shell omitted its statement-import module");
     check(entries.every((entry) => new URL(entry.url).origin === location.origin && !/\/users\/|\/families\/|googleapis/.test(entry.url)), "Private/provider data entered the shell cache");
+    const appModuleUrl = new URL(appDoc().querySelector('script[type="module"][src^="app.js"]').getAttribute("src"), frame.contentWindow.location.href).href;
     try {
       await offline(true);
-      const response = await frame.contentWindow.fetch("/fixture/app.js?v=180");
+      const response = await frame.contentWindow.fetch(appModuleUrl);
       const source = await response.text();
       check(response.ok && source.includes("createAccountSession") && source.includes("/_fixture/firebase.mjs"), "The service worker did not supply the cached application module during a network failure");
     } finally { await offline(false); }

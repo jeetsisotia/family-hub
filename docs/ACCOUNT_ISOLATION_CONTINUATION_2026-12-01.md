@@ -1,12 +1,14 @@
 # SARAH AI account-isolation continuation — 1 December 2026
 
-This continuation updates `feature/sarah-free-routing-account-isolation` and draft [PR #24](https://github.com/jeetsisotia/family-hub/pull/24). It preserves the existing UI, Firebase configuration, Firestore rules, application ID `com.familyhub.app`, and prior implementation history. It does not merge into `main`, publish a release, deploy Firebase changes, or access production user records.
+This continuation updates `feature/sarah-free-routing-account-isolation` and draft [PR #24](https://github.com/jeetsisotia/family-hub/pull/24). It preserves the reviewed UI and implementation work, Firebase configuration, Firestore rules, and application ID `com.familyhub.app`. It does not merge into `main`, publish a release, deploy Firebase changes, or access production user records.
 
 ## Work already completed before this continuation
 
 The initial feature head was `4724eb5f942d943c9b4ed5bd85b68515580d20ea`, which includes the inspected `main` at `1c06b513d87c7e856654d78ba95232fe7899fad7`.
 
 During verification, `main` advanced to `56effae13fa3a4ed15d895da734f9d33ba77ddd8` with the already-reviewed PR #39 Firebase test-dependency fix. That change was merged into this feature branch as `5f36923`; it changes only test dependencies, their compatibility tests and documentation. The affected installation, emulator suite and audit were rerun. No Android build input changed during that merge.
+
+When checking hosted CI for the verified fixes published as `93f7ac7`, a further `main` update at `961be94f713cffe8806fcd787576a4ec4c85ff9a` was found. It adds the reviewed web-parity and private CSV-import release. That concurrent update caused conflicts in four PWA files; no PR-triggered checks had registered on `93f7ac7`. The feature branch reconciles the latest upstream work with the account-isolation fixes, retaining both sets of implementation and tests. The reviewed upstream UI, styles and CSV module are preserved. Android source/build inputs and Firestore rules/test dependencies remain unchanged; affected web tests are rerun after resolution.
 
 - The original APK failure was R8 exhausting the default 2 GB Gradle heap. Commit `3b99aa5` already separated minified APK assembly from lint, with a 5 GB heap and two workers, and corrected the Gemini parser's `SuspiciousIndentation` issue. The existing fix is retained.
 - All seven checks on that initial feature head passed. The [Android job](https://github.com/jeetsisotia/family-hub/actions/runs/46635594731/job/142601115979) explicitly records successful `:app:assembleDebug` and `:app:lintDebug` runs.
@@ -35,7 +37,7 @@ Shared family metadata, chat metadata, attachment parts and call offers require 
 
 Chat sends capture account, family, sender, reply and edit target before asynchronous work. A delayed read cannot edit another account's message, and a stale failure cannot restore the previous account's private draft into a new composer's state.
 
-One-to-one and group calls carry their account/family generation through media permissions, signaling, listeners and timers. Late camera/microphone grants are stopped. Old failures cannot terminate a newer call, and old group offers cannot write into the next group's path. The service-worker shell cache advances to `sara-web-v41` for the changed application module.
+One-to-one and group calls carry their account/family generation through media permissions, signaling, listeners and timers. Late camera/microphone grants are stopped. Old failures cannot terminate a newer call, and old group offers cannot write into the next group's path. After upstream reconciliation the service-worker shell cache is `sara-web-v46`, with `app.js?v=186` and `styles.css?v=179`; both encrypted-vault and CSV modules are cached and checked by Pages validation.
 
 ## Free-only AI routing
 
@@ -58,13 +60,13 @@ An allowlisted model does not reveal a key's billing plan. Gemini and Groq must 
 | Existing Kotlin unit workflow | All 24 product suites, Android URL checks, Android account/secret checks and repository checks passed; zero failed suites, using Kotlin 1.9.24 and JDK 21 locally. Hosted unit CI uses JDK 17. |
 | Connector request regressions | 46 checks passed against actual `TokenConnectors.kt`, real coroutines and offline transport, including JDK 17/Kotlin 1.9.24 compatibility. Pre-fix source fails the queued-account test. |
 | Gmail authorization/import regressions | 43 checks passed against actual `GmailReader.kt` with synthetic platform/auth/parser adapters, including JDK 17/Kotlin 1.9.24 compatibility. Removing only its nested-request cancellation checks causes the new regression to fail. |
-| Web security runtime tests | 35 passed, zero failed/skipped. Thirteen new cases failed against the original production handlers before the fixes. |
+| Web security runtime tests | 57 passed after upstream reconciliation, zero failed/skipped. All prior 35 cases remain, alongside upstream parity/CSV coverage and two merge regressions. Thirteen original new cases failed against pre-fix production handlers. |
 | Other web checks | 28 session checks, 10 fitness checks, money rules, and JavaScript syntax passed. |
 | Firestore emulator and dependency compatibility | 130 passed (128 rules tests and two dependency checks), zero failed/skipped, using only `demo-familyhub`. Rules were not changed or deployed. |
 | Locked test dependencies | Fresh `npm ci --ignore-scripts` succeeded. Audit: zero high/critical and 13 moderate findings. |
 | Local Android APK/lint/Gradle unit tasks | `:app:assembleDebug` passed. `:app:lintDebug` passed with zero errors, 220 warnings and 22 informational findings. `:app:testDebugUnitTest` completed as `NO-SOURCE`; the standalone suites above provide the executed unit tests. |
-| Browser fixture | Server routes, CSP, SDK-import replacement and syntax verified. Full browser execution is blocked: the cloud browser cannot reach the workspace's localhost service. No browser pass is claimed. |
-| Preservation | Firebase client configuration, Firebase config/rules, app manifest/build identity, and PWA HTML/CSS are byte-identical to the initial feature head. No production data writes. |
+| Browser fixture | Eight server routes, all 15 shell assets, CSP, SDK-import replacement and syntax verified after reconciliation. Full browser execution is blocked: the cloud browser cannot reach the workspace's localhost service. No browser pass is claimed. |
+| Preservation | Firebase client configuration, Firebase config/rules and Android manifest/build identity are byte-identical to the initial feature head. The latest reviewed upstream PWA layout, styles and CSV implementation are retained. No production data writes. |
 
 Both new Android harnesses are part of the unit CI gate. Hosted results for the final pushed commit are recorded on [PR #24's checks](https://github.com/jeetsisotia/family-hub/pull/24/checks); historical successful checks above are not substituted for that commit's results.
 

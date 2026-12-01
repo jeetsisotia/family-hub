@@ -1,5 +1,6 @@
 // Imported only by the dedicated localhost fixture route. No real Firebase/provider traffic.
 const auth = { currentUser: null }, authListeners = new Set(), listeners = new Set(), records = new Map();
+let authGeneration = 0;
 const runId = crypto.randomUUID(), ids = { alice: `fixture-alice-${runId}`, bob: `fixture-bob-${runId}` };
 const users = Object.fromEntries(Object.entries(ids).map(([name, uid]) => [uid,
   { uid, displayName: name === "alice" ? "Alice Fixture" : "Bob Fixture", email: `${name}@example.test` }]));
@@ -7,6 +8,7 @@ const fixture = window.familyHubFixture = {
   ids, requests: [], writes: [], forbidden: [], errors: [], holdReply: false, heldReply: null,
   holdDecryptUid: null, heldDecrypt: null, quotaOnce: false,
   async select(name) {
+    authGeneration++;
     auth.currentUser = name ? users[ids[name]] : null;
     await Promise.all([...authListeners].map((callback) => callback(auth.currentUser)));
   },
@@ -104,5 +106,19 @@ export function writeBatch() {
   const pending = [];
   return { set: (...args) => pending.push(() => setDoc(...args)), update: (...args) => pending.push(() => updateDoc(...args)),
     delete: (...args) => pending.push(() => deleteDoc(...args)), commit: async () => { for (const apply of pending) await apply(); } };
+}
+export async function runTransaction(_, callback) {
+  const generation = authGeneration, pending = [];
+  const current = () => { if (generation !== authGeneration) throw new Error("Fixture transaction account changed"); };
+  const result = await callback({
+    async get(ref) { current(); allowed(ref); return snapshot(ref); },
+    set(ref, value) { current(); allowed(ref); pending.push({ ref, value: structuredClone(value) }); }
+  });
+  current();
+  for (const { ref } of pending) allowed(ref);
+  for (const { ref, value } of pending) {
+    const path = ref.path.join("/"); records.set(path, value); fixture.writes.push({ path, uid: auth.currentUser.uid });
+  }
+  notify(); return result;
 }
 export const serverTimestamp = () => Date.now(), arrayUnion = (...values) => values, arrayRemove = () => [], deleteField = () => null;
