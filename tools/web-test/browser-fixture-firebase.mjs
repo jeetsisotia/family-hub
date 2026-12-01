@@ -1,11 +1,18 @@
 // Imported only by the dedicated localhost fixture route. No real Firebase/provider traffic.
 const auth = { currentUser: null }, authListeners = new Set(), listeners = new Set(), records = new Map();
 let authGeneration = 0;
-const runId = crypto.randomUUID(), ids = { alice: `fixture-alice-${runId}`, bob: `fixture-bob-${runId}` };
+const requestedOwner = new URLSearchParams(location.search).get("fixtureOwner");
+const runId = /^[a-f0-9-]{36}$/.test(requestedOwner || "") ? requestedOwner : crypto.randomUUID();
+const ids = { alice: `fixture-alice-${runId}`, bob: `fixture-bob-${runId}` };
 const users = Object.fromEntries(Object.entries(ids).map(([name, uid]) => [uid,
   { uid, displayName: name === "alice" ? "Alice Fixture" : "Bob Fixture", email: `${name}@example.test` }]));
 const fixture = window.familyHubFixture = {
-  ids, requests: [], writes: [], forbidden: [], errors: [], holdReply: false, heldReply: null,
+  ids, ownerRun: runId, requests: [], writes: [], forbidden: [], errors: [], holdReply: false, heldReply: null,
+  holdCredentialNotices: false, heldCredentialNotices: [],
+  releaseCredentialNotices() {
+    fixture.holdCredentialNotices = false;
+    for (const deliver of fixture.heldCredentialNotices.splice(0)) deliver();
+  },
   holdDecryptUid: null, heldDecrypt: null, quotaOnce: false,
   async select(name) {
     authGeneration++;
@@ -17,18 +24,40 @@ const fixture = window.familyHubFixture = {
 for (const [name, uid] of Object.entries(ids)) {
   const label = name === "alice" ? "Alice" : "Bob", familyId = `family-${uid}`;
   records.set(`users/${uid}`, { name: label, activeFamilyId: familyId, familyIds: [familyId] });
-  records.set(`families/${familyId}`, { name: `${label} fixture family` });
+  records.set(`families/${familyId}`, { name: `${label} fixture family`, ownerUid: uid });
+  records.set(`families/${familyId}/members/${uid}`, { uid, familyId, name: label, status: "ACTIVE", role: "OWNER", perms: {} });
   records.set(`users/${uid}/aiChats/fixture-history`, { t: `${label} private history`, u: 1, p: false, ar: false,
     m: JSON.stringify([{ me: true, x: `${label} private history fixture` }, { me: false, x: `${label} saved answer`, l: true }]) });
 }
 window.addEventListener("error", (event) => fixture.errors.push(event.message));
 window.addEventListener("unhandledrejection", (event) => fixture.errors.push(String(event.reason)));
 
+// Delay delivery from the native channel only when a scenario requests it.
+// The peer still uses real IndexedDB, encryption and actual BroadcastChannel.
+const NativeBroadcastChannel = window.BroadcastChannel;
+window.BroadcastChannel = class extends NativeBroadcastChannel {
+  set onmessage(listener) {
+    this.fixtureListener = listener;
+    super.onmessage = (event) => {
+      const deliver = () => { if (typeof listener === "function") listener.call(this, event); };
+      if (this.name === "sarah-ai-credential-changes" && fixture.holdCredentialNotices) fixture.heldCredentialNotices.push(deliver);
+      else deliver();
+    };
+  }
+  get onmessage() { return this.fixtureListener || null; }
+};
+
 // Use the native decrypt operation and delay only its result to reproduce a late credential load.
 const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
 crypto.subtle.decrypt = async (algorithm, key, data) => {
   const result = decrypt(algorithm, key, data);
-  if (new TextDecoder().decode(algorithm.additionalData) !== fixture.holdDecryptUid) return result;
+  const encodedOwner = new TextDecoder().decode(algorithm.additionalData);
+  let owner = encodedOwner;
+  try {
+    const versioned = JSON.parse(encodedOwner);
+    if (Array.isArray(versioned) && versioned[0] === "sarah-ai-credentials" && versioned[1] === 2) owner = versioned[2];
+  } catch { /* Legacy credentials bind directly to the UID. */ }
+  if (owner !== fixture.holdDecryptUid) return result;
   fixture.holdDecryptUid = null;
   const plaintext = await result;
   return new Promise((resolve) => { fixture.heldDecrypt = () => { fixture.heldDecrypt = null; resolve(plaintext); }; });
@@ -64,16 +93,17 @@ const snapshot = (ref) => {
   const value = records.get(ref.path.join("/"));
   return { id: ref.path.at(-1), exists: () => value !== undefined, data: () => structuredClone(value), metadata: { fromCache: false, hasPendingWrites: false } };
 };
+const collectionSnapshot = (ref) => {
+  const prefix = ref.path.join("/") + "/";
+  const docs = [...records.keys()].filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
+    .map((path) => snapshot({ path: path.split("/") }));
+  return { docs, metadata: { fromCache: false, hasPendingWrites: false } };
+};
 function publish(listener) {
   if (!listener.active) return;
   try {
     allowed(listener.ref);
-    if (listener.ref.kind === "collection") {
-      const prefix = listener.ref.path.join("/") + "/";
-      const docs = [...records.keys()].filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
-        .map((path) => snapshot({ path: path.split("/") }));
-      listener.next({ docs, metadata: { fromCache: false, hasPendingWrites: false } });
-    } else listener.next(snapshot(listener.ref));
+    listener.next(listener.ref.kind === "collection" ? collectionSnapshot(listener.ref) : snapshot(listener.ref));
   } catch (error) { listener.error?.(error); }
 }
 function notify() { for (const listener of listeners) queueMicrotask(() => publish(listener)); }
@@ -88,6 +118,12 @@ export const collection = (parent, ...parts) => ({ path: pathOf(parent, parts), 
 export const query = (ref) => ref, orderBy = () => ({}), limit = () => ({}), where = () => ({});
 export async function getDoc(ref) { allowed(ref); return snapshot(ref); }
 export const getDocFromServer = getDoc;
+export async function getDocsFromServer(ref) { allowed(ref); return collectionSnapshot(ref); }
+export class Timestamp {
+  constructor(seconds, nanoseconds = 0) { this.seconds = seconds; this.nanoseconds = nanoseconds; }
+  static fromMillis(value) { const seconds = Math.floor(value / 1000); return new Timestamp(seconds, Math.round((value - seconds * 1000) * 1000000)); }
+  toMillis() { return this.seconds * 1000 + this.nanoseconds / 1000000; }
+}
 export function onSnapshot(ref, ...args) {
   const functions = args.filter((arg) => typeof arg === "function");
   const listener = { ref, next: functions[0], error: functions[1], active: true };

@@ -2,7 +2,7 @@
 
 ## 1. Get the APK
 
-Every change to `main` builds a new APK on GitHub.
+APK builds are started manually in GitHub Actions. A push or merge does not publish an Android update. For the published app, use [GitHub Releases](https://github.com/jeetsisotia/family-hub/releases/latest); development builds are available as workflow artifacts:
 
 1. Open **Actions → Build APK**: https://github.com/jeetsisotia/family-hub/actions/workflows/build-apk.yml
 2. Open the newest run that has a green tick.
@@ -50,10 +50,35 @@ If Android greys out the SMS switch for the safety texts, open **Settings → Ap
 The app is Kotlin with Jetpack Compose, Hilt and Firebase (Auth and Firestore, on the free Spark plan).
 
 - **Firebase project:** `family-hub-1465f`.
-- **Builds:** they run only on GitHub Actions. `.github/workflows/build-apk.yml` builds the debug APK.
-- **Emulator check:** after each build, the same workflow installs the APK on an emulator. It opens the main screens with sample data, in light and dark, and saves screenshots named after each screen to the `demo-screenshots` branch.
+- **Builds:** `.github/workflows/build-apk.yml` builds the standard and SMS debug APKs when manually dispatched. Its default mode validates without publishing.
+- **Emulator checks:** the same workflow installs the APK on Android API 34 and API 28 emulators. It opens screens with sample data, exercises the local test database, and uploads `smoke-test-results` and `android9-results` artifacts.
 - **Unit tests:** `.github/workflows/unit-tests.yml` runs every plain-Kotlin test suite in `tools/` on each push to `main`.
-- **Uploading changes from a browser:** upload a file named `fhbundle-<name>.tgz` to the repository root. `.github/workflows/apply-bundle.yml` unpacks it, commits the change and starts a build.
+- **Changing code:** use a branch and pull request. The old code-bundle upload mechanism is retired.
+
+### Validation and release modes
+
+Open **Actions → Build APK → Run workflow**, then select the intended branch:
+
+| Mode | `publish_release` | Branch | Result |
+|---|---|---|---|
+| Validate (default) | Leave unchecked / `false` | A trusted review branch or `main` | Builds both signed APKs, runs both emulator jobs, and uploads APKs, screenshots and logs. No tag, release or branch write. |
+| Publish | Check / `true` | `main` only | Reserves `build-<run number>`, builds and checks the APKs, then publishes a latest release only after the checks pass. |
+
+Publishing requested from another branch is skipped; select `main` to publish or leave the input unchecked to validate that branch. In publishing mode, a failure after tag reservation can leave the reserved tag without a release, as before.
+
+Validation still consumes Actions minutes, downloads dependencies and emulator images, uses the existing signing and Google client-ID secrets, and uploads signed APKs and test artifacts. Run it only for trusted code. The tests use sample data and a local `demo-familyhub` Firestore emulator; normal Firebase SDK startup may still contact the configured Firebase project. It does not deploy rules, publish Pages, or install anything on a user's phone.
+
+Both modes retain `com.familyhub.app`, the existing signing identity and the workflow run number as the Android build number. Validation runs consume run numbers, so published release numbers may have gaps. Installing a validation artifact on a phone is a separate manual action.
+
+The build fails if the APK signer or Google Web client ID differs from the existing expected value, or if the client ID is missing. The smoke job also requires at least 90 passing screen checks and zero failed checks in either mode. All explicit full-smoke assertions write to the gated report, including the offline, Home, Google chip, CSV share, group call and money-answer checks that previously appeared only in the console. Negative assertions require a nonempty XML capture; missing screen data cannot pass an absence check. The Android 9 job requires a complete named installation, screen and crash-check report with zero failures; its results, UI captures and crash log are saved in `android9-results`. Artifacts can be uploaded before a later check fails; review the whole run before using an APK.
+
+Android 9 XML captures allow at most three attempts, with a one-second pause between attempts and bounded command timeouts (20 seconds for the device dump, 10 seconds for download, and 5 seconds for other stages; a stuck host process is forcibly stopped after two additional seconds). Each invocation and attempt uses separate device and temporary files, clears old output, and requires a nonempty, well-formed UI hierarchy before publishing the XML used by assertions. Per-screen `*-capture.log` files retain the invocation, stage and command diagnostics across repeated captures. A persistent capture failure adds a failed check that a later successful capture cannot erase; inability to clear old local XML stops the script. A visible screenshot never substitutes for a missing XML assertion.
+
+The sample browser route verifies that the unmatched demo user stays at the preparation screen with no WebView or browser menu. It does not test signed-in browsing or account-transition cleanup; those require separate device checks with an authenticated test account.
+
+The App Hub sample check keeps the grouped list open and searches for the exact `Browser` row followed by `AI tasks`, with at most eight scrolls per target. Capture, launch, scrolling and cleanup commands have deadlines. Each inspected screen uses a unique device path and a fresh, complete App Hub UI hierarchy with a retained screenshot; missing rows, a different screen or failed captures still fail validation. This checks that the rows are listed, while the subsequent route checks cover their separate screens.
+
+The Transactions sample check requires the visible `Not tagged` filter with a positive count. If the current month has no such filter, it keeps the activity open, taps **Last month** once through the bounded tap helper, and checks a fresh screen dump. The existing sample generator supplies both tagged and untagged entries in that period throughout the month, including the first day of a new month. Both captures require successful removal of old XML, a new device dump and a nonempty downloaded file; a failed capture, missing period control or missing final filter still fails validation. This check does not use a real account or change app data.
 
 ### GitHub secrets the build needs
 

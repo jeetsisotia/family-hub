@@ -4,6 +4,12 @@ import vm from "node:vm";
 import test from "node:test";
 import * as sessionSecurity from "../../web/session-security.mjs";
 import * as syncState from "../../web/sync-state.mjs";
+import * as dataPortability from "../../web/data-portability.mjs";
+import * as recordCatalog from "../../web/record-catalog.mjs";
+import * as recordPanels from "../../web/records-panel.mjs";
+import * as financeTools from "../../web/finance-tools.mjs";
+import * as healthTools from "../../web/health-tools.mjs";
+import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
@@ -15,8 +21,18 @@ test("credentials and stale callbacks cannot cross account lifetimes", () => {
   const a = session.begin("alice");
   session.setKey("alice-key");
   assert.equal(session.getKey(), "alice-key");
+  assert.equal(session.getCloudKey(), "", "a saved key alone cannot authorize a cloud request");
+  session.setKey("alice-key", true);
+  const firstCloud = session.captureCloud();
+  assert.equal(session.getCloudKey(), "alice-key");
+  session.setKey("alice-key");
+  session.setKey("alice-key", true);
+  assert.equal(session.isCloudCurrent(firstCloud), false, "revocation/reconfirmation cannot revive an older request");
+  session.setKey("replacement-key");
+  assert.equal(session.getCloudKey(), "", "replacement keys cannot inherit confirmation");
   session.begin("bob");
   assert.equal(session.getKey(), "");
+  assert.equal(session.getCloudKey(), "");
   assert.equal(session.isCurrent(a), false);
   session.begin("alice");
   assert.equal(session.isCurrent(a), false, "returning to the same UID must not revive an old operation");
@@ -48,7 +64,7 @@ function deferred() {
 }
 
 // Execute the actual app with inert UI/Firebase adapters; tests exercise its async event handlers.
-function appHarness() {
+function appHarness(credentialStore = new Map()) {
   const nodes = new Map(), writes = [], deletes = [], updates = [], listeners = [], revoked = [], storage = new Map([["fh_gemini", "ownerless-legacy-key"]]);
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {
@@ -62,10 +78,10 @@ function appHarness() {
     return nodes.get(id);
   }
   const auth = { currentUser: null };
-  const credentials = new Map();
+  const credentials = credentialStore;
   const state = { authCallback: null, readKey: async (uid) => credentials.get(uid) || "", read: async () => ({ exists: () => false, data: () => ({}) }),
     readServer: null, writeKey: async () => {}, write: async () => {}, remove: async () => {}, update: async () => {}, commit: async () => {},
-    transact: async (callback) => callback({ get: async () => ({ exists: () => false }), set: (ref, data) => writes.push({ path: ref.path, data }) }),
+    transact: null,
     fetch: async () => { throw new Error("unexpected fetch"); }, media: async () => { throw new Error("unexpected media request"); },
     offer: async () => ({ type: "offer", sdp: "fixture-offer" }) };
   const peers = [];
@@ -80,7 +96,13 @@ function appHarness() {
   }
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
+    mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
+    mountLifePanel: () => ({ render() {}, reset() {} }),
+    createFamilyService: () => ({ execute() {}, loadFamilies() {} }), mountFamilyPanel: () => ({ render() {}, reset() {}, refresh() {} }),
+    createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
+    Timestamp: { fromMillis: value => ({ toMillis: () => value }) },
     URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
     crypto: { randomUUID: () => "test-conversation" },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
@@ -90,19 +112,37 @@ function appHarness() {
     window: { addEventListener() {} }, navigator: { mediaDevices: { getUserMedia: (options) => state.media(options) } }, confirm: () => true,
     RTCPeerConnection: PeerConnection,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame() {},
-    loadGeminiKey: (uid) => state.readKey(uid),
-    saveGeminiKey: async (uid, key) => { await state.writeKey(uid, key); if (key) credentials.set(uid, key); else credentials.delete(uid); },
+    loadGeminiCredential: async (uid) => {
+      const value = await state.readKey(uid);
+      return typeof value === "string" ? { key: value, freeTierConfirmed: false, revision: "" } : value || { key: "", freeTierConfirmed: false, revision: "" };
+    },
+    observeGeminiCredentialChanges: (listener) => { state.credentialChanged = listener; return () => {}; },
+    saveGeminiKey: async (uid, key, freeTierConfirmed = false) => {
+      const credential = { key, freeTierConfirmed, revision: key ? crypto.randomUUID() : "" };
+      await state.writeKey(uid, key, freeTierConfirmed);
+      if (key) credentials.set(uid, credential); else credentials.delete(uid);
+      return credential;
+    },
     initializeApp: () => ({}), getAuth: () => auth, initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
-    runTransaction: (_, callback) => state.transact(callback),
-    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref) => ref,
+    runTransaction: async (_, callback) => {
+      if (state.transact) return state.transact(callback);
+      const pending = [];
+      const result = await callback({ get: ref => state.read(ref),
+        set: (ref, data) => pending.push(async () => { writes.push({ path: ref.path, data }); await state.write(ref, data); }),
+        update: (ref, data) => pending.push(async () => { updates.push({ path: ref.path, data }); await state.update(ref, data); }),
+        delete: ref => pending.push(async () => { deletes.push(ref.path); await state.remove(ref); }) });
+      for (const write of pending) await write();
+      return result;
+    },
+    doc: (parent, ...path) => ({ path: parent?.path ? [...parent.path, ...(path.length ? path : ["auto-id"])] : path }), collection: (_, ...path) => ({ path }), query: (ref, ...constraints) => ({ ...ref, constraints }),
     getDoc: (ref) => state.read(ref),
-    getDocFromServer: (ref) => (state.readServer || state.read)(ref),
+    getDocFromServer: (ref) => (state.readServer || state.read)(ref), getDocsFromServer: (ref) => (state.readServer || state.read)(ref),
     setDoc: async (ref, data) => { writes.push({ path: ref.path, data }); return state.write(ref, data); },
     updateDoc: async (ref, data) => { updates.push({ path: ref.path, data }); return state.update(ref, data); },
     deleteDoc: async (ref) => { deletes.push(ref.path); return state.remove(ref); },
-    onSnapshot: (...args) => { listeners.push(args); return () => {}; },
+    onSnapshot: (...args) => { args.stopped = false; listeners.push(args); return () => { args.stopped = true; }; },
     writeBatch: () => {
       const pendingWrites = [], pendingUpdates = [];
       return { set: (ref, data) => pendingWrites.push({ path: ref.path, data }),
@@ -110,7 +150,7 @@ function appHarness() {
         commit: () => { writes.push(...pendingWrites); updates.push(...pendingUpdates); return state.commit(); } };
     },
     arrayUnion: (uid) => ({ union: uid }), arrayRemove: (uid) => ({ remove: uid }),
-    where() {}, orderBy() {}, limit() {}, serverTimestamp: () => 1,
+    where: (field, operator, value) => ({ kind: "where", field, operator, value }), orderBy() {}, limit() {}, serverTimestamp: () => 1, deleteField: () => null,
     fetch: (...args) => state.fetch(...args)
   });
   const source = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
@@ -119,6 +159,142 @@ function appHarness() {
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
 const tick = () => new Promise((r) => setImmediate(r));
+const serverMetadata = { fromCache: false, hasPendingWrites: false };
+const liveListener = (h, path) => h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === path);
+function emitDocument(listener, data, metadata = serverMetadata) {
+  listener[2]({ exists: () => data !== null, data: () => data, metadata });
+}
+function emitRows(listener, records, metadata = serverMetadata) {
+  listener[2]({ docs: records.map(({ id, ...data }) => ({ id, data: () => data })), metadata });
+}
+async function familyHarness(perms = {}) {
+  const h = appHarness();
+  h.state.read = async ({ path }) => ({ exists: () => true, data: () => path[0] === "users"
+    ? { name: "Alice", familyIds: ["family"], activeFamilyId: "family" }
+    : { name: "Family", ownerUid: "owner" } });
+  await h.state.authCallback(user("alice"));
+  const member = liveListener(h, "families/family/members/alice");
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms });
+  emitDocument(liveListener(h, "families/family"), { name: "Family", ownerUid: "owner" });
+  return { h, member };
+}
+
+test("shared data waits for server membership and ownership; cached access cannot grant rights", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; S.families = [{ id: "family", ownerUid: "alice" }]; listen();');
+  const member = liveListener(h, "families/family/members/alice");
+  const sharedQueries = () => h.listeners.filter((args) => !args.stopped && args[0].path?.[0] === "families" && args[0].path.length === 3);
+  emitDocument(member, { uid: "alice", status: "ACTIVE", isAdmin: true }, { ...serverMetadata, fromCache: true });
+  assert.equal(sharedQueries().length, 0);
+  assert.equal(h.run('canEditSection("finance")'), false);
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "view" } });
+  const family = liveListener(h, "families/family");
+  emitDocument(family, { ownerUid: "alice" }, { ...serverMetadata, fromCache: true });
+  assert.equal(sharedQueries().length, 0);
+  emitDocument(family, { ownerUid: "owner" });
+  assert.ok(sharedQueries().length > 0);
+  assert.equal(h.run('canSeeSection("finance")'), true);
+  assert.equal(h.run('canEditSection("finance")'), false, "cached ownership must not override server permissions");
+  assert.equal(h.run("S.access.admin"), false);
+});
+
+test("restricted members receive only permitted collection and item-type subscriptions", async () => {
+  const { h } = await familyHarness({ finance: "none", health: "none", travel: "view", chat: "none" });
+  const shared = h.listeners.filter((args) => !args.stopped && args[0].path?.[0] === "families");
+  assert.ok(!shared.some((args) => args[0].path[2] === "expenses"));
+  assert.ok(!shared.some((args) => ["chats", "calls", "groupcalls"].includes(args[0].path[2])));
+  assert.ok(shared.some((args) => args[0].path[2] === "trips"));
+  const items = shared.filter((args) => args[0].path[2] === "items");
+  assert.ok(items.every((args) => args[0].constraints?.some((constraint) => constraint?.field === "type")));
+  const permitted = items.flatMap((args) => args[0].constraints.filter(Boolean).flatMap((constraint) => constraint.operator === "in" ? constraint.value : [constraint.value]));
+  assert.ok(permitted.includes("note") && permitted.includes("memory") && permitted.includes("product"));
+  assert.ok(!permitted.includes("account") && !permitted.includes("medicine"));
+  assert.equal(h.run("canEditTrips()"), false);
+  assert.ok(liveListener(h, "users/alice/expenses"), "private records do not depend on family section access");
+});
+
+test("a permission downgrade clears old shared rows, rebuilds queries, and invalidates in-flight scopes", async () => {
+  const { h, member } = await familyHarness();
+  const oldItems = liveListener(h, "families/family/items");
+  const oldExpenses = liveListener(h, "families/family/expenses");
+  emitRows(oldItems, [{ id: "card", type: "card", title: "Family card" }]);
+  emitRows(oldExpenses, [{ id: "expense", title: "Private family spending" }]);
+  emitRows(liveListener(h, "users/alice/items"), [{ id: "personal", type: "note", title: "Personal" }]);
+  h.run("var openMutation = captureMutationScope();");
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "none" } });
+  assert.equal(h.run("S.shared.items.length"), 0);
+  assert.equal(h.run("S.shared.expenses.length"), 0);
+  assert.equal(h.run("S.mine.items[0].title"), "Personal");
+  assert.equal(oldExpenses.stopped, true);
+  assert.throws(() => h.run("assertMutationScope(openMutation)"), /Account or family changed/);
+  emitRows(oldExpenses, [{ id: "late", title: "Must stay hidden" }]);
+  emitRows(oldItems, [{ id: "late-card", type: "card" }]);
+  assert.equal(h.run("S.shared.expenses.length + S.shared.items.length"), 0);
+  const currentItems = h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === "families/family/items" && args[0].constraints?.[0]?.operator === "in");
+  emitRows(currentItems, [{ id: "cached", type: "note" }], { ...serverMetadata, fromCache: true });
+  assert.equal(h.run("S.shared.items.length"), 0, "freshly rebuilt shared reads never trust disk cache");
+  emitRows(currentItems, [{ id: "allowed", type: "note" }]);
+  assert.equal(h.run("S.shared.items[0].id"), "allowed");
+});
+
+test("permission-denied clears affected rows and membership removal revokes every shared view", async () => {
+  const { h, member } = await familyHarness();
+  const expenses = liveListener(h, "families/family/expenses");
+  const tasks = liveListener(h, "families/family/tasks");
+  emitRows(expenses, [{ id: "expense", title: "Cached spending" }]);
+  emitRows(tasks, [{ id: "task", title: "Visible task" }]);
+  expenses[3]({ code: "permission-denied" });
+  assert.equal(h.run("S.shared.expenses.length"), 0);
+  assert.equal(h.run("S.shared.tasks.length"), 1);
+  assert.equal(h.run('S.errors.has("expenses")'), true);
+  emitRows(expenses, [{ id: "late-denied-expense" }]);
+  assert.equal(h.run("S.shared.expenses.length"), 0, "a terminated listener cannot restore denied data");
+  emitDocument(member, null);
+  assert.equal(h.run("hasVerifiedFamilyAccess()"), false);
+  assert.equal(h.run("S.shared.tasks.length"), 0);
+  assert.equal(tasks.stopped, true);
+  emitRows(tasks, [{ id: "late-task" }]);
+  assert.equal(h.run("S.shared.tasks.length"), 0);
+  assert.ok(liveListener(h, "users/alice/items"));
+});
+
+test("one clean listener cannot hide another listener's pending save", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const items = liveListener(h, "users/alice/items"), expenses = liveListener(h, "users/alice/expenses");
+  emitRows(items, [{ id: "note", type: "note" }], { fromCache: true, hasPendingWrites: true });
+  emitRows(expenses, []);
+  assert.equal(h.node("sync").title, "Saving changes…");
+  emitRows(items, [{ id: "note", type: "note" }]);
+  assert.notEqual(h.node("sync").title, "Saving changes…");
+});
+
+test("daily health activity keeps Android document IDs and remains private to its account", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const activity = liveListener(h, "users/alice/activity");
+  emitRows(activity, [{ id: "20261201", day: "20261201", water: 4, steps: 3200 }]);
+  assert.equal(h.run("S.activity[0].id"), "20261201");
+  assert.equal(h.run("S.activity[0]._private"), true);
+  await h.state.authCallback(user("bob"));
+  assert.equal(h.run("S.activity.length"), 0);
+  emitRows(activity, [{ id: "20261201", water: 9 }]);
+  assert.equal(h.run("S.activity.length"), 0);
+});
+
+test("old access callbacks cannot authorize a family after an account or family round-trip", async () => {
+  const { h, member } = await familyHarness();
+  const family = liveListener(h, "families/family");
+  h.run('S.families.push({ id: "another" }); switchFamily("another", true); switchFamily("family", true);');
+  emitDocument(member, { uid: "alice", status: "ACTIVE", isAdmin: true });
+  emitDocument(family, { ownerUid: "alice" });
+  assert.equal(h.run("hasVerifiedFamilyAccess()"), false);
+  await h.state.authCallback(user("bob"));
+  emitDocument(member, { uid: "alice", status: "ACTIVE", isAdmin: true });
+  assert.equal(h.run("hasVerifiedFamilyAccess()"), false);
+  assert.equal(h.run("S.shared.items.length"), 0);
+});
 
 function mediaStream() {
   const track = { stops: 0, stop() { this.stops++; } };
@@ -143,29 +319,28 @@ test("late sign-in reads and Firestore snapshots cannot repopulate another accou
 });
 
 test("cached shared-family documents never carry over to another account", async () => {
-  const h = appHarness();
-  h.state.read = ({ path }) => Promise.resolve({ exists: () => true, data: () =>
-    path[0] === "users" ? { activeFamilyId: "family" } : { name: "Family" } });
-  await h.state.authCallback(user("alice"));
-  const latestExpenses = () => h.listeners.findLast((args) => args[0].path?.join("/") === "families/family/expenses");
+  const { h } = await familyHarness();
+  const latestExpenses = () => liveListener(h, "families/family/expenses");
   const docs = [{ id: "private-to-alice", data: () => ({ title: "Fixture" }) }];
   latestExpenses()[2]({ docs, metadata: { fromCache: false } });
   assert.equal(h.run("S.shared.expenses.length"), 1);
   await h.state.authCallback(user("bob"));
+  emitDocument(liveListener(h, "families/family/members/bob"), { uid: "bob", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/family"), { name: "Family", ownerUid: "owner" });
   latestExpenses()[2]({ docs, metadata: { fromCache: true } });
   assert.equal(h.run("S.shared.expenses.length"), 0);
 });
 
 test("the new family memory listener retains the shared-cache account boundary", async () => {
-  const h = appHarness();
-  h.state.read = ({ path }) => Promise.resolve({ exists: () => true, data: () =>
-    path[0] === "users" ? { activeFamilyId: "family" } : { name: "Family" } });
-  await h.state.authCallback(user("alice"));
-  const memoryListeners = () => h.listeners.filter((args) => args[0].path?.join("/") === "families/family/items").slice(-2);
+  const { h } = await familyHarness();
+  const memoryListeners = () => h.listeners.filter((args) => !args.stopped && args[0].path?.join("/") === "families/family/items");
+  assert.equal(memoryListeners().length, 2, "both the record list and memory album receive verified shared snapshots");
   const docs = [{ id: "memory", data: () => ({ type: "memory", title: "Alice's family photo album" }) }];
   for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: false } });
   assert.equal(h.run("S.shared.memories.length"), 1);
   await h.state.authCallback(user("bob"));
+  emitDocument(liveListener(h, "families/family/members/bob"), { uid: "bob", status: "ACTIVE", perms: {} });
+  emitDocument(liveListener(h, "families/family"), { name: "Family", ownerUid: "owner" });
   for (const listener of memoryListeners()) listener[2]({ docs, metadata: { fromCache: true } });
   assert.equal(h.run("S.shared.memories?.length || 0"), 0);
   assert.equal(h.run("S.shared.items.length"), 0);
@@ -181,7 +356,9 @@ test("owner snapshot errors disable CSV imports while permission loss clears rea
   listener[3]({ code: "unavailable" });
   assert.equal(h.run("privateExpensesReady"), false);
   assert.equal(h.run("S.mine.expenses.length"), 1, "a transient error must not delete the known owner view");
-  listener[3]({ code: "permission-denied" });
+  // Firestore errors terminate a listener. Reconnect before exercising a separate permission failure.
+  h.run("listen()");
+  liveListener(h, "users/alice/expenses")[3]({ code: "permission-denied" });
   assert.equal(h.run("privateExpensesReady"), false);
   assert.equal(h.run("S.mine.expenses.length"), 0);
 });
@@ -288,10 +465,10 @@ test("a pending private note save cannot reset another account's draft", async (
 test("web trip editor uses Android fields and honors family access", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "view" } }];');
+  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: { travel: "view" } };');
   h.node("tripNew").handlers.get("click")();
   assert.equal(h.run("tripEditor"), null);
-  h.run('S.members[0].perms.travel = "edit"; openTripEditor();');
+  h.run('S.access.perms.travel = "edit"; openTripEditor();');
   h.node("tripDestination").value = "Pune";
   h.node("tripItinerary").value = "Visit family";
   h.node("tripStart").value = "2027-02-30";
@@ -312,10 +489,10 @@ test("web trip editor uses Android fields and honors family access", async () =>
 test("switching families invalidates a pending trip editor", async () => {
   const h = appHarness(), pending = deferred();
   await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE" }]; openTripEditor({ id: "trip", destination: "Pune" });');
+  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: {} }; openTripEditor({ id: "trip", destination: "Pune" });');
   h.state.update = () => pending.promise;
   const saving = h.node("tripForm").handlers.get("submit")({ preventDefault() {} });
-  h.run('closeFamilyUi(); S.familyId = "another"; openTripEditor();');
+  h.run('closeFamilyUi(); S.familyId = "another"; S.access.familyId = "another"; openTripEditor();');
   h.node("tripStatus").textContent = "New draft";
   pending.resolve();
   await saving;
@@ -338,28 +515,28 @@ test("trip visibility requires active membership and the current Travel permissi
     { status: "PENDING_APPROVAL", owner: true, isAdmin: true, visible: false, editable: false }
   ];
   for (const { owner, visible, editable, ...member } of cases) {
-    h.run(`S.members = [${JSON.stringify({ uid: "alice", ...member })}]; S.families = [{ id: "family", ownerUid: ${JSON.stringify(owner ? "alice" : "someone-else")} }];`);
+    h.run(`S.access = ${JSON.stringify({ uid: "alice", familyId: "family", verified: true, active: member.status === "ACTIVE", admin: member.status === "ACTIVE" && !!(owner || member.isAdmin), perms: member.perms || {} })};`);
     assert.equal(h.run("visibleTrips().length"), visible ? 1 : 0, JSON.stringify(member));
     assert.equal(h.run("canEditTrips()"), editable, JSON.stringify(member));
   }
-  h.run("S.members = [];");
-  assert.equal(h.run("visibleTrips().length"), 0, "an owner without an active member record cannot read trips");
+  h.run("S.access = null;");
+  assert.equal(h.run("visibleTrips().length"), 0, "cached ownership without server-verified active membership cannot grant trip access");
 });
 
 test("revoked trip access clears cached details and an open editor", async () => {
   for (const revocation of ["permission", "membership", "trip-listener", "member-listener"]) {
-    const h = appHarness();
-    await h.state.authCallback(user("alice"));
-    h.run('S.familyId = "family"; listen(); S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "edit" } }]; S.shared.trips = [{ id: "trip", destination: "Private destination", hotelDetails: "Private booking", documentsNeeded: "Passport details" }]; renderTrips(); openTripEditor(S.shared.trips[0]);');
+    const { h, member } = await familyHarness({ travel: "edit" });
+    emitRows(liveListener(h, "families/family/trips"), [{ id: "trip", destination: "Private destination", hotelDetails: "Private booking", documentsNeeded: "Passport details" }]);
+    h.run('renderTrips(); openTripEditor(S.shared.trips[0]);');
     let closed = 0;
     h.node("tripDialog").close = () => { closed++; };
     assert.match(h.node("tripList").innerHTML, /Private booking/);
     assert.equal(h.node("tripDocuments").value, "Passport details");
-    if (revocation === "permission") h.run('S.members[0].perms.travel = "none";');
-    else if (revocation === "membership") h.run('S.members[0].status = "PENDING_APPROVAL";');
+    if (revocation === "permission") emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { travel: "none" } });
+    else if (revocation === "membership") emitDocument(member, { uid: "alice", status: "PENDING_APPROVAL" });
     else {
       const collection = revocation === "trip-listener" ? "trips" : "members";
-      const listener = h.listeners.find(([ref]) => ref.path.join("/") === `families/family/${collection}`);
+      const listener = liveListener(h, `families/family/${collection}`);
       listener[3]({ code: "permission-denied" });
     }
     h.run("renderTrips();");
@@ -379,7 +556,7 @@ test("revoked trip access clears cached details and an open editor", async () =>
 test("trip drafts survive unrelated renders and clear on family or account changes", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family"; S.members = [{ uid: "alice", status: "ACTIVE" }]; openTripEditor();');
+  h.run('S.familyId = "family"; S.access = { uid: "alice", familyId: "family", verified: true, active: true, admin: false, perms: {} }; openTripEditor();');
   h.node("tripHotel").value = "Unsaved private booking";
   const editor = h.run("tripEditor");
   h.run("renderTrips(); renderTrips();");
@@ -388,7 +565,7 @@ test("trip drafts survive unrelated renders and clear on family or account chang
   h.run("closeFamilyUi();");
   assert.equal(h.run("tripEditor"), null);
   assert.equal(h.node("tripHotel").value, "");
-  h.run('S.familyId = "another"; openTripEditor();');
+  h.run('S.familyId = "another"; S.access.familyId = "another"; openTripEditor();');
   h.node("tripDocuments").value = "Another family's private document";
   await h.state.authCallback(user("bob"));
   assert.equal(h.run("tripEditor"), null);
@@ -396,31 +573,17 @@ test("trip drafts survive unrelated renders and clear on family or account chang
   assert.equal(h.node("tripStart").value, "");
 });
 
-test("backup exports only authorized trips, including deleted trips regardless of the space filter", async () => {
-  const h = appHarness(), downloads = [];
+test("the backup button uses the server-authorized data adapter without a cached-record fallback", async () => {
+  const h = appHarness();
   await h.state.authCallback(user("alice"));
-  h.context.URL.createObjectURL = (blob) => { downloads.push(blob); return "blob:https://app.test/backup"; };
-  h.node("a").click = () => {};
-  h.run('S.familyId = "family"; listen(); S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "view" } }]; S.shared.trips = [{ id: "trip", hotelDetails: "Private booking" }, { id: "deleted", hotelDetails: "Deleted booking", isDeleted: true }]; S.space = "personal";');
-  const backup = async () => {
-    h.node("btnBackup").handlers.get("click")();
-    return JSON.parse(await downloads.at(-1).text());
-  };
-  assert.equal(h.run("visibleTrips().length"), 0, "Personal space still hides the family trip list");
-  const allowed = await backup();
-  assert.deepEqual(allowed.family.trips.map((trip) => trip.id), ["trip", "deleted"]);
-  assert.equal(allowed.family.trips[1].isDeleted, true, "authorized backups retain recoverable records");
-  h.run('S.members[0].perms.travel = "none";');
-  const revoked = await backup();
-  assert.deepEqual(revoked.family.trips, []);
-  assert.doesNotMatch(JSON.stringify(revoked), /Private booking|Deleted booking/);
-  assert.equal(h.run("S.shared.trips.length"), 2, "the export must reject retained cached records");
-  h.run('S.members[0].perms.travel = "view";');
-  const listener = h.listeners.find(([ref]) => ref.path.join("/") === "families/family/trips");
-  listener[3]({ code: "permission-denied" });
-  assert.deepEqual((await backup()).family.trips, [], "a failed trips listener invalidates backup access");
-  h.run('S.errors.clear(); S.members[0].status = "PENDING_APPROVAL";');
-  assert.deepEqual((await backup()).family.trips, [], "inactive members cannot export cached trips");
+  let exports = 0;
+  h.context.recordBackupDownload = () => { exports++; };
+  h.context.URL.createObjectURL = () => { throw new Error("The app must not serialize its cached family rows directly"); };
+  h.run('S.shared.trips = [{ id: "retained-private-trip", hotelDetails: "Cached booking" }]; dataPanel.download = recordBackupDownload;');
+  h.node("btnBackup").handlers.get("click")();
+  assert.equal(exports, 1);
+  // The actual adapter's authorized/deleted/revoked Travel export contract is
+  // exercised in tools/web-test/data-panel.mjs with fresh server reads.
 });
 
 test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
@@ -479,19 +642,14 @@ test("memory photos validate ownership, format, and account boundaries", async (
 test("web gym logs the same private set data and 1RM as Android", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
-  h.node("gymExercise").value = "Squat";
-  h.node("gymWeight").value = "100";
-  h.node("gymReps").value = "6";
-  h.node("gymSetForm").handlers.get("submit")({ preventDefault() {} });
-  assert.equal(h.run("gymEstimate(100, 1)"), 100);
-  assert.equal(h.run("gymEstimate(100, 6)"), 120);
-  h.node("gymMinutes").value = "30";
-  await h.node("gymSave").handlers.get("click")();
-  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(healthTools.oneRepMax(100, 1), 100);
+  assert.equal(healthTools.oneRepMax(100, 6), 120);
+  await h.run('commitPanelIntent({ kind: "gym-save", operationId: "gym-contract-test", name: "Gym", minutes: 30, dateMillis: noon(todayStr()), sets: [{ exercise: "Squat", weight: 100, reps: 6 }] }, captureMutationScope(), healthPlan, withHealthDocuments, [])');
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/web_gym_gym-contract-test");
   assert.equal(h.writes[0].data.type, "workout");
   assert.equal(h.writes[0].data.gymSets[0].exercise, "Squat");
   assert.equal(h.writes[0].data.volumeKg, 600);
-  assert.equal(h.run("gymSets.length"), 0);
+  assert.equal(h.writes[0].data.createdByUid, "alice");
 });
 
 test("statement CSV handles quotes, exact INR amounts, invalid rows and stable import IDs", async () => {
@@ -654,6 +812,21 @@ test("a newly synced overlapping transaction requires another review before stat
   assert.equal(h.writes.length, 1, "an explicit second review can confirm a genuinely separate transaction");
 });
 
+test("an owner-expenses listener failure invalidates statement readiness and ignores its late snapshot", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  await loadStatement(h, statementHeader + "2027-03-02,Coffee,100,,REF1");
+  chooseStatementRows(h, [0]);
+  const expenses = liveListener(h, "users/alice/expenses");
+  expenses[3]({ code: "unavailable" });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.node("statementSave").disabled, true);
+  emitRows(expenses, []);
+  assert.equal(h.run("privateExpensesReady"), false, "a terminated listener cannot enable an import");
+});
+
 test("a new overlap arriving during transaction reads prevents the statement commit", async () => {
   const h = appHarness(), reading = deferred();
   await h.state.authCallback(user("alice"));
@@ -707,10 +880,234 @@ test("statement previews escape malicious descriptions and enforce the transacti
   assert.throws(() => statementCsv.parseStatementCsv(statementHeader + transactions + "\n2027-03-02,Extra,1,,"), /at most 200/);
 });
 
+async function saveFixtureKey(h, key, confirmed = false) {
+  h.node("geminiKey").value = key;
+  h.node("geminiKey").handlers.get("input")();
+  h.node("geminiFreeTierConfirmed").checked = confirmed;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
+  await h.node("btnSaveKey").handlers.get("click")();
+}
+async function confirmFixtureKey(h, confirmed) {
+  h.node("geminiFreeTierConfirmed").checked = confirmed;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
+  if (confirmed) await h.node("btnSaveKey").handlers.get("click")();
+}
+function askFixture(h, text = "Tell me a detailed story about a lighthouse") {
+  h.node("aiText").value = text;
+  return h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+}
+function credentialConfiguration(credential) {
+  return { key: credential.key, freeTierConfirmed: credential.freeTierConfirmed };
+}
+
+test("legacy saved keys cannot send cloud requests while local money answers remain available", async () => {
+  const h = appHarness(), requests = [];
+  h.credentials.set("alice", "legacy-key");
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Cloud requests must stay blocked"); };
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.run("accountSession.getKey()"), "legacy-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /Cloud AI is paused.*confirm/);
+  h.run('S.mine.expenses = [{ id: "coffee", type: "EXPENSE", title: "Coffee", amountInr: 125, dateMillis: Date.now() }];');
+  await askFixture(h, "How much did I spend this month?");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /125/);
+  assert.equal(h.run("S.aiCur.msgs.at(-1).l"), true);
+  assert.equal(requests.length, 0);
+});
+
+test("the masked saved key can be explicitly confirmed and revoked without retyping", async () => {
+  const h = appHarness(), requests = [];
+  h.credentials.set("alice", "legacy-key");
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.node("geminiKey").value, "••••••••");
+  h.node("geminiFreeTierConfirmed").checked = true;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
+  assert.equal(h.run("accountSession.getCloudKey()"), "", "checking alone cannot bypass the saved configuration");
+  await h.node("btnSaveKey").handlers.get("click")();
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "legacy-key", freeTierConfirmed: true });
+  h.state.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "Confirmed fixture answer" }] } }] }) };
+  };
+  await askFixture(h);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].options.headers["x-goog-api-key"], "legacy-key");
+  await confirmFixtureKey(h, false);
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "legacy-key", freeTierConfirmed: false });
+  await askFixture(h);
+  assert.equal(requests.length, 1);
+});
+
+test("editing or replacing a key cannot reuse a previous checkbox confirmation", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "first", true);
+  assert.equal(h.run("accountSession.getCloudKey()"), "first");
+  h.node("geminiKey").value = "replacement";
+  h.node("geminiKey").handlers.get("input")();
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  await h.node("btnSaveKey").handlers.get("click")();
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "replacement", freeTierConfirmed: false });
+  await confirmFixtureKey(h, true);
+  // A password manager/script changing the field without an input event must
+  // still not bind the old checkbox to a different key on Save.
+  h.node("geminiKey").value = "another-key";
+  await h.node("btnSaveKey").handlers.get("click")();
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "another-key", freeTierConfirmed: false });
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+});
+
+test("pending or failed credential saves keep cloud requests disabled", async () => {
+  const h = appHarness(), saving = deferred(), requests = [];
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "first", true);
+  h.state.writeKey = () => saving.promise;
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Cloud requests must stay blocked"); };
+  const pending = saveFixtureKey(h, "replacement", true);
+  await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("btnSaveKey").disabled, true);
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+  saving.reject(new Error("Fixture disk failure")); await pending;
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.match(h.node("toast").textContent, /Cloud AI stays paused.*retry/);
+});
+
+test("a failed revocation stays blocked across account round trips until another explicit save succeeds", async () => {
+  const h = appHarness(), requests = [];
+  h.credentials.set("alice", { key: "alice-confirmed", freeTierConfirmed: true, revision: "alice-seeded" });
+  h.credentials.set("bob", { key: "bob-confirmed", freeTierConfirmed: true, revision: "bob-seeded" });
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "alice-confirmed");
+  h.state.writeKey = async () => { throw new Error("Fixture disk failure"); };
+  await confirmFixtureKey(h, false);
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.credentials.get("alice").freeTierConfirmed, true, "the failed write leaves an older confirmed record on disk");
+  await h.state.authCallback(user("bob")); await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "bob-confirmed", "Alice's failed save does not block Bob's own confirmation");
+  await h.state.authCallback(user("alice")); await tick();
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Revoked requests must stay blocked"); };
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+  h.state.writeKey = async () => {};
+  await confirmFixtureKey(h, true);
+  assert.equal(h.run("accountSession.getCloudKey()"), "alice-confirmed", "only a successful explicit confirmation re-enables Alice");
+});
+
+test("a second tab cannot send with revoked, removed, replaced or unreadable stored credentials even if a notice was missed", async () => {
+  for (const change of ["revoke", "remove", "replace", "unreadable"]) {
+    const store = new Map(), first = appHarness(store), second = appHarness(store), requests = [];
+    await first.state.authCallback(user("alice")); await tick();
+    await saveFixtureKey(first, "shared-key", true);
+    await second.state.authCallback(user("alice")); await tick();
+    assert.equal(second.run("accountSession.getCloudKey()"), "shared-key");
+    if (change === "revoke") await confirmFixtureKey(first, false);
+    else if (change === "remove") await saveFixtureKey(first, "");
+    else if (change === "replace") await saveFixtureKey(first, "replacement", true);
+    else second.state.readKey = async () => { throw new Error("Fixture unreadable vault"); };
+    // Deliberately deliver no cross-tab notification. The authoritative vault
+    // check must still prevent the first HTTP request from this stale tab.
+    second.state.fetch = async (...args) => { requests.push(args); throw new Error("Stale credentials must stay blocked"); };
+    await askFixture(second);
+    assert.equal(requests.length, 0, change);
+    assert.equal(second.run("accountSession.getCloudKey()"), "", change);
+    assert.equal(second.run("S.aiBusy"), false, change);
+  }
+});
+
+test("a same-key revoke and reconfirm in another tab cannot revive an old response or quota retry", async () => {
+  for (const status of [200, 429]) {
+    const store = new Map(), first = appHarness(store), second = appHarness(store), reply = deferred(), requests = [];
+    await first.state.authCallback(user("alice")); await tick();
+    await saveFixtureKey(first, "shared-key", true);
+    await second.state.authCallback(user("alice")); await tick();
+    const revision = store.get("alice").revision;
+    second.state.fetch = (url, options) => { requests.push({ url, options }); return reply.promise; };
+    const sending = askFixture(second); await tick();
+    assert.equal(requests.length, 1);
+    await confirmFixtureKey(first, false);
+    await confirmFixtureKey(first, true);
+    assert.notEqual(store.get("alice").revision, revision);
+    reply.resolve({ ok: status === 200, status, json: async () => status === 200
+      ? { candidates: [{ content: { parts: [{ text: "Stale peer answer" }] } }] }
+      : { error: { message: "Late peer quota failure" } } });
+    await sending;
+    assert.equal(requests.length, 1, "a changed encrypted revision must not retry even with the same confirmed key");
+    assert.equal(second.writes.length, 1, "only the original question can be saved");
+    assert.equal(second.run('S.aiCur.msgs.some(message => message.x.includes("Stale peer"))'), false);
+    assert.equal(second.run("accountSession.getCloudKey()"), "");
+    assert.equal(requests[0].options.signal.aborted, true);
+  }
+});
+
+test("a key-free pending peer notice aborts requests and keeps failed revocations blocked across account round trips", async () => {
+  const store = new Map(), first = appHarness(store), second = appHarness(store), save = deferred(), reply = deferred();
+  await first.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(first, "shared-key", true);
+  await second.state.authCallback(user("alice")); await tick();
+  let request;
+  second.state.fetch = (url, options) => { request = { url, options }; return reply.promise; };
+  const sending = askFixture(second); await tick();
+  first.state.writeKey = () => save.promise;
+  const revoking = confirmFixtureKey(first, false); await tick();
+  second.state.credentialChanged("alice");
+  assert.equal(request.options.signal.aborted, true);
+  assert.equal(store.get("alice").freeTierConfirmed, true, "the pending notice arrives before the disk write");
+  save.reject(new Error("Fixture peer disk failure")); await revoking;
+  await second.state.authCallback(user("bob")); await tick();
+  await second.state.authCallback(user("alice")); await tick();
+  assert.equal(second.run("accountSession.getCloudKey()"), "", "the old disk confirmation must remain blocked");
+  reply.resolve({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "Pending revoked answer" }] } }] }) });
+  await sending;
+  assert.equal(second.writes.length, 1);
+});
+
+test("revocation and same-key reconfirmation cannot revive a late answer or quota fallback", async () => {
+  for (const status of [200, 429]) {
+    const h = appHarness(), response = deferred(), requests = [];
+    await h.state.authCallback(user("alice")); await tick();
+    await saveFixtureKey(h, "confirmed-key", true);
+    h.state.fetch = (url, options) => { requests.push({ url, options }); return response.promise; };
+    const sending = askFixture(h); await tick();
+    assert.equal(requests.length, 1);
+    await confirmFixtureKey(h, false);
+    assert.equal(requests[0].options.signal.aborted, true);
+    await confirmFixtureKey(h, true);
+    response.resolve({ ok: status === 200, status, json: async () => status === 200
+      ? { candidates: [{ content: { parts: [{ text: "Revoked answer must not be saved" }] } }] }
+      : { error: { message: "Late quota failure" } } });
+    await sending;
+    assert.equal(requests.length, 1, "the revoked request must not advance to a fallback model");
+    assert.equal(h.writes.length, 1, "only the question preceding revocation is saved");
+    assert.equal(h.run('S.aiCur.msgs.some(message => message.x.includes("Revoked answer"))'), false);
+    assert.equal(h.run("S.aiBusy"), false);
+  }
+});
+
+test("cloud eligibility is rechecked after the question's asynchronous history save", async () => {
+  const h = appHarness(), writing = deferred(), requests = [];
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "confirmed-key", true);
+  h.state.write = () => writing.promise;
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("Revoked requests must not start"); };
+  const sending = askFixture(h); await tick();
+  await confirmFixtureKey(h, false);
+  writing.resolve(); await sending;
+  assert.equal(requests.length, 0);
+});
+
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
   const h = appHarness(), response = deferred();
-  await h.state.authCallback(user("alice"));
-  h.run('accountSession.setKey("alice-key")');
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "alice-key", true);
   h.node("aiText").value = "Tell me a detailed story about a lighthouse";
   let request;
   h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
@@ -733,12 +1130,14 @@ test("late credential restoration cannot cross accounts, and returning reloads o
   h.state.readKey = (uid) => uid === "alice" ? firstKey.promise : Promise.resolve("bob-key");
   await h.state.authCallback(user("alice"));
   await h.state.authCallback(user("bob"));
-  firstKey.resolve("alice-key");
+  firstKey.resolve({ key: "alice-key", freeTierConfirmed: true, revision: "alice-late" });
   await tick();
   assert.equal(h.run("accountSession.getKey()"), "bob-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "", "Alice's late confirmation cannot enable Bob's legacy key");
   await h.state.authCallback(user("alice"));
   await tick();
   assert.equal(h.run("accountSession.getKey()"), "alice-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "alice-key");
   await h.state.authCallback(null);
   assert.equal(h.run("accountSession.getKey()"), "");
 });
@@ -750,20 +1149,24 @@ test("a pending credential save stays in its owner's vault and cannot replace th
   await tick();
   h.state.writeKey = () => saving.promise;
   h.node("geminiKey").value = "alice-key";
+  h.node("geminiKey").handlers.get("input")();
+  h.node("geminiFreeTierConfirmed").checked = true;
+  await h.node("geminiFreeTierConfirmed").handlers.get("change")();
   const pending = h.node("btnSaveKey").handlers.get("click")();
   await h.state.authCallback(user("bob"));
   await tick();
   saving.resolve();
   await pending;
-  assert.equal(h.credentials.get("alice"), "alice-key");
+  assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "alice-key", freeTierConfirmed: true });
   assert.equal(h.credentials.get("bob"), "bob-key");
   assert.equal(h.run("accountSession.getKey()"), "bob-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
 });
 
 test("PWA retries only pinned free-tier models without search tools or redirecting credentials", async () => {
   const h = appHarness(), requests = [];
-  await h.state.authCallback(user("alice"));
-  h.run('accountSession.setKey("fixture-key")');
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "fixture-key", true);
   h.node("aiText").value = "Tell me a detailed story about a lighthouse";
   h.state.fetch = async (url, options) => { requests.push({ url, options }); return { ok: false, status: 429, json: async () => ({ error: { message: "fixture quota exhausted" } }) }; };
   await h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
@@ -958,18 +1361,22 @@ test("bulk move stops on a family round-trip and preserves the new selection", a
   assert.match(h.node("toast").textContent, /Account or family changed/);
 });
 
-test("record privacy-change handler binds its references and clears stale editing state", async () => {
-  const h = appHarness(), copying = deferred();
-  await h.state.authCallback(user("alice"));
-  h.run('S.familyId = "family-a"; recEditing = { type: "document", rec: { id: "document", _private: false } }; editing = { id: "old" }; editingSrc = { id: "old-source" }; menuFor = { text: "old message" }; S.sel.add("old|false"); S.selecting = true;');
+test("record privacy change aborts atomically when the account changes during its fresh read", async () => {
+  const { h } = await familyHarness(), sourceRead = deferred();
+  const record = { id: "document", type: "document", title: "Passport", _private: false };
+  h.run(`recEditing = { type: "document", rec: ${JSON.stringify(record)}, scope: captureMutationScope() }; editing = { id: "old" }; editingSrc = { id: "old-source" }; menuFor = { text: "old message" }; S.sel.add("old|false"); S.selecting = true; recValues = () => ({ title: "Updated passport" });`);
   h.node("recPrivate").checked = true;
-  h.state.write = () => copying.promise;
+  h.state.read = async ({ path }) => {
+    if (path.join("/") === "families/family/items/document") return sourceRead.promise;
+    return { exists: () => true, data: () => path.includes("members") ? { status: "ACTIVE", perms: {} } : path[0] === "families" ? { ownerUid: "owner" } : { name: "Bob" } };
+  };
   const saving = h.node("recForm").handlers.get("submit")({ preventDefault() {} });
+  await tick();
   await h.state.authCallback(user("bob"));
-  copying.resolve(); await saving;
-  assert.equal(h.writes[0].path.join("/"), "users/alice/items/document");
+  sourceRead.resolve({ exists: () => true, data: () => record }); await saving;
+  assert.equal(h.writes.filter(write => write.path.includes("items")).length, 0);
   assert.equal(h.deletes.length, 0);
-  assert.equal(h.updates.length, 0);
+  assert.equal(h.updates.filter(write => write.path.includes("items")).length, 0);
   assert.equal(h.run("recEditing === null && editing === null && editingSrc === null && menuFor === null"), true);
   assert.equal(h.run("S.sel.size"), 0);
   assert.equal(h.run("S.selecting"), false);

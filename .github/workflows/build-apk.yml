@@ -3,16 +3,24 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a release from main after validation
+        type: boolean
+        required: false
+        default: false
 
 
 permissions:
   contents: read
 
 jobs:
+  # Only publishing reserves a tag; validation never runs this repository-write job.
   # Reserve the release tag before the long build/emulator jobs. GITHUB_TOKEN can
   # create a tag for the current default-branch HEAD; it may not tag an older
   # commit after main advances while the emulator is running.
   prepare-release-tag:
+    if: ${{ inputs.publish_release && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -53,6 +61,8 @@ jobs:
 
   build:
     needs: prepare-release-tag
+    # A deliberately skipped tag job must not skip validation. A failed tag job still blocks release builds.
+    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || (!inputs.publish_release && needs.prepare-release-tag.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -108,14 +118,16 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          set -euo pipefail
           export ANDROID_HOME=/usr/local/lib/android/sdk
           EXPECTED_SHA1="a07fc102a4b6c6258b7336cf5365ff4bdb82140d"
           EXPECTED_WEB="1070062203046-pfg9qe1rj4nd3u35od3vvqbb3f7cp3lp.apps.googleusercontent.com"
           APK_SHA1=$($ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" | head -1 | awk '{print $NF}')
           echo "APK signed with SHA-1: $APK_SHA1"
           echo "Firebase has SHA-1:    $EXPECTED_SHA1"
-          [ "$APK_SHA1" = "$EXPECTED_SHA1" ] && echo "SHA-1 MATCH" || echo "SHA-1 MISMATCH -> register the APK SHA-1 in Firebase"
-          [ "$(echo -n "$GOOGLE_WEB_CLIENT_ID" | tr -d '[:space:]')" = "$EXPECTED_WEB" ] && echo "WEB CLIENT ID MATCH" || echo "WEB CLIENT ID MISMATCH or EMPTY -> fix the GOOGLE_WEB_CLIENT_ID secret"
+          [ "$APK_SHA1" = "$EXPECTED_SHA1" ] || { echo "::error::APK signing certificate mismatch; the existing signing identity must be preserved."; exit 1; }
+          [ "$(printf '%s' "${GOOGLE_WEB_CLIENT_ID:-}" | tr -d '[:space:]')" = "$EXPECTED_WEB" ] || { echo "::error::Web client ID mismatch or missing; check GOOGLE_WEB_CLIENT_ID."; exit 1; }
+          echo "SHA-1 and Web client ID checks passed."
 
       # Play Protect blocks downloaded APKs that declare these (see docs/PLAY_PROTECT_INVESTIGATION.md).
       # Fails the build if the final, merged APK manifest has any of them; prints the full list and the signature.
@@ -174,6 +186,7 @@ jobs:
   # and fails if the app crashes. The log shows what was on screen.
   smoke-test:
     needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -323,13 +336,13 @@ jobs:
             adb shell input swipe $((SW / 2)) $((SH * 55 / 100)) $((SW / 2)) $((SH * 30 / 100)) 500; sleep 2; screen_text ai_recat_5b
             cp shots/ai_recat_5b.xml shots/ai_recat_5.xml
           fi
-          grep -q 'text="Change"' shots/ai_recat_5.xml && echo "CHECK several matches: a card to pick is on screen: PASS" || echo "CHECK several matches: a card to pick is on screen: FAIL"
+          seen 'text="Change"' ai_recat_5 "several matches: a card to pick is on screen"
           adb shell am force-stop $PKG
           # Database unreachable: the card must not say Changed.
           recat offline "$ASK" 25; tap_text Change c3; sleep 30
           shot demo_ai_recat_6_offline; screen_text ai_recat_6
           seen 'Not confirmed' ai_recat_6 "no success claimed without the database"
-          grep -q 'Changed ✓' shots/ai_recat_6.xml && echo "CHECK offline never says Changed: FAIL" || echo "CHECK offline never says Changed: PASS"
+          notseen 'Changed ✓' ai_recat_6 "offline never says Changed"
           adb shell am force-stop $PKG
           adb logcat -d | grep -E "DemoStore|DemoActivity" | tail -10
           # The brief's own sentence: a UPI payment to a person.
@@ -354,10 +367,10 @@ jobs:
           }
           adb shell am start -W -n $PKG/.DemoActivity --es route home >/dev/null 2>&1; sleep 8
           screen_text home_fam
-          grep -q 'text="Today"' shots/home_fam.xml && echo "CHECK Home: today timeline: PASS" || echo "CHECK Home: today timeline: FAIL"
+          seen 'text="Today"' home_fam "Home: today timeline"
           tap_desc "Demo Family space, selected" sp0 || tap_desc "Personal space, selected" sp0; sleep 2; tap_desc "Personal space" sp1; sleep 3; shot demo_home_personal; screen_text home_personal
-          grep -q 'Quick actions' shots/home_personal.xml && echo "CHECK Home: quick actions: PASS" || echo "CHECK Home: quick actions: FAIL"
-          grep -q 'content-desc="Personal space, selected' shots/home_personal.xml && echo "CHECK Home: Personal | Family switch works: PASS" || echo "CHECK Home: Personal | Family switch works: FAIL"
+          seen 'Quick actions' home_personal "Home: quick actions"
+          seen 'content-desc="Personal space, selected' home_personal "Home: Personal | Family switch works"
           adb shell am force-stop $PKG
 
           # ---- AI screen (connected layout) at different text sizes and widths ----
@@ -371,7 +384,7 @@ jobs:
           # demo() closes the app after its screenshot, so open the screen again to read its text.
           adb shell am start -W -n $PKG/.DemoActivity --es route universal_connected >/dev/null 2>&1; sleep 6
           screen_text chips_narrow; adb shell am force-stop $PKG
-          grep -q 'text="Google"' shots/chips_narrow.xml && echo "CHECK Google chip on one line at 360dp: PASS" || echo "CHECK Google chip on one line at 360dp: FAIL"
+          seen 'text="Google"' chips_narrow "Google chip on one line at 360dp"
           adb shell wm size reset; adb shell wm density reset
           demo universal_connected "" 6 no
 
@@ -419,7 +432,8 @@ jobs:
           adb shell am force-stop $PKG
           adb shell am start -W -n $PKG/.DemoActivity --es route reports >/dev/null 2>&1; sleep 6
           tap_text Share p3r; sleep 4; shot demo_reports_share; screen_text p3r2
-          grep -qiE 'Sharing 1 file|monthly-expenses' shots/p3r2.xml && echo "CHECK reports: a CSV opens the share sheet: PASS" || echo "CHECK reports: a CSV opens the share sheet: FAIL"
+          if grep -qiE 'Sharing 1 file|monthly-expenses' shots/p3r2.xml; then r=PASS; else r=FAIL; fi
+          echo "CHECK reports: a CSV opens the share sheet: $r" | tee -a shots/checks.txt
           # The share sheet belongs to Android: close it so it does not cover the next screens.
           adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1
           adb shell am force-stop $PKG
@@ -432,7 +446,42 @@ jobs:
           # Card and account tagging: unlinked bank entries are found, and every entry can be tagged by hand.
           srch accuracy none acc_link; seen 'not linked to their card' acc_link "accuracy: a bank entry not linked to its card is found"
           srch txn_sheet none txn_paid; seen 'Paid from' txn_paid "transaction sheet: Paid from (card, account or method)"
-          srch transactions none txn_untag; seen 'Not tagged' txn_untag "transactions: Not tagged filter"
+          # Keep Transactions alive while selecting a period with mixed tagged/untagged sample entries.
+          # The current month may contain only one untagged entry on day 1; Last month has both kinds.
+          txn_capture() {
+            local name="$1"
+            if rm -f "shots/$name.xml" &&
+               adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 &&
+               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
+               adb pull /sdcard/ui.xml "shots/$name.xml" >/dev/null 2>&1 &&
+               [ -s "shots/$name.xml" ]; then
+              echo "---- On screen ($name):"
+              grep -o 'text="[^"]\+"' "shots/$name.xml" | sort -u | head -40
+              return 0
+            fi
+            rm -f "shots/$name.xml"
+            echo "CHECK transactions: $name fresh screen capture: FAIL"
+            echo "CHECK transactions: $name fresh screen capture: FAIL" >> shots/checks.txt
+            return 1
+          }
+          adb shell cmd statusbar collapse >/dev/null 2>&1
+          adb shell am start -W -n $PKG/.DemoActivity --es route transactions --es ask none >/dev/null 2>&1
+          sleep 8
+          if txn_capture txn_untag_initial && ! grep -q 'text="Not tagged ([1-9][0-9]*)"' shots/txn_untag_initial.xml; then
+            if tap_text 'Last month' txn_untag_period; then
+              r=PASS
+            else
+              r=FAIL
+            fi
+            echo "CHECK transactions: Last month control was tapped: $r"
+            echo "CHECK transactions: Last month control was tapped: $r" >> shots/checks.txt
+            sleep 2
+          fi
+          shot demo_txn_untag
+          if txn_capture txn_untag; then
+            seen 'text="Not tagged ([1-9][0-9]*)"' txn_untag "transactions: Not tagged filter"
+          fi
+          adb shell am force-stop $PKG
           srch search none search_empty; seen 'Search all of SARAH AI' search_empty "search: the empty page says what it searches"
           srch search_q Netflix search_netflix; seen 'All (' search_netflix "search: results with an All filter and counts"
           seen 'Subscriptions (' search_netflix "search: results from Subscriptions"
@@ -468,7 +517,7 @@ jobs:
           # ---- Group calls (screens only; real calls need two phones) and the Calls screen ----
           srch group_ringing none grp_ring; seen 'started a group call' grp_ring "group call: incoming invitation names who started it"
           seen 'Join' grp_ring "group call: Join and Decline buttons"
-          grep -q 'with you, Demo User' shots/grp_ring.xml && echo "CHECK group call: invitation does not list me twice: FAIL" || echo "CHECK group call: invitation does not list me twice: PASS"
+          notseen 'with you, Demo User' grp_ring "group call: invitation does not list me twice"
           srch group_call none grp_call; seen '3 in the call' grp_call "group call: how many are in the call"
           seen 'Ringing…' grp_call "group call: someone not yet answered shows Ringing"
           seen 'Reconnecting…' grp_call "group call: a dropped connection shows Reconnecting"
@@ -528,15 +577,93 @@ jobs:
           seen 'read your SMS inbox' imp_screen "import: says the standard edition does not read the SMS inbox"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
-          srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
-          srch browser none sa_browser; seen 'google' sa_browser "browser: address and search bar"
+          # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
+          hub_capture() {
+            local name="$1" invocation remote_xml remote_png partial_xml partial_png
+            hub_capture_sequence=$((${hub_capture_sequence:-0} + 1))
+            invocation="$BASHPID-$hub_capture_sequence"
+            remote_xml="/sdcard/hub-$invocation.xml"; remote_png="/sdcard/hub-$invocation.png"
+            partial_xml="shots/$name-$invocation.pending.xml"; partial_png="shots/$name-$invocation.pending.png"
+            if {
+              rm -f "shots/$name.xml" "shots/$name.png" "$partial_xml" "$partial_png" &&
+                timeout --kill-after=5s 30s adb shell rm -f "$remote_xml" "$remote_png" &&
+                timeout --kill-after=5s 30s adb shell uiautomator dump "$remote_xml" &&
+                timeout --kill-after=5s 30s adb pull "$remote_xml" "$partial_xml" &&
+                test -s "$partial_xml" &&
+                timeout --kill-after=5s 5s python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial_xml" &&
+                grep -Fq 'text="App Hub"' "$partial_xml" &&
+                timeout --kill-after=5s 30s adb shell screencap -p "$remote_png" &&
+                timeout --kill-after=5s 30s adb pull "$remote_png" "$partial_png" &&
+                test -s "$partial_png" &&
+                mv "$partial_xml" "shots/$name.xml" &&
+                mv "$partial_png" "shots/$name.png"
+            } >> "shots/$name.capture.log" 2>&1; then
+              return 0
+            fi
+            rm -f "shots/$name.xml" "shots/$name.png" "$partial_xml" "$partial_png" || exit 1
+            return 1
+          }
+          hub_seen() {
+            local label="$1" name="$2" description="$3" attempt
+            for attempt in {0..8}; do
+              printf 'Capture attempt %s\n' "$attempt" >> "shots/$name.capture.log"
+              if ! hub_capture "$name"; then break; fi
+              if grep -Fq "text=\"$label\"" "shots/$name.xml"; then
+                seen "text=\"$label\"" "$name" "$description"
+                return 0
+              fi
+              if [ "$attempt" -eq 8 ]; then break; fi
+              if ! timeout --kill-after=5s 15s adb shell input swipe "$((SW / 2))" "$((SH * 8 / 10))" "$((SW / 2))" "$((SH * 2 / 10))" 400 >> "shots/$name.capture.log" 2>&1; then break; fi
+              sleep 1
+            done
+            echo "CHECK $description: FAIL" | tee -a shots/checks.txt
+            return 1
+          }
+          if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
+             timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
+            sleep 8
+            # Browser precedes AI tasks in the final section; walk downward in that order.
+            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+            hub_seen 'AI tasks' sa_hub_ai_tasks "apps: hub lists AI tasks"
+          else
+            echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
+            echo "CHECK apps: hub lists AI tasks: FAIL" | tee -a shots/checks.txt
+          fi
+          if ! timeout --kill-after=5s 15s adb shell am force-stop "$PKG"; then
+            echo "CHECK apps: hub activity cleanup: FAIL" | tee -a shots/checks.txt
+          fi
+          # ---- End App Hub smoke fixture. ----
+          srch browser none sa_browser
+          seen 'Preparing your browser' sa_browser "browser: unmatched demo UID waits at the account gate"
+          notseen 'class="android.webkit.WebView"' sa_browser "browser: unmatched demo UID cannot open a WebView"
+          notseen 'content-desc="Browser menu"' sa_browser "browser: unmatched demo UID cannot use browser controls"
           srch services none sa_services; seen 'ChatGPT' sa_services "services: AI assistants listed"; seen 'Claude' sa_services "services: own-account AI apps"
           srch agent none sa_agent; seen 'Agent mode' sa_agent "AI tasks: mode chooser"; seen 'Trusted automation' sa_agent "AI tasks: three modes"
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
           srch agent_jobs none sa_jobs; seen 'never applies by itself' sa_jobs "jobs: never applies by itself"; seen 'Track a job' sa_jobs "jobs: tracker"
           srch career_profile none sa_career; seen 'encrypted on this phone' sa_career "career profile: stays encrypted on the phone"
-          srch gym none sa_gym; seen 'Your personal fitness coach' sa_gym "gym: coach tab opens by default"; seen 'Build my personal plan' sa_gym "gym: coach plan action is available"; seen 'Exercises' sa_gym "gym: exercise library tab"
-          tap_text Plans gym_plans; sleep 2; screen_text sa_gym_plans; seen 'Beginner full body' sa_gym_plans "gym: preset workout plans are available"
+          # Keep the gym activity alive across navigation; srch() stops it after taking its initial screenshot.
+          adb shell cmd statusbar collapse >/dev/null 2>&1
+          adb shell am start -W -n $PKG/.DemoActivity --es route gym --es ask none >/dev/null 2>&1; sleep 8
+          shot demo_sa_gym; screen_text sa_gym
+          seen 'Your personal fitness coach' sa_gym "gym: coach tab opens by default"
+          seen 'Exercises' sa_gym "gym: exercise library tab"
+          screen_text sa_gym_coach
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            grep -Fq 'text="Build my personal plan"' shots/sa_gym_coach.xml && break
+            adb shell input swipe $((SW / 2)) $((SH * 8 / 10)) $((SW / 2)) $((SH * 2 / 10)) 400
+            sleep 2; screen_text sa_gym_coach
+          done
+          shot demo_sa_gym_coach_action
+          seen 'text="Build my personal plan"' sa_gym_coach "gym: coach plan action is available"
+          if tap_text Plans gym_plans; then
+            echo "CHECK gym: Plans tab opens: PASS" | tee -a shots/checks.txt
+          else
+            echo "CHECK gym: Plans tab opens: FAIL" | tee -a shots/checks.txt
+          fi
+          sleep 2; screen_text sa_gym_plans; shot demo_sa_gym_plans
+          seen 'Beginner full body' sa_gym_plans "gym: preset workout plans are available"
+          adb shell am force-stop $PKG
           srch tools none sa_tools; seen 'Calculator' sa_tools "tools: calculator listed"; seen 'Stopwatch' sa_tools "tools: stopwatch listed"
           srch tool:calculator none sa_calc; seen 'Scientific' sa_calc "tools: calculator opens with scientific mode"
           srch tool:converter none sa_conv; seen '1 mm = 0.1 cm' sa_conv "tools: unit converter converts"
@@ -577,7 +704,7 @@ jobs:
           srch decisions none az_dec; seen 'Propose something' az_dec "decision board"
           srch study none az_study; seen 'Learning' az_study "learning: flashcard study"
           srch research none az_res2; seen 'Research studio' az_res2 "research studio opens"
-          srch capture_inbox none az_cap; seen 'Save to ALZ' az_cap "capture inbox: share target explained"
+          srch capture_inbox none az_cap; seen 'Save to SARAH AI' az_cap "capture inbox: share target explained"
           srch projects none az_proj; seen 'Projects' az_proj "projects module opens"
           srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
@@ -615,14 +742,14 @@ jobs:
           # P0 (27 Nov 20:33): no Gemini key on this emulator. Money questions must be answered on the phone; others ask for a key.
           askq "Write_a_short_poem_about_rain" gen; seen 'add your own free Gemini API key' ask_gen "no key: a general question asks for a Gemini key (proves no key is set)"
           askq "How_much_did_we_apend_on_grocery_this_month" apend; seen 'on Groceries this month' ask_apend "no key: typo 'apend' still answered from Finance"
-          grep -q 'Gemini API key' shots/ask_apend.xml && echo "CHECK no key: money question never asks for a key: FAIL" || echo "CHECK no key: money question never asks for a key: PASS"
+          notseen 'Gemini API key' ask_apend "no key: money question never asks for a key"
           askq "How_much_did_I_spend_on_transport_this_month?" trans2; seen 'on Transport this month' ask_trans2 "no key: 'I' transport question"
           askq "grocery_pe_kitna_kharcha_hua_is_mahine?" hing2; seen 'on Groceries this month' ask_hing2 "no key: Hinglish with a question mark"
           askq "What_is_our_grocery_spending_this_month?" our; seen 'on Groceries this month' ask_our "no key: 'our' question"
           askq "How_much_did_we_spend_on_grocery_this_week?" wk; seen 'on Groceries this week' ask_wk "no key: weekly question"
           seen 'Last week:' ask_wk "no key: weekly question compares with last week"
           askq "How_much_did_we_spend_on_grocery_last_month?" lm; seen 'on Groceries last month' ask_lm "no key: previous-month question"
-          grep -q 'The family spent .* this month\. Card bill' shots/ask_groc.xml && echo "CHECK spend: never the overall total for a category: FAIL" || echo "CHECK spend: never the overall total for a category: PASS"
+          notseen 'The family spent .* this month\. Card bill' ask_groc "spend: never the overall total for a category"
           for r in weekly_brief dark:weekly_brief; do demo "$r" "" 7 no; done
 
           # Track a recurring payment: confirm dialog, saved to the test database, suggestion gone.
@@ -673,6 +800,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: ./smoke.sh
 
+      # Validation and publishing must enforce the same screen checks.
+      - name: Check the emulator results
+        run: |
+          test -s shots/checks.txt || { echo "::error::Emulator screen checks are missing."; exit 1; }
+          pass=$(grep -c ': PASS' shots/checks.txt || true); fail=$(grep -c ': FAIL' shots/checks.txt || true)
+          echo "Emulator checks: $pass passed, $fail failed"
+          grep ': FAIL' shots/checks.txt || true
+          [ "$pass" -ge 90 ] && [ "$fail" -eq 0 ] || { echo "::error::Missing or failed emulator screen checks."; exit 1; }
+
       - name: Upload screenshots and log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -687,6 +823,7 @@ jobs:
   # screens open on an older system. An emulator, not the real phone (that stays on the phone checklist).
   android9-check:
     needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -705,23 +842,104 @@ jobs:
           mkdir -p a9
           cat > a9.sh <<'SCRIPT'
           #!/bin/bash
+          set -uo pipefail
           PKG=com.familyhub.app
+          : > a9/checks.txt
+          result() { printf 'CHECK Android 9: %s: %s\n' "$1" "$2" | tee -a a9/checks.txt; }
           echo "Android version: $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk))"
-          adb install -r apk/app-debug.apk && echo "CHECK Android 9: installs: PASS" || echo "CHECK Android 9: installs: FAIL"
+          if adb install -r apk/app-debug.apk; then result "installs" PASS; else result "installs" FAIL; fi
           adb logcat -c
-          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "a9/$1.xml" >/dev/null 2>&1; adb shell screencap -p /sdcard/s.png; adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1; }
-          seen() { grep -q "$1" "a9/$2.xml" && echo "CHECK Android 9: $3: PASS" || echo "CHECK Android 9: $3: FAIL"; }
+          capture_stage() {
+            local name="$1" attempt="$2" stage="$3" limit="$4" code
+            shift 4
+            local log="a9/$name-capture.log"
+            printf 'attempt=%s/3 stage=%s timeout=%s\n' "$attempt" "$stage" "$limit" >> "$log"
+            if timeout --kill-after=2s "$limit" "$@" >> "$log" 2>&1; then
+              return 0
+            else
+              code=$?
+              printf 'Android 9 XML capture %s attempt %s/3: %s failed (exit %s)\n' "$name" "$attempt" "$stage" "$code" | tee -a "$log"
+              return 1
+            fi
+          }
+          capture_xml() {
+            local name="$1" xml="a9/$1.xml" log="a9/$1-capture.log" attempt partial remote invocation
+            a9_xml_capture_sequence=$((${a9_xml_capture_sequence:-0} + 1))
+            invocation="$BASHPID-$a9_xml_capture_sequence"
+            printf '\nCapture invocation %s\n' "$invocation" >> "$log" || exit 1
+            for attempt in 1 2 3; do
+              # Late output cannot be reused by another attempt or a repeated same-name capture.
+              partial="a9/$name-$invocation-attempt-$attempt.partial.xml"
+              remote="/sdcard/a9-$invocation-$name-$attempt.xml"
+              # If an old local result cannot be removed, stop before any assertion can read it.
+              capture_stage "$name" "$attempt" local-clear 5s rm -f -- "$xml" "$partial" || { result "XML capture for $name" FAIL; exit 1; }
+              if capture_stage "$name" "$attempt" remote-clear 5s adb shell rm -f "$remote" &&
+                capture_stage "$name" "$attempt" dump 20s adb shell uiautomator dump "$remote" &&
+                capture_stage "$name" "$attempt" pull 10s adb pull "$remote" "$partial" &&
+                capture_stage "$name" "$attempt" nonempty 5s test -s "$partial" &&
+                capture_stage "$name" "$attempt" validate 5s python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial" &&
+                capture_stage "$name" "$attempt" publish 5s mv -f -- "$partial" "$xml"; then
+                printf 'Android 9 XML capture %s: fresh hierarchy captured on attempt %s/3\n' "$name" "$attempt" | tee -a "$log"
+                return 0
+              fi
+              capture_stage "$name" "$attempt" discard 5s rm -f -- "$partial" "$xml" || { result "XML capture for $name" FAIL; exit 1; }
+              [ "$attempt" -eq 3 ] || sleep 1
+            done
+            result "XML capture for $name" FAIL
+            echo "::error::Android 9 XML capture $name failed after 3 attempts; see $name-capture.log."
+            return 1
+          }
+          dump() {
+            capture_xml "$1"
+            rm -f "a9/$1.png"
+            adb shell rm -f /sdcard/s.png >/dev/null 2>&1 &&
+              adb shell screencap -p /sdcard/s.png >/dev/null 2>&1 &&
+              adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1 || rm -f "a9/$1.png"
+          }
+          seen() {
+            if test -s "a9/$2.xml" && grep -Fq "$1" "a9/$2.xml"; then result "$3" PASS; else result "$3" FAIL; fi
+          }
           adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 12; dump launch
           seen 'Continue with Google' launch "sign-in screen opens"
+          import_shot=r_import
           for r in home finance chat_list memories travel settle import settings update_available sync_offline; do
-            adb shell am start -W -n $PKG/.DemoActivity --es route "$r" >/dev/null 2>&1; sleep 7; dump "r_$r"; adb shell am force-stop $PKG
+            adb shell am start -W -n $PKG/.DemoActivity --es route "$r" >/dev/null 2>&1; sleep 7; dump "r_$r"
+            if [ "$r" = import ]; then
+              # On the small API 28 display, Paste SMS is below the introductory cards.
+              size=$(adb shell wm size | tr -d '\r' | tail -n 1)
+              if [[ "$size" =~ ([0-9]+)x([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -gt 0 ] && [ "${BASH_REMATCH[2]}" -gt 0 ]; then
+                x=$((${BASH_REMATCH[1]} / 2)); bottom=$((${BASH_REMATCH[2]} * 4 / 5)); top=$((${BASH_REMATCH[2]} / 4))
+              else
+                echo "::error::Could not determine the Android 9 display size."
+                exit 1
+              fi
+              for attempt in {1..8}; do
+                if test -s "a9/$import_shot.xml" && grep -Fq 'text="Paste SMS"' "a9/$import_shot.xml"; then break; fi
+                adb shell input swipe "$x" "$bottom" "$x" "$top" 350
+                sleep 1
+                import_shot="r_import_scroll_$attempt"
+                dump "$import_shot"
+              done
+            fi
+            adb shell am force-stop $PKG
           done
           seen 'Search or ask' r_home "home"
           seen 'Shared spending' r_settle "settle up"
-          seen 'Paste SMS' r_import "import: paste bank SMS"
+          seen 'text="Paste SMS"' "$import_shot" "import: paste bank SMS"
           seen 'Download update' r_update_available "update checker"
           seen 'changes will sync' r_sync_offline "offline notice"
-          if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "RESULT: APP CRASHED ON ANDROID 9"; adb logcat -d | grep -A 30 "FATAL EXCEPTION" | head -60; exit 1; fi
+          if ! adb logcat -d > a9/logcat.txt; then
+            result "no crashes" FAIL
+            echo "::error::Could not read Android 9 crash logs."
+            exit 1
+          fi
+          if grep -q "FATAL EXCEPTION" a9/logcat.txt; then
+            result "no crashes" FAIL
+            echo "RESULT: APP CRASHED ON ANDROID 9"
+            grep -A 30 "FATAL EXCEPTION" a9/logcat.txt | head -60
+            exit 1
+          fi
+          result "no crashes" PASS
           echo "RESULT: NO CRASH ON ANDROID 9"
           SCRIPT
           chmod +x a9.sh
@@ -734,6 +952,20 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: ./a9.sh
+      - name: Check Android 9 results
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -s a9/checks.txt || { echo "::error::Android 9 check report is missing."; exit 1; }
+          expected=("installs" "sign-in screen opens" "home" "settle up" "import: paste bank SMS" "update checker" "offline notice" "no crashes")
+          mapfile -t report < a9/checks.txt
+          pass=$(grep -c ': PASS$' a9/checks.txt || true); fail=$(grep -c ': FAIL' a9/checks.txt || true)
+          echo "Android 9 checks: $pass passed, $fail failed"
+          cat a9/checks.txt
+          [ "$fail" -eq 0 ] && [ "${#report[@]}" -eq "${#expected[@]}" ] || { echo "::error::Incomplete or failed Android 9 checks."; exit 1; }
+          for check in "${expected[@]}"; do
+            [ "$(grep -Fxc "CHECK Android 9: $check: PASS" a9/checks.txt || true)" -eq 1 ] || { echo "::error::Android 9 check is missing, duplicated or failed: $check"; exit 1; }
+          done
       - name: Upload Android 9 screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -746,6 +978,7 @@ jobs:
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
     needs: [smoke-test, android9-check]
+    if: ${{ !cancelled() && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -765,18 +998,6 @@ jobs:
         with:
           name: sarah-ai-apk-sms
           path: apk-sms
-      - name: Download emulator check results
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: smoke-test-results
-          path: smoke
-      # Every screen check must pass before a release is published.
-      - name: Check the emulator results
-        run: |
-          pass=$(grep -c ': PASS' smoke/checks.txt || true); fail=$(grep -c ': FAIL' smoke/checks.txt || true)
-          echo "Emulator checks: $pass passed, $fail failed"
-          grep ': FAIL' smoke/checks.txt || true
-          [ "$pass" -ge 90 ] && [ "$fail" -eq 0 ] || { echo "RESULT: not publishing (missing or failed screen checks)"; exit 1; }
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

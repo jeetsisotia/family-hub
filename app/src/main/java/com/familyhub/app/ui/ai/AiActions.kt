@@ -446,8 +446,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             mapOf("type" to "workout", "activity" to a.title, "minutes" to (a.minutes ?: 0).toDouble(),
                 "minutesText" to "${a.minutes ?: 0} min", "dateMillis" to day, "memberName" to env.profile.name, "notes" to ""), true)
         "water" -> {
-            val glasses = StepTracker.addWater(context, a.count ?: 1)
-            env.repo.putPrivate(env.uid, "activity", dayKey(), mapOf("day" to dayKey(), "water" to glasses))
+            StepTracker.addWater(context, a.count ?: 1)
         }
         "medicine_taken" -> {
             val med = items.firstOrNull { it.str("type") == "medicine" && it.str("title").equals(a.title, true) }

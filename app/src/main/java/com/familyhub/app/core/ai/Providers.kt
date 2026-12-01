@@ -14,10 +14,13 @@ import java.net.URL
 /**
  * More AI providers behind the same [AiProvider] calls, each with the person's own key (bring your own key),
  * kept encrypted in the phone's keystore ([KeyVault] slot "ai:<provider>:<uid>"). No shared key, no backend.
- * Official APIs only: OpenAI, Anthropic, and the free OpenRouter and Groq tiers (OpenAI-compatible).
+ * Only explicitly confirmed free-tier Gemini, OpenRouter and Groq accounts can make requests.
  */
 object ProviderKeys {
     val ALL = AiRouting.FREE_TIER_PROVIDERS
+    // A failed durable mutation must not become usable again when this process switches A -> B -> A.
+    private val pendingConfirmationChanges = mutableSetOf<Pair<String, String>>()
+    private const val SAVE_FAILED = "Could not save the account configuration. Remote use is blocked in this app session; retry the change before restarting."
     fun label(id: String) = when (id) { "openai" -> "OpenAI"; "anthropic" -> "Anthropic Claude"; "openrouter" -> "OpenRouter (free)"; "groq" -> "Groq (free)"; else -> "Google Gemini" }
 
     fun key(ctx: Context, id: String): String {
@@ -39,28 +42,93 @@ object ProviderKeys {
     private fun loadKey(ctx: Context, id: String, uid: String): String =
         runCatching { KeyVault.loadBlob(ctx, "ai_key_$id", uid) }.getOrNull().orEmpty()
 
-    suspend fun connect(ctx: Context, lease: AiSession.Lease, id: String, key: String): String {
+    /** Saving a key never sends it to a provider or confirms its billing configuration. */
+    fun save(ctx: Context, lease: AiSession.Lease, id: String, key: String) {
         AiSession.requireActive(lease)
         val candidate = key.trim()
-        val model = AiRouter.provider(id).test(candidate)
+        if (candidate.isBlank()) throw AiException("Paste a key before saving it.")
         setKey(ctx, lease, id, candidate)
-        return model
     }
 
     fun disconnect(ctx: Context, lease: AiSession.Lease, id: String) = setKey(ctx, lease, id, null)
 
+    @Synchronized
     private fun setKey(ctx: Context, lease: AiSession.Lease, id: String, key: String?) {
         AiSession.requireActive(lease)
         if (id !in ALL) throw AiException("This provider is disabled in free-only mode.")
-        if (id == "gemini") { AiSession.setKey(ctx, lease, key); return }
-        if (key == null) KeyVault.clearBlob(ctx, "ai_key_$id", lease.uid)
-        else KeyVault.saveBlob(ctx, "ai_key_$id", lease.uid, key)
+        // Replacing/removing a key also removes its statement, even if an older key is later restored.
+        val changedLease = beginConfirmationChange(lease, id)
+        persistConfirmation { KeyVault.clearBlobDurable(ctx, "ai_free_tier_$id", lease.uid) }
+        AiSession.requireActive(changedLease)
+        if (id == "gemini") AiSession.setKey(ctx, changedLease, key)
+        else {
+            if (key == null) KeyVault.clearBlob(ctx, "ai_key_$id", lease.uid)
+            else KeyVault.saveBlob(ctx, "ai_key_$id", lease.uid, key)
+            AiSession.requireActive(changedLease)
+        }
+        pendingConfirmationChanges.remove(lease.uid to id)
     }
 
-    fun connected(ctx: Context): Set<String> = ALL.filter { key(ctx, it).isNotBlank() && (it == "gemini" || com.familyhub.app.core.platform.Plugins.enabled(ctx, it)) }.toSet()
+    @Synchronized
+    fun setFreeTierConfirmed(ctx: Context, lease: AiSession.Lease, id: String, savedKey: String, confirmed: Boolean) {
+        AiSession.requireActive(lease)
+        if (id !in ALL) throw AiException("This provider is disabled in free-only mode.")
+        val currentKey = keyFor(ctx, id, lease)
+        if (savedKey.isBlank() || currentKey != savedKey) throw AiException("The saved key changed. Review its account configuration again.")
+        val changedLease = beginConfirmationChange(lease, id)
+        persistConfirmation {
+            if (confirmed) KeyVault.saveBlobDurable(ctx, "ai_free_tier_$id", lease.uid, FreeTierConfirmation.fingerprint(lease.uid, id, currentKey))
+            else KeyVault.clearBlobDurable(ctx, "ai_free_tier_$id", lease.uid)
+        }
+        AiSession.requireActive(changedLease)
+        pendingConfirmationChanges.remove(lease.uid to id)
+    }
+
+    private fun beginConfirmationChange(lease: AiSession.Lease, id: String): AiSession.Lease {
+        pendingConfirmationChanges.add(lease.uid to id)
+        return AiSession.credentialsChanged(lease)
+    }
+
+    private fun persistConfirmation(write: () -> Boolean) {
+        if (!runCatching(write).getOrDefault(false)) throw AiException(SAVE_FAILED)
+    }
+
+    @Synchronized
+    fun hasPendingConfirmationChange(id: String): Boolean = (AiSession.uid to id) in pendingConfirmationChanges
+
+    fun isFreeTierConfirmed(ctx: Context, id: String): Boolean = runCatching {
+        requireEligibleKey(ctx, id, AiSession.lease())
+        true
+    }.getOrDefault(false)
+
+    /** All remote paths, including key tests, use the saved key and this account's explicit statement. */
+    @Synchronized
+    internal fun requireEligibleKey(ctx: Context, id: String, lease: AiSession.Lease): String {
+        AiSession.requireActive(lease)
+        if (id !in ALL) throw AiException("This provider is disabled in free-only mode.")
+        if ((lease.uid to id) in pendingConfirmationChanges) throw AiException(SAVE_FAILED)
+        val key = keyFor(ctx, id, lease).ifBlank { throw AiException("Save your ${label(id)} key in AI settings → Providers.") }
+        val statement = runCatching { KeyVault.loadBlob(ctx, "ai_free_tier_$id", lease.uid) }.getOrNull()
+        if (statement != FreeTierConfirmation.fingerprint(lease.uid, id, key)) {
+            throw AiException("Confirm the free, unbilled account configuration for your saved ${label(id)} key in AI settings before using it.")
+        }
+        AiSession.requireActive(lease)
+        return key
+    }
+
+    internal fun requireEligible(ctx: Context, id: String, lease: AiSession.Lease, key: String) {
+        if (requireEligibleKey(ctx, id, lease) != key) throw AiException("The saved key changed. Try again with its confirmed configuration.")
+    }
+
+    suspend fun testSaved(ctx: Context, lease: AiSession.Lease, id: String): String {
+        requireEligibleKey(ctx, id, lease)
+        return AiRouter.provider(id).test(lease)
+    }
+
+    fun connected(ctx: Context): Set<String> = ALL.filter { isFreeTierConfirmed(ctx, it) && (it == "gemini" || com.familyhub.app.core.platform.Plugins.enabled(ctx, it)) }.toSet()
 }
 
-private fun http(url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
+private fun http(url: String, headers: Map<String, String>, body: String?, requireEligible: () -> Unit): Pair<Int, String> {
     val c = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = if (body == null) "GET" else "POST"
         instanceFollowRedirects = false
@@ -69,9 +137,11 @@ private fun http(url: String, headers: Map<String, String>, body: String?): Pair
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
+        requireEligible()
         if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) } }
         val code = c.responseCode
         val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        requireEligible()
         return code to text
     } finally { c.disconnect() }
 }
@@ -95,7 +165,7 @@ private fun requireFreeModel(provider: String, model: String) {
 private fun textOf(m: GeminiClient.Msg) = m.parts.mapNotNull { it.text }.joinToString("\n")
 
 /** Reads a server-sent-events stream line by line ("data: …"), calling [onData] for each payload. */
-private fun sse(url: String, headers: Map<String, String>, body: String, onData: (String) -> Unit): Pair<Int, String> {
+private fun sse(url: String, headers: Map<String, String>, body: String, requireEligible: () -> Unit, onData: (String) -> Unit): Pair<Int, String> {
     val c = (URL(url).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = false
         requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
@@ -103,10 +173,15 @@ private fun sse(url: String, headers: Map<String, String>, body: String, onData:
         setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("Accept", "text/event-stream")
     }
     try {
+        requireEligible()
         c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val code = c.responseCode
+        requireEligible()
         if (code !in 200..299) return code to c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        c.inputStream.bufferedReader().useLines { lines -> lines.forEach { l -> if (l.startsWith("data:")) onData(l.removePrefix("data:").trim()) } }
+        c.inputStream.bufferedReader().useLines { lines -> lines.forEach { l ->
+            requireEligible()
+            if (l.startsWith("data:")) onData(l.removePrefix("data:").trim())
+        } }
         return code to ""
     } finally { c.disconnect() }
 }
@@ -122,7 +197,17 @@ open class OpenAiCompat(
 ) : AiProvider {
     private fun auth(key: String) = mapOf("Authorization" to "Bearer $key") + extraHeaders
 
+    private fun freeOnlyOptions(body: JSONObject): JSONObject = body.apply {
+        if (id == "openrouter") {
+            put("provider", JSONObject().put("allow_fallbacks", false)
+                .put("max_price", JSONObject().put("prompt", 0).put("completion", 0).put("request", 0).put("image", 0)))
+            put("plugins", JSONArray().put(JSONObject().put("id", "web").put("enabled", false))
+                .put(JSONObject().put("id", "file-parser").put("enabled", false)))
+        }
+    }
+
     fun buildBody(req: GeminiClient.ChatRequest, model: String): String {
+        requireFreeModel(id, model)
         val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", req.system))
         req.messages.forEach { m ->
             val img = m.parts.firstOrNull { it.mime?.startsWith("image/") == true && it.base64 != null }
@@ -132,7 +217,7 @@ open class OpenAiCompat(
                     .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:${img.mime};base64,${img.base64}")))))
             } else msgs.put(JSONObject().put("role", if (m.fromUser) "user" else "assistant").put("content", textOf(m)))
         }
-        return JSONObject().put("model", model).put("messages", msgs).put("temperature", req.temperature)
+        return freeOnlyOptions(JSONObject().put("model", model).put("messages", msgs).put("temperature", req.temperature))
             .apply { if (req.json) put("response_format", JSONObject().put("type", "json_object")) }.toString()
     }
 
@@ -141,12 +226,12 @@ open class OpenAiCompat(
         return withContext(Dispatchers.IO) {
             AiSession.requireActive(lease)
             val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-            val key = ProviderKeys.keyFor(ctx, id, lease).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
+            val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
             AiSession.limitMessage()?.let { throw AiException(it) }
             val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).takeIf(modelOk) ?: DEFAULT_MODEL
             requireFreeModel(id, model)
             AiSession.requireActive(lease)
-            val (code, text) = http("$base/chat/completions", auth(key), buildBody(req, model))
+            val (code, text) = http("$base/chat/completions", auth(key), buildBody(req, model)) { ProviderKeys.requireEligible(ctx, id, lease, key) }
             if (code !in 200..299) throw providerError(displayName, code, text)
             val o = JSONObject(text)
             val out = o.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
@@ -164,14 +249,14 @@ open class OpenAiCompat(
         return withContext(Dispatchers.IO) {
             AiSession.requireActive(lease)
             val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-            val key = ProviderKeys.keyFor(ctx, id, lease).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
+            val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
             AiSession.limitMessage()?.let { throw AiException(it) }
             val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).takeIf(modelOk) ?: DEFAULT_MODEL
             requireFreeModel(id, model)
             val body = JSONObject(buildBody(req, model)).put("stream", true).put("stream_options", JSONObject().put("include_usage", true)).toString()
             val sb = StringBuilder(); var inT = 0L; var outT = 0L
             AiSession.requireActive(lease)
-            val (code, error) = sse("$base/chat/completions", auth(key), body) { d ->
+            val (code, error) = sse("$base/chat/completions", auth(key), body, { ProviderKeys.requireEligible(ctx, id, lease, key) }) { d ->
                 AiSession.requireActive(lease)
                 if (d == "[DONE]") return@sse
                 val o = runCatching { JSONObject(d) }.getOrNull() ?: return@sse
@@ -185,19 +270,23 @@ open class OpenAiCompat(
         }
     }
 
-    override suspend fun listModels(key: String): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listModels(lease: AiSession.Lease): List<String> = withContext(Dispatchers.IO) {
         requireFreeModel(id, DEFAULT_MODEL)
-        val (code, text) = http("$base/models", auth(key), null)
+        val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
+        val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
+        val (code, text) = http("$base/models", auth(key), null) { ProviderKeys.requireEligible(ctx, id, lease, key) }
         if (code !in 200..299) throw providerError(displayName, code, text)
         JSONObject(text).optJSONArray("data")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("id") } }.orEmpty()
             .filter { AiRouting.isFreeModel(id, it) }.sorted()
     }
 
-    override suspend fun test(key: String): String = withContext(Dispatchers.IO) {
+    override suspend fun test(lease: AiSession.Lease): String = withContext(Dispatchers.IO) {
         requireFreeModel(id, DEFAULT_MODEL)
-        val body = JSONObject().put("model", DEFAULT_MODEL).put("max_tokens", 5)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Reply with OK"))).toString()
-        val (code, text) = http("$base/chat/completions", auth(key), body)
+        val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
+        val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
+        val body = freeOnlyOptions(JSONObject().put("model", DEFAULT_MODEL).put("max_tokens", 5)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Reply with OK")))).toString()
+        val (code, text) = http("$base/chat/completions", auth(key), body) { ProviderKeys.requireEligible(ctx, id, lease, key) }
         if (code !in 200..299) throw providerError(displayName, code, text)
         DEFAULT_MODEL
     }
@@ -241,10 +330,11 @@ object AnthropicClient : AiProvider {
 
     override suspend fun chat(req: GeminiClient.ChatRequest): GeminiClient.Reply = withContext(Dispatchers.IO) {
         val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your Anthropic key in AI settings → Providers.") }
+        val lease = AiSession.lease()
+        val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
         AiSession.limitMessage()?.let { throw AiException(it) }
         val model = req.model.takeIf { it.startsWith("claude") } ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
-        val (code, text) = http("https://api.anthropic.com/v1/messages", headers(key), buildBody(req, model))
+        val (code, text) = http("https://api.anthropic.com/v1/messages", headers(key), buildBody(req, model)) { ProviderKeys.requireEligible(ctx, id, lease, key) }
         if (code !in 200..299) throw providerError(displayName, code, text)
         val o = JSONObject(text)
         val parts = o.optJSONArray("content")
@@ -259,12 +349,13 @@ object AnthropicClient : AiProvider {
     /** Streams the answer as it is written (Anthropic Messages API with stream=true). */
     suspend fun chatStream(req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply = withContext(Dispatchers.IO) {
         val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
-        val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your Anthropic key in AI settings → Providers.") }
+        val lease = AiSession.lease()
+        val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
         AiSession.limitMessage()?.let { throw AiException(it) }
         val model = req.model.takeIf { it.startsWith("claude") } ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
         val body = JSONObject(buildBody(req, model)).put("stream", true).toString()
         val sb = StringBuilder(); var inT = 0L; var outT = 0L
-        val (code, error) = sse("https://api.anthropic.com/v1/messages", headers(key), body) { d ->
+        val (code, error) = sse("https://api.anthropic.com/v1/messages", headers(key), body, { ProviderKeys.requireEligible(ctx, id, lease, key) }) { d ->
             val o = runCatching { JSONObject(d) }.getOrNull() ?: return@sse
             when (o.optString("type")) {
                 "message_start" -> inT = o.optJSONObject("message")?.optJSONObject("usage")?.optLong("input_tokens") ?: 0L
@@ -277,17 +368,21 @@ object AnthropicClient : AiProvider {
         GeminiClient.Reply(sb.toString().ifBlank { "(No answer.)" }, emptyList(), "Claude · $model", inT + outT, false)
     }
 
-    override suspend fun listModels(key: String): List<String> = withContext(Dispatchers.IO) {
-        val (code, text) = http("https://api.anthropic.com/v1/models", headers(key), null)
+    override suspend fun listModels(lease: AiSession.Lease): List<String> = withContext(Dispatchers.IO) {
+        val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
+        val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
+        val (code, text) = http("https://api.anthropic.com/v1/models", headers(key), null) { ProviderKeys.requireEligible(ctx, id, lease, key) }
         if (code !in 200..299) throw providerError(displayName, code, text)
         JSONObject(text).optJSONArray("data")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("id") } }.orEmpty()
     }
 
-    override suspend fun test(key: String): String = withContext(Dispatchers.IO) {
+    override suspend fun test(lease: AiSession.Lease): String = withContext(Dispatchers.IO) {
         requireFreeModel(id, DEFAULT_MODEL)
+        val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
+        val key = ProviderKeys.requireEligibleKey(ctx, id, lease)
         val body = JSONObject().put("model", DEFAULT_MODEL).put("max_tokens", 5)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Reply with OK"))).toString()
-        val (code, text) = http("https://api.anthropic.com/v1/messages", headers(key), body)
+        val (code, text) = http("https://api.anthropic.com/v1/messages", headers(key), body) { ProviderKeys.requireEligible(ctx, id, lease, key) }
         if (code !in 200..299) throw providerError(displayName, code, text)
         DEFAULT_MODEL
     }
@@ -352,7 +447,7 @@ object AiRouter {
         AiSession.requireActive(lease)
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
-            if (ProviderKeys.connected(ctx).isEmpty()) "Connect a free-tier Gemini, Groq or OpenRouter key in AI settings → Providers."
+            if (ProviderKeys.connected(ctx).isEmpty()) "Save a Gemini, Groq or OpenRouter key and confirm its free, unbilled account configuration in AI settings → Providers. Local assistance is still available."
             else "SARAH AI is in free-only mode. Choose Gemini, Groq or OpenRouter; paid OpenAI and Anthropic routes are disabled.")
         var last: Exception? = null
         for ((n, id) in ids.withIndex()) {

@@ -427,12 +427,12 @@ fun ApprovalsScreen(env: AppEnv) {
 fun AiProvidersScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tick by remember { mutableIntStateOf(0) }
-    val connected = remember(tick) { ProviderKeys.connected(ctx) }
-    var mode by remember { mutableStateOf(ProviderSettings.mode(ctx)) }
-    var chosen by remember { mutableStateOf(ProviderSettings.chosen(ctx)) }
-    var fallback by remember { mutableStateOf(ProviderSettings.fallback(ctx)) }
-    var consent by remember { mutableStateOf(ProviderSettings.consent(ctx)) }
+    var tick by remember(env.uid) { mutableIntStateOf(0) }
+    val connected = remember(env.uid, tick) { ProviderKeys.connected(ctx) }
+    var mode by remember(env.uid) { mutableStateOf(ProviderSettings.mode(ctx)) }
+    var chosen by remember(env.uid) { mutableStateOf(ProviderSettings.chosen(ctx)) }
+    var fallback by remember(env.uid) { mutableStateOf(ProviderSettings.fallback(ctx)) }
+    var consent by remember(env.uid) { mutableStateOf(ProviderSettings.consent(ctx)) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("AI providers", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -440,12 +440,13 @@ fun AiProvidersScreen(env: AppEnv) {
                 Icon(Icons.Outlined.AutoAwesome, null); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Free Google Gemini key", fontWeight = FontWeight.Bold)
-                    Text("The free way to use the assistant: add your own key, model and limits", style = MaterialTheme.typography.bodySmall)
+                    Text("Save your key and confirm its free, unbilled account configuration", style = MaterialTheme.typography.bodySmall)
                 }
                 Icon(Icons.Outlined.ChevronRight, null)
             } }
             Text("SARAH AI is configured for free-tier providers only: Gemini, Groq and OpenRouter. Paid OpenAI and Anthropic routes are disabled. Free tiers have quotas and availability limits; check each provider's current terms. Keys stay encrypted on this phone.",
                 style = MaterialTheme.typography.bodySmall)
+            Text(com.familyhub.app.core.ai.FreeTierConfirmation.EXPLANATION, style = MaterialTheme.typography.bodySmall)
             GlassCard { Column(Modifier.padding(16.dp)) {
                 Text("Who answers", fontWeight = FontWeight.Bold)
                 listOf(AiRouting.Mode.MANUAL to "Manual: only the provider you pick", AiRouting.Mode.PREFERRED to "Preferred: your pick, then the fallbacks you tick",
@@ -455,59 +456,86 @@ fun AiProvidersScreen(env: AppEnv) {
                 Text("Your pick", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AiRouting.FREE_TIER_PROVIDERS.sorted().forEach { id -> FilterChip(chosen == id, { chosen = id; ProviderSettings.setChosen(ctx, id) },
-                        label = { Text(ProviderKeys.label(id).replace(" (free)", "").substringAfterLast(' ') + if (id in connected) "" else " (no key)") }) }
+                        label = { Text(ProviderKeys.label(id).replace(" (free)", "").substringAfterLast(' ') + if (id in connected) "" else " (not ready)") }) }
                 }
                 if (mode != AiRouting.Mode.MANUAL) {
                     Text("Allowed as fallback", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                     AiRouting.FREE_TIER_PROVIDERS.filter { it != chosen }.forEach { id ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(id in fallback, { v -> fallback = if (v) fallback + id else fallback - id; ProviderSettings.setFallback(ctx, fallback) })
-                            Text(ProviderKeys.label(id) + if (id in connected) "" else " (no key)")
+                            Text(ProviderKeys.label(id) + if (id in connected) "" else " (not ready)")
                         }
                     }
                     Text("A fallback answer is labelled with its provider, and noted in the Privacy centre.", style = MaterialTheme.typography.bodySmall)
                 }
             } }
             listOf<Pair<String, com.familyhub.app.core.ai.AiProvider>>("openrouter" to com.familyhub.app.core.ai.OpenRouterClient, "groq" to com.familyhub.app.core.ai.GroqClient).forEach { (id, client) ->
-                var key by remember { mutableStateOf("") }
-                var status by remember { mutableStateOf("") }
-                var checkingKey by remember { mutableStateOf(false) }
-                var model by remember { mutableStateOf(ProviderSettings.model(ctx, id)) }
-                val has = id in connected
+                var key by remember(env.uid, id) { mutableStateOf("") }
+                var status by remember(env.uid, id) { mutableStateOf("") }
+                var checkingKey by remember(env.uid, id) { mutableStateOf(false) }
+                var model by remember(env.uid, id) { mutableStateOf(ProviderSettings.model(ctx, id)) }
+                val savedKey = remember(env.uid, id, tick) { ProviderKeys.key(ctx, id) }
+                val has = savedKey.isNotBlank()
+                val confirmed = remember(env.uid, id, tick) { ProviderKeys.isFreeTierConfirmed(ctx, id) }
+                fun recordFreeTierConfiguration(value: Boolean) {
+                    val lease = AiSession.leaseFor(env.uid) ?: return
+                    status = try {
+                        ProviderKeys.setFreeTierConfirmed(ctx, lease, id, savedKey, value)
+                        if (value) "Account configuration recorded for this saved key." else "Remote use paused. Your encrypted key is still saved."
+                    } catch (e: Exception) { e.message ?: "Could not record account configuration." }
+                    finally { tick++ }
+                }
                 GlassCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(ProviderKeys.label(id), fontWeight = FontWeight.Bold)
-                    Text(if (has) "Connected (" + KeyVault.masked(ProviderKeys.key(ctx, id)) + ")" else "Not connected", style = MaterialTheme.typography.bodySmall)
+                    Text(if (has) "Saved key: " + KeyVault.masked(savedKey) + if (confirmed) " · Free-tier account confirmed" else " · Confirmation needed" else "No saved key", style = MaterialTheme.typography.bodySmall)
                     when (id) {
                         "openrouter" -> Text("Free: make a key at openrouter.ai/keys (email or Google, no card). The model \"openrouter/free\" picks a free model each time. Free models change often and have daily limits.", style = MaterialTheme.typography.bodySmall)
-                        "groq" -> Text("Free tier: make a key at console.groq.com/keys (no card). Very fast Llama models, with daily limits.", style = MaterialTheme.typography.bodySmall)
+                        "groq" -> Text("Free tier: make a key at console.groq.com/keys and keep its organization on the Free plan. Free-tier models have usage limits.", style = MaterialTheme.typography.bodySmall)
                         else -> Text("Paid by ${ProviderKeys.label(id)} per use (an API key is billed separately from a ChatGPT or Claude subscription).", style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to update)" else "Paste your ${ProviderKeys.label(id)} API key") }, singleLine = true)
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(if (has) "New key (to replace)" else "Paste your ${ProviderKeys.label(id)} API key") }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                     OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model (blank = ${(client as? com.familyhub.app.core.ai.OpenAiCompat)?.DEFAULT_MODEL ?: AnthropicClient.DEFAULT_MODEL})") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = key.isNotBlank() && !checkingKey, onClick = {
                             val lease = AiSession.leaseFor(env.uid) ?: return@Button
-                            val candidate = key
+                            status = try {
+                                ProviderKeys.save(ctx, lease, id, key)
+                                key = ""
+                                "Saved on this phone without contacting the provider. Confirm its account configuration below."
+                            } catch (e: Exception) { e.message ?: "Could not save the key." }
+                            finally { tick++ }
+                        }) { Text("Save key") }
+                        if (has) OutlinedButton(enabled = confirmed && !checkingKey, onClick = {
+                            val lease = AiSession.leaseFor(env.uid) ?: return@OutlinedButton
                             checkingKey = true
                             status = "Checking…"
                             scope.launch {
-                                status = try {
-                                    ProviderKeys.connect(ctx, lease, id, candidate)
-                                    if (key == candidate) key = ""
-                                    tick++
-                                    "Connected ✓"
+                                val result = try {
+                                    "Working: " + ProviderKeys.testSaved(ctx, lease, id) + " answered."
                                 } catch (e: Exception) { e.message ?: "That key didn't work." }
+                                if (AiSession.leaseFor(env.uid) == lease) status = result
+                                else if (AiSession.uid == env.uid) status = "AI account configuration changed. Test the saved key again."
+                                // This coroutine owns this row's busy flag, including cancellation by another provider's change.
                                 checkingKey = false
                             }
-                        }) { Text("Test and connect") }
+                        }) { Text("Test saved key") }
+                    }
+                    if (has) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmed, enabled = !checkingKey, onCheckedChange = ::recordFreeTierConfiguration)
+                        Text(com.familyhub.app.core.ai.FreeTierConfirmation.statement(id), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    }
+                    if (has && ProviderKeys.hasPendingConfirmationChange(id)) TextButton(enabled = !checkingKey,
+                        onClick = { recordFreeTierConfiguration(false) }) { Text("Retry saving paused state") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { ProviderSettings.setModel(ctx, id, model); status = "Model saved" }) { Text("Save model") }
                         if (has) TextButton(enabled = !checkingKey, onClick = {
                             val lease = AiSession.leaseFor(env.uid) ?: return@TextButton
                             status = try {
                                 ProviderKeys.disconnect(ctx, lease, id)
-                                tick++
                                 "Key removed"
                             } catch (e: Exception) { "Could not remove the key: ${e.message}" }
+                            finally { tick++ }
                         }) { Text("Remove") }
                     }
                     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)

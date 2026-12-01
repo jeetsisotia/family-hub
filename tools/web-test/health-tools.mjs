@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
+  habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
+  gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
+  GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS,
+} from "../../web/health-tools.mjs";
+
+process.env.TZ = "Asia/Kolkata";
+const at = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
+const now = at(2026, 11, 27, 22, 30);
+const base = (items = [], activity = []) => ({ user: { uid: "user-a", name: "Asha" }, familyId: "family-a", space: "all", items, activity, now });
+const med = (extra = {}) => ({ id: "med", _private: true, type: "medicine", title: "Medicine", times: "08:00, 21:00", startMillis: at(2026, 11, 25), ...extra });
+const select = (row) => ({ id: row.id, private: !!row._private });
+const apply = (state, plan) => {
+  let out = structuredClone(state);
+  for (const mutation of plan.mutations) {
+    const existing = out[mutation.collection].find((row) => row.id === mutation.id && !!row._private === mutation.private);
+    const data = mutation.op === "update" ? { ...existing } : {};
+    for (const [key, value] of Object.entries(mutation.data)) {
+      if (key.startsWith("taken.")) data.taken = { ...data.taken, [key.slice(6)]: value };
+      else data[key] = value;
+    }
+    out = withHealthDocuments(out, [{ ...mutation, data }]);
+  }
+  return out;
+};
+
+test("same native time parsing, local day and scheduled-dose keys", () => {
+  assert.deepEqual(medicineTimes("8 am, 21:00 / 9:00 pm; bad\n20.15"), ["08:00", "20:15", "21:00"]);
+  assert.equal(healthDayKey(at(2026, 1, 5)), "20260105");
+  assert.equal(healthDayMillis("20261127"), at(2026, 11, 27));
+  assert.throws(() => healthDayMillis("20260230"));
+  assert.throws(() => healthDayMillis("2026-11-27"));
+  const doses = medicineDoses([med({ taken: { "20261127_0800": true } })], now);
+  assert.equal(doses.length, 2);
+  assert.equal(doses[0].slot, "20261127_0800");
+  assert.equal(doses[0].taken, true);
+  assert.equal(medicineDoses([med({ endMillis: at(2026, 11, 26) })], now).length, 0);
+  assert.equal(medicineDoses([med({ startMillis: at(2026, 11, 28) })], now).length, 0);
+});
+
+test("matches existing Kotlin HealthTest adherence fixture (6 due, 5 taken, 83%)", () => {
+  const taken = Object.fromEntries(["20261125_0800", "20261125_2100", "20261126_0800", "20261127_0800", "20261127_2100"].map((slot) => [slot, true]));
+  assert.deepEqual(medicineAdherence([med({ taken })], now), { scheduled: 6, taken: 5, missed: 1, percent: 83 });
+  assert.deepEqual(medicineAdherence([med({ startMillis: at(2026, 11, 27), taken: { "20261127_0800": true } })], at(2026, 11, 27, 21, 30)), { scheduled: 1, taken: 1, missed: 0, percent: 100 });
+  assert.equal(medicineAdherence([med({ endMillis: at(2026, 11, 19) })], now).percent, null);
+  assert.equal(medicineAdherence([med({ times: "09:00, 09:00", startMillis: null })], now).scheduled, 7);
+});
+
+test("food sums match native fixtures and distinguish missing calories", () => {
+  const food = (dateMillis, kcal) => ({ type: "food", dateMillis, kcal });
+  const summary = foodSummary([food(at(2026, 11, 27), 450), food(at(2026, 11, 27), 320.5), food(at(2026, 11, 27), null), food(at(2026, 11, 26), 1800), food(at(2026, 11, 19), 5000)], now);
+  assert.equal(summary.todayKcal, 771);
+  assert.equal(summary.weekAverageKcal, 1285);
+  assert.equal(summary.loggedDays, 2);
+  assert.equal(summary.todayWithoutKcal, 1);
+  assert.equal(foodSummary([], now).weekAverageKcal, null);
+  assert.equal(foodSummary([food(now, -50)], now).weekAverageKcal, null);
+  assert.equal(foodSummary([food(at(2026, 12, 1), 600)], now).weekAverageKcal, null);
+});
+
+test("habit streak includes yesterday when today is unchecked and survives DST", () => {
+  assert.equal(habitStreak(["20261125", "20261126"], now), 2);
+  assert.equal(habitStreak(["20261124", "20261126", "20261127"], now), 2);
+  assert.equal(habitStreak(["20261128"], now), 0);
+  const original = process.env.TZ; process.env.TZ = "America/New_York";
+  assert.equal(habitStreak(["20260307", "20260308", "20260309"], at(2026, 3, 9)), 3);
+  process.env.TZ = original;
+});
+
+test("water transactions preserve sensors, add to fresh remote counts, and are retry-safe", () => {
+  const intent = { kind: "water", day: "20261127", delta: 1, operationId: "water_operation_1" };
+  const state = base([], [{ id: "20261127", _private: true, day: "20261127", water: 3, steps: 7654, goal: 9000, futureSensorField: 9 }]);
+  const plan = healthPlan(intent, state);
+  assert.deepEqual(plan.reads, [{ collection: "activity", id: "20261127", private: true }]);
+  assert.equal(plan.mutations[0].data.water, 4);
+  assert.ok(!("steps" in plan.mutations[0].data));
+  const fresh = withHealthDocuments(state, [{ collection: "activity", id: "20261127", private: true, data: { water: 9, steps: 8000 } }]);
+  assert.equal(healthPlan(intent, fresh).mutations[0].data.water, 10);
+  const saved = apply(state, plan);
+  assert.equal(saved.activity[0].steps, 7654);
+  assert.equal(saved.activity[0].futureSensorField, 9);
+  assert.equal(healthPlan(intent, saved).alreadyRecorded, true);
+  assert.equal(healthPlan(intent, saved).mutations.length, 0);
+  assert.throws(() => healthPlan({ ...intent, delta: 2 }, state));
+  assert.throws(() => healthPlan({ ...intent, day: "20261128" }, state));
+  const maximum = base([], [{ id: "20261127", _private: true, water: 30 }]);
+  assert.equal(healthPlan(intent, maximum).mutations.length, 0);
+});
+
+test("medicine taken state and stock change atomically without duplicating a retry", () => {
+  const row = med({ stock: 10, taken: { "20261126_2100": true }, futureField: "kept" });
+  const intent = { kind: "medicine-taken", record: select(row), day: "20261127", time: "08:00", taken: true };
+  const plan = healthPlan(intent, base([row]));
+  assert.equal(plan.mutations.length, 1);
+  assert.equal(plan.mutations[0].data["taken.20261127_0800"], true);
+  assert.equal(plan.mutations[0].data.stock, 9);
+  const saved = apply(base([row]), plan);
+  assert.equal(saved.items[0].taken["20261126_2100"], true);
+  assert.equal(saved.items[0].futureField, "kept");
+  assert.equal(healthPlan(intent, saved).mutations.length, 0);
+  const undone = healthPlan({ ...intent, taken: false }, saved);
+  assert.equal(undone.mutations[0].data.stock, 10);
+  assert.throws(() => healthPlan({ ...intent, time: "09:00" }, base([row])));
+  assert.throws(() => healthPlan({ ...intent, day: "20261124" }, base([row])));
+  const remote = withHealthDocuments(base([row]), [{ collection: "items", id: row.id, private: true, data: { ...row, stock: 4 } }]);
+  assert.equal(healthPlan(intent, remote).mutations[0].data.stock, 3);
+});
+
+test("same IDs in different scopes never mix medicine or habit state", () => {
+  const mine = med({ stock: 7 }), family = med({ _private: false, stock: 100 });
+  const plan = healthPlan({ kind: "medicine-taken", record: select(mine), time: "08:00", taken: true }, base([family, mine]));
+  assert.equal(plan.mutations[0].private, true);
+  assert.equal(plan.mutations[0].data.stock, 6);
+  const habit = { id: "habit", _private: false, type: "habit", doneDays: ["20261125"] };
+  const state = base([habit]);
+  const intent = { kind: "habit-done", record: select(habit), day: "20261127", done: true };
+  assert.deepEqual(healthPlan(intent, state).mutations[0].data.doneDays, ["20261125", "20261127"]);
+  const fresh = withHealthDocuments(state, [{ collection: "items", id: habit.id, private: false, data: { ...habit, doneDays: ["20261125", "20261126"] } }]);
+  assert.deepEqual(healthPlan(intent, fresh).mutations[0].data.doneDays, ["20261125", "20261126", "20261127"]);
+  assert.equal(healthPlan(intent, apply(state, healthPlan(intent, state))).mutations.length, 0);
+});
+
+test("source deletion/type changes and unauthenticated writes fail closed", () => {
+  const row = med();
+  const intent = { kind: "medicine-taken", record: select(row), time: "08:00", taken: true };
+  assert.throws(() => healthPlan(intent, { ...base([row]), user: null }));
+  assert.throws(() => healthPlan(intent, base([{ ...row, type: "note" }])));
+  assert.throws(() => healthPlan(intent, base([{ ...row, isDeleted: true }])));
+  assert.throws(() => healthPlan({ ...intent, record: { id: "a/b", private: true } }, base([row])));
+  assert.throws(() => withHealthDocuments(base(), [{ collection: "activity", id: "20261127", private: false, data: {} }]));
+});
+
+test("period creates, updates, history removal and imported extra fields stay private", () => {
+  const intent = { kind: "period-save", operationId: "period_operation_1", values: { startMillis: "2026-11-23", endMillis: "2026-11-27", flow: "Medium", symptoms: ["Cramps", "Tired"], createdByUid: "attacker" } };
+  const plan = healthPlan(intent, base()), data = plan.mutations[0].data;
+  assert.equal(plan.mutations[0].private, true);
+  assert.equal(data.type, "period");
+  assert.equal(data.createdByUid, "user-a");
+  assert.equal(data.startMillis, at(2026, 11, 23));
+  assert.deepEqual(data.symptoms, ["Cramps", "Tired"]);
+  const saved = apply(base(), plan);
+  assert.equal(healthPlan(intent, saved).alreadyRecorded, true);
+  const row = { ...saved.items[0], futureField: { keep: true } };
+  const edited = healthPlan({ kind: "period-save", record: select(row), values: { flow: "Light" } }, base([row]));
+  assert.ok(!("startMillis" in edited.mutations[0].data));
+  assert.deepEqual(apply(base([row]), edited).items[0].futureField, { keep: true });
+  assert.throws(() => healthPlan({ kind: "period-save", record: { id: row.id, private: false }, values: { flow: "Heavy" } }, base([{ ...row, _private: false }])));
+  assert.throws(() => healthPlan({ ...intent, values: { ...intent.values, endMillis: "2026-11-22" } }, base()));
+  assert.throws(() => healthPlan({ ...intent, values: { ...intent.values, startMillis: "2027-01-01" } }, base()));
+  assert.throws(() => healthPlan({ ...intent, values: { ...intent.values, symptoms: ["unknown"] } }, base()));
+  assert.equal(healthPlan({ kind: "period-remove", record: select(row) }, base([row])).mutations[0].data.isDeleted, true);
+});
+
+test("period estimates use actual private logs and label native defaults", () => {
+  const period = (start, end, extra = {}) => ({ type: "period", _private: true, startMillis: start, endMillis: end, ...extra });
+  const rows = [period(at(2026, 9, 30), at(2026, 10, 4)), period(at(2026, 10, 28), at(2026, 11, 1)), period(at(2026, 11, 25), null)];
+  const prediction = periodPrediction(rows, now);
+  assert.equal(prediction.avgCycle, 28);
+  assert.equal(prediction.avgLength, 5);
+  assert.equal(prediction.nextStart, at(2026, 12, 23, 0));
+  assert.equal(prediction.usedDefaultCycle, false);
+  assert.equal(prediction.usedDefaultLength, false);
+  assert.equal(prediction.cycleDay, 3);
+  assert.equal(periodDayKind(now, rows, prediction), "period");
+  assert.equal(periodDayKind(at(2026, 12, 23), rows, prediction), "predicted");
+  assert.equal(periodDayKind(at(2026, 12, 9), rows, prediction), "ovulation");
+  assert.equal(periodDayKind(at(2026, 12, 4), rows, prediction), "fertile");
+  assert.equal(currentPeriod(rows, now), rows[2]);
+  assert.equal(periodPrediction([], now), null);
+  assert.equal(periodPrediction([period(at(2026, 11, 25), null, { _private: false })], now), null);
+  assert.equal(periodPrediction([rows[2]], now).usedDefaultCycle, true);
+  assert.equal(periodPrediction([rows[2]], now).usedDefaultLength, true);
+});
+
+test("calendar-day period intervals do not drift across daylight saving", () => {
+  const original = process.env.TZ; process.env.TZ = "America/New_York";
+  const rows = [{ type: "period", _private: true, startMillis: at(2026, 2, 9) }, { type: "period", _private: true, startMillis: at(2026, 3, 9) }];
+  const prediction = periodPrediction(rows, at(2026, 3, 10));
+  assert.equal(prediction.avgCycle, 28);
+  assert.equal(healthDayKey(prediction.nextStart), "20260406");
+  process.env.TZ = original;
+});
+
+test("gym records match native fields, volume and estimated personal-best math", () => {
+  const sets = [{ exercise: "Bench press", weight: 40, reps: 10 }, { exercise: "Push-up", weight: 0, reps: 20 }];
+  const intent = { kind: "gym-save", operationId: "gym_operation_01", name: "My workout", dateMillis: "2026-11-27", minutes: 35, sets };
+  const plan = healthPlan(intent, base()), mutation = plan.mutations[0], data = mutation.data;
+  assert.equal(mutation.private, true);
+  assert.equal(data.type, "workout");
+  assert.equal(data.activity, "Gym");
+  assert.equal(data.memberName, "Asha");
+  assert.equal(data.minutesText, "35 min");
+  assert.deepEqual(data.gymSets, sets);
+  assert.equal(data.volumeKg, 400);
+  assert.equal(gymVolume(sets), 400);
+  assert.equal(oneRepMax(50, 1), 50);
+  const saved = apply(base(), plan);
+  assert.equal(gymHistory(saved.items).bests[0].value, 53.3);
+  assert.equal(healthPlan(intent, saved).alreadyRecorded, true);
+  assert.throws(() => healthPlan({ ...intent, sets: [{ exercise: "Squat", weight: -2, reps: 5 }] }, base()));
+  assert.throws(() => healthPlan({ ...intent, sets: [{ exercise: "Squat", weight: 2, reps: 1.5 }] }, base()));
+  assert.throws(() => healthPlan({ ...intent, sets: [] }, base()));
+  assert.throws(() => healthPlan({ ...intent, minutes: NaN }, base()));
+});
+
+test("empty health views do not manufacture sensor readings or calorie values", () => {
+  const overview = healthOverview(base());
+  assert.equal(overview.water.value, null);
+  assert.equal(overview.water.recorded, false);
+  assert.equal(overview.prediction, null);
+  assert.equal(overview.food.weekAverageKcal, null);
+  assert.equal(overview.adherence.percent, null);
+  assert.ok(!("steps" in overview));
+  assert.ok(!("heartRate" in overview));
+});
+
+test("native library, plans and period choice contracts cannot silently drift", () => {
+  const root = new URL("../../", import.meta.url);
+  const source = readFileSync(new URL("app/src/main/java/com/familyhub/app/ui/fitness/GymScreens.kt", root), "utf8");
+  const strings = (line) => [...line.matchAll(/"(?:\\.|[^"\\])*"/g)].map(([value]) => JSON.parse(value));
+  const exercises = source.split("\n").filter((line) => line.trim().startsWith("Exercise(")).map((line) => {
+    const [name, muscle, equipment, how] = strings(line); return { name, muscle, equipment, how };
+  });
+  const plans = source.split("\n").filter((line) => line.trim().startsWith("Plan(")).map((line) => {
+    const [name, about, ...rest] = strings(line), items = [];
+    for (let i = 0; i < rest.length; i += 2) items.push({ exercise: rest[i], target: rest[i + 1] });
+    return { name, about, items };
+  });
+  assert.deepEqual(GYM_EXERCISES, exercises);
+  assert.deepEqual(GYM_PLANS, plans);
+  const period = readFileSync(new URL("app/src/main/java/com/familyhub/app/ui/health/PeriodScreen.kt", root), "utf8");
+  assert.deepEqual(PERIOD_FLOWS, strings(period.split("\n").find((line) => line.includes("val FLOWS ="))));
+  assert.deepEqual(PERIOD_SYMPTOMS, strings(period.split("\n").find((line) => line.includes("val SYMPTOMS ="))));
+});

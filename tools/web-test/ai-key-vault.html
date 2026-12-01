@@ -3,11 +3,14 @@
 <title>Account credential isolation tests</title>
 <pre id="result">Running</pre>
 <script type="module">
-import { loadGeminiKey, saveGeminiKey } from "../../web/ai-key-vault.mjs";
+import { loadGeminiCredential, loadGeminiKey, saveGeminiKey } from "../../web/ai-key-vault.mjs";
 const alice = crypto.randomUUID(), bob = crypto.randomUUID();
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 try {
   await saveGeminiKey(alice, "fixture-a");
+  check(!(await loadGeminiCredential(alice)).freeTierConfirmed, "A new key inherited confirmation");
+  await saveGeminiKey(alice, "fixture-a", true);
+  check((await loadGeminiCredential(alice)).freeTierConfirmed, "Explicit confirmation was not encrypted and restored");
   check(await loadGeminiKey(bob) === "", "Second user can see the first user's credential");
   await saveGeminiKey(bob, "fixture-b");
   check(await loadGeminiKey("") === "", "Signed-out read returned a credential");
@@ -24,7 +27,7 @@ try {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    check(!record.key.extractable && record.ciphertext instanceof ArrayBuffer, "Expected encrypted storage");
+    check(record.version === 2 && !record.key.extractable && record.ciphertext instanceof ArrayBuffer && record.freeTierConfirmed === undefined, "Expected versioned encrypted credential and confirmation storage");
   } finally { db.close(); }
   await saveGeminiKey(alice, "");
   check(await loadGeminiKey(alice) === "", "Deletion failed");

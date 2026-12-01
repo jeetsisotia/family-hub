@@ -115,11 +115,13 @@ jobs:
           (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
-          if node tools/web-test/money-rules.mjs; then echo "PASS Web app money rules (web-test)"; else echo "FAIL Web app money rules (web-test)"; fails=$((fails+1)); fi
-          if node tools/web-test/sync-state.mjs; then echo "PASS Web app family/session isolation (sync-state)"; else echo "FAIL Web app family/session isolation (sync-state)"; fails=$((fails+1)); fi
-          if node tools/web-test/fitness-coach.mjs; then echo "PASS Web fitness coach (fitness-coach)"; else echo "FAIL Web fitness coach (fitness-coach)"; fails=$((fails+1)); fi
+          kotlinc "$A/health/WaterSync.kt" tools/health-test/WaterSyncTest.kt -include-runtime -d "$W/water.jar"
+          run "Mobile and web water synchronization" "$W/water.jar"
 
-          if node --test tools/web-test/security.mjs; then echo "PASS Web security regressions"; else fails=$((fails+1)); fi
+          for suite in tools/web-test/*.mjs; do
+            case "$suite" in */browser.mjs|*/browser-fixture-*.mjs) continue ;; esac
+            if node "$suite"; then echo "PASS $suite"; else fails=$((fails+1)); fi
+          done
           if python3 tools/security-test/test_repository_guard.py; then echo "PASS Repository guard diagnostic redaction"; else fails=$((fails+1)); fi
           if python3 tools/security-check.py; then echo "PASS Repository security guardrails"; else fails=$((fails+1)); fi
           kotlinc "$A/core/security/WebUrlPolicy.kt" tools/security-test/WebUrlPolicyTest.kt -include-runtime -d "$W/security.jar"
@@ -136,6 +138,11 @@ jobs:
           fi
           if bash tools/security-test/run-gmail.sh; then
             echo "PASS Gmail authorization and import account isolation"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/ai-test/run-free-tier.sh; then
+            echo "PASS Android free-tier eligibility and credential lifetime"
           else
             fails=$((fails+1))
           fi
