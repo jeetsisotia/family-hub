@@ -251,6 +251,8 @@ function story(){
       const rect=wrap.getBoundingClientRect();
       const progress=Math.max(0,Math.min(1,(-rect.top+innerHeight*.5)/Math.max(1,rect.height)));
       wrap.style.setProperty("--s2-story-progress",String(progress));
+      wrap.style.setProperty("--s2-story-rotate",Math.round(progress*100)+"deg");
+      wrap.style.setProperty("--s2-device-tilt",(-8+progress*14).toFixed(2)+"deg");
     }
   }
   function schedule(){if(frame)return;frame=requestAnimationFrame(refresh)}
