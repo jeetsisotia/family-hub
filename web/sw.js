@@ -1,16 +1,23 @@
 // Keeps the app shell available offline. Data comes from Firestore's own offline cache.
-const CACHE = "sara-web-v36";
-const SHELL = ["./", "index.html", "styles.css?v=173", "app.js?v=177", "sync-state.mjs", "fitness-coach.mjs", "manifest.webmanifest", "favicon-48.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const CACHE = "sara-web-v37";
+const SHELL = ["./", "index.html", "styles.css?v=173", "app.js?v=178", "sync-state.mjs", "fitness-coach.mjs", "session-security.mjs", "manifest.webmanifest", "favicon-48.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const shellUrls = new Set(SHELL.map((path) => new URL(path, self.registration.scope).href));
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("sara-web-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  // Network first so updates arrive at once; the cached copy when offline.
-  e.respondWith(fetch(e.request, { cache: "no-cache" }).then((r) => {
-    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+  // Cache only known static shell assets, never arbitrary same-origin documents or future APIs.
+  const navigation = e.request.mode === "navigate" && [new URL("./", self.registration.scope).pathname, new URL("index.html", self.registration.scope).pathname].includes(url.pathname);
+  if (!navigation && !shellUrls.has(url.href)) return;
+  const cacheKey = navigation ? new URL("index.html", self.registration.scope).href : e.request;
+  // Network first so updates arrive at once; failed assets must not receive HTML as a fallback.
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(async (r) => {
+    if (r.ok && !r.redirected && r.type !== "opaque") {
+      try { await (await caches.open(CACHE)).put(cacheKey, r.clone()); } catch (_) { /* cache quota/private browsing */ }
+    }
     return r;
-  }).catch(() => caches.match(e.request).then((m) => m || caches.match("index.html"))));
+  }).catch(() => caches.match(cacheKey).then((m) => m || Response.error())));
 });

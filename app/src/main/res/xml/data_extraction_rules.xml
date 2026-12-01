@@ -1,26 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer: AI keys, Google connection tokens and AI chats stay out of cloud backup and device transfer. -->
+<!-- Credentials, browser sessions, local databases and private files stay on this device.
+     Cloud-synced records return after sign-in; export local-only items before replacing a phone. -->
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="sharedpref" path="ai_key_vault.xml" />
-        <exclude domain="sharedpref" path="google_links.xml" />
-        <exclude domain="file" path="ai_chats" />
-        <exclude domain="sharedpref" path="fh_browser.xml" />
-        <exclude domain="sharedpref" path="fh_agent.xml" />
-        <exclude domain="sharedpref" path="fh_audit.xml" />
-        <exclude domain="sharedpref" path="fh_ai_memory.xml" />
-        <exclude domain="sharedpref" path="fh_capture.xml" />
-        <exclude domain="file" path="tools" />
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="sharedpref" path="family_hub_ui.xml" />
+        <include domain="sharedpref" path="fh_lang.xml" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="ai_key_vault.xml" />
-        <exclude domain="sharedpref" path="google_links.xml" />
-        <exclude domain="file" path="ai_chats" />
-        <exclude domain="sharedpref" path="fh_browser.xml" />
-        <exclude domain="sharedpref" path="fh_agent.xml" />
-        <exclude domain="sharedpref" path="fh_audit.xml" />
-        <exclude domain="sharedpref" path="fh_ai_memory.xml" />
-        <exclude domain="sharedpref" path="fh_capture.xml" />
-        <exclude domain="file" path="tools" />
+        <include domain="sharedpref" path="family_hub_ui.xml" />
+        <include domain="sharedpref" path="fh_lang.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -1,6 +1,7 @@
 package com.familyhub.app.ui.browser
 
 import android.content.Context
+import com.familyhub.app.core.security.WebUrlPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -77,10 +78,11 @@ object BrowserStore {
     fun toUrl(typed: String, engine: String = "Google"): String {
         val t = typed.trim()
         if (t.isEmpty()) return "about:blank"
-        if (Regex("^(https?|about|data):", RegexOption.IGNORE_CASE).containsMatchIn(t)) return t
-        if (!t.contains(' ') && Regex("^[\\w-]+(\\.[\\w-]+)+(:\\d+)?(/.*)?$").matches(t)) return "https://$t"
+        if (WebUrlPolicy.isBrowserUrl(t)) return t
+        if (WebUrlPolicy.isRejectedAddress(t)) return "about:blank"
+        if (!t.contains(' ') && Regex("^[\\w-]+(\\.[\\w-]+)+(:\\d+)?(/.*)?$").matches(t) && WebUrlPolicy.isHttpsUrl("https://$t")) return "https://$t"
         return (ENGINES[engine] ?: ENGINES.getValue("Google")) + java.net.URLEncoder.encode(t, "UTF-8")
     }
 
-    fun origin(url: String): String = runCatching { java.net.URI(url).let { it.scheme + "://" + it.host } }.getOrDefault(url)
+    fun origin(url: String): String = WebUrlPolicy.origin(url).ifBlank { "Unknown site" }
 }

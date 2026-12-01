@@ -23,6 +23,9 @@ import com.familyhub.app.core.ai.GeminiClient
 import com.familyhub.app.core.platform.AuditLog
 import com.familyhub.app.core.platform.EmergencyStop
 import com.familyhub.app.core.platform.Plugins
+import com.familyhub.app.core.security.WebUrlPolicy
+import com.familyhub.app.core.security.BrowserSessions
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -88,6 +91,8 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
 
     fun start() {
         val wv = tab.view ?: return
+        val owner = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        if (!BrowserSessions.isReadyFor(owner)) return
         if (EmergencyStop.on.value) { log("Paused by the emergency stop (You → Privacy centre).", "stop"); return }
         if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Plugins.", "stop"); return }
         if (!AiRouter.anyConnected(ctx)) { log("Add your free Gemini key (You → AI) so the agent can think.", "stop"); return }
@@ -102,7 +107,9 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
             try {
                 for (n in 1..BrowserAgentLogic.MAX_STEPS) {
                     while (paused) delay(300)
+                    if (!BrowserSessions.isReadyFor(owner) || tab.view !== wv) break
                     val raw = wv.js(SNAP_JS)
+                    if (!BrowserSessions.isReadyFor(owner) || tab.view !== wv) break
                     val snap = runCatching { JSONObject(raw) }.getOrNull()
                     if (snap == null) { delay(1200); if (++fails >= BrowserAgentLogic.MAX_FAILS) { log("I can't read this page.", "stop"); break }; continue }
                     val els = snap.optJSONArray("els") ?: JSONArray()
@@ -118,6 +125,11 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                             json = true, temperature = 0.2)) { }
                     } catch (e: Exception) { log("AI: ${e.message?.take(140)}", "stop"); break }
                     val a = BrowserAgentLogic.parse(reply.text)
+                    if (a.kind == Kind.NAVIGATE && !WebUrlPolicy.isHttpsUrl(a.text.ifBlank { a.target })) {
+                        outcome = "needs_you"
+                        log("Your turn: the agent can only open valid HTTPS web addresses.", "turn")
+                        break
+                    }
                     val d = BrowserAgentLogic.decide(a, elements, startHost, url, askEach, AgentLogic.handOver(url, text))
                     val label = describe(a, elements)
                     when (d.verdict) {
@@ -129,6 +141,11 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                             if (!ok) { log("You said no. Stopped.", "stop"); break }
                         }
                         Verdict.RUN -> Unit
+                    }
+                    if (!BrowserSessions.isReadyFor(owner) || tab.view !== wv) break
+                    if (wv.url != url) {
+                        log("The page changed. Checking the current page before acting.", "warn")
+                        continue
                     }
                     log(label + if (a.reason.isNotBlank()) " · ${a.reason}" else "")
                     history.add(label)
@@ -145,8 +162,10 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                 }
             } finally {
                 running = false
-                AuditLog.add(ctx, "Web agent", goal, steps.lastOrNull()?.text?.take(120) ?: "Stopped")
-                com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, outcome, steps.lastOrNull()?.text?.take(160).orEmpty())
+                if (BrowserSessions.isReadyFor(owner) && tab.view === wv) {
+                    AuditLog.add(ctx, "Web agent", goal, steps.lastOrNull()?.text?.take(120) ?: "Stopped")
+                    com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, outcome, steps.lastOrNull()?.text?.take(160).orEmpty())
+                }
             }
         }
     }

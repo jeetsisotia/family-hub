@@ -36,8 +36,8 @@ object AppLock {
     }
 
     /**
-     * Shows the phone's fingerprint / screen-lock prompt. If the phone has no lock at all,
-     * there is nothing to check against, so [onSuccess] runs straight away.
+     * Shows the phone's fingerprint / screen-lock prompt. An unavailable authenticator must never
+     * turn an enabled app lock or a sensitive-data confirmation into a successful authentication.
      */
     fun authenticate(
         context: Context,
@@ -52,7 +52,7 @@ object AppLock {
             return
         }
         if (!canUse(activity)) {
-            onSuccess()
+            onFail("Set up a screen lock in Android settings, then try again.")
             return
         }
         try {

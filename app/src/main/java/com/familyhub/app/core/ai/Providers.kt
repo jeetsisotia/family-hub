@@ -3,6 +3,7 @@ package com.familyhub.app.core.ai
 import android.content.Context
 import com.familyhub.app.core.platform.AiRouting
 import com.familyhub.app.core.platform.AuditLog
+import com.familyhub.app.core.security.AccountScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -19,12 +20,15 @@ object ProviderKeys {
     val ALL = listOf("gemini", "openrouter", "groq", "openai", "anthropic")
     fun label(id: String) = when (id) { "openai" -> "OpenAI"; "anthropic" -> "Anthropic Claude"; "openrouter" -> "OpenRouter (free)"; "groq" -> "Groq (free)"; else -> "Google Gemini" }
 
-    fun key(ctx: Context, id: String): String =
-        if (id == "gemini") AiSession.key else KeyVault.load(ctx, "ai:$id:" + AiSession.uid).orEmpty()
+    fun key(ctx: Context, id: String): String {
+        val uid = AiSession.uid.takeIf { it.isNotBlank() } ?: return ""
+        return if (id == "gemini") AiSession.key else KeyVault.load(ctx, "ai:$id:$uid").orEmpty()
+    }
 
     fun setKey(ctx: Context, id: String, k: String?) {
+        val uid = AiSession.uid.takeIf { it.isNotBlank() } ?: return
         if (id == "gemini") { AiSession.setKey(ctx, k); return }
-        val slot = "ai:$id:" + AiSession.uid
+        val slot = "ai:$id:$uid"
         if (k.isNullOrBlank()) KeyVault.clear(ctx, slot) else KeyVault.save(ctx, slot, k.trim())
     }
 
@@ -241,7 +245,7 @@ object AnthropicClient : AiProvider {
 
 /** Router settings, prices you can edit (they change), estimated spend and health/finance consent per provider. */
 object ProviderSettings {
-    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("ai_router_" + AiSession.uid.hashCode().toString(16), Context.MODE_PRIVATE)
+    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("ai_router_" + (AccountScope.key(AiSession.uid) ?: "signed_out"), Context.MODE_PRIVATE)
 
     fun mode(ctx: Context) = runCatching { AiRouting.Mode.valueOf(p(ctx).getString("mode", "MANUAL")!!) }.getOrDefault(AiRouting.Mode.MANUAL)
     fun setMode(ctx: Context, m: AiRouting.Mode) = p(ctx).edit().putString("mode", m.name).apply()

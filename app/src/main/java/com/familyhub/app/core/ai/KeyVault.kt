@@ -3,12 +3,11 @@ package com.familyhub.app.core.ai
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
+import com.familyhub.app.core.security.AccountScope
+import com.familyhub.app.core.security.AccountSecretCipher
 import java.security.KeyStore
-import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Each person's own Gemini API key (BYOK), encrypted with an Android Keystore key that never leaves this phone.
@@ -20,6 +19,7 @@ object KeyVault {
     private const val ALIAS = "familyhub_ai_key_v1"
     private const val PREFS = "ai_key_vault"
 
+    @Synchronized
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -34,27 +34,25 @@ object KeyVault {
         return gen.generateKey()
     }
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    private fun slot(uid: String) = "k_" + uid.hashCode().toString(16)
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { p ->
+        // Legacy slots had no trustworthy owner metadata. Never guess an owner or migrate their contents.
+        val legacy = p.all.keys.filter(AccountScope::isLegacySecretSlot)
+        if (legacy.isNotEmpty()) p.edit().apply { legacy.forEach { remove(it) } }.apply()
+    }
 
     fun save(ctx: Context, uid: String, apiKey: String) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val ct = cipher.doFinal(apiKey.trim().toByteArray(Charsets.UTF_8))
-        val packed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP)
-        prefs(ctx).edit().putString(slot(uid), packed).apply()
+        val slot = AccountScope.secretSlot(uid)
+        val packed = AccountSecretCipher.encrypt(secretKey(), slot, apiKey.trim())
+        prefs(ctx).edit().putString(slot, packed).apply()
     }
 
     /** The saved key, or null. A key that can no longer be read (for example after a restore) is removed. */
     fun load(ctx: Context, uid: String): String? {
         if (uid.isBlank()) return null
-        val packed = prefs(ctx).getString(slot(uid), null) ?: return null
+        val slot = AccountScope.secretSlot(uid)
+        val packed = prefs(ctx).getString(slot, null) ?: return null
         return try {
-            val (iv, ct) = packed.split(":").let { Base64.decode(it[0], Base64.NO_WRAP) to Base64.decode(it[1], Base64.NO_WRAP) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(ct), Charsets.UTF_8)
+            AccountSecretCipher.decrypt(secretKey(), slot, packed)
         } catch (e: Exception) {
             clear(ctx, uid)
             null
@@ -62,7 +60,7 @@ object KeyVault {
     }
 
     fun clear(ctx: Context, uid: String) {
-        prefs(ctx).edit().remove(slot(uid)).apply()
+        if (uid.isNotBlank()) prefs(ctx).edit().remove(AccountScope.secretSlot(uid)).apply()
     }
 
     /** "AIza…x7Qk" for showing which key is connected without revealing it. */

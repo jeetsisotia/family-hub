@@ -12,6 +12,7 @@ export function clearFamilyState(state) {
   state.reads = [];
   state.replyTo = null;
   state.editing = null;
+  state.lastGateway = null;
 }
 
 export function clearAccountState(state) {
@@ -26,6 +27,9 @@ export function clearAccountState(state) {
   state.aiPending = "";
   state.aiBusy = false;
   state.aiSynced = false;
+  state.fitnessProfile = null;
+  state.fitnessPlan = null;
+  state._fitnessLoadedUid = null;
   state.unsub = [];
   if (state.errors && typeof state.errors.clear === "function") state.errors.clear();
 }

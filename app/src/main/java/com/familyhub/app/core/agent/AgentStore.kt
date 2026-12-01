@@ -113,11 +113,13 @@ object AgentStore {
     private fun slot(uid: String) = "career:$uid"
 
     fun profile(ctx: Context, uid: String): Map<String, String> = runCatching {
+        if (uid.isBlank()) return@runCatching emptyMap<String, String>()
         val o = JSONObject(KeyVault.load(ctx, slot(uid)) ?: "{}")
         o.keys().asSequence().associateWith { o.optString(it) }
     }.getOrDefault(emptyMap())
 
     fun saveProfile(ctx: Context, uid: String, m: Map<String, String>) {
+        if (uid.isBlank()) return
         val o = JSONObject(); m.filterValues { it.isNotBlank() }.forEach { (k, v) -> o.put(k, v) }
         if (o.length() == 0) KeyVault.clear(ctx, slot(uid)) else KeyVault.save(ctx, slot(uid), o.toString())
     }

@@ -17,24 +17,30 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Check the web app
         run: |
           node --check web/app.js
           node --check web/sw.js
           node --check web/sync-state.mjs
           node --check web/fitness-coach.mjs
+          node --check web/session-security.mjs
+          node --test tools/web-test/security.mjs
           python3 -c "import json; json.load(open('web/manifest.webmanifest'))"
           # The service worker caches every shell file; each must exist.
-          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png sync-state.mjs fitness-coach.mjs; do test -f "web/$f"; done
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png sync-state.mjs fitness-coach.mjs session-security.mjs; do test -f "web/$f"; done
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: web
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

@@ -2,6 +2,7 @@
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -22,6 +23,10 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+const accountSession = createAccountSession();
+// The legacy key had no owner information. Do not assign it to whichever account signs in next.
+localStorage.removeItem("fh_gemini");
+let aiRequestController = null;
 let db;
 try {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
@@ -178,11 +183,17 @@ $("btnSignIn").addEventListener("click", async () => {
     else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("Could not sign in: " + (e.message || e.code));
   }
 });
-$("btnSignOut").addEventListener("click", async () => { await signOut(auth); });
+$("btnSignOut").addEventListener("click", async () => {
+  accountSession.begin(null);
+  aiRequestController?.abort();
+  syncKeyUi();
+  await signOut(auth);
+});
 
 // Demo (?demo): sample data, no sign-in, nothing saved. Lets anyone (and CI) see every screen.
 const DEMO = new URLSearchParams(location.search).has("demo");
 function startDemo() {
+  accountSession.begin("demo");
   const now = Date.now(), d = DAY;
   S.user = { uid: "demo", displayName: "Demo User", email: "demo@example.com" };
   S.profile = { name: "Demo User" };
@@ -231,14 +242,20 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  stopRec(false);
+  clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
   $("chatText").value = "";
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
-  recEditing = null;
+  recEditing = null; editing = null; editingSrc = null; menuFor = null;
+  S.sel.clear(); S.selecting = false; updateBulk();
+  $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
+  $("moreSheet")?.remove();
 }
 
 function resetRealtimeSession() {
+  aiRequestController?.abort(); aiRequestController = null;
   if (CALL.id) void endCall(true, true);
   else ringTone(false);
   if (GC.id || GC.ringing) void leaveGroup(false, "");
@@ -248,12 +265,22 @@ function resetRealtimeSession() {
   if (profileUnsub) { profileUnsub(); profileUnsub = null; }
   lastActive = null;
   clearAccountState(S);
+  $("fitnessForm")?.reset();
+  $("fitnessPlan")?.replaceChildren();
+  $("aiText").value = ""; $("aiFind").value = "";
+  $("aiLog").replaceChildren(); $("aiLog").dataset.key = "";
+  $("geminiKey").value = "";
   localStorage.removeItem("fh_family");
   aiSynced = false;
 }
 
 onAuthStateChanged(auth, async (user) => {
   if (DEMO) return;
+  const session = accountSession.begin(user?.uid || null);
+  aiRequestController?.abort(); aiRequestController = null;
+  S.aiBusy = false; S.aiPending = "";
+  $("app").classList.add("hidden");
+  syncKeyUi();
   const previousUid = S.user?.uid || null;
   if (!user) {
     if (previousUid || profileUnsub || S.familyId) resetRealtimeSession();
@@ -268,14 +295,20 @@ onAuthStateChanged(auth, async (user) => {
   splashGreet(user.displayName);
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
+    if (!accountSession.isCurrent(session)) return;
     S.profile = snap.exists() ? snap.data() : {};
-  } catch (e) { S.profile = {}; }
+  } catch (e) { if (!accountSession.isCurrent(session)) return; S.profile = {}; }
   const ids = [...new Set([S.profile.activeFamilyId, ...(S.profile.familyIds || [])].filter(Boolean))];
   S.families = [];
   for (const id of ids) {
-    try { const f = await getDoc(doc(db, "families", id)); if (f.exists()) S.families.push({ id, ...f.data() }); }
+    try {
+      const f = await getDoc(doc(db, "families", id));
+      if (!accountSession.isCurrent(session)) return;
+      if (f.exists()) S.families.push({ ...f.data(), id });
+    }
     catch (e) { /* a family this person is no longer in */ }
   }
+  if (!accountSession.isCurrent(session)) return;
   hideSplash(); $("app").classList.remove("hidden");
   const name = (S.profile.name || user.displayName || "").split(" ")[0];
   const h = new Date().getHours();
@@ -311,24 +344,26 @@ $("family").addEventListener("change", (e) => switchFamily(e.target.value, false
 
 async function followRemoteFamily(id, uid) {
   if (!id || uid !== S.user?.uid) return;
+  const session = accountSession.capture();
   if (!S.families.some((f) => f.id === id)) {
     try {
       const snap = await getDoc(doc(db, "families", id));
-      if (!snap.exists() || uid !== S.user?.uid || lastActive !== id) return;
-      S.families.push({ id, ...snap.data() });
+      if (!snap.exists() || !accountSession.isCurrent(session) || uid !== S.user?.uid || lastActive !== id) return;
+      S.families.push({ ...snap.data(), id });
       $("family").innerHTML = S.families.map((x) => `<option value="${esc(x.id)}">${esc(x.name || "Family")}</option>`).join("");
       $("family").classList.toggle("hidden", S.families.length < 2);
     } catch (e) { return; }
   }
-  if (uid === S.user?.uid && lastActive === id) switchFamily(id, true);
+  if (accountSession.isCurrent(session) && uid === S.user?.uid && lastActive === id) switchFamily(id, true);
 }
 
 function watchProfile(uid) {
   if (profileUnsub) profileUnsub();
+  const session = accountSession.capture();
   const initial = S.profile?.activeFamilyId || null;
   lastActive = S.families.some((f) => f.id === initial) ? initial : null;
   profileUnsub = onSnapshot(doc(db, "users", uid), async (snap) => {
-    if (uid !== S.user?.uid) return;
+    if (!accountSession.isCurrent(session) || uid !== S.user?.uid) return;
     const p = snap.data() || {}; const active = p.activeFamilyId || null;
     // Seeded from the profile read during sign-in: if the active family changed between that read
     // and this listener's first snapshot, follow it instead of silently accepting a stale selection.
@@ -339,15 +374,21 @@ function watchProfile(uid) {
 }
 
 // ---------- live data ----------
-function stopListening() { S.unsub.forEach((u) => { try { u(); } catch (e) {} }); S.unsub = []; }
+let listenerGeneration = 0;
+function stopListening() { listenerGeneration++; S.unsub.forEach((u) => { try { u(); } catch (e) {} }); S.unsub = []; }
 function watch(ref, onRows, tag) {
+  const session = accountSession.capture(), generation = listenerGeneration;
   S.unsub.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
+    if (!accountSession.isCurrent(session) || generation !== listenerGeneration) return;
     S.errors.delete(tag);
-    onRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    onRows(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     $("sync").classList.toggle("pending", snap.metadata.hasPendingWrites);
     $("sync").title = snap.metadata.hasPendingWrites ? "Saving…" : (snap.metadata.fromCache ? "Offline copy" : "Up to date");
     render();
-  }, (err) => { S.errors.add(tag); console.warn(tag, err.code); render(); }));
+  }, (err) => {
+    if (!accountSession.isCurrent(session) || generation !== listenerGeneration) return;
+    S.errors.add(tag); console.warn(tag, err.code); render();
+  }));
 }
 function listen() {
   stopListening();
@@ -885,7 +926,41 @@ $("txList").addEventListener("click", (e) => {
   const rec = allExpenses().find((r) => r.id === li.dataset.id && String(!!r._private) === li.dataset.priv);
   if (rec) openTx(rec);
 });
-const txRef = (rec) => rec._private ? doc(db, "users", S.user.uid, "expenses", rec.id) : doc(db, "families", S.familyId, "expenses", rec.id);
+function captureMutationScope() { return { session: accountSession.capture(), familyId: S.familyId, generation: listenerGeneration }; }
+function assertMutationScope(scope) {
+  if (!accountSession.isCurrent(scope.session) || scope.session.uid !== S.user?.uid ||
+      scope.familyId !== S.familyId || scope.generation !== listenerGeneration) {
+    const error = new Error("Account or family changed. The operation stopped; check the original account for any completed changes before trying again.");
+    error.code = "session-changed";
+    throw error;
+  }
+}
+function mutationMessage(error) {
+  return ["session-changed", "move-incomplete"].includes(error.code) ? error.message : (error.code || error.message);
+}
+const txRef = (rec, scope = captureMutationScope()) => {
+  assertMutationScope(scope);
+  return rec._private ? doc(db, "users", scope.session.uid, "expenses", rec.id) : doc(db, "families", scope.familyId, "expenses", rec.id);
+};
+
+// Preserve the original until its copy succeeds. Every reference is bound before any network wait.
+async function copyThenRemove(source, destination, data, scope, tombstone = {}) {
+  assertMutationScope(scope);
+  await setDoc(destination, data);
+  assertMutationScope(scope);
+  try { await deleteDoc(source); }
+  catch (error) {
+    assertMutationScope(scope);
+    try { await updateDoc(source, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...tombstone }); }
+    catch (error) {
+      assertMutationScope(scope);
+      const incomplete = new Error("The copy was saved, but the original could not be removed. Review both records before trying again.");
+      incomplete.code = "move-incomplete";
+      throw incomplete;
+    }
+  }
+  assertMutationScope(scope);
+}
 $("txDelete").addEventListener("click", async () => {
   const b = $("txDelete");
   if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
@@ -934,21 +1009,20 @@ $("txForm").addEventListener("submit", async (e) => {
     const id = newId();
     await setDoc(priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), data);
     toast("Saved");
-  } catch (err) { toast("Could not save: " + err.code); }
+  } catch (err) { toast("Could not save: " + mutationMessage(err)); }
 });
 
 // Moves a transaction between "Only me" (users/{uid}/expenses) and the family (families/{f}/expenses), keeping its id,
 // like the phone's saveScoped: the new copy is written first, then the old one is removed (or hidden, if only an
 // admin may delete it), so nothing is lost if a step fails.
-async function moveTx(rec, toPrivate, changes = {}) {
+async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope()) {
   if (DEMO) { toast("Demo: nothing is saved"); return; }
+  assertMutationScope(scope);
   const data = { ...rec, ...changes, updatedAt: Date.now() }; delete data.id; delete data._private;
-  data.familyId = S.familyId; data.isDeleted = false;
-  const dest = toPrivate ? doc(db, "users", S.user.uid, "expenses", rec.id) : doc(db, "families", S.familyId, "expenses", rec.id);
-  await setDoc(dest, data);
-  const src = txRef(rec);
-  try { await deleteDoc(src); }
-  catch (e) { await updateDoc(src, { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid, movedToPrivate: toPrivate }).catch(() => {}); }
+  data.familyId = scope.familyId; data.isDeleted = false;
+  const dest = toPrivate ? doc(db, "users", scope.session.uid, "expenses", rec.id) : doc(db, "families", scope.familyId, "expenses", rec.id);
+  const src = txRef(rec, scope);
+  await copyThenRemove(src, dest, data, scope, { movedToPrivate: toPrivate });
 }
 
 // ---------- what a card or account is ----------
@@ -978,15 +1052,26 @@ $("srcForm").addEventListener("submit", async (e) => {
 
 
 async function bulkMove(toPrivate) {
+  if (DEMO) return toast("Demo: nothing is saved");
+  const scope = captureMutationScope();
+  try { assertMutationScope(scope); } catch (error) { return toast(mutationMessage(error)); }
   if (!S.sel.size) { toast("Select some transactions first"); return; }
   if (!S.familyId) { toast("Join a family first"); return; }
   const recs = [...S.sel].map((k) => { const [id, p] = k.split("|"); return allExpenses().find((r) => r.id === id && String(!!r._private) === p); })
     .filter((r) => r && !!r._private !== toPrivate);
   if (!recs.length) { toast(toPrivate ? "They are already Only me" : "They are already shared"); return; }
   if (!confirm(`${toPrivate ? "Make" : "Share"} ${recs.length} transaction(s) ${toPrivate ? "Only me (the family will no longer see them)" : "with the family (everyone in the family can see them)"}?`)) return;
-  let n = 0; toast("Moving…");
-  for (const r of recs) { try { await moveTx(r, toPrivate); n++; } catch (err) { console.warn(err); } }
-  toast(`${n} of ${recs.length} ${toPrivate ? "now Only me" : "now shared with the family"}`); S.sel.clear(); S.selecting = false; updateBulk(); render();
+  let n = 0, failure = ""; toast("Moving…");
+  for (const r of recs) {
+    try { assertMutationScope(scope); await moveTx(r, toPrivate, {}, scope); n++; }
+    catch (error) {
+      if (error.code === "session-changed") return toast(mutationMessage(error));
+      failure = mutationMessage(error);
+    }
+  }
+  try { assertMutationScope(scope); } catch (error) { return toast(mutationMessage(error)); }
+  toast(`${n} of ${recs.length} ${toPrivate ? "now Only me" : "now shared with the family"}${failure ? ". " + failure : ""}`);
+  S.sel.clear(); S.selecting = false; updateBulk(); render();
 }
 $("btnBulkFamily").addEventListener("click", () => bulkMove(false));
 $("btnBulkPrivate").addEventListener("click", () => bulkMove(true));
@@ -1064,24 +1149,29 @@ setInterval(() => {
   }
 }, 30000);
 
-// ---------- assistant (the person's own free Gemini key, kept in this browser only) ----------
-$("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";
-$("btnSaveKey").addEventListener("click", () => {
-  const v = $("geminiKey").value.trim();
-  if (v && !v.startsWith("••")) { localStorage.setItem("fh_gemini", v); toast("Key saved in this browser"); }
-  else if (!v) { localStorage.removeItem("fh_gemini"); toast("Key removed"); }
-  $("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";
+// ---------- assistant (the person's own free Gemini key, kept only for this account's open tab) ----------
+function syncKeyUi() {
+  $("geminiKey").value = accountSession.getKey() ? "••••••••" : "";
   aiNote();
+}
+$("btnSaveKey").addEventListener("click", () => {
+  if (!S.user || DEMO) return toast("Sign in before adding an API key");
+  const v = $("geminiKey").value.trim();
+  if (v && !v.startsWith("••")) { accountSession.setKey(v); toast("Key set for this tab until sign-out or reload"); }
+  else if (!v) { accountSession.setKey(""); toast("Key removed"); }
+  syncKeyUi();
 });
-function aiNote() { $("aiNote").textContent = localStorage.getItem("fh_gemini") ? "Answers use your own Gemini key. Only a short summary of your data is sent." : "Add your free Gemini key in Settings to ask anything. Money questions below are answered here without AI."; }
-aiNote();
+function aiNote() { $("aiNote").textContent = accountSession.getKey() ? "Answers use your own Gemini key for this tab. Only a short summary of your data is sent." : "Add your free Gemini key in Settings to ask anything. Money questions below are answered here without AI."; }
+syncKeyUi();
 // Conversations are shared with the Android app: users/{uid}/aiChats/{id}, owner only. Fields: t title, u updated
 // (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
 // ({me, x text, md model, l handled without AI, e error, s sources, ac action cards}). Start on one device, continue on the other.
 S.aiChats = []; S.aiCur = null; // the open conversation: {id, t, u, p, ar, msgs}
 function aiParse(r) { let m = []; try { m = JSON.parse(r.m || "[]"); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
 function aiList() { return S.aiChats.filter((r) => !r.del).map(aiParse); }
-function aiSave(c) {
+function aiSave(c, session = accountSession.capture()) {
+  // Async network callbacks may outlive sign-out or a switch to another account.
+  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid) return Promise.resolve();
   c.u = Date.now();
   if (!c.t) c.t = (c.msgs.find((m) => m.me)?.x || "Conversation").slice(0, 48);
   // Match Android ChatCloud: keep the newest 200 messages and stay below its 700 KB
@@ -1098,8 +1188,8 @@ function aiSave(c) {
   const msgs = kept;
   const rec = { id: c.id, t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length, m: JSON.stringify(msgs), dev: "web" };
   if (DEMO) { S.aiChats = [rec, ...S.aiChats.filter((r) => r.id !== c.id)]; render(); return Promise.resolve(); }
-  return setDoc(doc(db, "users", S.user.uid, "aiChats", c.id), { t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length,
-    m: JSON.stringify(msgs), dev: "web", at: serverTimestamp() }).catch((e) => toast("Not saved: " + e.code));
+  return setDoc(doc(db, "users", session.uid, "aiChats", c.id), { t: c.t, u: c.u, p: c.p, ar: c.ar, del: false, n: msgs.length,
+    m: JSON.stringify(msgs), dev: "web", at: serverTimestamp() }).catch((e) => { if (accountSession.isCurrent(session)) toast("Not saved: " + e.code); });
 }
 function aiDelete(id) {
   if (DEMO) { S.aiChats = S.aiChats.filter((r) => r.id !== id); render(); return Promise.resolve(); }
@@ -1202,6 +1292,8 @@ function gatewaySelect(a, rems, now) {
   });
 }
 async function gatewayRun(q) {
+  const session = accountSession.capture(), familyId = S.familyId;
+  if (!accountSession.isCurrent(session)) return null;
   const clarification = gatewayClarification(q);
   if (clarification) return clarification;
   const a = gatewayParse(q); if (!a) return null;
@@ -1216,30 +1308,40 @@ async function gatewayRun(q) {
   if (DEMO) return `Demo: would ${word.toLowerCase()} ${picked.length} reminders. Nothing is saved.`;
   const now = Date.now(); const f = a.verb === "delete" ? { isDeleted: true, deletedAt: now, updatedAt: now } : a.verb === "archive" ? { archived: true, done: true, updatedAt: now } : { done: true, updatedAt: now };
   const undoF = a.verb === "delete" ? { isDeleted: false, updatedAt: now } : a.verb === "archive" ? { archived: false, done: false, updatedAt: now } : { done: false, updatedAt: now };
-  const ref = (r) => r._private ? doc(db, "users", S.user.uid, "items", r.id) : doc(db, "families", S.familyId, "items", r.id);
+  const ref = (r) => r._private ? doc(db, "users", session.uid, "items", r.id) : doc(db, "families", familyId, "items", r.id);
   const b = writeBatch(db); picked.forEach((r) => b.update(ref(r), f)); await b.commit();
-  S.lastGateway = () => { const u = writeBatch(db); picked.forEach((r) => u.update(ref(r), undoF)); return u.commit(); };
+  if (!accountSession.isCurrent(session) || familyId !== S.familyId) return null;
+  S.lastGateway = () => {
+    if (!accountSession.isCurrent(session) || familyId !== S.familyId) return Promise.reject(new Error("Session changed"));
+    const u = writeBatch(db); picked.forEach((r) => u.update(ref(r), undoF)); return u.commit();
+  };
   toast(`${word}: ${picked.length} reminders. Type "undo" to restore.`);
   return `${word === "Remove" ? "Removed" : word === "Archive" ? "Archived" : "Marked done"} ${picked.length} ${what}:\n${list}\n\nType "undo" to restore them.`;
 }
 $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const session = accountSession.capture();
+  if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid) return;
   const q = $("aiText").value.trim(); if (!q || S.aiBusy) return;
   $("aiText").value = "";
   const c = S.aiCur || { id: crypto.randomUUID(), t: "", u: 0, p: false, ar: false, msgs: [] };
   S.aiCur = c;
   if (/^undo\b/i.test(q) && S.lastGateway) { const u = S.lastGateway; S.lastGateway = null; await u().catch(() => {});
-    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true }); await aiSave(c); renderAi(); return; }
+    if (!accountSession.isCurrent(session)) return;
+    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true }); await aiSave(c, session); renderAi(); return; }
   const g = await gatewayRun(q).catch((err) => "Could not change reminders: " + (err.code || err.message));
-  if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c); renderAi(); return; }
-  const key = localStorage.getItem("fh_gemini");
+  if (!accountSession.isCurrent(session)) return;
+  if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c, session); renderAi(); return; }
+  const key = accountSession.getKey();
   const local = localAnswer(q);
   if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
     c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Add your free Gemini key in Settings for full answers.", l: true });
-    await aiSave(c); renderAi(); return;
+    await aiSave(c, session); if (accountSession.isCurrent(session)) renderAi(); return;
   }
   c.msgs.push({ me: true, x: q });
-  await aiSave(c); // persist the question before the network request, so a tab close cannot lose it
+  await aiSave(c, session); // persist the question before the network request, so a tab close cannot lose it
+  if (!accountSession.isCurrent(session)) return;
+  const controller = new AbortController(); aiRequestController = controller;
   S.aiBusy = true; S.aiPending = "…"; renderAi();
   // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
   const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
@@ -1247,19 +1349,22 @@ $("aiForm").addEventListener("submit", async (e) => {
   const body = { systemInstruction: { parts: [{ text: "You are SARAH AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
   let answer = null, model = "", err = "";
   for (const m of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
+    if (!accountSession.isCurrent(session) || controller.signal.aborted) return;
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body)
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: controller.signal
       });
       const j = await r.json();
       if (!r.ok) { err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break; }
       answer = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer."; model = m; break;
     } catch (ex) { err = "Could not reach Gemini: " + ex.message; }
   }
+  if (!accountSession.isCurrent(session) || controller.signal.aborted) return;
+  if (aiRequestController === controller) aiRequestController = null;
   S.aiBusy = false; S.aiPending = "";
   if (answer) c.msgs.push({ me: false, x: answer, md: model });
   else c.msgs.push({ me: false, x: local || err || "Gemini is busy right now. Try again in a minute.", e: !local, l: !!local });
-  await aiSave(c); renderAi();
+  await aiSave(c, session); if (accountSession.isCurrent(session)) renderAi();
 });
 
 // ---------- install as an app ----------
@@ -1275,14 +1380,24 @@ window.addEventListener("offline", () => toast("Offline: changes are saved and s
 // ---------- chat photos, voice messages and files (same format as the phone: ChatMedia.kt) ----------
 // The bytes are kept as Base64 text in parts of at most 600 KB: families/{f}/chats/family/parts/{fileId}_{n}.
 const PART_BYTES = 600000, MAX_PARTS = 8, MAX_BYTES = PART_BYTES * MAX_PARTS - 300000, MAX_VOICE_MS = 180000;
-const mediaCache = new Map(); // fileId -> object URL
+const mediaCache = new Map(); // account + family + fileId -> safe object URL
+let mediaGeneration = 0;
+function clearMediaCache() {
+  mediaGeneration++;
+  for (const url of mediaCache.values()) URL.revokeObjectURL(url);
+  mediaCache.clear();
+  document.querySelectorAll("#msgs audio").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
+}
+function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, generation: mediaGeneration }; }
+function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.generation === mediaGeneration; }
+function cachedMedia(a) { return mediaCache.get(mediaCacheKey(S.user?.uid, S.familyId, a.id)); }
 const chatRef = () => doc(db, "families", S.familyId, "chats", "family");
 const dur = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 const sizeText = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : b + " B";
 function attLabel(kind, name, ms) { return kind === "photo" ? "📷 Photo" : kind === "voice" ? `🎤 Voice message (${dur(ms)})` : "📄 " + (name || "File").slice(0, 120); }
 function attHtml(m) {
   const a = m.attachment, id = esc(m.id);
-  if (a.kind === "photo") return `<img class="att" data-att="${id}" alt="Photo" ${mediaCache.has(a.id) ? `src="${mediaCache.get(a.id)}"` : ""}>`;
+  if (a.kind === "photo") return `<img class="att" data-att="${id}" alt="Photo" ${cachedMedia(a) ? `src="${cachedMedia(a)}"` : ""}>`;
   if (a.kind === "voice") {
     const bars = (a.wave || []).slice(0, 40).map((v) => `<i style="height:${Math.max(3, Math.round(num(v) / 100 * 22))}px"></i>`).join("");
     return `🎤 Voice message <span class="wave">${bars}</span> ${dur(num(a.durationMs))}<div><button type="button" class="btn att-btn" data-play="${id}">▶ Play</button></div>`;
@@ -1290,61 +1405,78 @@ function attHtml(m) {
   return `📄 ${esc(a.name || "File")} <span class="small muted">${sizeText(num(a.size))}</span><div><button type="button" class="btn att-btn" data-file="${id}">⬇ Open / save</button></div>`;
 }
 async function attUrl(m) {
-  const a = m.attachment; if (mediaCache.has(a.id)) return mediaCache.get(a.id);
+  const a = m.attachment, mime = attachmentMime(a), count = attachmentPartCount(a, MAX_PARTS);
+  const scope = captureMediaSession();
+  if (!isMediaSessionCurrent(scope)) throw new Error("Sign in to view this attachment");
+  const cacheKey = mediaCacheKey(scope.session.uid, scope.familyId, a.id);
+  if (mediaCache.has(cacheKey)) return mediaCache.get(cacheKey);
   if (DEMO) throw new Error("Demo: no files");
-  const parts = [];
-  for (let n = 0; n < num(a.parts || 1); n++) {
-    const d = await getDoc(doc(chatRef(), "parts", `${a.id}_${n}`));
+  const parts = [], cref = chatRef();
+  let size = 0;
+  for (let n = 0; n < count; n++) {
+    const d = await getDoc(doc(cref, "parts", `${a.id}_${n}`));
+    if (!isMediaSessionCurrent(scope)) throw new Error("Session changed");
     if (!d.exists()) throw new Error("Part of this file is missing (it may still be uploading)");
-    parts.push(d.data().data);
+    const encoded = d.data().data;
+    if (typeof encoded !== "string" || encoded.length > Math.ceil(PART_BYTES / 3) * 4) throw new Error("Invalid attachment part");
+    const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    size += bytes.length;
+    if (size > MAX_BYTES) throw new Error("Attachment is too large");
+    parts.push(bytes);
   }
-  const bytes = parts.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
-  const url = URL.createObjectURL(new Blob(bytes, { type: a.mime || "application/octet-stream" }));
-  mediaCache.set(a.id, url); return url;
+  const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+  mediaCache.set(cacheKey, url); return url;
 }
 let photoBusy = false;
 async function loadPhotos() {
   if (photoBusy) return; photoBusy = true;
   try {
-    for (const img of document.querySelectorAll("#msgs img.att:not([src])")) {
+    for (const img of document.querySelectorAll("#msgs img.att:not([src]):not([data-failed])")) {
       const m = S.messages.find((x) => x.id === img.dataset.att); if (!m) continue;
-      try { img.src = await attUrl(m); } catch (e) { img.alt = "Photo not available: " + e.message; }
+      try { img.src = await attUrl(m); } catch (e) { img.dataset.failed = "true"; img.alt = "Photo not available: " + e.message; }
     }
   } finally { photoBusy = false; }
 }
 $("msgs").addEventListener("click", async (e) => {
   const t = e.target; const id = t.dataset.play || t.dataset.file || (t.matches("img.att") ? t.dataset.att : null); if (!id) return;
   const m = S.messages.find((x) => x.id === id); if (!m?.attachment) return;
+  const scope = captureMediaSession();
   try {
     const old = t.textContent; t.textContent = "Loading…";
     const url = await attUrl(m); t.textContent = old;
+    if (!isMediaSessionCurrent(scope)) return;
     if (t.dataset.play) { const au = document.createElement("audio"); au.controls = true; au.src = url; t.replaceWith(au); au.play().catch(() => {}); }
-    else if (t.dataset.file) { const a = document.createElement("a"); a.href = url; a.download = m.attachment.name || "file"; a.target = "_blank"; a.click(); }
-    else window.open(url, "_blank");
+    else if (t.dataset.file) { const a = document.createElement("a"); a.href = url; a.download = m.attachment.name || "file"; a.click(); }
+    else window.open(url, "_blank", "noopener,noreferrer");
   } catch (err) { toast(err.message); }
 });
 function b64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
-async function sendAttachment(bytes, kind, name, mime, extra = {}) {
+async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captureMediaSession()) {
   if (DEMO) return toast("Demo: nothing is saved");
+  if (!isMediaSessionCurrent(scope)) return;
   if (!S.familyId) return toast("Join a family first");
   if (bytes.length > MAX_BYTES) return toast(`Too big to send in chat (largest ${sizeText(MAX_BYTES)})`);
-  const uid = S.user.uid, cref = chatRef();
-  const c = await getDoc(cref); if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+  const uid = scope.session.uid, cref = chatRef(), senderName = S.profile.name || S.user.displayName || "";
+  const c = await getDoc(cref);
+  if (!isMediaSessionCurrent(scope)) return;
+  if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+  if (!isMediaSessionCurrent(scope)) return;
   const id = newId(), fileId = id.replace(/-/g, "").slice(0, 24);
   const pieces = []; for (let i = 0; i < bytes.length; i += PART_BYTES) pieces.push(b64(bytes.subarray(i, i + PART_BYTES)));
   const att = { id: fileId, kind, name: name.slice(0, 120), mime: mime.slice(0, 80), size: bytes.length, parts: pieces.length, ...extra };
   const label = attLabel(kind, name, extra.durationMs || 0);
   const b = writeBatch(db);
   pieces.forEach((data, n) => b.set(doc(cref, "parts", `${fileId}_${n}`), { senderUid: uid, data, at: serverTimestamp() }));
-  b.set(doc(cref, "messages", id), { senderUid: uid, senderName: S.profile.name || S.user.displayName || "", text: label, at: serverTimestamp(), clientAt: Date.now(), attachment: att });
+  b.set(doc(cref, "messages", id), { senderUid: uid, senderName, text: label, at: serverTimestamp(), clientAt: Date.now(), attachment: att });
   b.set(cref, { lastText: label, lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
   b.set(doc(cref, "reads", uid), { at: serverTimestamp() });
-  mediaCache.set(fileId, URL.createObjectURL(new Blob([bytes], { type: mime })));
+  mediaCache.set(mediaCacheKey(uid, scope.familyId, fileId), URL.createObjectURL(new Blob([bytes], { type: attachmentMime(att) })));
   toast("Sending…");
   try { await b.commit(); toast("Sent"); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
 }
 $("btnAttach").addEventListener("click", () => $("attachFile").click());
 $("attachFile").addEventListener("change", async (e) => {
+  const scope = captureMediaSession();
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try {
     if (f.type.startsWith("image/") && !/gif|svg/.test(f.type)) {
@@ -1352,8 +1484,8 @@ $("attachFile").addEventListener("change", async (e) => {
       const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
       cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
       const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.85));
-      await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "photo", (f.name || "photo").replace(/\.\w+$/, "") + ".jpg", "image/jpeg", { w: cv.width, h: cv.height });
-    } else await sendAttachment(new Uint8Array(await f.arrayBuffer()), "file", f.name || "file", f.type || "application/octet-stream");
+      await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "photo", (f.name || "photo").replace(/\.\w+$/, "") + ".jpg", "image/jpeg", { w: cv.width, h: cv.height }, scope);
+    } else await sendAttachment(new Uint8Array(await f.arrayBuffer()), "file", f.name || "file", f.type || "application/octet-stream", {}, scope);
   } catch (err) { toast("Could not send: " + err.message); }
 });
 // Voice messages: tap 🎤 to record, tap again to send, ✕ to cancel (3 minutes at most).
@@ -1362,7 +1494,9 @@ $("btnMic").addEventListener("click", async () => { if (rec) return stopRec(true
 $("recCancel").addEventListener("click", () => stopRec(false));
 async function startRec() {
   if (DEMO) return toast("Demo: nothing is saved");
+  const scope = captureMediaSession();
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  if (!isMediaSessionCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return; }
   const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
   const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
   const ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(stream).connect(an);
@@ -1381,7 +1515,7 @@ async function startRec() {
     const bars = 40, per = Math.max(1, Math.floor(r.levels.length / bars)), raw = [];
     for (let i = 0; i < bars; i++) { const sl = r.levels.slice(i * per, i * per + per); raw.push(sl.length ? sl.reduce((a, b) => a + b, 0) / sl.length : 0); }
     const mx = Math.max(...raw, 0.01); const wave = raw.map((v) => Math.max(8, Math.round(v / mx * 100)));
-    await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "voice", type.includes("mp4") ? "voice.m4a" : type.includes("ogg") ? "voice.ogg" : "voice.webm", type, { durationMs: ms, wave });
+    await sendAttachment(new Uint8Array(await blob.arrayBuffer()), "voice", type.includes("mp4") ? "voice.m4a" : type.includes("ogg") ? "voice.ogg" : "voice.webm", type, { durationMs: ms, wave }, scope);
   };
   mr.start(250);
   $("recBar").classList.remove("hidden"); $("btnMic").classList.add("on"); $("btnMic").textContent = "➤"; $("btnMic").title = "Send voice message";
@@ -1666,7 +1800,10 @@ function openRecord(type, rec) {
   $("recExtra").innerHTML = rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
   $("recDialog").showModal();
 }
-const recRef = (col, id, priv) => priv ? doc(db, "users", S.user.uid, col, id) : doc(db, "families", S.familyId, col, id);
+const recRef = (col, id, priv, scope = captureMutationScope()) => {
+  assertMutationScope(scope);
+  return priv ? doc(db, "users", scope.session.uid, col, id) : doc(db, "families", scope.familyId, col, id);
+};
 function recValues() {
   const sp = SPECS[recEditing.type], out = {};
   sp.fields.forEach(([k, , t]) => { const el = $("recFields").querySelector(`[data-k="${k}"]`); let v = el.value.trim();
@@ -1676,24 +1813,27 @@ function recValues() {
 $("recForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return; e.preventDefault();
   if (DEMO) { $("recDialog").close(); return toast("Demo: nothing is saved"); }
+  if (!recEditing) return toast("Reopen the record before saving.");
+  const scope = captureMutationScope();
   const { type, rec } = recEditing, sp = SPECS[type], vals = recValues(), now = Date.now();
   const priv = $("recPrivate").checked || !S.familyId;
   $("recDialog").close(); vibrate();
   try {
+    assertMutationScope(scope);
     if (rec) {
       if (priv !== !!rec._private) {
         const data = { ...rec, ...vals, updatedAt: now }; delete data.id; delete data._private;
-        await setDoc(recRef(sp.col, rec.id, priv), data);
-        try { await deleteDoc(recRef(sp.col, rec.id, !!rec._private)); } catch (err) { await updateDoc(recRef(sp.col, rec.id, !!rec._private), { isDeleted: true, deletedAt: now, deletedByUid: S.user.uid }).catch(() => {}); }
+        const source = recRef(sp.col, rec.id, !!rec._private, scope), destination = recRef(sp.col, rec.id, priv, scope);
+        await copyThenRemove(source, destination, data, scope);
         toast(priv ? "Saved · now Only me" : "Saved · shared with the family");
-      } else { await updateDoc(recRef(sp.col, rec.id, priv), { ...vals, updatedAt: now }); toast("Saved"); }
+      } else { await updateDoc(recRef(sp.col, rec.id, priv, scope), { ...vals, updatedAt: now }); assertMutationScope(scope); toast("Saved"); }
     } else {
-      const data = { type, ...vals, isDeleted: false, familyId: S.familyId, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: now, updatedAt: now };
+      const data = { type, ...vals, isDeleted: false, familyId: scope.familyId, createdByUid: scope.session.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: now, updatedAt: now };
       if (type === "reminder") { data.done = false; data.repeat = data.repeat || "None"; }
       if (type === "subscription") data.status = data.status || "Active";
-      await setDoc(recRef(sp.col, newId(), priv), data); toast(sp.title + " added");
+      await setDoc(recRef(sp.col, newId(), priv, scope), data); assertMutationScope(scope); toast(sp.title + " added");
     }
-  } catch (err) { toast("Could not save: " + (err.code || err.message)); }
+  } catch (err) { toast("Could not save: " + mutationMessage(err)); }
 });
 $("recDelete").addEventListener("click", async () => {
   const b = $("recDelete"); if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }

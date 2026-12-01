@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android backup (Android 11 and older): never back up AI keys, Google connection tokens or AI chats. -->
+<!-- Only non-sensitive display preferences may leave the device in an Android backup.
+     Explicit includes also exclude future databases, auth tokens, WebView cookies and private files. -->
 <full-backup-content>
-    <exclude domain="sharedpref" path="ai_key_vault.xml" />
-    <exclude domain="sharedpref" path="google_links.xml" />
-    <exclude domain="file" path="ai_chats" />
-    <exclude domain="sharedpref" path="fh_browser.xml" />
-    <exclude domain="sharedpref" path="fh_agent.xml" />
-    <exclude domain="sharedpref" path="fh_audit.xml" />
-        <exclude domain="sharedpref" path="fh_ai_memory.xml" />
-        <exclude domain="sharedpref" path="fh_capture.xml" />
-    <exclude domain="file" path="tools" />
+    <include domain="sharedpref" path="family_hub_ui.xml" />
+    <include domain="sharedpref" path="fh_lang.xml" />
 </full-backup-content>

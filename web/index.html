@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="strict-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SARAH AI</title>
   <meta name="description" content="SARAH AI, Smart Assistant for Real-life Activities: your family's money, chat, reminders and assistant, on every device.">
@@ -316,7 +317,7 @@
         </div>
         <div class="card">
           <h3>Assistant</h3>
-          <p class="small muted">Use your own free Google Gemini key (aistudio.google.com → Get API key). It is kept only in this browser and sent only to Google.</p>
+          <p class="small muted">Use your own free Google Gemini key (aistudio.google.com → Get API key). It is kept in this tab's memory and sent only to Google. Add it again after reloading, signing out or changing accounts.</p>
           <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key"><button class="btn" id="btnSaveKey">Save</button></div>
         </div>
         <div class="card">
@@ -407,6 +408,6 @@
     <button type="button" data-m="edit" class="mine">✎ Edit</button><button type="button" data-m="del" class="mine danger">🗑 Delete for everyone</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=177"></script>
+  <script type="module" src="app.js?v=178"></script>
 </body>
 </html>
