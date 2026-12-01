@@ -355,3 +355,20 @@
   .story-chapter {min-height:0;opacity:1;padding:10px;}
   .scroll-story {background:none;}
 }
+
+/* Keep the SARAH AI monogram recognizable while making its light/glow match the selected finish. */
+[data-luxury="black-gold"] { --sarah-logo-filter:grayscale(1) sepia(1) saturate(2.15) hue-rotate(346deg) brightness(1.05) contrast(1.07); }
+[data-luxury="champagne"] { --sarah-logo-filter:grayscale(.86) sepia(.92) saturate(1.45) hue-rotate(346deg) brightness(1.06); }
+[data-luxury="obsidian"] { --sarah-logo-filter:grayscale(.76) sepia(.25) saturate(.75) brightness(1.12); }
+[data-luxury="pearl"] { --sarah-logo-filter:hue-rotate(-9deg) saturate(.93) brightness(1.08); }
+[data-luxury="sapphire"] { --sarah-logo-filter:saturate(1.18) hue-rotate(10deg) brightness(1.05); }
+[data-luxury] #side .brand img,
+[data-luxury] .mobile-brand img,
+[data-luxury] #signin .logo {
+  filter:var(--sarah-logo-filter,none);
+  transition:filter .22s ease,box-shadow .22s ease;
+  box-shadow:0 8px 25px color-mix(in srgb,var(--accent) 30%,transparent);
+}
+@media (prefers-reduced-motion:reduce) {
+  [data-luxury] #side .brand img,[data-luxury] .mobile-brand img,[data-luxury] #signin .logo { transition:none; }
+}
