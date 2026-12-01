@@ -2,6 +2,7 @@ package com.familyhub.app.core.ai
 
 import android.content.Context
 import android.util.Log
+import com.familyhub.app.core.security.AccountScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -61,7 +62,9 @@ object AiSession {
         key = ""
     }
 
-    private fun prefs() = appContext?.getSharedPreferences("ai_settings_" + uid.hashCode().toString(16), Context.MODE_PRIVATE)
+    private fun prefs() = AccountScope.key(uid)?.let { owner ->
+        appContext?.getSharedPreferences("ai_settings_$owner", Context.MODE_PRIVATE)
+    }
 
     /** Empty means automatic (the cheapest free model that works). */
     var model: String

@@ -92,6 +92,9 @@ service cloud.firestore {
       allow create, update: if signedIn() &&
         request.resource.data.keys().hasOnly(['familyId', 'familyName', 'createdByUid', 'updatedAt']) &&
         request.resource.data.familyId is string &&
+        // An existing code stays with its family. Updating its label still requires that family's admin.
+        (resource == null || (request.resource.data.familyId == resource.data.familyId &&
+          isFamilyAdmin(resource.data.familyId))) &&
         getAfter(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.inviteCode == code &&
         (getAfter(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.ownerUid == request.auth.uid ||
           isFamilyAdmin(request.resource.data.familyId));
@@ -112,9 +115,12 @@ service cloud.firestore {
 
       match /members/{memberUid} {
         allow read: if isFamilyMember(familyId) || (signedIn() && request.auth.uid == memberUid);
-        // A person may only create their own record as PENDING_APPROVAL, unless they are creating the family.
+        // A person may only create their own non-admin record as PENDING_APPROVAL, unless they own
+        // the family. Approval changes status only, so privilege fields must be safe at creation.
         allow create: if signedIn() && request.auth.uid == memberUid && (
-          request.resource.data.status == 'PENDING_APPROVAL' ||
+          (request.resource.data.status == 'PENDING_APPROVAL' &&
+            request.resource.data.get('isAdmin', false) == false &&
+            request.resource.data.get('role', 'ADULT') in ['ADULT', 'CHILD', 'CUSTOM']) ||
           getAfter(/databases/$(database)/documents/families/$(familyId)).data.ownerUid == request.auth.uid
         );
         // The Super Admin may change anyone. A Family Admin may approve or update other members (not the
@@ -250,7 +256,7 @@ service cloud.firestore {
         }
 
         // A direct chat that does not exist yet may be looked up only by one of its two people.
-        allow get: if isFamilyMember(familyId) && (chatId == 'family' ||
+        allow get: if isFamilyMember(familyId) && canSee(familyId, 'chat') && (chatId == 'family' ||
           (resource == null && chatId.matches('dm_.*' + request.auth.uid + '.*')) ||
           (resource != null && request.auth.uid in resource.data.get('memberUids', [])));
         allow list: if isFamilyMember(familyId) && canSee(familyId, 'chat') && request.auth.uid in resource.data.memberUids;
@@ -328,7 +334,7 @@ service cloud.firestore {
         // people in this chat. Written once by the sender; only the sender may remove them.
         match /parts/{partId} {
           allow read: if inChat();
-          allow create: if inChatAfter() &&
+          allow create: if inChatAfter() && canEdit(familyId, 'chat') &&
             request.resource.data.senderUid == request.auth.uid &&
             request.resource.data.keys().hasOnly(['senderUid', 'data', 'at']) &&
             request.resource.data.data is string && request.resource.data.data.size() > 0 &&

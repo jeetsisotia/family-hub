@@ -39,6 +39,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.familyhub.app.core.agent.AgentLogic
 import com.familyhub.app.core.agent.AgentStore
+import com.familyhub.app.core.security.BrowserIntents
+import com.familyhub.app.core.security.BrowserSessions
+import com.familyhub.app.core.security.WebUrlPolicy
 import com.familyhub.app.ui.AppEnv
 import org.json.JSONArray
 
@@ -50,7 +53,7 @@ class BrowserTab(val id: Long, val private: Boolean, startUrl: String) {
     var canBack by mutableStateOf(false)
     var canForward by mutableStateOf(false)
     var desktop by mutableStateOf(false)
-    var secure by mutableStateOf(startUrl.startsWith("https"))
+    var secure by mutableStateOf(WebUrlPolicy.isHttpsUrl(startUrl))
     var view: WebView? = null
 }
 
@@ -73,8 +76,38 @@ private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.
 @Composable
 fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = null) {
     val ctx = LocalContext.current
+    val session by BrowserSessions.status.collectAsState()
+    LaunchedEffect(env.uid) { BrowserSessions.prepare(ctx, env.uid) }
+    if (!session.ready || !BrowserSessions.isReadyFor(env.uid)) {
+        BackHandler(onBack = env.onBack)
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            if (session.error) {
+                Text(if (session.needsUpdate) "Update Android System WebView to use the in-app browser. You can open the page in your device browser now."
+                    else "The browser could not be prepared safely. Please retry.")
+                TextButton(onClick = { BrowserSessions.prepare(ctx, env.uid) }) { Text("Retry") }
+                TextButton(onClick = {
+                    val url = BrowserStore.toUrl(startUrl.ifBlank { GOOGLE }).takeIf(WebUrlPolicy::isWebUrl) ?: GOOGLE
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                }) { Text("Open in device browser") }
+            } else {
+                CircularProgressIndicator()
+                Text("Preparing your browser…", Modifier.padding(top = 16.dp))
+            }
+            TextButton(onClick = env.onBack) { Text("Back") }
+        }
+        return
+    }
+    key(env.uid, session.generation) { BrowserContent(env, startUrl, initialGoal) }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) {
+    val ctx = LocalContext.current
     val engine = remember { with(BrowserStore) { ctx.searchEngine } }  // Google unless changed
-    val tabs = remember { mutableStateListOf(BrowserTab(1L, false, startUrl.ifBlank { GOOGLE })) }
+    val tabs = remember { mutableStateListOf(BrowserTab(1L, false, BrowserStore.toUrl(startUrl.ifBlank { GOOGLE }, engine))) }
     var active by remember { mutableLongStateOf(1L) }
     val tab = tabs.firstOrNull { it.id == active } ?: tabs.first()
     var address by remember(tab.id) { mutableStateOf(tab.url) }
@@ -86,31 +119,39 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
     var findText by remember { mutableStateOf("") }
     var findCount by remember { mutableStateOf("") }
     var pendingDownload by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var pendingPermission by remember { mutableStateOf<Pair<String, (Boolean, Boolean) -> Unit>?>(null) }
+    var pendingPermission by remember { mutableStateOf<Triple<String, String, (Boolean, Boolean) -> Unit>?>(null) }
     var external by remember { mutableStateOf<Uri?>(null) }
     var bookmarked by remember(tab.url) { mutableStateOf(BrowserStore.isBookmarked(ctx, tab.url)) }
     var agentGoal by remember { mutableStateOf(initialGoal) }
     var askGoal by remember { mutableStateOf(false) }
 
     fun load(t: BrowserTab, typed: String) {
+        if (!BrowserSessions.isReadyFor(env.uid)) return
         val u = BrowserStore.toUrl(typed, engine)
         t.url = u
         t.view?.loadUrl(u)
     }
 
     fun newTab(private: Boolean, url: String = GOOGLE) {
-        val t = BrowserTab(System.currentTimeMillis(), private, url)
-        tabs.add(t); active = t.id; address = url
+        val safeUrl = BrowserStore.toUrl(url, engine)
+        val t = BrowserTab(System.currentTimeMillis(), private, safeUrl)
+        tabs.add(t); active = t.id; address = safeUrl
     }
 
     fun closeTab(t: BrowserTab) {
-        t.view?.apply { stopLoading(); if (t.private) { clearHistory(); clearCache(true); clearFormData() }; destroy() }
+        t.view?.let { view ->
+            if (t.private) { view.clearHistory(); view.clearCache(true); view.clearFormData() }
+            BrowserSessions.release(view)
+        }
         tabs.remove(t)
         if (tabs.isEmpty()) tabs.add(BrowserTab(System.currentTimeMillis(), false, GOOGLE))
         if (tabs.none { it.id == active }) active = tabs.last().id
     }
 
-    DisposableEffect(Unit) { onDispose { tabs.forEach { t -> t.view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.destroy() }; t.view = null } } }
+    DisposableEffect(Unit) { onDispose {
+        pendingPermission?.third?.invoke(false, false)
+        tabs.forEach { t -> t.view?.let(BrowserSessions::release); t.view = null }
+    } }
 
     BackHandler {
         when {
@@ -164,7 +205,9 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                         DropdownMenuItem(text = { Text("Full screen") }, leadingIcon = { Icon(Icons.Outlined.Fullscreen, null) }, onClick = { menu = false; fullScreen = true })
                         // Google blocks signing in with a Google account inside apps; Chrome keeps that sign-in.
                         DropdownMenuItem(text = { Text("Open in Chrome") }, leadingIcon = { Icon(Icons.Outlined.OpenInNew, null) }, enabled = tab.url.startsWith("http"),
-                            onClick = { menu = false; runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+                            onClick = { menu = false; if (WebUrlPolicy.isWebUrl(tab.url)) runCatching {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } })
                         DropdownMenuItem(text = { Text("AI agent: do a task here") }, leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
                             enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
                                 !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; askGoal = true })
@@ -216,10 +259,14 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                     factory = { c ->
                         (tab.view ?: WebView(c).also { wv ->
                             tab.view = wv
-                            setup(wv, tab,
-                                onPage = { t, u -> if (!tab.private) BrowserStore.addHistory(c, u, t) },
+                            if (!BrowserSessions.attach(wv, env.uid) { tab.view = null }) return@also
+                            setup(wv, tab, env.uid,
+                                onPage = { t, u -> if (!tab.private && BrowserSessions.isReadyFor(env.uid)) BrowserStore.addHistory(c, u, t) },
                                 onDownload = { url, name, mime -> pendingDownload = Triple(url, name, mime) },
-                                onPermission = { what, cb -> pendingPermission = what to cb },
+                                onPermission = { origin, what, cb ->
+                                    pendingPermission?.third?.invoke(false, false)
+                                    pendingPermission = Triple(origin, what, cb)
+                                },
                                 onExternal = { external = it },
                                 onFind = { n, cur -> findCount = if (n == 0) "0" else "${cur + 1}/$n" })
                             if (tab.url.isNotBlank()) wv.loadUrl(tab.url)
@@ -261,14 +308,17 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
             onDismissRequest = { pendingDownload = null },
             title = { Text("Download this file?") },
             text = { Text("$name\nfrom ${BrowserStore.origin(url)}\n\nIt is saved in Sarah AI's downloads folder. Only open files from sites you trust.") },
-            confirmButton = { TextButton(onClick = { pendingDownload = null; startDownload(ctx, url, name, mime, tab.private) }) { Text("Download") } },
+            confirmButton = { TextButton(onClick = {
+                pendingDownload = null
+                if (BrowserSessions.isReadyFor(env.uid)) startDownload(ctx, url, name, mime, tab.private)
+            }) { Text("Download") } },
             dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancel") } }
         )
     }
-    pendingPermission?.let { (what, cb) ->
+    pendingPermission?.let { (origin, what, cb) ->
         AlertDialog(
             onDismissRequest = { pendingPermission = null; cb(false, false) },
-            title = { Text("Allow ${BrowserStore.origin(tab.url).removePrefix("https://")}?") },
+            title = { Text("Allow ${origin.removePrefix("https://")}?") },
             text = { Text("This site wants to use your $what.") },
             confirmButton = {
                 Row {
@@ -287,9 +337,10 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
             confirmButton = {
                 TextButton(onClick = {
                     external = null
-                    val i = if (uri.scheme == "intent") runCatching { Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) }.getOrNull() else Intent(Intent.ACTION_VIEW, uri)
+                    if (!BrowserSessions.isReadyFor(env.uid)) return@TextButton
+                    val i = BrowserIntents.forAppLink(uri, ctx.packageName)
                     try { i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { ctx.startActivity(it) } }
-                    catch (e: ActivityNotFoundException) { Toast.makeText(ctx, "No app can open this", Toast.LENGTH_SHORT).show() }
+                    catch (e: Exception) { Toast.makeText(ctx, "No app can open this", Toast.LENGTH_SHORT).show() }
                 }) { Text("Open") }
             },
             dismissButton = { TextButton(onClick = { external = null }) { Text("Stay here") } }
@@ -332,13 +383,15 @@ private fun externalLabel(uri: Uri): String = when (uri.scheme) {
 private fun setup(
     wv: WebView,
     tab: BrowserTab,
+    ownerUid: String,
     onPage: (String, String) -> Unit,
     onDownload: (String, String, String) -> Unit,
-    onPermission: (String, (Boolean, Boolean) -> Unit) -> Unit,
+    onPermission: (String, String, (Boolean, Boolean) -> Unit) -> Unit,
     onExternal: (Uri) -> Unit,
     onFind: (Int, Int) -> Unit
 ) {
     val ctx = wv.context
+    fun active() = tab.view === wv && BrowserSessions.isReadyFor(ownerUid)
     wv.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = !tab.private
@@ -346,6 +399,7 @@ private fun setup(
         allowFileAccess = false
         allowContentAccess = false
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        safeBrowsingEnabled = true
         setSupportZoom(true); builtInZoomControls = true; displayZoomControls = false
         loadWithOverviewMode = true; useWideViewPort = true
         setGeolocationEnabled(true)
@@ -356,16 +410,20 @@ private fun setup(
     CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
     wv.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+            if (!active()) return true
             val u = req.url
-            return when (u.scheme?.lowercase()) {
-                "http", "https", "about", "data", "blob" -> false
-                else -> { onExternal(u); true }
+            if (WebUrlPolicy.isBrowserUrl(u.toString())) return false
+            if (req.isForMainFrame && req.hasGesture() && BrowserIntents.forAppLink(u, ctx.packageName) != null) {
+                onExternal(u)
             }
+            return true
         }
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            tab.url = url; tab.secure = url.startsWith("https"); tab.progress = 5
+            if (!active()) return
+            tab.url = url; tab.secure = WebUrlPolicy.isHttpsUrl(url); tab.progress = 5
         }
         override fun onPageFinished(view: WebView, url: String) {
+            if (!active()) return
             tab.url = url; tab.title = view.title.orEmpty(); tab.canBack = view.canGoBack(); tab.canForward = view.canGoForward()
             tab.progress = 100
             onPage(tab.title, url)
@@ -376,10 +434,11 @@ private fun setup(
         }
     }
     wv.webChromeClient = object : WebChromeClient() {
-        override fun onProgressChanged(view: WebView, p: Int) { tab.progress = p; tab.canBack = view.canGoBack(); tab.canForward = view.canGoForward() }
-        override fun onReceivedTitle(view: WebView, title: String?) { tab.title = title.orEmpty() }
+        override fun onProgressChanged(view: WebView, p: Int) { if (active()) { tab.progress = p; tab.canBack = view.canGoBack(); tab.canForward = view.canGoForward() } }
+        override fun onReceivedTitle(view: WebView, title: String?) { if (active()) tab.title = title.orEmpty() }
         override fun onPermissionRequest(request: PermissionRequest) {
             val origin = request.origin.toString().trimEnd('/')
+            if (!active() || !WebUrlPolicy.mayRequestPermission(origin, wv.url.orEmpty())) { request.deny(); return }
             val wanted = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
             if (wanted.isEmpty()) { request.deny(); return }
             val kinds = wanted.map { if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "camera" else "microphone" }
@@ -388,33 +447,36 @@ private fun setup(
                 ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
             }
             if (!appHas) { request.deny(); Toast.makeText(ctx, "Allow Sarah AI to use the ${kinds.joinToString(" and ")} in Android settings first.", Toast.LENGTH_LONG).show(); return }
-            val saved = kinds.map { BrowserStore.sitePermission(ctx, origin, it) }
+            val saved = kinds.map { if (tab.private) null else BrowserStore.sitePermission(ctx, origin, it) }
             when {
                 saved.all { it == "allow" } -> request.grant(wanted.toTypedArray())
                 saved.any { it == "block" } -> request.deny()
-                else -> onPermission(kinds.joinToString(" and ")) { ok, remember ->
-                    if (remember) kinds.forEach { BrowserStore.setSitePermission(ctx, origin, it, if (ok) "allow" else "block") }
-                    if (ok) request.grant(wanted.toTypedArray()) else request.deny()
+                else -> onPermission(origin, kinds.joinToString(" and ")) { ok, remember ->
+                    val samePage = active() && WebUrlPolicy.mayRequestPermission(origin, wv.url.orEmpty())
+                    if (remember && !tab.private && samePage) kinds.forEach { BrowserStore.setSitePermission(ctx, origin, it, if (ok) "allow" else "block") }
+                    if (ok && samePage) request.grant(wanted.toTypedArray()) else request.deny()
                 }
             }
         }
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
             val o = origin.trimEnd('/')
+            if (!active() || !WebUrlPolicy.mayRequestPermission(o, wv.url.orEmpty())) { callback.invoke(origin, false, false); return }
             val appHas = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             if (!appHas) { callback.invoke(origin, false, false); return }
-            when (BrowserStore.sitePermission(ctx, o, "location")) {
+            when (if (tab.private) null else BrowserStore.sitePermission(ctx, o, "location")) {
                 "allow" -> callback.invoke(origin, true, false)
                 "block" -> callback.invoke(origin, false, false)
-                else -> onPermission("location") { ok, remember ->
-                    if (remember) BrowserStore.setSitePermission(ctx, o, "location", if (ok) "allow" else "block")
-                    callback.invoke(origin, ok, false)
+                else -> onPermission(o, "location") { ok, remember ->
+                    val samePage = active() && WebUrlPolicy.mayRequestPermission(o, wv.url.orEmpty())
+                    if (remember && !tab.private && samePage) BrowserStore.setSitePermission(ctx, o, "location", if (ok) "allow" else "block")
+                    callback.invoke(origin, ok && samePage, false)
                 }
             }
         }
     }
     wv.setDownloadListener { url, _, disposition, mime, _ ->
-        onDownload(url, URLUtil.guessFileName(url, disposition, mime), mime ?: "application/octet-stream")
+        if (active()) onDownload(url, URLUtil.guessFileName(url, disposition, mime), mime ?: "application/octet-stream")
     }
     wv.setFindListener { cur, n, _ -> onFind(n, cur) }
     applyDesktop(wv, tab.desktop)
@@ -431,7 +493,7 @@ private fun applyDesktop(wv: WebView, desktop: Boolean) {
 }
 
 private fun startDownload(ctx: Context, url: String, name: String, mime: String, private: Boolean) {
-    if (!url.startsWith("http")) { Toast.makeText(ctx, "This file can't be downloaded from here", Toast.LENGTH_SHORT).show(); return }
+    if (!WebUrlPolicy.isWebUrl(url)) { Toast.makeText(ctx, "This file can't be downloaded from here", Toast.LENGTH_SHORT).show(); return }
     try {
         val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val req = DownloadManager.Request(Uri.parse(url))
