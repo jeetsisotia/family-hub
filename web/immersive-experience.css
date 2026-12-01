@@ -44,3 +44,7 @@
 @media(max-width:800px){.sarah-cinema{grid-template-columns:minmax(0,1fr);min-height:225px;border-radius:20px;padding:25px 20px;margin:12px 0 22px}.sarah-cinema-art{display:none}.sarah-cinema-links{gap:6px}.sarah-cinema-link{padding:9px 12px}.sarah-universe{grid-template-columns:1fr;min-height:0;padding:24px 20px}.sarah-universe-intro{grid-column:auto}.sarah-universe-space{position:relative;top:auto;height:190px}.sarah-universe-globe{width:175px}.sarah-universe-emblem{font-size:105px}.sarah-universe-chapter{min-height:145px}.sarah-voice-button{font-size:11px;padding:8px 10px}}
 @media(max-width:760px){.view[data-view=chat]>.sarah-cinema{display:none} .sarah-universe-space{position:sticky;top:100px;z-index:0;pointer-events:none;opacity:.45}.sarah-universe-chapters{margin-top:-100px}}
 @media(prefers-reduced-motion:reduce){.sarah-cinema-photo,.sarah-cinema-copy,.sarah-cinema-art,.sarah-universe-globe,.sarah-reveal,.sarah-cinema-link{animation:none!important;transition:none!important;transform:none!important;translate:none!important}}
+
+/* Category-tinted photography continues below the hero without replacing content. */
+.view[data-view]{position:relative;isolation:isolate}
+.view[data-view]::before{content:"";position:absolute;inset:0 0 auto;min-height:100%;z-index:-1;pointer-events:none;background-image:linear-gradient(to bottom,transparent 0%,var(--bg,#090a0d) 65%),var(--sarah-page-photo,none);background-size:cover,cover;background-position:center top,center top;background-repeat:no-repeat;opacity:.085}
