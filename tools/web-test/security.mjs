@@ -4,6 +4,7 @@ import vm from "node:vm";
 import test from "node:test";
 import * as sessionSecurity from "../../web/session-security.mjs";
 import * as syncState from "../../web/sync-state.mjs";
+import * as syncHealth from "../../web/sync-health.mjs";
 import * as dataPortability from "../../web/data-portability.mjs";
 import * as recordCatalog from "../../web/record-catalog.mjs";
 import * as recordPanels from "../../web/records-panel.mjs";
@@ -72,7 +73,7 @@ function appHarness(credentialStore = new Map()) {
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       addEventListener(type, fn) { this.handlers.set(type, fn); },
       querySelector() { return node("nested"); }, querySelectorAll() { return []; },
-      reset() {}, replaceChildren() {}, appendChild() {}, remove() {}, close() {}, showModal() {}, focus() {},
+      reset() {}, replaceChildren() {}, appendChild() {}, append() {}, setAttribute() {}, remove() {}, close() {}, showModal() {}, focus() {},
       removeAttribute() {}, pause() {}, load() {}, async decode() {}, matches() { return false; }
     });
     return nodes.get(id);
@@ -96,7 +97,7 @@ function appHarness(credentialStore = new Map()) {
   }
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
@@ -108,7 +109,7 @@ function appHarness(credentialStore = new Map()) {
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
     performance: { now: () => 0 }, matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { getElementById: node, querySelector: node, querySelectorAll: () => [], addEventListener() {}, documentElement: { dataset: {} }, createElement: node },
+    document: { getElementById: node, querySelector: node, querySelectorAll: () => [], addEventListener() {}, documentElement: { dataset: {} }, createElement: node, createDocumentFragment: () => ({ append() {} }) },
     window: { addEventListener() {} }, navigator: { mediaDevices: { getUserMedia: (options) => state.media(options) } }, confirm: () => true,
     RTCPeerConnection: PeerConnection,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame() {},
@@ -265,9 +266,10 @@ test("one clean listener cannot hide another listener's pending save", async () 
   const items = liveListener(h, "users/alice/items"), expenses = liveListener(h, "users/alice/expenses");
   emitRows(items, [{ id: "note", type: "note" }], { fromCache: true, hasPendingWrites: true });
   emitRows(expenses, []);
-  assert.equal(h.node("sync").title, "Saving changes…");
+  assert.equal(h.node("sync").dataset.syncState, "saving");
+  assert.match(h.node("sync").title, /not confirmed on the server/);
   emitRows(items, [{ id: "note", type: "note" }]);
-  assert.notEqual(h.node("sync").title, "Saving changes…");
+  assert.notEqual(h.node("sync").dataset.syncState, "saving");
 });
 
 test("daily health activity keeps Android document IDs and remains private to its account", async () => {
