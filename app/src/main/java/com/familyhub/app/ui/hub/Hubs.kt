@@ -327,13 +327,13 @@ fun HubTiles(all: List<HubItem>, onOpen: (String) -> Unit, counts: (String) -> I
 private val AppHubSections = listOf(
     "SARAH AI & agents" to listOf(
         HubItem("assistant", "Ask SARAH AI", Icons.Outlined.AutoAwesome),
-        HubItem("agent", "AI tasks", Icons.Outlined.Assistant),
-        HubItem("agent_tasks", "Agent task history", Icons.Outlined.TaskAlt),
-        HubItem("omni", "AI command center", Icons.Outlined.DashboardCustomize),
+        HubItem("agent", "AI tasks", Icons.Outlined.AutoAwesome),
+        HubItem("agent_tasks", "Agent task history", Icons.Outlined.EventNote),
+        HubItem("omni", "AI command center", Icons.Outlined.SpaceDashboard),
         HubItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
         HubItem("model_lab", "Model lab", Icons.Outlined.Science),
         HubItem("ai_providers", "AI providers", Icons.Outlined.Tune),
-        HubItem("automations", "Automations", Icons.Outlined.AutoMode)
+        HubItem("automations", "Automations", Icons.Outlined.AutoAwesome)
     ),
     "Chats & family" to listOf(
         HubItem("chats", "Messages", Icons.Outlined.ChatBubbleOutline),
@@ -397,9 +397,9 @@ private val AppHubSections = listOf(
         HubItem("connectors", "Connected apps", Icons.Outlined.Link),
         HubItem("plugins", "Plugins", Icons.Outlined.Extension),
         HubItem("themes", "Themes", Icons.Outlined.Palette),
-        HubItem("app_design", "App design", Icons.Outlined.Dashboard),
+        HubItem("app_design", "App design", Icons.Outlined.Apps),
         HubItem("privacy", "Privacy center", Icons.Outlined.Lock),
-        HubItem("approvals", "Approvals", Icons.Outlined.VerifiedUser)
+        HubItem("approvals", "Approvals", Icons.Outlined.Shield)
     )
 )
 
