@@ -65,22 +65,24 @@ function allButtons(container,cls,routeList){
 function icon(name){
   const original=document.querySelector('#sideNav .nav[data-tab="'+name+'"] .sarah-glyph');
   if(original){const svg=original.cloneNode(true);svg.setAttribute("aria-hidden","true");return svg}
-  const icons={
-    discover:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
-    finance:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/>',
-    people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/>',
-    time:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/>',
-    wellness:'<path d="M20 8c0 6-8 12-8 12S4 14 4 8a5 5 0 0 1 8-3 5 5 0 0 1 8 3Z"/><path d="M6 12h4l2-4 2 7 2-3h3"/>',
-    journey:'<path d="m3 17 8-8 4 4 6-6M14 7h7v7"/>',
-    ideas:'<path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6"/>',
-    intelligence:'<path d="m12 2 2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z"/>'
+  // Original authored glyph geometry: never interpret text or message content as HTML.
+  const paths={
+    discover:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+    finance:"M6 5h12a3 3 0 0 1 3 3v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3z M3 11h18 M7 16h4",
+    people:"M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6z M3 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M18 14a5 5 0 0 1 3 4v2",
+    time:"M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z M12 6v6l4 3",
+    wellness:"M20 8c0 6-8 12-8 12S4 14 4 8a5 5 0 0 1 8-3a5 5 0 0 1 8 3z M6 12h4l2-4l2 7l2-3h3",
+    journey:"M3 17l8-8l4 4l6-6 M14 7h7v7",
+    ideas:"M7 3h8l4 4v14H7z M15 3v4h4 M10 12h6 M10 16h6",
+    intelligence:"M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z"
   };
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");
   svg.setAttribute("stroke-width","1.5");svg.setAttribute("stroke-linecap","round");
   svg.setAttribute("stroke-linejoin","round");svg.setAttribute("aria-hidden","true");
-  // Only static, authored path markup, never user input.
-  svg.innerHTML=icons[name]||icons.intelligence;
+  const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+  path.setAttribute("d",paths[name]||paths.intelligence);
+  svg.append(path);
   return svg;
 }
 function makeNav(){
