@@ -92,6 +92,21 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
     return { backup, warnings };
   }
   const needsFamily = (backup, scope) => backup.familyId === scope.familyId && BACKUP_COLLECTIONS.some((name) => backup.collections[name].some((record) => record._private !== true));
+  async function requireSharedRestoreAuthority(transaction, context) {
+    assert(context);
+    const { uid, familyId } = context.scope;
+    const [memberSnapshot, familySnapshot] = await Promise.all([
+      transaction.get(doc(db, "families", familyId, "members", uid)),
+      transaction.get(doc(db, "families", familyId))
+    ]);
+    assert(context);
+    checkServer(memberSnapshot); checkServer(familySnapshot);
+    const member = memberSnapshot.exists() ? memberSnapshot.data() : null;
+    const family = familySnapshot.exists() ? familySnapshot.data() : null;
+    if (member?.status !== "ACTIVE" || !family || (family.ownerUid !== uid && member.isAdmin !== true)) {
+      throw Object.assign(new Error("Shared restore requires current family admin access."), { code: "permission-denied" });
+    }
+  }
   async function previewBackup(text, context) {
     const backup = parseBackup(text);
     const fresh = await readSnapshot(context, needsFamily(backup, context.scope));
@@ -126,6 +141,7 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
       try {
         const created = await runTransaction(db, async (transaction) => {
           assert(context);
+          if (!entry.private) await requireSharedRestoreAuthority(transaction, context);
           const ref = doc(db, ...entry.path), existing = await transaction.get(ref);
           assert(context);
           if (existing.exists()) return false;
@@ -142,6 +158,7 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
         const parent = photo.private ? ["users", context.scope.uid] : ["families", context.scope.familyId];
         const created = await runTransaction(db, async (transaction) => {
           assert(context);
+          if (!photo.private) await requireSharedRestoreAuthority(transaction, context);
           const ref = doc(db, ...part.path);
           const [memory, existing] = await Promise.all([
             transaction.get(doc(db, ...parent, "items", photo.memoryId)), transaction.get(ref)

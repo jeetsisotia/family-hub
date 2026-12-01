@@ -74,6 +74,41 @@ test("export uses complete server reads and creates Android-compatible records a
   assert.equal(h.writes.length, 0);
 });
 
+test("trip exports use current server access and never fall back to retained cached trips", async () => {
+  const memberPath = "families/family/members/alice";
+  const h = harness({
+    "families/family": { name: "Family", ownerUid: "bob" },
+    [memberPath]: { uid: "alice", status: "ACTIVE", perms: { travel: "view" } },
+    "families/family/trips/live": { destination: "Server trip" },
+    "families/family/trips/deleted": { destination: "Deleted server trip", isDeleted: true }
+  });
+  h.state.space = "personal";
+  h.state.shared = { trips: [{ id: "cached", destination: "Retained private itinerary" }] };
+  const context = h.adapter.capture();
+  const allowed = await h.adapter.exportBackup(context);
+  assert.deepEqual(allowed.backup.collections.trips.map((trip) => trip.id), ["live", "deleted"],
+    "the complete backup includes authorized family trips independently of the UI space filter");
+  assert.equal(allowed.backup.collections.trips[1].isDeleted, true);
+  assert.doesNotMatch(JSON.stringify(allowed.backup), /Retained private itinerary/);
+
+  h.rows.set(memberPath, { uid: "alice", status: "ACTIVE", perms: { travel: "none" } });
+  h.reads.length = 0;
+  const revoked = await h.adapter.exportBackup(context);
+  assert.deepEqual(revoked.backup.collections.trips, []);
+  assert.ok(!h.reads.includes("families/family/trips"), "revoked Travel access must exclude the server query");
+  assert.doesNotMatch(JSON.stringify(revoked.backup), /Server trip|Retained private itinerary/);
+
+  h.rows.set(memberPath, { uid: "alice", status: "PENDING_APPROVAL", perms: { travel: "view" } });
+  await assert.rejects(h.adapter.exportBackup(context), /Family access is unavailable/);
+  h.rows.set(memberPath, { uid: "alice", status: "ACTIVE", perms: { travel: "view" } });
+  h.state.readHook = (reference) => {
+    if (reference.path === "families/family/trips") throw Object.assign(new Error("Server denied trips"), { code: "permission-denied" });
+  };
+  await assert.rejects(h.adapter.exportBackup(context), /Server denied trips/);
+  assert.equal(h.downloads.length, 0, "failed reads cannot produce a cached backup download");
+  assert.equal(h.state.shared.trips[0].destination, "Retained private itinerary", "the stale cache remains present for this regression");
+});
+
 test("restore rechecks the server and transactionally preserves records created after preview", async () => {
   const h = harness();
   const file = backup([{ id: "new", _private: true, type: "note", title: "Backup value" }]);
@@ -174,4 +209,41 @@ test("non-admin restore includes only its own private records and export uses pe
   assert.equal(result.added, 1);
   assert.ok(h.rows.has("users/alice/items/private"));
   assert.ok(!h.rows.has("families/family/items/shared"));
+});
+
+test("shared restore stops when admin access is revoked after the server preview", async () => {
+  const h = harness({
+    "families/family": { name: "Family", ownerUid: "bob" },
+    "families/family/members/alice": { uid: "alice", status: "ACTIVE", isAdmin: true, perms: {} }
+  });
+  const preview = await h.adapter.previewBackup(backup([
+    { id: "first", type: "note", title: "First shared record" },
+    { id: "second", type: "note", title: "Second shared record" }
+  ]), h.adapter.capture());
+  let transactions = 0;
+  h.state.beforeTransaction = () => {
+    if (++transactions === 2) h.rows.set("families/family/members/alice", { uid: "alice", status: "ACTIVE", isAdmin: false, perms: {} });
+  };
+  await assert.rejects(h.adapter.restoreBackup(preview), /Restore stopped after 1 records were added/);
+  assert.equal(h.writes.length, 1, "only the write authorized before demotion may commit");
+  assert.ok(h.rows.has("families/family/items/first"));
+  assert.ok(!h.rows.has("families/family/items/second"), "remaining default section edit access does not authorize a shared restore");
+});
+
+test("shared photo restore rechecks current ownership and active membership inside the transaction", async () => {
+  const memory = { id: "memory", type: "memory", photos: [{ id: "photo", parts: 1 }] };
+  const file = backup([memory], { memoryPhotos: { photo: { memoryId: "memory", private: false, parts: ["YWJj"] } } });
+  for (const revoke of ["ownership", "membership"]) {
+    const h = harness({ "families/family/items/memory": { type: "memory", photos: memory.photos } });
+    const preview = await h.adapter.previewBackup(file, h.adapter.capture());
+    assert.equal(preview.plan.additions.length, 0);
+    assert.equal(preview.plan.memoryPhotos.length, 1);
+    h.state.beforeTransaction = () => {
+      if (revoke === "ownership") h.rows.set("families/family", { name: "Family", ownerUid: "bob" });
+      else h.rows.set("families/family/members/alice", { uid: "alice", status: "PENDING_APPROVAL", isAdmin: true });
+    };
+    await assert.rejects(h.adapter.restoreBackup(preview), /Restore stopped after 0 records were added/, revoke);
+    assert.equal(h.writes.length, 0, revoke);
+    assert.ok(!h.rows.has("families/family/memoryParts/photo_0"), revoke);
+  }
 });

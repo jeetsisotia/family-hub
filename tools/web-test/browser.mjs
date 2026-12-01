@@ -77,7 +77,7 @@ try {
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
   await page.locator("#appSearch").fill("loans");
-  await page.locator('a[href="#records/loan"]').click();
+  await page.locator('#recordDirectory a[href="#records/loan"]').click();
   assert.equal(await page.locator("#title").textContent(), "Loans");
   await page.locator('[data-record-action="add"]').first().click();
   await page.locator("#recDialog").waitFor({ state: "visible" });

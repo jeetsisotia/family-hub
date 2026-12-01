@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=180">
+  <link rel="stylesheet" href="styles.css?v=181">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -150,6 +150,7 @@
         <div id="financeWorkspace"></div>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
+          <button class="btn" id="statementOpen" type="button">Import CSV</button>
           <input id="txFilter" type="search" placeholder="Search transactions" aria-label="Search transactions">
           <select id="txMonth" aria-label="Month"></select>
           <select id="txSource" aria-label="Card or account"><option value="">All cards and accounts</option></select>
@@ -528,6 +529,18 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=190"></script>
+  <dialog id="statementDialog" aria-labelledby="statementHeading">
+    <h3 id="statementHeading">Import bank statement</h3>
+    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. The file is read on this device. Wait for your saved transactions to sync, then review the rows before saving them to Only me. Select a possible duplicate only if it is a separate transaction.</p>
+    <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>
+    <p id="statementStatus" class="small muted" role="status"></p>
+    <ul id="statementRows" class="list"></ul>
+    <div class="row wrap">
+      <button id="statementClose" class="btn" type="button">Close</button>
+      <button id="statementSave" class="btn primary" type="button" disabled>Import selected</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=191"></script>
 </body>
 </html>
