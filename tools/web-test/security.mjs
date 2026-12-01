@@ -100,6 +100,8 @@ function appHarness(credentialStore = new Map()) {
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
+    // The VM strips ES imports; these local-only panels must not request device media or GPS in security fixtures.
+    mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
     createFamilyService: () => ({ execute() {}, loadFamilies() {} }), mountFamilyPanel: () => ({ render() {}, reset() {}, refresh() {} }),
     createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
     Timestamp: { fromMillis: value => ({ toMillis: () => value }) },
