@@ -9,7 +9,7 @@ const search = (extra={}) => el("a", { href:"https://www.google.com/search?q=pic
 
 test("suggestions retain only HTTPS Google Search links, with new-window isolation", () => {
   assert.equal(providerSearchUrl("https://www.google.com/search?q=picnic"),"https://www.google.com/search?q=picnic");
-  for(const href of ["javascript:alert(1)","data:text/html,bad","http://google.com/search?q=a","https://google.com.evil.example/search?q=a","https://u:p@google.com/search?q=a","https://google.com:8443/search?q=a","https://google.com/url?q=evil","https://google.com/search","https://example.org/search?q=a"]) assert.equal(providerSearchUrl(href),"");
+  for(const href of ["javascript:alert(1)","data:text/html,bad","http://google.com/search?q=a","https://google.com.evil.example/search?q=a","https://wwwXgoogle.com/search?q=a","https://evil.example/https://www.google.com/search?q=a","https://u:p@google.com/search?q=a","https://google.com:8443/search?q=a","https://google.com/url?q=evil","https://google.com/search","https://example.org/search?q=a"]) assert.equal(providerSearchUrl(href),"");
   const html = sanitizeProviderSuggestionDocument(doc(search({onclick:"alert(1)",target:"_self",ping:"https://evil.example",download:"bad"})));
   assert.match(html,/target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"/); assert.ok(!/onclick|ping|download|_self/.test(html)); assert.match(html,/Picnic &amp; weather/);
 });
@@ -18,7 +18,8 @@ test("script, onerror, javascript links, iframe, meta refresh, forms and resourc
   const hostile = doc(el("script",{src:"https://evil.example"},text("steal()")),el("iframe",{src:"https://evil.example"}),el("meta",{"http-equiv":"refresh",content:"0;url=https://evil.example"}),el("form",{action:"https://evil.example"},el("input",{value:"secret"})),el("img",{src:"https://evil.example",onerror:"steal()"}),el("a",{href:"javascript:steal()"},text("bad link")),el("svg",{},el("foreignObject",{},el("script",{},text("steal()"))),el("use",{href:"https://evil.example/svg"})),search({onmouseover:"steal()"}));
   const html = sanitizeProviderSuggestionDocument(hostile);
   for(const forbidden of ["script","onerror","javascript:","iframe","meta","form","steal()","evil.example","onmouseover"]) assert.ok(!html.toLowerCase().includes(forbidden), forbidden);
-  assert.match(html,/https:\/\/www.google.com\/search/);
+  const links = [...html.matchAll(/\bhref="([^"]*)"/g)].map(([, href]) => new URL(href).href);
+  assert.deepEqual(links, ["https://www.google.com/search?q=picnic"]);
 });
 
 test("safe styles/SVG survive while resource CSS and escape obfuscation are removed", () => {

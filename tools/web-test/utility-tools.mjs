@@ -89,10 +89,10 @@ function pixels(qr, scale = 6, inverted = false) {
   return { data, width };
 }
 test("actual generated QR codes independently decode as ASCII, URL and UTF-8 text", async () => {
-  for (const text of ["SARAH AI", "1234567890", "https://example.test/family?name=Asha&count=2", "नमस्ते परिवार ❤️", "家族の思い出 🌼", "line 1\nline 2 <script>"]) {
+  for (const text of ["SARAH AI", "1234567890", "https://example.test/family?name=Asha&count=2", "नमस्ते परिवार ❤️", "家族の思い出 🌼", "line 1\nline 2 <script>", "<SCRIPT>alert(1)</SCRIPT>", '<ScRiPt src="x"/>']) {
     const qr = makeQr(text), image = pixels(qr), decoded = await decodeQrPixels(image.data, image.width, image.width);
     assert.equal(decoded?.text, text); assert.equal(decoded.version, qr.version);
-    const svg = qrSvg(qr); assert.match(svg, /viewBox="0 0 \d+ \d+"/); assert.doesNotMatch(svg, /<script>/);
+    const svg = qrSvg(qr); assert.match(svg, /viewBox="0 0 \d+ \d+"/); assert.doesNotMatch(svg, /<script\b/i);
   }
   const inverse = pixels(makeQr("Inverted code"), 6, true);
   assert.equal((await decodeQrPixels(inverse.data, inverse.width, inverse.width))?.text, "Inverted code");
