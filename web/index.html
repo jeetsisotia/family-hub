@@ -522,7 +522,7 @@
 
   <dialog id="statementDialog" aria-labelledby="statementHeading">
     <h3 id="statementHeading">Import bank statement</h3>
-    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns. An optional Reference distinguishes similar transactions. The file is read on this device. Review the rows before saving them to Only me.</p>
+    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. The file is read on this device. Wait for your saved transactions to sync, then review the rows before saving them to Only me. Select a possible duplicate only if it is a separate transaction.</p>
     <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>
     <p id="statementStatus" class="small muted" role="status"></p>
     <ul id="statementRows" class="list"></ul>
@@ -532,6 +532,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=184"></script>
+  <script type="module" src="app.js?v=185"></script>
 </body>
 </html>

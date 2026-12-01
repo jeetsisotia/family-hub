@@ -49,7 +49,9 @@ function amountMinor(value) {
   const match = /^(\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,2}))?$/.exec(value);
   if (!match) return null;
   const minor = Number(match[1].replaceAll(",", "")) * 100 + Number((match[2] || "").padEnd(2, "0"));
-  return Number.isSafeInteger(minor) ? minor : null;
+  // The shared Android/web record stores rupees as a number. Reject amounts whose paise
+  // would change when that value is written and read back.
+  return Number.isSafeInteger(minor) && Math.round((minor / 100) * 100) === minor ? minor : null;
 }
 
 export function parseStatementCsv(text) {
@@ -82,9 +84,54 @@ export function statementSignature(day, title, type, minor) {
   return JSON.stringify([day, title.trim().replace(/\s+/g, " ").toLowerCase(), type, minor]);
 }
 
-export async function statementId(row) {
-  const signature = statementSignature(row.day, row.title, row.type, row.minor);
-  const input = new TextEncoder().encode(JSON.stringify([signature, row.reference]));
+async function digest(value) {
+  const input = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", input);
-  return "statement_" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function statementId(row, occurrence = 1, source = "") {
+  if (!Number.isInteger(occurrence) || occurrence < 1 || occurrence > statementLimit) throw new Error("Invalid statement occurrence.");
+  const signature = statementSignature(row.day, row.title, row.type, row.minor);
+  const key = await digest(JSON.stringify([source, signature, row.reference]));
+  return "statement_" + key + (occurrence > 1 ? "_" + occurrence : "");
+}
+
+// Only a repeat of the same parsed file is an exact import match. Other statements
+// may contain a second real payment with identical details, so those need review.
+export async function statementRowsWithIds(rows) {
+  const source = await digest(JSON.stringify(rows.filter((row) => !row.error).map((row) =>
+    [statementSignature(row.day, row.title, row.type, row.minor), row.reference])));
+  const counts = new Map();
+  return Promise.all(rows.map(async (row) => {
+    if (row.error) return row;
+    const key = JSON.stringify([statementSignature(row.day, row.title, row.type, row.minor), row.reference]);
+    const occurrence = (counts.get(key) || 0) + 1;
+    counts.set(key, occurrence);
+    return { ...row, id: await statementId(row, occurrence, source) };
+  }));
+}
+
+const merchantJunk = new Set(("upi dr cr imps neft rtgs pos ecom atm nfs ach nach inb mob ib bil billpay " +
+  "payment transfer trf to from by ref txn p2a p2m yesb icic hdfc sbin utib kkkb paytm ybl okaxis oksbi okhdfcbank okicici axl ibl").split(" "));
+
+// Match the merchant extraction used by Android's StatementParser without treating
+// it as proof that two purchases are the same transaction.
+function merchantKey(value) {
+  const text = String(value || "").trim();
+  const parts = text.split(/[/|*\\:\-]+|\s{2,}/).map((part) => part.trim()).filter(Boolean);
+  const name = parts.find((part) => (part.match(/\p{L}/gu) || []).length >= 3 &&
+    !merchantJunk.has(part.toLowerCase()) && !part.includes("@") &&
+    (part.match(/\d/g) || []).length * 2 < part.length) || text;
+  return name.split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+export function statementPossibleMatch(row, existing) {
+  if (row.error || existing.error || row.type !== existing.type || row.minor !== existing.minor) return false;
+  const day = dateValue(String(row.day || "")), previousDay = dateValue(String(existing.day || ""));
+  if (!day || !previousDay || Math.abs(Date.parse(day + "T00:00:00Z") - Date.parse(previousDay + "T00:00:00Z")) > 86400000) return false;
+  const reference = String(row.reference || "").trim(), previous = String(existing.reference || "").trim();
+  if (reference && previous) return reference === previous;
+  const key = merchantKey(row.merchant || row.title);
+  return !!key && key === merchantKey(existing.merchant || existing.title);
 }
