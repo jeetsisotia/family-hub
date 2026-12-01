@@ -1,0 +1,176 @@
+# Validation branch only. No build, release, deployment or production secrets.
+# Exact App Hub fragment from reviewed local commit: 38627f2f1a727124bea5a58d03ebcf743288efad
+# APK source: run 46638273465, head c2775acfa74a33d2b0f88e7a86e00409331955c0
+name: App Hub fixture validation
+'on':
+  push:
+    branches:
+    - validation/apphub-fixture-2026-12-01
+permissions:
+  actions: read
+jobs:
+  apphub-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - name: Verify source artifact metadata
+      env:
+        APPHUB_ARTIFACT_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import json, os, pathlib, urllib.request
+        request = urllib.request.Request(
+            "https://api.github.com/repos/jeetsisotia/family-hub/actions/artifacts/15485125935",
+            headers={"Authorization": "Bearer " + os.environ["APPHUB_ARTIFACT_TOKEN"], "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            artifact = json.load(response)
+        source_run = artifact.get("workflow_run", {})
+        actual = {
+            "id": artifact.get("id"), "name": artifact.get("name"), "expired": artifact.get("expired"),
+            "run_id": source_run.get("id"), "head_sha": source_run.get("head_sha"),
+            "digest": artifact.get("digest"), "size_in_bytes": artifact.get("size_in_bytes"),
+        }
+        expected = {
+            "id": 15485125935, "name": "sarah-ai-apk", "expired": False,
+            "run_id": 46638273465, "head_sha": "c2775acfa74a33d2b0f88e7a86e00409331955c0",
+            "digest": "sha256:d3785e23d01c494fdcd1ae45f613e620938c271e4b7020fabffd9c106cc6979e",
+            "size_in_bytes": 34935273,
+        }
+        if actual != expected:
+            raise SystemExit("Source artifact metadata mismatch: " + ", ".join(k for k in expected if actual[k] != expected[k]))
+        pathlib.Path("shots").mkdir(exist_ok=True)
+        pathlib.Path("shots/source-artifact.json").write_text(json.dumps(actual, indent=2) + "\n")
+        print("Verified the exact source APK artifact from build 210.")
+        PY
+    - name: Download APK
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: '15485125935'
+        path: apk
+        merge-multiple: true
+        github-token: ${{ github.token }}
+        repository: jeetsisotia/family-hub
+        run-id: '46638273465'
+    - name: Verify exact source APK
+      run: |
+        set -euo pipefail
+        printf '%s  %s\n' '8f50b2aa6ff083d1cca217452ab83d497fedd96d0b5f2fe498d3b94c621f4080' 'apk/app-debug.apk' | sha256sum -c -
+    - name: Enable KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Install ImageMagick
+      run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+    - name: Write exact App Hub test fragment
+      run: |
+        mkdir -p shots
+        cat > smoke.sh <<'SCRIPT'
+        #!/bin/bash
+        PKG=com.familyhub.app
+        shot() {
+          adb shell screencap -p /sdcard/shot.png
+          adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
+          convert "shots/$1-full.png" -resize 432x -quality 70 "shots/$1.jpg" 2>/dev/null && echo "SHOT_$1:$(base64 -w0 "shots/$1.jpg")"
+        }
+        seen() { if grep -q "$1" "shots/$2.xml"; then r=PASS; else r=FAIL; fi; echo "CHECK $3: $r"; echo "CHECK $3: $r" >> shots/checks.txt; }
+        capture_exit_diagnostics() {
+          local exit_status=$?
+          trap - EXIT
+          timeout --kill-after=2s 15s adb logcat -d > shots/logcat-exit.txt 2> shots/logcat-exit-error.txt || true
+          exit "$exit_status"
+        }
+        trap capture_exit_diagnostics EXIT
+        adb install -r apk/app-debug.apk || exit 1
+        adb logcat -c || exit 1
+        read SW SH <<< "$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
+        [[ $SW =~ ^[0-9]+$ && $SH =~ ^[0-9]+$ ]] || exit 1
+        # Keep App Hub alive while finding its rows in the grouped, scrollable list.
+        hub_capture() {
+          local name="$1" partial="shots/$1.partial.xml" remote="/sdcard/$1.xml" log="shots/$1-capture.log"
+          if ! rm -f "shots/$name.xml" "$partial"; then
+            echo "CHECK apps: hub fresh screen capture: FAIL" | tee -a shots/checks.txt
+            exit 1
+          fi
+          if timeout --kill-after=2s 5s adb shell rm -f "$remote" > "$log" 2>&1 &&
+             timeout --kill-after=2s 20s adb shell uiautomator dump "$remote" >> "$log" 2>&1 &&
+             timeout --kill-after=2s 10s adb pull "$remote" "$partial" >> "$log" 2>&1 &&
+             [ -s "$partial" ] &&
+             python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial" >> "$log" 2>&1 &&
+             grep -Fq 'text="App Hub"' "$partial" &&
+             mv -f "$partial" "shots/$name.xml"; then
+            echo "---- App Hub capture ($name):"
+            grep -o 'text="[^"]\+"' "shots/$name.xml" | sort -u | head -40
+            return 0
+          fi
+          echo "CHECK apps: hub fresh screen capture: FAIL" | tee -a shots/checks.txt
+          rm -f "shots/$name.xml" "$partial" || exit 1
+          return 1
+        }
+        hub_capture_sequence=$((${hub_capture_sequence:-0} + 1))
+        hub_prefix="sa_hub-$BASHPID-$hub_capture_sequence"
+        hub_ai_capture=""; hub_browser_capture=""
+        adb shell cmd statusbar collapse >/dev/null 2>&1
+        adb shell am start -W -n $PKG/.DemoActivity --es route apps_hub --es ask none >/dev/null 2>&1
+        sleep 8; shot demo_sa_hub
+        for hub_scroll in 0 1 2 3 4 5 6 7 8 9 10; do
+          hub_capture_name="$hub_prefix-$hub_scroll"
+          hub_capture "$hub_capture_name" || break
+          if [ -z "$hub_ai_capture" ] && grep -Fq 'text="AI tasks"' "shots/$hub_capture_name.xml"; then hub_ai_capture="$hub_capture_name"; fi
+          if [ -z "$hub_browser_capture" ] && grep -Fq 'text="Browser"' "shots/$hub_capture_name.xml"; then hub_browser_capture="$hub_capture_name"; fi
+          [ -n "$hub_ai_capture" ] && [ -n "$hub_browser_capture" ] && break
+          [ "$hub_scroll" -eq 10 ] && break
+          if ! timeout --kill-after=2s 5s adb shell input swipe $((SW / 2)) $((SH * 8 / 10)) $((SW / 2)) $((SH * 2 / 10)) 400; then
+            echo "CHECK apps: hub scroll: FAIL" | tee -a shots/checks.txt
+            break
+          fi
+          sleep 2
+        done
+        seen 'text="AI tasks"' "${hub_ai_capture:-$hub_capture_name}" "apps: hub lists AI tasks"
+        seen 'text="Browser"' "${hub_browser_capture:-$hub_capture_name}" "apps: hub lists the browser"
+        shot demo_sa_hub_scrolled
+        adb shell am force-stop $PKG
+        adb logcat -d > shots/logcat.txt || exit 1
+        if grep -A 3 'FATAL EXCEPTION' shots/logcat.txt | grep -q "Process: $PKG"; then
+          echo 'RESULT: APP CRASHED'; exit 1
+        fi
+        echo 'RESULT: App Hub fragment completed'
+        SCRIPT
+        chmod +x smoke.sh
+    - name: Run app on emulator
+      uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      with:
+        api-level: 34
+        target: google_apis
+        arch: x86_64
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        script: ./smoke.sh
+    - name: Check exact App Hub results
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import pathlib
+        path = pathlib.Path("shots/checks.txt")
+        if not path.is_file():
+            raise SystemExit("App Hub screen checks are missing")
+        actual = path.read_text().splitlines()
+        expected = [
+            "CHECK apps: hub lists AI tasks: PASS",
+            "CHECK apps: hub lists the browser: PASS",
+        ]
+        if len(actual) != len(expected) or set(actual) != set(expected):
+            print("\n".join(actual))
+            raise SystemExit("Missing, duplicated, extra or failed App Hub screen checks")
+        print("App Hub checks: 2 passed, 0 failed")
+        PY
+    - name: Upload screenshots and log
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: apphub-validation-results
+        path: shots
+        if-no-files-found: error
+        retention-days: 14
