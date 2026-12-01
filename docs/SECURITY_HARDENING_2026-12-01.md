@@ -24,10 +24,11 @@ The following settings were saved and checked on GitHub for `jeetsisotia/family-
 | Secret protection | Secret scanning and push protection enabled. |
 | Vulnerability reports | Private vulnerability reporting enabled. |
 | Direct collaborators | The latest GitHub collaborators view showed zero direct collaborators. |
+| Repository access mechanisms | No deploy keys or configured webhooks were listed during the final browser review. |
 
 The repository remains public. Public visibility permits reading and forking; it does not itself grant write permission. Changing visibility was not part of this patch because GitHub Pages and plan-dependent features need checking first. Forks and prior copies would not be recalled by a visibility change.
 
-A read-only account access inventory has been completed. Access ownership, any revocations, authentication and recovery actions still need owner participation; repository deploy keys also remain to be reviewed. An administrator can change repository rules, so branch protection is not a substitute for account security.
+A read-only account access inventory has been completed. Access ownership, any revocations, authentication and recovery actions still need owner participation. An administrator can change repository rules, so branch protection is not a substitute for account security.
 
 ## Live Firebase rollout
 
@@ -117,7 +118,7 @@ Three existing GitHub secret-scanning alerts identify Google-format API keys in 
 
 ## Upgrade effects and remaining work
 
-1. **Owner account actions:** verify ownership of inventoried access and review repository deploy keys. Confirm strong authentication and recovery methods with the owner. Remove access only after identifying it; the patch does not silently revoke working integrations.
+1. **Owner account actions:** verify ownership of inventoried access. Confirm strong authentication and recovery methods with the owner. Remove access only after identifying it; the patch does not silently revoke working integrations.
 2. **Review and merge:** the owner's existing instruction requires explicit approval before merging `main`. PR #25 remains on a separate security branch, and the APK/PWA source fixes have not been released. Reconcile overlapping account-isolation changes in PR #24 before merging both; do not restore legacy unowned-vault adoption.
 3. **Firebase follow-up:** review existing privileged memberships and exercise fresh sign-in. Complete the Android signing inventory and signed-build checks described above before applying application restrictions. Register compatible Android and web clients for App Check before enabling enforcement. The tested rules and browser key restrictions are already live; retain their verification evidence when making further changes.
 4. **Release testing:** test app lock, account switching, permission prompts, WebView cleanup/fallback and website sign-in on a device/emulator. Resolve the existing release smoke-test failures. Move the debuggable/debug-signed publication pipeline to a verified production build while preserving installed-app update compatibility.
