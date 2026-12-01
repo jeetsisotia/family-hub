@@ -92,11 +92,12 @@ fun main() {
     // AI routing
     val connected = setOf("gemini", "openai")
     val price = mapOf("gemini" to 0.1, "openai" to 0.6, "anthropic" to 1.0)
-    check("manual uses only the chosen provider", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = false) == listOf("openai"))
-    check("manual with an unconnected choice uses nothing", AiRouting.order(AiRouting.Mode.MANUAL, "anthropic", connected, emptySet(), price, freeOnly = false).isEmpty())
-    check("preferred falls back only to allowed", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, emptySet(), price, freeOnly = false) == listOf("openai"))
-    check("preferred then allowed fallback", AiRouting.order(AiRouting.Mode.PREFERRED, "openai", connected, setOf("gemini"), price, freeOnly = false) == listOf("openai", "gemini"))
-    check("auto cheapest first, connected only", AiRouting.order(AiRouting.Mode.AUTO, "openai", connected, setOf("gemini", "anthropic"), price, freeOnly = false) == listOf("gemini", "openai"))
+    // Explicit opt-out from free-only must still fail closed, in every routing mode.
+    check("manual paid opt-out is disabled", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = false).isEmpty())
+    check("preferred paid opt-out is disabled", AiRouting.order(AiRouting.Mode.PREFERRED, "gemini", connected, setOf("gemini"), price, freeOnly = false).isEmpty())
+    check("auto paid opt-out is disabled", AiRouting.order(AiRouting.Mode.AUTO, "gemini", connected, setOf("gemini"), price, freeOnly = false).isEmpty())
+    check("unknown provider and disabled free-only both fail closed", AiRouting.order(AiRouting.Mode.MANUAL, "anthropic", connected, emptySet(), price, freeOnly = false).isEmpty())
+    check("free manual choice still works", AiRouting.order(AiRouting.Mode.MANUAL, "gemini", connected, setOf("gemini"), price) == listOf("gemini"))
     check("cost estimate", kotlin.math.abs(AiRouting.cost(1_000_000, 500_000, 0.15, 0.6) - 0.45) < 1e-9)
     check("health needs consent", !AiRouting.mayShare("health", emptySet(), "openai") && AiRouting.mayShare("health", setOf("openai:health"), "openai"))
     check("tasks need no consent", AiRouting.mayShare("tasks", emptySet(), "openai"))
