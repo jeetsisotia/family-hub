@@ -162,9 +162,12 @@ try {
   await expectAppearance("black-gold","dark","dark");
   const iconColors = {};
   iconColors.gold = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
+  const goldBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
   await page.locator(".luxury-menu summary").click();
   await page.locator('.luxury-menu [data-luxury-choice="pearl"]').click();
   iconColors.pearl = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
+  const pearlBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
+  assert.notEqual(goldBrand,pearlBrand,"SARAH AI brand icon should adapt to selected theme");
   assert.notEqual(iconColors.gold,iconColors.pearl,"Money icon must switch color when luxury theme changes");
   await page.locator(".luxury-menu summary").click();
   await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
