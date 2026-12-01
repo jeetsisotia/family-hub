@@ -66,6 +66,7 @@ if (home && hero && !home.querySelector(".product-launchpad")) {
     const button = el("button","product-app");
     button.type = "button";
     button.setAttribute("aria-label","Open "+name);
+    button.dataset.app = route;
     const tile = el("span","product-icon");
     tile.append(makeIcon(route));
     button.append(tile,el("span","product-app-label",name),el("span","product-app-sub",description));
@@ -88,6 +89,7 @@ if (home && hero && !home.querySelector(".product-launchpad")) {
   for (const [route,label,target,important] of shortcuts) {
     const button = el("button","product-action"+(important?" primary":""));
     button.type = "button";
+    button.dataset.app = route;
     button.append(makeIcon(route),document.createTextNode(label));
     button.addEventListener("click",()=>{
       openRoute(route);
