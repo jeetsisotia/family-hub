@@ -181,6 +181,9 @@ object AutomationEngine {
     fun run(ctx: Context, data: Map<String, List<Rec>>, actor: PermissionEngine.Actor, space: PermissionEngine.Space, now: Long = System.currentTimeMillis()) {
         val focusStore = PlannerFocusStore(ctx.getSharedPreferences("fh_planner", Context.MODE_PRIVATE))
         val focusLease = focusStore.bind(actor.uid, com.familyhub.app.ui.modules.startOfDay(now))
+        // Keep PR #48's whole-engine account guard as well as the session-bound focus store.
+        // Notifications, pending approvals and audit events must never run for a stale actor.
+        if (!focusStore.isCurrent(focusLease)) return
         AutomationStore.load(ctx)
         if (!Plugins.enabled(ctx, "automations")) return
         val rules = AutomationStore.rules.value
