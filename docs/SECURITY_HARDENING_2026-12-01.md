@@ -24,7 +24,7 @@ The following settings were saved and checked on GitHub for `jeetsisotia/family-
 
 The repository remains public. Public visibility permits reading and forking; it does not itself grant write permission. Changing visibility was not part of this patch because GitHub Pages and plan-dependent features need checking first. Forks and prior copies would not be recalled by a visibility change.
 
-GitHub requested owner identity confirmation before opening collaborator access management. The account's collaborators, sessions, tokens, SSH/deploy keys, recovery methods and two-factor/passkey settings have therefore **not** been certified or cleaned up. An administrator can also change repository rules; branch protection is not a substitute for account security.
+An initial account inventory of sessions, applications, tokens and SSH keys has now been read. Access ownership, revocation decisions, authentication enrollment and recovery verification still need owner participation. Collaborator access management remains blocked by GitHub's owner identity confirmation, and repository deploy keys still need review. An administrator can also change repository rules; branch protection is not a substitute for account security.
 
 ## Source changes in this pull request
 
@@ -80,6 +80,7 @@ See [rules coverage and dependency advisory details](../firebase/rules-test/READ
 | Web security regressions | 11 runtime tests passed using the actual application handlers with mocked UI/Firebase dependencies. |
 | Web session isolation | 28 checks passed. |
 | Existing web fitness and money checks | Passed. |
+| Repository guard diagnostic redaction | Synthetic matches for all four detection patterns rejected with only path, line and fixed diagnostics; clean fixture passed. |
 | Repository guard, workflow YAML, JavaScript syntax and whitespace checks | Passed locally. |
 | Locked dependency install and online audit | Fresh install passed; zero high/critical findings; moderate findings remain. |
 
@@ -91,7 +92,7 @@ Three existing GitHub secret-scanning alerts identify Google-format API keys in 
 
 ## Upgrade effects and remaining work
 
-1. **Owner account verification:** complete GitHub's identity confirmation, then review collaborators, active sessions, applications, tokens and SSH/deploy keys. Confirm a passkey or strong two-factor authentication and recovery methods. Remove access only after identifying it; the patch does not silently revoke working integrations.
+1. **Owner account verification:** complete GitHub's identity confirmation, verify ownership of the inventoried sessions, applications, tokens and SSH keys, and review collaborators and repository deploy keys. Confirm a passkey or strong two-factor authentication and recovery methods. Remove access only after identifying it; the patch does not silently revoke working integrations.
 2. **Review and merge:** the owner's existing instruction requires explicit approval before merging `main`. This patch remains on a separate security branch. Reconcile overlapping account-isolation changes in PR #24 before merging both; do not restore legacy unowned-vault adoption.
 3. **Firebase deployment:** inspect live rules, existing privileged memberships, Authentication settings, API restrictions, IAM and App Check. Deploy the tested rules through an authorized Firebase connection and verify them. Repository CI does not prove the live database uses these rules.
 4. **Release testing:** test app lock, account switching, permission prompts, WebView cleanup/fallback and website sign-in on a device/emulator. Resolve the existing release smoke-test failures. Move the debuggable/debug-signed publication pipeline to a verified production build while preserving installed-app update compatibility.

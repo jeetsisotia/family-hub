@@ -35,10 +35,10 @@ def main():
             content = path.read_text(encoding="utf-8")
         except (UnicodeError, OSError):
             continue
-        for name, pattern in SECRET_PATTERNS.items():
+        for pattern in SECRET_PATTERNS.values():
             for match in pattern.finditer(content):
                 line = content.count("\n", 0, match.start()) + 1
-                problems.append(f"{relative}:{line}: possible {name} (value redacted)")
+                problems.append(f"{relative}:{line}: possible credential material (value redacted)")
 
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         content = path.read_text()
