@@ -336,13 +336,13 @@ jobs:
             adb shell input swipe $((SW / 2)) $((SH * 55 / 100)) $((SW / 2)) $((SH * 30 / 100)) 500; sleep 2; screen_text ai_recat_5b
             cp shots/ai_recat_5b.xml shots/ai_recat_5.xml
           fi
-          grep -q 'text="Change"' shots/ai_recat_5.xml && echo "CHECK several matches: a card to pick is on screen: PASS" || echo "CHECK several matches: a card to pick is on screen: FAIL"
+          seen 'text="Change"' ai_recat_5 "several matches: a card to pick is on screen"
           adb shell am force-stop $PKG
           # Database unreachable: the card must not say Changed.
           recat offline "$ASK" 25; tap_text Change c3; sleep 30
           shot demo_ai_recat_6_offline; screen_text ai_recat_6
           seen 'Not confirmed' ai_recat_6 "no success claimed without the database"
-          grep -q 'Changed ✓' shots/ai_recat_6.xml && echo "CHECK offline never says Changed: FAIL" || echo "CHECK offline never says Changed: PASS"
+          notseen 'Changed ✓' ai_recat_6 "offline never says Changed"
           adb shell am force-stop $PKG
           adb logcat -d | grep -E "DemoStore|DemoActivity" | tail -10
           # The brief's own sentence: a UPI payment to a person.
@@ -367,10 +367,10 @@ jobs:
           }
           adb shell am start -W -n $PKG/.DemoActivity --es route home >/dev/null 2>&1; sleep 8
           screen_text home_fam
-          grep -q 'text="Today"' shots/home_fam.xml && echo "CHECK Home: today timeline: PASS" || echo "CHECK Home: today timeline: FAIL"
+          seen 'text="Today"' home_fam "Home: today timeline"
           tap_desc "Demo Family space, selected" sp0 || tap_desc "Personal space, selected" sp0; sleep 2; tap_desc "Personal space" sp1; sleep 3; shot demo_home_personal; screen_text home_personal
-          grep -q 'Quick actions' shots/home_personal.xml && echo "CHECK Home: quick actions: PASS" || echo "CHECK Home: quick actions: FAIL"
-          grep -q 'content-desc="Personal space, selected' shots/home_personal.xml && echo "CHECK Home: Personal | Family switch works: PASS" || echo "CHECK Home: Personal | Family switch works: FAIL"
+          seen 'Quick actions' home_personal "Home: quick actions"
+          seen 'content-desc="Personal space, selected' home_personal "Home: Personal | Family switch works"
           adb shell am force-stop $PKG
 
           # ---- AI screen (connected layout) at different text sizes and widths ----
@@ -384,7 +384,7 @@ jobs:
           # demo() closes the app after its screenshot, so open the screen again to read its text.
           adb shell am start -W -n $PKG/.DemoActivity --es route universal_connected >/dev/null 2>&1; sleep 6
           screen_text chips_narrow; adb shell am force-stop $PKG
-          grep -q 'text="Google"' shots/chips_narrow.xml && echo "CHECK Google chip on one line at 360dp: PASS" || echo "CHECK Google chip on one line at 360dp: FAIL"
+          seen 'text="Google"' chips_narrow "Google chip on one line at 360dp"
           adb shell wm size reset; adb shell wm density reset
           demo universal_connected "" 6 no
 
@@ -432,7 +432,8 @@ jobs:
           adb shell am force-stop $PKG
           adb shell am start -W -n $PKG/.DemoActivity --es route reports >/dev/null 2>&1; sleep 6
           tap_text Share p3r; sleep 4; shot demo_reports_share; screen_text p3r2
-          grep -qiE 'Sharing 1 file|monthly-expenses' shots/p3r2.xml && echo "CHECK reports: a CSV opens the share sheet: PASS" || echo "CHECK reports: a CSV opens the share sheet: FAIL"
+          if grep -qiE 'Sharing 1 file|monthly-expenses' shots/p3r2.xml; then r=PASS; else r=FAIL; fi
+          echo "CHECK reports: a CSV opens the share sheet: $r" | tee -a shots/checks.txt
           # The share sheet belongs to Android: close it so it does not cover the next screens.
           adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1
           adb shell am force-stop $PKG
@@ -516,7 +517,7 @@ jobs:
           # ---- Group calls (screens only; real calls need two phones) and the Calls screen ----
           srch group_ringing none grp_ring; seen 'started a group call' grp_ring "group call: incoming invitation names who started it"
           seen 'Join' grp_ring "group call: Join and Decline buttons"
-          grep -q 'with you, Demo User' shots/grp_ring.xml && echo "CHECK group call: invitation does not list me twice: FAIL" || echo "CHECK group call: invitation does not list me twice: PASS"
+          notseen 'with you, Demo User' grp_ring "group call: invitation does not list me twice"
           srch group_call none grp_call; seen '3 in the call' grp_call "group call: how many are in the call"
           seen 'Ringing…' grp_call "group call: someone not yet answered shows Ringing"
           seen 'Reconnecting…' grp_call "group call: a dropped connection shows Reconnecting"
@@ -576,7 +577,51 @@ jobs:
           seen 'read your SMS inbox' imp_screen "import: says the standard edition does not read the SMS inbox"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
-          srch apps_hub none sa_hub; seen 'AI tasks' sa_hub "apps: hub lists AI tasks"; seen 'Browser' sa_hub "apps: hub lists the browser"
+          # Keep App Hub alive while finding its rows in the grouped, scrollable list.
+          hub_capture() {
+            local name="$1" partial="shots/$1.partial.xml" remote="/sdcard/$1.xml" log="shots/$1-capture.log"
+            if ! rm -f "shots/$name.xml" "$partial"; then
+              echo "CHECK apps: hub fresh screen capture: FAIL" | tee -a shots/checks.txt
+              exit 1
+            fi
+            if timeout --kill-after=2s 5s adb shell rm -f "$remote" > "$log" 2>&1 &&
+               timeout --kill-after=2s 20s adb shell uiautomator dump "$remote" >> "$log" 2>&1 &&
+               timeout --kill-after=2s 10s adb pull "$remote" "$partial" >> "$log" 2>&1 &&
+               [ -s "$partial" ] &&
+               python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial" >> "$log" 2>&1 &&
+               grep -Fq 'text="App Hub"' "$partial" &&
+               mv -f "$partial" "shots/$name.xml"; then
+              echo "---- App Hub capture ($name):"
+              grep -o 'text="[^"]\+"' "shots/$name.xml" | sort -u | head -40
+              return 0
+            fi
+            echo "CHECK apps: hub fresh screen capture: FAIL" | tee -a shots/checks.txt
+            rm -f "shots/$name.xml" "$partial" || exit 1
+            return 1
+          }
+          hub_capture_sequence=$((${hub_capture_sequence:-0} + 1))
+          hub_prefix="sa_hub-$BASHPID-$hub_capture_sequence"
+          hub_ai_capture=""; hub_browser_capture=""
+          adb shell cmd statusbar collapse >/dev/null 2>&1
+          adb shell am start -W -n $PKG/.DemoActivity --es route apps_hub --es ask none >/dev/null 2>&1
+          sleep 8; shot demo_sa_hub
+          for hub_scroll in 0 1 2 3 4 5 6 7 8 9 10; do
+            hub_capture_name="$hub_prefix-$hub_scroll"
+            hub_capture "$hub_capture_name" || break
+            if [ -z "$hub_ai_capture" ] && grep -Fq 'text="AI tasks"' "shots/$hub_capture_name.xml"; then hub_ai_capture="$hub_capture_name"; fi
+            if [ -z "$hub_browser_capture" ] && grep -Fq 'text="Browser"' "shots/$hub_capture_name.xml"; then hub_browser_capture="$hub_capture_name"; fi
+            [ -n "$hub_ai_capture" ] && [ -n "$hub_browser_capture" ] && break
+            [ "$hub_scroll" -eq 10 ] && break
+            if ! timeout --kill-after=2s 5s adb shell input swipe $((SW / 2)) $((SH * 8 / 10)) $((SW / 2)) $((SH * 2 / 10)) 400; then
+              echo "CHECK apps: hub scroll: FAIL" | tee -a shots/checks.txt
+              break
+            fi
+            sleep 2
+          done
+          seen 'text="AI tasks"' "${hub_ai_capture:-$hub_capture_name}" "apps: hub lists AI tasks"
+          seen 'text="Browser"' "${hub_browser_capture:-$hub_capture_name}" "apps: hub lists the browser"
+          shot demo_sa_hub_scrolled
+          adb shell am force-stop $PKG
           srch browser none sa_browser
           seen 'Preparing your browser' sa_browser "browser: unmatched demo UID waits at the account gate"
           notseen 'class="android.webkit.WebView"' sa_browser "browser: unmatched demo UID cannot open a WebView"
@@ -686,14 +731,14 @@ jobs:
           # P0 (27 Nov 20:33): no Gemini key on this emulator. Money questions must be answered on the phone; others ask for a key.
           askq "Write_a_short_poem_about_rain" gen; seen 'add your own free Gemini API key' ask_gen "no key: a general question asks for a Gemini key (proves no key is set)"
           askq "How_much_did_we_apend_on_grocery_this_month" apend; seen 'on Groceries this month' ask_apend "no key: typo 'apend' still answered from Finance"
-          grep -q 'Gemini API key' shots/ask_apend.xml && echo "CHECK no key: money question never asks for a key: FAIL" || echo "CHECK no key: money question never asks for a key: PASS"
+          notseen 'Gemini API key' ask_apend "no key: money question never asks for a key"
           askq "How_much_did_I_spend_on_transport_this_month?" trans2; seen 'on Transport this month' ask_trans2 "no key: 'I' transport question"
           askq "grocery_pe_kitna_kharcha_hua_is_mahine?" hing2; seen 'on Groceries this month' ask_hing2 "no key: Hinglish with a question mark"
           askq "What_is_our_grocery_spending_this_month?" our; seen 'on Groceries this month' ask_our "no key: 'our' question"
           askq "How_much_did_we_spend_on_grocery_this_week?" wk; seen 'on Groceries this week' ask_wk "no key: weekly question"
           seen 'Last week:' ask_wk "no key: weekly question compares with last week"
           askq "How_much_did_we_spend_on_grocery_last_month?" lm; seen 'on Groceries last month' ask_lm "no key: previous-month question"
-          grep -q 'The family spent .* this month\. Card bill' shots/ask_groc.xml && echo "CHECK spend: never the overall total for a category: FAIL" || echo "CHECK spend: never the overall total for a category: PASS"
+          notseen 'The family spent .* this month\. Card bill' ask_groc "spend: never the overall total for a category"
           for r in weekly_brief dark:weekly_brief; do demo "$r" "" 7 no; done
 
           # Track a recurring payment: confirm dialog, saved to the test database, suggestion gone.
