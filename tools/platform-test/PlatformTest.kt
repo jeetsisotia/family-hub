@@ -75,6 +75,11 @@ fun main() {
     check("automation-made records never re-trigger", !Automations.matches(docRule, doc.copy(source = "automation"), now))
     check("done items ignored", !Automations.matches(docRule, doc.copy(done = true), now))
     val big = Automations.TEMPLATES.first { it.id == "tpl_big" }
+    check("automation reads current INR field", Automations.amountOf(mapOf("amountInr" to 25_000.0)) == 25_000.0)
+    check("automation retains legacy imported amounts", Automations.amountOf(mapOf("amount" to 12_000.0)) == 12_000.0)
+    check("current amount wins over a stale legacy value", Automations.amountOf(mapOf("amountInr" to 0.0, "amount" to 12_000.0)) == 0.0)
+    check("current-schema expense triggers amount rule", Automations.matches(big, Automations.Item("e-current", "EXPENSE", "Laptop", null,
+        Automations.amountOf(mapOf("amountInr" to 25_000.0)), false, now - 1000), now))
     check("big expense over limit", Automations.matches(big, Automations.Item("e1", "EXPENSE", "TV", null, 25_000.0, false, now - 1000), now))
     check("small expense ignored", !Automations.matches(big, Automations.Item("e2", "EXPENSE", "Tea", null, 20.0, false, now - 1000), now))
     val overdue = Automations.TEMPLATES.first { it.id == "tpl_overdue" }
@@ -88,6 +93,15 @@ fun main() {
     check("daily rule after its hour", Automations.dailyDue(morning, null, now, 8))
     check("daily rule not before its hour", !Automations.dailyDue(morning, null, now, 6))
     check("daily rule once a day", !Automations.dailyDue(morning, now / day, now, 9))
+    val returns = Automations.TEMPLATES.first { it.id == "tpl_return" }
+    val orderAlert = Automations.Item("al:orders:Shoes", "order", "Shoes", now + day, null, false, 0L)
+    val returnWindow = Automations.Item("ord:shoes", "order", "Return Shoes", now + 2 * day,
+        Automations.amountOf(mapOf("amount" to 1200.0)), false, now - day)
+    val orderSources = listOf(orderAlert).filter { Automations.includeGenericAlert(it.type) } + returnWindow
+    check("generic document alerts remain eligible", Automations.includeGenericAlert("document"))
+    check("order delivery alert does not duplicate return source", Automations.plan(listOf(returns), orderSources, emptySet(), emptyList(), now).size == 1)
+    check("native order amount remains supported", returnWindow.amount == 1200.0)
+    check("returned orders no longer trigger", Automations.plan(listOf(returns), listOf(returnWindow.copy(done = true)), emptySet(), emptyList(), now).isEmpty())
 
     // AI routing
     val connected = setOf("gemini", "openai")

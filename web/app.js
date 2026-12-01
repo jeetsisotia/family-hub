@@ -28,6 +28,18 @@ import { mountRecyclePanel } from "./recycle-panel.mjs";
 import { importPlan, withImportDocuments } from "./import-tools.mjs";
 import { mountImportPanel } from "./import-panel.mjs";
 import { mountUtilityPanel } from "./utility-panel.mjs";
+import { financeInsightsPlan, withFinanceInsightsDocuments } from "./finance-insights.mjs";
+import { mountFinanceInsightsPanel } from "./finance-insights-panel.mjs";
+import { knowledgePlan, withKnowledgeDocuments } from "./knowledge-tools.mjs";
+import { mountKnowledgePanel } from "./knowledge-panel.mjs";
+import { createProviderService } from "./provider-tools.mjs";
+import { mountProviderPanel } from "./provider-panel.mjs";
+import { mountVitalTrends } from "./vital-trends.mjs";
+import { mountServicesPanel } from "./services-panel.mjs";
+import { automationPlan, withAutomationDocuments } from "./automation-tools.mjs";
+import { mountAutomationPanel } from "./automation-panel.mjs";
+import { balancePlan, withBalanceDocuments } from "./balance-tools.mjs";
+import { mountBalancePanel } from "./balance-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -116,6 +128,8 @@ const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null, plannerPanel = null, taskPanel = null, memoryPanel = null, coordinationPanel = null, importPanel = null, recyclePanel = null, utilityPanel = null;
+let financeInsightsPanel = null, knowledgePanel = null, providerPanel = null, providerService = null, vitalPanel = null, servicesPanel = null;
+let automationPanel = null, balancePanel = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -138,7 +152,7 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", imports: "Import & accuracy", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", together: "Family overview", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", imports: "Import & accuracy", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", together: "Family overview", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Capture & research", services: "Open websites", automations: "Automations & approvals", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
@@ -182,7 +196,7 @@ more.addEventListener("click", (e) => {
 
 const APP_DIRECTORY = [
   ["Communication & family", ["chat", "family", "together", "tasks", "decisions"]],
-  ["Productivity & AI", ["ai", "notes", "plan", "docs", "learning", "tools", "search"]],
+  ["Productivity & AI", ["ai", "studio", "automations", "services", "notes", "plan", "docs", "learning", "tools", "search"]],
   ["Money, health & travel", ["money", "insights", "imports", "health", "trips"]],
   ["Shopping", ["products"]],
   ["Media", ["memories"]],
@@ -303,14 +317,18 @@ function startDemo() {
     { id: "g1", type: "goal", title: "Summer holiday", amountInr: 150000, savedInr: 64000, targetMillis: now + 180 * d },
     { id: "r1", type: "reminder", title: "Pay HDFC card bill", dateMillis: now + d, time: "10:00", repeat: "Monthly", done: false },
     { id: "r2", type: "reminder", title: "Car service", dateMillis: now + 6 * d, time: "", repeat: "None", done: false },
-    { id: "doc1", type: "document", title: "Car insurance", category: "Insurance", expiryMillis: now + 20 * d },
-    { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryMillis: now + 900 * d }
+    { id: "doc1", type: "document", title: "Car insurance", category: "Insurance", expiryDateMillis: now + 20 * d },
+    { id: "doc2", type: "document", title: "Passport", category: "Identity", memberName: "Demo User", expiryDateMillis: now + 900 * d },
+    { id: "vital-family", type: "vital", title: "Temperature", kind: "Temperature", value: "36.8 °C", memberName: "Priya", dateMillis: now - d, notes: "Sample reading" }
   ];
   S.mine.items = [
     { id: "med1", type: "medicine", title: "Daily supplement", memberName: "Demo User", times: "09:00", frequency: "Daily", stock: 24, taken: {}, createdAt: now - 7 * d },
     { id: "habit1", type: "habit", title: "Evening walk", memberName: "Demo User", goal: "20 minutes", doneDays: [], createdAt: now },
     { id: "work1", type: "workout", title: "Morning walk", category: "Walking", minutes: 25, minutesText: "25 min", dateMillis: now, memberName: "Demo User" },
     { id: "food1", type: "food", title: "Oats and fruit", meal: "Breakfast", dateMillis: now, kcal: 320, kcalText: "320 kcal", memberName: "Demo User" },
+    { id: "vital-1", type: "vital", title: "Blood pressure", kind: "Blood pressure", value: "120/80", memberName: "Demo User", dateMillis: now - 6 * d, notes: "Sample reading" },
+    { id: "vital-2", type: "vital", title: "Blood pressure", kind: "Blood pressure", value: "118/78", memberName: "Demo User", dateMillis: now - 3 * d, notes: "Sample reading" },
+    { id: "vital-3", type: "vital", title: "Blood pressure", kind: "Blood pressure", value: "121/79", memberName: "Demo User", dateMillis: now, notes: "Sample reading" },
     { id: "flash1", type: "flashcard", deck: "Everyday Spanish", title: "How do you say hello?", question: "How do you say hello?", answer: "Hola", memberName: "Demo User", box: 0, nextReviewMillis: now - d },
     { id: "note1", type: "note", title: "Weekend ideas", notes: "Visit the park, try a new recipe, and plan the next family trip.", category: "Personal", createdAt: now, updatedAt: now }
   ];
@@ -341,6 +359,8 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  aiRequestController?.abort(); aiRequestController = null;
+  S.aiBusy = false; S.aiPending = ""; $("aiIncludeContext").checked = false; $("geminiKey").value = "";
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
@@ -360,6 +380,7 @@ function closeFamilyUi() {
   recEditing = null; editing = null; txEditorScope = null; editingSrc = null; menuFor = null;
   $("txForm").reset(); $("txPaid").replaceChildren(); $("txError").textContent = "";
   [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel, plannerPanel, taskPanel, memoryPanel, coordinationPanel, importPanel, recyclePanel, utilityPanel].forEach(panel => panel?.reset?.());
+  [financeInsightsPanel, knowledgePanel, providerPanel, vitalPanel, servicesPanel, automationPanel, balancePanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
   $("moreSheet")?.remove();
@@ -708,6 +729,13 @@ function doRender() {
   if (tab === "imports") importPanel?.render();
   if (tab === "settings") recyclePanel?.render();
   if (tab === "tools") utilityPanel?.render();
+  if (tab === "health") vitalPanel?.render();
+  if (tab === "insights") financeInsightsPanel?.render();
+  if (tab === "studio") knowledgePanel?.render();
+  if (tab === "settings") providerPanel?.render();
+  if (tab === "services") servicesPanel?.render();
+  if (tab === "automations") automationPanel?.render();
+  if (tab === "money") balancePanel?.render();
   const ex = allExpenses();
   const mk = monthKey(Date.now());
   const thisMonth = ex.filter((r) => monthKey(num(r.dateMillis)) === mk);
@@ -1911,25 +1939,40 @@ setInterval(() => {
   }
 }, 30000);
 
-// ---------- assistant (the person's own free Gemini key, kept only for this account's open tab) ----------
+// ---------- assistant (explicitly chosen providers; account-bound keys stay in this tab) ----------
 function syncKeyUi() {
-  $("geminiKey").value = accountSession.getKey() ? "••••••••" : "";
+  $("geminiKey").value = "";
   aiNote();
 }
 $("btnSaveKey").addEventListener("click", () => {
   if (!S.user || DEMO) return toast("Sign in before adding an API key");
   const v = $("geminiKey").value.trim();
-  if (v && !v.startsWith("••")) { accountSession.setKey(v); toast("Key set for this tab until sign-out or reload"); }
-  else if (!v) { accountSession.setKey(""); toast("Key removed"); }
+  try {
+    const scope = captureMutationScope(); providerService.setKey("gemini", v, scope);
+    if (v) providerService.configure({ chosen: "gemini", mode: "manual", consents: { gemini: ["chat"] } }, scope);
+    toast(v ? "Gemini connected for this browser session. Data choices are in AI providers." : "Gemini key removed");
+  } catch (error) { toast(error.message); }
   syncKeyUi();
 });
-function aiNote() { $("aiNote").textContent = accountSession.getKey() ? "Answers use your own Gemini key for this tab. Only a short summary of your data is sent." : "Add your free Gemini key in Settings to ask anything. Money questions below are answered here without AI."; }
+function aiNote() {
+  const configuration = providerService?.getConfiguration();
+  $("aiNote").textContent = configuration?.connected.length
+    ? "AI uses the providers and data choices you selected in Settings. Your question and conversation history are sent; money and reminders are included only when selected and permitted. Research studio supports optional web search."
+    : "Connect an AI provider in Settings for general answers. Simple money and reminder questions are answered on this device.";
+}
+async function requestResearch(request, scope) {
+  assertMutationScope(scope);
+  if (DEMO) return { text: "This is a preview of the research workspace. In your account, Research sends your question to the provider you choose. Review its answer and returned sources, then save it to your personal Knowledge vault.", model: "Preview · no provider contacted", searched: false, sources: [] };
+  const result = await providerService.request({ messages: [{ role: "user", content: request.topic }], system: request.system,
+    webSearch: request.webSearch === true, signal: request.signal, contextSections: [] }, scope);
+  assertMutationScope(scope); return result;
+}
 syncKeyUi();
 // Conversations are shared with the Android app: users/{uid}/aiChats/{id}, owner only. Fields: t title, u updated
 // (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
 // ({me, x text, md model, l handled without AI, e error, s sources, ac action cards}). Start on one device, continue on the other.
 S.aiChats = []; S.aiCur = null; // the open conversation: {id, t, u, p, ar, msgs}
-function aiParse(r) { let m = []; try { m = JSON.parse(r.m || "[]"); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
+function aiParse(r) { let m = []; try { const parsed = JSON.parse(r.m || "[]"); if (Array.isArray(parsed)) m = parsed.filter(message => message && typeof message === "object" && typeof message.x === "string").slice(-200); } catch (e) {} return { id: r.id, t: r.t || "", u: num(r.u), p: !!r.p, ar: !!r.ar, msgs: m }; }
 function aiList() { return S.aiChats.filter((r) => !r.del).map(aiParse); }
 function aiSave(c, session = accountSession.capture()) {
   // Async network callbacks may outlive sign-out or a switch to another account.
@@ -1959,12 +2002,22 @@ function aiDelete(id) {
 }
 function aiMsgEl(m) {
   const d = document.createElement("div"); d.className = "msg " + (m.me ? "me" : ""); d.textContent = m.x || "";
-  if (!m.me && m.s?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Sources: " + m.s.map((x) => x.t || x.u).join(" · "); d.appendChild(s); }
+  if (!m.me && Array.isArray(m.s)) {
+    const sources = document.createElement("div"); sources.className = "src";
+    for (const source of m.s.slice(0, 30)) {
+      try { const url = new URL(source.u); if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) continue;
+        const link = document.createElement("a"); link.href = url.href; link.textContent = source.t || url.hostname; link.target = "_blank"; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer";
+        sources.appendChild(link); sources.appendChild(document.createTextNode?.(" · ") || document.createElement("span"));
+      } catch { /* Invalid historical source URLs are not clickable. */ }
+    }
+    d.appendChild(sources);
+  }
   if (!m.me && m.ac?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Action card: open on the phone to run or undo."; d.appendChild(s); }
   return d;
 }
 function renderAi() {
   if (!$("aiConvs")) return;
+  $("aiCancel").hidden = !S.aiBusy;
   const all = aiList(); const showAr = $("aiArchived").checked; const f = $("aiFind").value.trim().toLowerCase();
   if (S.aiCur) { const live = all.find((c) => c.id === S.aiCur.id); if (live && live.u > S.aiCur.u && !S.aiBusy) S.aiCur = live;
     if (!live && S.aiChats.some((r) => r.id === S.aiCur.id && r.del)) S.aiCur = null; }
@@ -2084,49 +2137,74 @@ $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const session = accountSession.capture();
   if (!accountSession.isCurrent(session) || session.uid !== S.user?.uid) return;
+  const scope = captureMutationScope();
   const q = $("aiText").value.trim(); if (!q || S.aiBusy) return;
+  // Own the submission before any save/action awaits. Cancelling or changing
+  // scope invalidates this controller, including replies still waiting to save.
+  const controller = new AbortController(); aiRequestController = controller;
+  S.aiBusy = true; S.aiPending = "Working…";
+  const current = () => {
+    if (controller.signal.aborted || aiRequestController !== controller) return false;
+    try { assertMutationScope(scope); return true; } catch { return false; }
+  };
   $("aiText").value = "";
   const c = S.aiCur || { id: crypto.randomUUID(), t: "", u: 0, p: false, ar: false, msgs: [] };
-  S.aiCur = c;
-  if (/^undo\b/i.test(q) && S.lastGateway) { const u = S.lastGateway; S.lastGateway = null; await u().catch(() => {});
-    if (!accountSession.isCurrent(session)) return;
-    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true }); await aiSave(c, session); renderAi(); return; }
-  const g = await gatewayRun(q).catch((err) => "Could not change reminders: " + (err.code || err.message));
-  if (!accountSession.isCurrent(session)) return;
-  if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c, session); renderAi(); return; }
-  const key = accountSession.getKey();
-  const local = localAnswer(q);
-  if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
-    c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Add your free Gemini key in Settings for full answers.", l: true });
-    await aiSave(c, session); if (accountSession.isCurrent(session)) renderAi(); return;
-  }
-  c.msgs.push({ me: true, x: q });
-  await aiSave(c, session); // persist the question before the network request, so a tab close cannot lose it
-  if (!accountSession.isCurrent(session)) return;
-  const controller = new AbortController(); aiRequestController = controller;
-  S.aiBusy = true; S.aiPending = "…"; renderAi();
-  // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
-  const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
-  const contents = turns.map((m, i) => ({ role: m.me ? "user" : "model", parts: [{ text: i === turns.length - 1 ? context() + "\n\nQuestion: " + m.x : m.x }] }));
-  const body = { systemInstruction: { parts: [{ text: "You are SARAH AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
-  let answer = null, model = "", err = "";
-  for (const m of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
-    if (!accountSession.isCurrent(session) || controller.signal.aborted) return;
+  S.aiCur = c; renderAi();
+  try {
+    if (/^undo\b/i.test(q) && S.lastGateway) {
+      const undo = S.lastGateway; S.lastGateway = null;
+      await undo(); if (!current()) return;
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true });
+      await aiSave(c, session); return;
+    }
+    const gateway = await gatewayRun(q).catch(error => "Could not change reminders: " + (error.code || error.message));
+    if (!current()) return;
+    if (gateway) {
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: gateway, l: true });
+      await aiSave(c, session); return;
+    }
+    const configured = providerService?.getConfiguration().connected.length > 0;
+    const local = localAnswer(q);
+    if (DEMO || !configured || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
+      c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || (DEMO ? "Preview: connect your own provider after signing in to ask this question. Nothing is sent to an AI service here." : "Connect your chosen AI provider in Settings for general answers."), l: true });
+      await aiSave(c, session); return;
+    }
+    const includeContext = $("aiIncludeContext").checked;
+    const sections = new Set(includeContext ? ["family", "finance"] : []);
+    c.msgs.filter(message => !message.l && !message.e).slice(-11).forEach(message => (Array.isArray(message.webContextSections) ? message.webContextSections : []).forEach(section => {
+      if (["family", "finance", "health"].includes(section)) sections.add(section);
+    }));
+    const contextSections = [...sections];
+    c.msgs.push({ me: true, x: q, webContextSections: contextSections });
+    await aiSave(c, session); if (!current()) return;
+    S.aiPending = "Thinking…"; renderAi();
+    const turns = c.msgs.filter(message => !message.l && !message.e).slice(-12);
+    const messages = turns.map((message, index) => ({ role: message.me ? "user" : "assistant",
+      content: includeContext && index === turns.length - 1 ? context() + "\n\nQuestion: " + message.x : message.x }));
+    let result = null, errorMessage = "";
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: controller.signal
-      });
-      const j = await r.json();
-      if (!r.ok) { err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break; }
-      answer = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer."; model = m; break;
-    } catch (ex) { err = "Could not reach Gemini: " + ex.message; }
+      result = await providerService.request({ messages, system: "You are SARAH AI, a warm, concise family assistant. Use only the records provided, if any. Use ₹ and Indian number formatting when relevant. Never invent transactions or claim to have performed an action.",
+        webSearch: false, contextSections, signal: controller.signal }, scope);
+      if (result.searchSuggestions?.html) throw new Error("This reply needs the search-result display. Ask it in Research studio to see the grounded result and Search suggestions together.");
+    } catch (error) { result = null; errorMessage = error.message || "The provider could not answer. Try again or review AI settings."; }
+    if (!current()) return;
+    if (result) c.msgs.push({ me: false, x: result.text, md: result.model, s: result.sources.map(source => ({ t: source.title, u: source.url })), webContextSections: contextSections });
+    else c.msgs.push({ me: false, x: errorMessage, e: true });
+    S.aiPending = "Saving…"; renderAi();
+    await aiSave(c, session);
+  } catch (error) {
+    if (current()) toast(error.message || "The request could not be completed. Try again.");
+  } finally {
+    // A cancelled request must not clear a newer request's busy state.
+    if (aiRequestController === controller) {
+      aiRequestController = null; S.aiBusy = false; S.aiPending = "";
+      if (accountSession.isCurrent(session)) renderAi();
+    }
   }
-  if (!accountSession.isCurrent(session) || controller.signal.aborted) return;
-  if (aiRequestController === controller) aiRequestController = null;
-  S.aiBusy = false; S.aiPending = "";
-  if (answer) c.msgs.push({ me: false, x: answer, md: model });
-  else c.msgs.push({ me: false, x: local || err || "Gemini is busy right now. Try again in a minute.", e: !local, l: !!local });
-  await aiSave(c, session); if (accountSession.isCurrent(session)) renderAi();
+});
+
+$("aiCancel").addEventListener("click", () => {
+  aiRequestController?.abort(); aiRequestController = null; S.aiBusy = false; S.aiPending = ""; renderAi(); toast("Request cancelled");
 });
 
 // Private notes use the same owner-only items collection and fields as Android Family Notes.
@@ -3185,6 +3263,20 @@ const lifeAdapter = { getState: panelState, captureScope: captureMutationScope, 
 lifePanel = mountLifePanel($("lifeWorkspace"), lifeAdapter, { mode: "decisions" });
 learningPanel = mountLifePanel($("learningWorkspace"), lifeAdapter, { mode: "study" });
 const familyState = () => ({ ...panelState(), demo: DEMO });
+balancePanel = mountBalancePanel($("balanceWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")), openTransaction: openTx,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, balancePlan, withBalanceDocuments, ["items", "expenses"]) });
+automationPanel = mountAutomationPanel($("automationWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, automationPlan, withAutomationDocuments, ["items", "tasks", "expenses"]) });
+financeInsightsPanel = mountFinanceInsightsPanel($("financeInsightsWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, canWrite: canWriteRecord,
+  commitIntent: (intent, scope) => commitPanelIntent(intent, scope, financeInsightsPlan, withFinanceInsightsDocuments, ["items", "expenses"]) });
+vitalPanel = mountVitalTrends($("vitalTrendsWorkspace"), { getState: panelState });
+servicesPanel = mountServicesPanel($("servicesWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope });
+providerService = createProviderService({ getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  fetch: (...args) => { if (DEMO) throw new Error("Preview does not contact AI providers."); return fetch(...args); } });
+providerPanel = mountProviderPanel($("providerWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, service: providerService, onChange: aiNote });
+knowledgePanel = mountKnowledgePanel($("knowledgeWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
+  research: requestResearch, commitIntent: (intent, scope) => commitPanelIntent(intent, scope, knowledgePlan, withKnowledgeDocuments, []),
+  openVault: () => show("records/knowledge"), openSettings: () => show("settings") });
 utilityPanel = mountUtilityPanel($("utilityWorkspace"), { getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope, isActive: () => location.hash === "#tools" });
 const recycleService = createRecycleService({ db, firestore: { doc, collection, query, where, getDocFromServer, getDocsFromServer, runTransaction, deleteField }, getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope });
 recyclePanel = mountRecyclePanel($("recycleWorkspace"), { getState: familyState, captureScope: captureMutationScope, assertScope: assertMutationScope, load: recycleService.load, restore: recycleService.restore });

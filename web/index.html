@@ -101,6 +101,9 @@
       <section data-view="together" class="view hidden"><div id="coordinationWorkspace"></div></section>
       <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
       <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
+      <section data-view="studio" class="view hidden"><div id="knowledgeWorkspace"></div></section>
+      <section data-view="services" class="view hidden"><div id="servicesWorkspace"></div></section>
+      <section data-view="automations" class="view hidden"><div id="automationWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -150,6 +153,7 @@
       <section data-view="money" class="view hidden">
         <div class="module-shortcuts" data-record-group="money"></div>
         <div id="financeWorkspace"></div>
+        <details class="card"><summary><strong>Match a bank balance &amp; account history</strong></summary><div id="balanceWorkspace"></div></details>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
           <a class="btn" href="#imports">Import &amp; accuracy</a>
@@ -230,10 +234,11 @@
       <!-- Insights: forecast, usual month, savings, category trends, what-if, debt payoff and goal planner -->
       <section data-view="imports" class="view hidden"><div id="importWorkspace"></div></section>
       <section data-view="insights" class="view hidden">
+        <div id="financeInsightsWorkspace"></div>
         <div class="card"><h3>This month</h3><div id="insKpis" class="kpis"></div><p class="small muted" id="insNote"></p></div>
         <div class="grid two">
           <div class="card"><h3>Health check</h3><div id="insParts"></div>
-            <p class="small muted">From your transactions only. Emergency fund, debt load and card use need bank balances, loans and card limits: see Financial health in the app.</p></div>
+            <p class="small muted">This compact view uses transactions only. The Financial health view above also uses your recorded accounts, savings, loans and card limits.</p></div>
           <div class="card"><h3>Categories: this month vs a usual month</h3><table class="dt" id="insCats"></table></div>
         </div>
         <div class="grid two">
@@ -272,6 +277,7 @@
       <!-- Health: medicines, vitals, workouts (Only me unless shared); steps and Health Connect stay on the phone -->
       <section data-view="health" class="view hidden">
         <div id="healthWorkspace"></div>
+        <div id="vitalTrendsWorkspace"></div>
         <div class="module-shortcuts" data-record-group="health"></div>
         <div class="grid two">
           <div class="card"><h3>Medicines</h3><ul id="medList" class="list"></ul></div>
@@ -379,6 +385,7 @@
             <input id="aiText" autocomplete="off" placeholder="Ask about your money, reminders or anything" aria-label="Ask the assistant">
             <button class="btn primary" type="submit">Ask</button>
           </form>
+          <div class="row wrap small"><label class="check"><input id="aiIncludeContext" type="checkbox"> Include money and reminders</label><button class="btn small" id="aiCancel" type="button" hidden>Cancel request</button><a href="#studio">Research with sources</a></div>
           <p class="small muted" id="aiNote"></p>
         </div>
         </div>
@@ -394,6 +401,7 @@
       <section data-view="settings" class="view hidden">
         <div id="dataTools"></div>
         <div id="recycleWorkspace"></div>
+        <div id="providerWorkspace"></div>
         <div class="card">
           <h3>Account</h3>
           <p id="who" class="muted"></p>
@@ -410,8 +418,8 @@
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
-        <div class="card">
-          <h3>Assistant</h3>
+        <div class="card hidden" aria-hidden="true">
+          <h3>Legacy Gemini settings</h3>
           <p class="small muted">Use your own free Google Gemini key (aistudio.google.com → Get API key). It is kept in this tab's memory and sent only to Google. Add it again after reloading, signing out or changing accounts.</p>
           <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key"><button class="btn" id="btnSaveKey">Save</button></div>
         </div>
@@ -573,6 +581,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=190"></script>
+  <script type="module" src="app.js?v=191"></script>
 </body>
 </html>

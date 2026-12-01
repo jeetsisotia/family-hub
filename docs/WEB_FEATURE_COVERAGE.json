@@ -1,0 +1,484 @@
+{
+  "version": 1,
+  "policy": "Every new mobile route must add its working web destination and checks, or an explicit reviewed platform/integration boundary. This gate detects gaps; it does not generate implementations.",
+  "hubs": {
+    "accounts_home": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "Native balances and account history, reviewed signed balance adjustments, cards, loan schedules, dues/payments and transfers. Bookkeeping does not execute a bank payment."
+    },
+    "accuracy": {
+      "webRoute": "imports",
+      "status": "partial",
+      "detail": "Reviewed CSV and pasted transaction SMS, source mapping and accuracy checks. The existing quick personal CSV flow retains statement references and repeated occurrences. PDF/XLSX parsing and Gmail authorization are not included."
+    },
+    "agent": {
+      "webRoute": "services",
+      "status": "partial",
+      "detail": "Explicit service/search handoffs are available. Native agent planning, action-card execution and approvals are not fully ported; cross-origin signed-in browser control additionally requires an authorized extension/backend integration."
+    },
+    "agent_cab": {
+      "webRoute": "services",
+      "status": "partial",
+      "detail": "Explicit service/search handoffs are available. Native agent planning, action-card execution and approvals are not fully ported; cross-origin signed-in browser control additionally requires an authorized extension/backend integration."
+    },
+    "agent_jobs": {
+      "webRoute": "services",
+      "status": "partial",
+      "detail": "Explicit service/search handoffs are available. Native agent planning, action-card execution and approvals are not fully ported; cross-origin signed-in browser control additionally requires an authorized extension/backend integration."
+    },
+    "agent_trip": {
+      "webRoute": "trips",
+      "status": "partial",
+      "detail": "Shared trip planning and itinerary/packing/details editing are supported. Cross-site booking and provider-generated itineraries remain separate integrations."
+    },
+    "alerts": {
+      "webRoute": "plan",
+      "status": "partial",
+      "detail": "Reminder records, due views, repeat/alert preferences and foreground notices. Closed-browser delivery needs a push service; Android alarm delivery stays native."
+    },
+    "assistant": {
+      "webRoute": "ai",
+      "status": "partial",
+      "detail": "Local answers, selected-provider chat, consent-controlled fallback and real token counters. Android provider keys and device-local logs stay on that device."
+    },
+    "birthdays": {
+      "webRoute": "records/birthday",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "browser": {
+      "webRoute": "settings",
+      "status": "integration-required",
+      "detail": "A normal hosted page cannot inspect/control another origin’s signed-in DOM. Browser agents need an authorized extension/backend integration or an external handoff."
+    },
+    "budget_planner": {
+      "webRoute": "insights",
+      "status": "available",
+      "detail": "Recorded-money calculations, category budgets and reviewable recurring-payment suggestions."
+    },
+    "capture_inbox": {
+      "webRoute": "studio",
+      "status": "available",
+      "detail": "Browser-session capture drafts and explicit private Knowledge filing; provider research with actual source metadata and opt-in search."
+    },
+    "cards": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "Native balances, cards, loan schedules, reviewed dues/payments and transfers; bookkeeping does not execute a bank payment."
+    },
+    "categories": {
+      "webRoute": "records/category",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "challenges": {
+      "webRoute": "together",
+      "status": "available",
+      "detail": "Native split settlements, savings contributions, no-spend checks, family brief and activity view."
+    },
+    "chats": {
+      "webRoute": "chat",
+      "status": "available",
+      "detail": "Family messages, replies/edits, attachments/reactions and browser calls. Connectivity remains dependent on microphone/camera permission and peer-network reachability."
+    },
+    "chores": {
+      "webRoute": "records/chore",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "command_centre": {
+      "webRoute": "together",
+      "status": "partial",
+      "detail": "Family brief, activity, split settlements, savings contributions and no-spend checks are available. The native combined approvals/shared-item inbox and its decision workflow are not fully ported."
+    },
+    "connectors": {
+      "webRoute": "settings",
+      "status": "setup-required",
+      "detail": "Browser service integrations need their own consent, app registration/token configuration and compatible direct API or backend. Provider enable/disable and consent are available; phone tokens are not copied."
+    },
+    "decisions": {
+      "webRoute": "decisions",
+      "status": "available",
+      "detail": "Proposal, vote, tally and explicit proposer/admin finalization."
+    },
+    "documents": {
+      "webRoute": "docs",
+      "status": "available",
+      "detail": "Native document, asset, vehicle and policy records plus expiry dates and renewal notes."
+    },
+    "due_calendar": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "Native balances, cards, loan schedules, reviewed dues/payments and transfers; bookkeeping does not execute a bank payment."
+    },
+    "emergency": {
+      "webRoute": "records/emergency",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "family": {
+      "webRoute": "family",
+      "status": "available",
+      "detail": "Create/join/switch/leave, membership approvals, profile, admin roles, section permissions and family budgets."
+    },
+    "family_inbox": {
+      "webRoute": "together",
+      "status": "partial",
+      "detail": "Family brief, activity, split settlements, savings contributions and no-spend checks are available. The native combined approvals/shared-item inbox and its decision workflow are not fully ported."
+    },
+    "fin_health": {
+      "webRoute": "insights",
+      "status": "available",
+      "detail": "Recorded-money calculations, category budgets and reviewable recurring-payment suggestions."
+    },
+    "finance": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "Native balances, cards, loan schedules, reviewed dues/payments and transfers; bookkeeping does not execute a bank payment."
+    },
+    "flashcards": {
+      "webRoute": "learning",
+      "status": "available",
+      "detail": "Native decks and spaced-review intervals with answer reveal and grades."
+    },
+    "food": {
+      "webRoute": "records/food",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "forecast": {
+      "webRoute": "insights",
+      "status": "available",
+      "detail": "Recorded-money calculations, category budgets and reviewable recurring-payment suggestions."
+    },
+    "goals": {
+      "webRoute": "together",
+      "status": "available",
+      "detail": "Native split settlements, savings contributions, no-spend checks, family brief and activity view."
+    },
+    "gym": {
+      "webRoute": "health",
+      "status": "available",
+      "detail": "Private periods, water, medicine adherence/stock, habit days, gym sets/plans/timers and history."
+    },
+    "habits": {
+      "webRoute": "health",
+      "status": "available",
+      "detail": "Private periods, water, medicine adherence/stock, habit days, gym sets/plans/timers and history."
+    },
+    "health": {
+      "webRoute": "records/health",
+      "status": "available",
+      "detail": "Native doctors, appointments and health-record fields. Android sensor collection remains on the phone."
+    },
+    "home_vault": {
+      "webRoute": "records/vault",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "household": {
+      "webRoute": "apps",
+      "status": "available",
+      "detail": "Home records, meals, chores, assets, property, pets and maintenance are reachable from the catalog."
+    },
+    "import": {
+      "webRoute": "imports",
+      "status": "partial",
+      "detail": "Reviewed CSV and pasted transaction SMS, source mapping and accuracy checks. The existing quick personal CSV flow retains statement references and repeated occurrences. PDF/XLSX parsing and Gmail authorization are not included."
+    },
+    "insights": {
+      "webRoute": "insights",
+      "status": "available",
+      "detail": "Recorded-money calculations, category budgets and reviewable recurring-payment suggestions."
+    },
+    "knowledge": {
+      "webRoute": "records/knowledge",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "loans_home": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "Native balances, cards, loan schedules, reviewed dues/payments and transfers; bookkeeping does not execute a bank payment."
+    },
+    "maintenance": {
+      "webRoute": "records/maintenance",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "meals": {
+      "webRoute": "records/meal",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "medicines": {
+      "webRoute": "health",
+      "status": "available",
+      "detail": "Private periods, water, medicine adherence/stock, habit days, gym sets/plans/timers and history."
+    },
+    "meeting_notes": {
+      "webRoute": "records/meeting_note",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "memories": {
+      "webRoute": "memories",
+      "status": "available",
+      "detail": "Albums/stories, bounded photo uploads/viewing/removal, family comments and reactions; phone-local image files are never silently copied."
+    },
+    "model_lab": {
+      "webRoute": "ai",
+      "status": "partial",
+      "detail": "Five-provider selection, explicit allowed fallback, consent controls, session usage and user-entered price estimates are available. Native model-comparison modes and device-local usage history are not fully ported."
+    },
+    "money_intel": {
+      "webRoute": "insights",
+      "status": "available",
+      "detail": "Recorded-money calculations, category budgets and reviewable recurring-payment suggestions."
+    },
+    "notes": {
+      "webRoute": "records/note",
+      "status": "available",
+      "detail": "Native family/private notes; the separate Private Notes screen remains owner-only."
+    },
+    "notices": {
+      "webRoute": "records/notice",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "orders": {
+      "webRoute": "records/order",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "periods": {
+      "webRoute": "health",
+      "status": "available",
+      "detail": "Private periods, water, medicine adherence/stock, habit days, gym sets/plans/timers and history."
+    },
+    "pets": {
+      "webRoute": "records/pet",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "places": {
+      "webRoute": "records/place",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "planner": {
+      "webRoute": "plan",
+      "status": "available",
+      "detail": "Month/week/agenda, recurrence, overlaps, birthdays and event editing. Browser background delivery is not implied."
+    },
+    "plugins": {
+      "webRoute": "settings",
+      "status": "partial",
+      "detail": "Provider enable/disable and per-provider data/search consent are available. The native portable capability registry, plugin toggles and complete permission workflow are not fully ported; third-party connectors additionally need their own browser authorization."
+    },
+    "policies": {
+      "webRoute": "records/policy",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "projects": {
+      "webRoute": "records/project",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "property": {
+      "webRoute": "records/property",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "recurring": {
+      "webRoute": "insights",
+      "status": "available",
+      "detail": "Recorded-money calculations, category budgets and reviewable recurring-payment suggestions."
+    },
+    "reminders": {
+      "webRoute": "plan",
+      "status": "partial",
+      "detail": "Reminder records, due views, repeat/alert preferences and foreground notices. Closed-browser delivery needs a push service; Android alarm delivery stays native."
+    },
+    "reports": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "CSV and JSON exports plus the browser print/PDF workflow."
+    },
+    "research": {
+      "webRoute": "studio",
+      "status": "available",
+      "detail": "Browser-session capture drafts and explicit private Knowledge filing; provider research with actual source metadata and opt-in search."
+    },
+    "safety": {
+      "webRoute": "records/emergency",
+      "status": "device-boundary",
+      "detail": "Shared emergency information is available. Live/background location, Android SOS and platform emergency delivery require the native device capabilities and permissions."
+    },
+    "school": {
+      "webRoute": "records/school",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "services": {
+      "webRoute": "services",
+      "status": "available",
+      "detail": "All 56 native service links in 11 categories, with explicit reviewed Maps, flights and job-search handoffs. Opening a site does not sign in, book or submit on the user’s behalf."
+    },
+    "settle": {
+      "webRoute": "together",
+      "status": "available",
+      "detail": "Native split settlements, savings contributions, no-spend checks, family brief and activity view."
+    },
+    "shopping": {
+      "webRoute": "tasks",
+      "status": "available",
+      "detail": "Task and shopping-list editing, quantities, estimates, availability, completion and assignees."
+    },
+    "staff": {
+      "webRoute": "records/staff",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "study": {
+      "webRoute": "learning",
+      "status": "available",
+      "detail": "Native decks and spaced-review intervals with answer reveal and grades."
+    },
+    "subscriptions": {
+      "webRoute": "records/subscription",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "tools": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Calculator, units, typed-rate currency, stopwatch/timer, world clock and offline QR. See the explicit per-tool boundaries below."
+    },
+    "transfer": {
+      "webRoute": "money",
+      "status": "available",
+      "detail": "Native balances, cards, loan schedules, reviewed dues/payments and transfers; bookkeeping does not execute a bank payment."
+    },
+    "travel": {
+      "webRoute": "trips",
+      "status": "partial",
+      "detail": "Shared trip planning and itinerary/packing/details editing are supported. Cross-site booking and provider-generated itineraries remain separate integrations."
+    },
+    "vehicles": {
+      "webRoute": "records/vehicle",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    },
+    "vitals": {
+      "webRoute": "health",
+      "status": "available",
+      "detail": "Native dated measurements, record editing and 30-point browser trend charts/tables. People, privacy scopes and incompatible units stay separate; malformed or free-text entries remain visible without invented readings."
+    },
+    "wishlist": {
+      "webRoute": "products",
+      "status": "available",
+      "detail": "Private/shared saved products with manually entered prices, target, link, store and member. No automatic live-price monitoring."
+    },
+    "workouts": {
+      "webRoute": "records/workout",
+      "status": "available",
+      "detail": "Native record fields, privacy defaults, editing and relevant list actions are supported."
+    }
+  },
+  "tools": {
+    "alarm": {
+      "webRoute": "tools",
+      "status": "device-boundary",
+      "detail": "Use the operating-system clock for persistent alarms; a web foreground timer is not an OS alarm."
+    },
+    "calculator": {
+      "webRoute": "tools",
+      "status": "available",
+      "detail": "Local browser implementation; QR camera use is explicit and stops when hidden."
+    },
+    "compass": {
+      "webRoute": "tools",
+      "status": "device-boundary",
+      "detail": "Hardware/API permission and support vary. This web release does not promise compass, flash or infrared remote control."
+    },
+    "converter": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Native unit conversions and explicitly typed currency rate; no built-in live exchange-rate feed."
+    },
+    "device": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Available browser/connection information only; no privileged Android hardware, Wi-Fi identifiers or app-private storage access."
+    },
+    "files": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Chat already supports explicit microphone/file input and local downloads; a standalone scan-to-PDF/voice-notes library and Android local files are not replicated."
+    },
+    "network": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Available browser/connection information only; no privileged Android hardware, Wi-Fi identifiers or app-private storage access."
+    },
+    "qr": {
+      "webRoute": "tools",
+      "status": "available",
+      "detail": "Local browser implementation; QR camera use is explicit and stops when hidden."
+    },
+    "recorder": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Chat already supports explicit microphone/file input and local downloads; a standalone scan-to-PDF/voice-notes library and Android local files are not replicated."
+    },
+    "scanner": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Chat already supports explicit microphone/file input and local downloads; a standalone scan-to-PDF/voice-notes library and Android local files are not replicated."
+    },
+    "smart_home": {
+      "webRoute": "tools",
+      "status": "device-boundary",
+      "detail": "Hardware/API permission and support vary. This web release does not promise compass, flash or infrared remote control."
+    },
+    "stopwatch": {
+      "webRoute": "tools",
+      "status": "available",
+      "detail": "Local browser implementation; QR camera use is explicit and stops when hidden."
+    },
+    "timer": {
+      "webRoute": "tools",
+      "status": "partial",
+      "detail": "Foreground countdown with deadline-based state and optional sound. No closed-browser alarm guarantee."
+    },
+    "torch": {
+      "webRoute": "tools",
+      "status": "device-boundary",
+      "detail": "Hardware/API permission and support vary. This web release does not promise compass, flash or infrared remote control."
+    },
+    "translate": {
+      "webRoute": "tools",
+      "status": "available",
+      "detail": "Explicit external Google Translate/weather links, matching the native external-service handoff."
+    },
+    "weather": {
+      "webRoute": "tools",
+      "status": "available",
+      "detail": "Explicit external Google Translate/weather links, matching the native external-service handoff."
+    },
+    "world_clock": {
+      "webRoute": "tools",
+      "status": "available",
+      "detail": "Local browser implementation; QR camera use is explicit and stops when hidden."
+    }
+  },
+  "additionalWebRoutes": {
+    "automations": {
+      "status": "available",
+      "detail": "Browser-session native rule evaluation and pending approvals; explicit private reminder/task writes only, with no closed-tab execution."
+    }
+  }
+}

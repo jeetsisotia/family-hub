@@ -97,6 +97,14 @@ object Gateway {
 }
 
 object Automations {
+    /** Finance uses amountInr; retain amount for native orders and legacy imports. */
+    fun amountOf(record: Map<String, Any?>): Double? =
+        (record["amountInr"] as? Number)?.toDouble() ?: (record["amount"] as? Number)?.toDouble()
+
+    /** Orders have an explicit return-window source with terminal status below.
+     * Generic delivery/return alerts would duplicate it or nudge a finished order. */
+    fun includeGenericAlert(type: String): Boolean = type != "order"
+
     enum class Trigger(val label: String) {
         RECORD_SAVED("When a record is added"),
         DUE_SOON("When something is due soon"),

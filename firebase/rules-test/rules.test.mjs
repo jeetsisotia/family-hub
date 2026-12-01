@@ -313,7 +313,8 @@ test('perms: restricted editors can check a new ID and atomically create only an
 test('perms: reviewed multi-record transactions keep rule lookups within the access-call limit', async () => {
   await restrict('member', { health: 'none', finance: 'edit' });
   await env.withSecurityRulesDisabled(async ctx => {
-    await Promise.all(Array.from({ length: 25 }, (_, index) => setDoc(doc(ctx.firestore(), `families/${F}/items/history-${index}`), { type: 'subscription', title: `Source ${index}` })));
+    const seedDb = ctx.firestore();
+    await Promise.all(Array.from({ length: 25 }, (_, index) => setDoc(doc(seedDb, `families/${F}/items/history-${index}`), { type: 'subscription', title: `Source ${index}` })));
   });
   const db = as('member');
   await assertSucceeds(runTransaction(db, async transaction => {

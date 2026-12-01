@@ -12,6 +12,11 @@ import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as transactionTools from "../../web/transaction-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
+import * as financeInsights from "../../web/finance-insights.mjs";
+import * as knowledgeTools from "../../web/knowledge-tools.mjs";
+import * as providerTools from "../../web/provider-tools.mjs";
+import * as automationTools from "../../web/automation-tools.mjs";
+import * as balanceTools from "../../web/balance-tools.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -57,6 +62,12 @@ function deferred() {
 // Execute the actual app with inert UI/Firebase adapters; tests exercise its async event handlers.
 function appHarness() {
   const nodes = new Map(), writes = [], deletes = [], updates = [], listeners = [], revoked = [], storage = new Map([["fh_gemini", "ownerless-legacy-key"]]);
+  const panels = new Map();
+  let conversationSequence = 0;
+  function stubPanel(name, adapter, onReset = () => {}) {
+    const panel = { adapter, resets: 0, render() {}, show() {}, hide() {}, reset() { this.resets++; onReset(); } };
+    panels.set(name, panel); return panel;
+  }
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {
       value: "", dataset: {}, textContent: "", checked: false, handlers: new Map(),
@@ -74,7 +85,8 @@ function appHarness() {
     fetch: async () => { throw new Error("unexpected fetch"); } };
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...transactionTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...syncState, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...transactionTools, ...statementCsv,
+    ...financeInsights, ...knowledgeTools, ...providerTools, ...automationTools, ...balanceTools, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
@@ -85,12 +97,19 @@ function appHarness() {
     mountImportPanel: () => ({ render() {}, reset() {} }),
     mountUtilityPanel: () => ({ render() {}, reset() {}, show() {}, hide() {} }),
     createRecycleService: () => ({ load() {}, restore() {} }), mountRecyclePanel: () => ({ render() {}, reset() {} }),
-    mountFinanceInsightsPanel: () => ({ render() {}, reset() {}, show() {} }),
-    mountKnowledgePanel: () => ({ render() {}, reset() {}, show() {} }),
+    mountFinanceInsightsPanel: (_, adapter) => stubPanel("insights", adapter),
+    mountKnowledgePanel: (_, adapter) => stubPanel("knowledge", adapter),
+    // Keep the production reset contract while leaving the provider UI inert.
+    // createProviderService above is real; every request uses state.fetch below.
+    mountProviderPanel: (_, adapter) => stubPanel("provider", adapter, () => adapter.service.reset()),
+    mountVitalTrends: (_, adapter) => stubPanel("vitals", adapter),
+    mountServicesPanel: (_, adapter) => stubPanel("services", adapter),
+    mountAutomationPanel: (_, adapter) => stubPanel("automations", adapter),
+    mountBalancePanel: (_, adapter) => stubPanel("balance", adapter),
     createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
     Timestamp: { fromMillis: value => ({ toMillis: () => value }) },
     URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
-    crypto: { randomUUID: () => "test-conversation" },
+    crypto: { randomUUID: () => `test-conversation-${++conversationSequence}` },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
     performance: { now: () => 0 }, matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -122,7 +141,7 @@ function appHarness() {
   });
   const source = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
   vm.runInContext(source, context, { filename: "web/app.js" });
-  return { context, node, state, writes, deletes, updates, listeners, revoked, storage, run: (source) => vm.runInContext(source, context) };
+  return { context, node, state, writes, deletes, updates, listeners, revoked, storage, panels, run: (source) => vm.runInContext(source, context) };
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
 const tick = () => new Promise((r) => setImmediate(r));
@@ -716,25 +735,186 @@ test("statement previews escape malicious descriptions and enforce the transacti
   assert.throws(() => statementCsv.parseStatementCsv(statementHeader + transactions + "\n2027-03-02,Extra,1,,"), /at most 200/);
 });
 
+const geminiResponse = (text = "An answer from the test provider.") => new Response(JSON.stringify({
+  candidates: [{ content: { parts: [{ text }] } }], modelVersion: "gemini-test-version",
+  usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 8, totalTokenCount: 20 }
+}), { status: 200, headers: { "Content-Type": "application/json" } });
+function connectGemini(h, consents = ["chat"]) {
+  const service = h.run("providerService");
+  service.setKey("gemini", "alice-key");
+  service.configure({ chosen: "gemini", mode: "manual", consents: { gemini: consents } });
+  return service;
+}
+function submitAi(h, text) {
+  h.node("aiText").value = text;
+  return h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+}
+function seedAiContext(h) {
+  const dateMillis = Date.now();
+  h.run('S.space = "all"');
+  emitRows(liveListener(h, "users/alice/expenses"), [{ id: "private-expense", title: "PRIVATE_PURCHASE_SENTINEL", type: "EXPENSE", category: "PRIVATE_CATEGORY_SENTINEL", amountInr: 12345, dateMillis, account: "PRIVATE_ACCOUNT_SENTINEL" }]);
+  emitRows(liveListener(h, "families/family/expenses"), [{ id: "shared-expense", title: "FAMILY_PURCHASE_SENTINEL", type: "EXPENSE", category: "Groceries", amountInr: 80, dateMillis }]);
+  emitRows(liveListener(h, "users/alice/items"), [
+    { id: "private-reminder", type: "reminder", title: "PRIVATE_REMINDER_SENTINEL", dateMillis },
+    { id: "private-note", type: "note", title: "PRIVATE_NOTE_SENTINEL", body: "PRIVATE_NOTE_BODY_SENTINEL" },
+    { id: "private-vital", type: "vital", title: "PRIVATE_HEALTH_SENTINEL", value: "77", dateMillis }
+  ]);
+  const sharedItems = h.listeners.findLast(args => !args.stopped && args[0].path?.join("/") === "families/family/items" && !args[0].constraints?.length);
+  emitRows(sharedItems, [{ id: "shared-reminder", type: "reminder", title: "FAMILY_REMINDER_SENTINEL", dateMillis }]);
+}
+
+test("general AI questions exclude records and locally answered conversations by default", async () => {
+  const { h } = await familyHarness(), calls = [];
+  seedAiContext(h); connectGemini(h);
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
+  assert.equal(h.node("aiIncludeContext").checked, false);
+  await submitAi(h, "What are my reminders?");
+  assert.equal(calls.length, 0, "the reminder answer is produced locally");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /PRIVATE_REMINDER_SENTINEL/);
+  const question = "Tell me a detailed story about a lighthouse";
+  await submitAi(h, question);
+  assert.equal(calls.length, 1);
+  const body = JSON.parse(calls[0].options.body);
+  assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: question }] }]);
+  assert.doesNotMatch(calls[0].options.body, /PRIVATE_|FAMILY_|alice@example|Recent transactions|Open reminders/);
+  assert.equal(body.tools, undefined, "ordinary chat does not silently enable web search");
+  assert.equal(calls[0].options.headers["x-goog-api-key"], "alice-key");
+  assert.equal(calls[0].options.credentials, "omit");
+  assert.equal(calls[0].options.referrerPolicy, "no-referrer");
+  assert.doesNotMatch(calls[0].url, /alice-key/);
+  assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "An answer from the test provider.");
+  assert.deepEqual(Array.from(h.run("S.aiCur.msgs.at(-1).webContextSections")), []);
+  assert.ok(h.writes.every(write => write.path[0] === "users" && write.path[1] === "alice" && write.path[2] === "aiChats"));
+  assert.ok(!JSON.stringify([...h.storage]).includes("alice-key"), "provider credentials never enter browser storage");
+});
+
+test("the actual AI handler requires chat and every selected record-context consent before fetch", async () => {
+  for (const [consents, includeContext, expected] of [
+    [[], false, /Allow chat/],
+    [["chat"], true, /Allow chat, family, finance/],
+    [["chat", "family"], true, /finance/]
+  ]) {
+    const { h } = await familyHarness(); seedAiContext(h); connectGemini(h, consents);
+    let fetches = 0;
+    h.state.fetch = async () => { fetches++; return geminiResponse(); };
+    h.node("aiIncludeContext").checked = includeContext;
+    await submitAi(h, "Please give a thoughtful response to my question");
+    assert.equal(fetches, 0, `missing consent must block before the network: ${consents.join(",")}`);
+    assert.equal(h.run("S.aiCur.msgs.at(-1).e"), true);
+    assert.match(h.run("S.aiCur.msgs.at(-1).x"), expected);
+    assert.equal(h.run("S.aiBusy"), false);
+  }
+});
+
+test("record-context consent remains required for history containing a context-derived answer", async () => {
+  const { h } = await familyHarness(), calls = [];
+  seedAiContext(h); const service = connectGemini(h, ["chat", "family", "finance"]);
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse("Your PRIVATE_PURCHASE_SENTINEL is in the supplied records."); };
+  h.node("aiIncludeContext").checked = true;
+  await submitAi(h, "Please help me interpret the information I have chosen to include");
+  assert.equal(calls.length, 1);
+  for (const marker of ["PRIVATE_PURCHASE_SENTINEL", "PRIVATE_ACCOUNT_SENTINEL", "FAMILY_PURCHASE_SENTINEL", "PRIVATE_REMINDER_SENTINEL", "FAMILY_REMINDER_SENTINEL"]) assert.ok(calls[0].options.body.includes(marker), marker);
+  assert.doesNotMatch(calls[0].options.body, /PRIVATE_NOTE_|PRIVATE_HEALTH_/);
+  assert.deepEqual(new Set(h.run("S.aiCur.msgs.at(-1).webContextSections")), new Set(["family", "finance"]));
+  service.configure({ consents: { gemini: ["chat"] } });
+  h.node("aiIncludeContext").checked = false;
+  await submitAi(h, "Can you explain that answer more clearly?");
+  assert.equal(calls.length, 1, "turning off fresh context does not authorize resending sensitive history");
+  assert.match(h.run("S.aiCur.msgs.at(-1).x"), /family, finance/);
+  h.node("aiNew").handlers.get("click")();
+  await submitAi(h, "Tell me a story about a lighthouse");
+  assert.equal(calls.length, 2, "a new conversation may use chat-only consent");
+  assert.doesNotMatch(calls[1].options.body, /PRIVATE_|FAMILY_/);
+});
+
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {
   const h = appHarness(), response = deferred();
   await h.state.authCallback(user("alice"));
-  h.run('accountSession.setKey("alice-key")');
-  h.node("aiText").value = "Tell me a detailed story about a lighthouse";
+  const service = connectGemini(h);
   let request;
   h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
-  const sending = h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
+  const sending = submitAi(h, "Tell me a detailed story about a lighthouse");
   await tick();
   assert.equal(request.options.headers["x-goog-api-key"], "alice-key");
   await h.state.authCallback(user("bob"));
   assert.equal(request.options.signal.aborted, true);
   // Simulate a network adapter that still resolves despite cancellation.
-  response.resolve({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "Alice's private answer" }] } }] }) });
+  response.resolve(geminiResponse("Alice's private answer"));
   await sending;
   assert.equal(h.writes.length, 1, "only Alice's original question was saved");
   assert.equal(h.writes[0].path[1], "alice");
   assert.equal(h.run("S.aiChats.length"), 0);
   assert.equal(h.run("accountSession.getKey()"), "");
+  assert.deepEqual(service.getConfiguration().connected, []);
+  assert.deepEqual(service.getConfiguration().consents.gemini, []);
+  assert.deepEqual(service.getConfiguration().usage, {});
+});
+
+test("family changes and permission revocation abort AI and tear down every newly mounted workspace", async () => {
+  for (const transition of ["family round-trip", "permission downgrade"]) {
+    const { h, member } = await familyHarness(), response = deferred(), service = connectGemini(h);
+    let request;
+    h.state.fetch = (url, options) => { request = { url, options }; return response.promise; };
+    const sending = submitAi(h, "Tell me a detailed story about a lighthouse");
+    await tick(); assert.ok(request);
+    const previousResets = new Map([...h.panels].map(([name, panel]) => [name, panel.resets]));
+    assert.deepEqual([...previousResets.keys()].sort(), ["automations", "balance", "insights", "knowledge", "provider", "services", "vitals"]);
+    h.node("aiIncludeContext").checked = true; h.node("geminiKey").value = "unsaved-secret";
+    if (transition === "family round-trip") h.run('S.families.push({id:"another"}); switchFamily("another",true); switchFamily("family",true);');
+    else emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "none" } });
+    assert.equal(request.options.signal.aborted, true, transition);
+    assert.equal(h.node("aiIncludeContext").checked, false); assert.equal(h.node("geminiKey").value, "");
+    for (const [name, panel] of h.panels) assert.ok(panel.resets > previousResets.get(name), `${transition}: ${name} reset`);
+    assert.deepEqual(service.getConfiguration().connected, []);
+    assert.deepEqual(service.getConfiguration().consents.gemini, []);
+    response.resolve(geminiResponse("A stale family answer")); await sending;
+    assert.equal(h.writes.length, 1, "the cancelled reply is not saved even if the same family is selected again");
+    assert.equal(h.run("S.aiCur.msgs.length"), 1);
+    assert.equal(h.run("S.aiBusy"), false);
+  }
+});
+
+test("AI claims the busy latch before its first await and ignores a double submit while saving", async () => {
+  const h = appHarness(), initialSave = deferred(), calls = [];
+  await h.state.authCallback(user("alice")); connectGemini(h);
+  h.state.write = () => h.writes.length === 1 ? initialSave.promise : Promise.resolve();
+  h.state.fetch = async (url, options) => { calls.push({ url, options }); return geminiResponse(); };
+  const first = submitAi(h, "Tell me a detailed story about a lighthouse");
+  assert.equal(h.run("S.aiBusy"), true, "even the gateway await must be protected from a second submit");
+  await tick(); assert.equal(h.writes.length, 1); assert.equal(calls.length, 0);
+  await submitAi(h, "A second question that must remain an unsent draft");
+  assert.equal(h.writes.length, 1); assert.equal(calls.length, 0);
+  assert.equal(h.node("aiText").value, "A second question that must remain an unsent draft");
+  initialSave.resolve(); await first;
+  assert.equal(calls.length, 1); assert.equal(h.writes.length, 2);
+  assert.doesNotMatch(calls[0].options.body, /second question/);
+  assert.equal(h.run("S.aiCur.msgs.length"), 2);
+  assert.equal(h.run("S.aiBusy"), false); assert.equal(h.run("aiRequestController"), null);
+});
+
+test("cancelling an initial AI save cannot start its request or clear a newer request's busy state", async () => {
+  const h = appHarness(), initialSave = deferred(), nextResponse = deferred(), calls = [];
+  await h.state.authCallback(user("alice")); connectGemini(h);
+  h.state.write = () => h.writes.length === 1 ? initialSave.promise : Promise.resolve();
+  h.state.fetch = (url, options) => { calls.push({ url, options }); return nextResponse.promise; };
+  const first = submitAi(h, "An old question about the lighthouse");
+  await tick(); const oldController = h.run("aiRequestController");
+  h.node("aiCancel").handlers.get("click")();
+  assert.equal(oldController.signal.aborted, true); assert.equal(h.run("S.aiBusy"), false);
+  h.node("aiNew").handlers.get("click")();
+  const next = submitAi(h, "A new question about the forest");
+  await tick(); assert.equal(calls.length, 1);
+  const newController = h.run("aiRequestController");
+  assert.notEqual(newController, oldController); assert.equal(newController.signal.aborted, false);
+  initialSave.resolve(); await first;
+  assert.equal(calls.length, 1, "the old prompt never reaches a provider after cancellation");
+  assert.equal(h.run("S.aiBusy"), true); assert.equal(h.run("aiRequestController"), newController);
+  assert.equal(h.run("S.aiCur.msgs.length"), 1);
+  assert.match(calls[0].options.body, /new question about the forest/); assert.doesNotMatch(calls[0].options.body, /old question/);
+  nextResponse.resolve(geminiResponse("The forest answer")); await next;
+  assert.equal(h.run("S.aiCur.msgs.at(-1).x"), "The forest answer");
+  assert.equal(h.run("S.aiBusy"), false); assert.equal(h.writes.length, 3);
+  assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1), "new conversations use separate native chat documents");
 });
 
 test("attachment preview rejects active documents and cleans up media on logout", async () => {

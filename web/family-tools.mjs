@@ -212,7 +212,7 @@ export function createFamilyService({ db, firestore, getState, captureScope, ass
         }
         if (member) {
           const family = familyIdentity(await read(tx, ref("families", id)), id);
-          if (family.ownerUid === uid) fail("The owner must hand over ownership in the Android app before leaving this family.");
+          if (family.ownerUid === uid) fail("The owner must hand over ownership before leaving this family.");
         }
         const remaining = ids.filter((entry) => entry !== id);
         const activeFamilyId = profile.activeFamilyId && profile.activeFamilyId !== id ? profile.activeFamilyId : remaining[0] || "";

@@ -5,6 +5,7 @@ import { mountFamilyPanel } from "../../web/family-panel.mjs";
 import { mountFinancePanel } from "../../web/finance-panel.mjs";
 import { mountRecyclePanel } from "../../web/recycle-panel.mjs";
 import { recycleKey } from "../../web/recycle-tools.mjs";
+import { mountFinanceInsightsPanel } from "../../web/finance-insights-panel.mjs";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function harness(mount) {
@@ -42,6 +43,43 @@ function harness(mount) {
   const delegated = (dataset) => container.handlers.get("click")({ target: { closest: () => ({ dataset, hasAttribute: (key) => key === "data-memory-album" && Object.hasOwn(dataset, "memoryAlbum") }) } });
   return { state, node, container, adapter, panel, calls, submit, click, delegated };
 }
+
+test("insights budget form cannot reuse its draft after a pre-render family switch", async () => {
+  const h = harness(mountFinanceInsightsPanel); h.click("newBudget");
+  h.node("category").value = "Food"; h.node("budgetAmount").value = "1000"; h.node("period").value = "Monthly"; h.node("privacy").value = "family";
+  h.state.familyId = "different"; h.submit("budgetForm"); await tick();
+  assert.equal(h.calls.length, 0); assert.match(h.node("budgetStatus").textContent, /Account or space changed/);
+});
+test("late insights save cannot clear a new account's budget draft", async () => {
+  const h = harness(mountFinanceInsightsPanel); let resolve;
+  h.adapter.commitIntent = (intent) => { h.calls.push(intent); return new Promise((done) => { resolve = done; }); };
+  h.click("newBudget"); h.node("category").value = "Food"; h.node("budgetAmount").value = "1000"; h.node("period").value = "Monthly"; h.node("privacy").value = "private";
+  h.submit("budgetForm"); assert.equal(h.calls.length, 1);
+  h.state.user = { uid: "bob", name: "Bob" }; h.state.generation++; h.panel.render(); h.click("newBudget"); h.node("category").value = "Bob's category";
+  resolve({ result: "Alice's budget saved" }); await tick();
+  assert.equal(h.node("category").value, "Bob's category"); assert.equal(h.node("budgetDialog").open, true); assert.notEqual(h.node("status").textContent, "Alice's budget saved");
+});
+test("recurring review remains bound to its rendered family even with colliding transaction IDs", async () => {
+  const h = harness(mountFinanceInsightsPanel);
+  h.state.expenses = Array.from({ length: 3 }, (_, index) => ({ id: `same${index}`, type: "EXPENSE", title: "Netflix", amountInr: 649, dateMillis: h.state.now - (3 - index) * 30 * 86400000 }));
+  h.panel.render(); h.delegated({ insightRecurring: "family:netflix|MONTHLY" }); assert.equal(h.node("recurringDialog").open, true);
+  h.state.familyId = "another-family"; h.submit("recurringForm"); await tick();
+  assert.equal(h.calls.length, 0); assert.match(h.node("recurringStatus").textContent, /Account or space changed/);
+});
+test("switching a recurring review to weekly respects Tasks permissions before save", async () => {
+  const h = harness(mountFinanceInsightsPanel);
+  h.state.expenses = Array.from({ length: 3 }, (_, index) => ({ id: `same${index}`, type: "EXPENSE", title: "Netflix", amountInr: 649, dateMillis: h.state.now - (3 - index) * 30 * 86400000 }));
+  h.adapter.canWrite = (_private, type) => type !== "reminder";
+  h.panel.render(); h.delegated({ insightRecurring: "family:netflix|MONTHLY" }); h.node("frequency").value = "WEEKLY";
+  h.node("frequency").handlers.get("change")(); assert.equal(h.node("saveRecurring").disabled, true);
+  h.submit("recurringForm"); await tick(); assert.equal(h.calls.length, 0); assert.match(h.node("recurringStatus").textContent, /Edit access changed/);
+});
+test("insights teardown clears account values, pattern evidence and closed dialog text", () => {
+  const h = harness(mountFinanceInsightsPanel); h.click("newBudget"); h.node("recurringEvidence").textContent = "Old account payments"; h.panel.reset();
+  for (const key of ["budgetTitle", "recurringEvidence", "coverage", "budgetCoverage", "trackingDescription"]) assert.equal(h.node(key).textContent, "");
+  for (const key of ["health", "parts", "subscriptions", "budgets", "recurring", "categories"]) assert.equal(h.node(key).innerHTML, "");
+  assert.equal(h.node("budgetDialog").open, false);
+});
 
 test("demo memory preview can open authoring while uploads stay disabled", () => {
   const h = harness(mountMemoryPanel); h.state.demo = true; h.panel.render(); h.click("new");
