@@ -26,11 +26,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - name: Inspect patched tar 8 npm metadata for advisory remediation
-        run: |
-          npm view tar@8.0.4 dist.integrity
-          npm view tar@8.0.4 dependencies --json
-          npm view tar@8.0.4 engines --json
       - name: Install test tools
         working-directory: firebase/rules-test
         run: npm ci --ignore-scripts --no-audit --no-fund
