@@ -21,6 +21,8 @@ const VIEWS = {
   notes:["A space for your thoughts.","Your private notes, without distractions.","photo-1456324504439-367cee3b3c32",["docs","search","today"]],
   products:["Save what inspires you.","Your existing wishlist is ready when you are.","photo-1441986300917-64674bd600d8",["money","apps","notes"]],
   memories:["Hold onto the beautiful moments.","Revisit the family memories you choose to keep.","photo-1511895426328-dc8714191300",["family","chat","docs"]],
+  studio:["Create with your own photos.","Edit and export a picture locally, without an upload.","photo-1511895426328-dc8714191300",["memories","apps","docs"]],
+  outdoor:["Your route, your choice.","Record a temporary GPS route only when you start recording.","photo-1533105079780-92b9be482077",["trips","health","apps"]],
   tools:["Small tools. Big possibilities.","Helpful utilities, thoughtfully arranged.","photo-1519389950473-47ba0277781c",["apps","today","search"]],
   search:["Find your next step.","Search the data and pages you can access.","photo-1497366754035-f200968a6e72",["apps","records","notes"]],
   settings:["Made for you.","Your appearance, privacy and account controls.","photo-1486406146926-c627a92ad1ab",["home","apps","today"]]
