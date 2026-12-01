@@ -190,6 +190,12 @@ try {
   assert.equal(await page.locator("#sarahScrollStory").count(),0,"The old iPhone story should be removed");
   assert.equal(await page.locator("#sarahVoiceWelcome").count(),1,"A voice welcome toggle should be accessible");
   assert.equal(await page.locator("#sarahVoiceWelcome").getAttribute("aria-pressed"),"false");
+  assert.equal(await page.locator("#main").count(),1,"Original main ID must remain available to app layout");
+  assert.equal(await page.locator(".sarah-reading-progress").count(),1,"Page progress should be present");
+  assert.equal(await page.locator(".sarah-skip-link").count(),1,"Keyboard skip link should be available");
+  await page.locator(".sarah-skip-link").focus();
+  await page.keyboard.press("Enter");
+  assert.notEqual(new URL(page.url()).hash,"#main","Skip navigation must preserve existing app route");
   await noOverflow("Desktop Home");
   await viewportScreenshot("desktop-home-viewport");
   await screenshot("desktop-home");
