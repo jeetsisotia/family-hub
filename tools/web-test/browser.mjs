@@ -44,10 +44,11 @@ await context.route("**/*", async route => {
 });
 const page = await context.newPage(), errors = [], findings = [];
 let productionCalls = 0, navigationId = 0;
-page.on("pageerror", error => errors.push(error.message));
+page.on("pageerror", error => errors.push(error.stack || error.message));
 async function routeReady(route, title = null) {
   const view = route.startsWith("records/") ? "records" : route;
   await page.locator("#app").waitFor({ state: "visible" });
+  assert.deepEqual(errors, [], "Application startup must finish before a route can be reviewed");
   await page.locator("#loading").waitFor({ state: "hidden" });
   await page.waitForFunction(({ route, view, title }) => {
     const section = document.querySelector(`section.view[data-view="${view}"]`);

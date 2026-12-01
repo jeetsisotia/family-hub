@@ -48,7 +48,7 @@ export function mountRecyclePanel(container, adapter) {
   }
   function liveAccess(state) {
     const access = state.access;
-    return access?.uid === state.user?.uid && access.familyId === state.familyId && access.verified === true
+    return !!state.user?.uid && !!state.familyId && access?.verified === true && access.uid === state.user.uid && access.familyId === state.familyId
       ? { active: access.active === true, admin: access.admin === true, perms: access.perms || {} }
       : { active: false, admin: false, perms: {} };
   }

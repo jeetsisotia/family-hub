@@ -78,8 +78,8 @@ export function legacyPhoto(value) {
   return typeof value === "string" && value.length <= 850000 && /^\/9j\/[A-Za-z0-9+/\r\n]+={0,2}$/.test(value) ? value.replace(/[\r\n]/g, "") : "";
 }
 export function profilePhoto(profile = {}, user = {}) {
-  const encoded = legacyPhoto(profile.photoData);
-  return encoded ? `data:image/jpeg;base64,${encoded}` : httpsPhoto(profile.photoUrl || user.photoURL || user.photoUrl);
+  const encoded = legacyPhoto(profile?.photoData);
+  return encoded ? `data:image/jpeg;base64,${encoded}` : httpsPhoto(profile?.photoUrl || user?.photoURL || user?.photoUrl);
 }
 export function auditDate(value) {
   if (!value) return null;

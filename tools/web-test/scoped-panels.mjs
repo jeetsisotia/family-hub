@@ -8,7 +8,7 @@ import { recycleKey } from "../../web/recycle-tools.mjs";
 import { mountFinanceInsightsPanel } from "../../web/finance-insights-panel.mjs";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-function harness(mount) {
+function harness(mount, initial = {}) {
   const nodes = new Map();
   function node(name) {
     if (!nodes.has(name)) nodes.set(name, { value: "", innerHTML: "", textContent: "", checked: false, open: false, disabled: false,
@@ -27,10 +27,11 @@ function harness(mount) {
     members: [{ id: "alice", uid: "alice", familyId: "family", name: "Alice", status: "ACTIVE", role: "OWNER" }],
     items: [{ id: "memory", type: "memory", title: "Alice memory", album: "Alice album", dateMillis: 1700000000000, photos: [], _private: false },
       { id: "a1", type: "account", title: "Alice account", openingBalance: 1000, _private: false }, { id: "a2", type: "account", title: "Alice wallet", _private: false }], expenses: [], now: 1800000000000 };
+  Object.assign(state, initial);
   const calls = [], adapter = {
     getState: () => state, canWrite: () => true,
-    captureScope: () => ({ uid: state.user.uid, familyId: state.familyId, generation: state.generation }),
-    assertScope(scope) { if (!scope || scope.uid !== state.user.uid || scope.familyId !== state.familyId || scope.generation !== state.generation) throw new Error("Account changed"); },
+    captureScope: () => ({ uid: state.user?.uid, familyId: state.familyId, generation: state.generation }),
+    assertScope(scope) { if (!scope || scope.uid !== state.user?.uid || scope.familyId !== state.familyId || scope.generation !== state.generation) throw new Error("Account changed"); },
     async commitIntent(intent, scope) { calls.push({ intent, scope }); return { result: "Saved" }; },
     async loadNotes() { return []; }, watchNotes() { return () => {}; },
     async loadFamilies() { return { profile: state.profile, families: state.families }; },
@@ -43,6 +44,21 @@ function harness(mount) {
   const delegated = (dataset) => container.handlers.get("click")({ target: { closest: () => ({ dataset, hasAttribute: (key) => key === "data-memory-album" && Object.hasOwn(dataset, "memoryAlbum") }) } });
   return { state, node, container, adapter, panel, calls, submit, click, delegated };
 }
+
+test("workspaces mount before authentication and tolerate sign-in without a family then logout", async (t) => {
+  for (const [name, mount] of [["recycle", mountRecyclePanel], ["family", mountFamilyPanel], ["finance", mountFinancePanel], ["insights", mountFinanceInsightsPanel], ["memory", mountMemoryPanel]]) {
+    await t.test(name, async () => {
+      const h = harness(mount, { user: null, familyId: "", access: null, profile: null, families: [], members: [], items: [], expenses: [] });
+      h.panel.render();
+      h.state.user = { uid: "alice", name: "Alice" }; h.state.profile = { name: "Alice", familyIds: [] }; h.state.generation++;
+      h.panel.render(); await tick();
+      h.state.user = null; h.state.profile = null; h.state.access = null; h.state.generation++;
+      h.panel.reset(); h.panel.render(); await tick();
+      assert.equal(h.calls.length, 0, "initialization and auth transitions do not write records");
+      h.panel.destroy();
+    });
+  }
+});
 
 test("insights budget form cannot reuse its draft after a pre-render family switch", async () => {
   const h = harness(mountFinanceInsightsPanel); h.click("newBudget");
