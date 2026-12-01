@@ -74,6 +74,8 @@ The build fails if the APK signer or Google Web client ID differs from the exist
 
 The sample browser route verifies that the unmatched demo user stays at the preparation screen with no WebView or browser menu. It does not test signed-in browsing or account-transition cleanup; those require separate device checks with an authenticated test account.
 
+The Transactions sample check requires the visible `Not tagged` filter with a positive count. If the current month has no such filter, it keeps the activity open, taps **Last month** once through the bounded tap helper, and checks a fresh screen dump. The existing sample generator supplies both tagged and untagged entries in that period throughout the month, including the first day of a new month. Both captures require successful removal of old XML, a new device dump and a nonempty downloaded file; a failed capture, missing period control or missing final filter still fails validation. This check does not use a real account or change app data.
+
 ### GitHub secrets the build needs
 
 | Secret | Used for |

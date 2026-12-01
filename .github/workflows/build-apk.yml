@@ -445,7 +445,42 @@ jobs:
           # Card and account tagging: unlinked bank entries are found, and every entry can be tagged by hand.
           srch accuracy none acc_link; seen 'not linked to their card' acc_link "accuracy: a bank entry not linked to its card is found"
           srch txn_sheet none txn_paid; seen 'Paid from' txn_paid "transaction sheet: Paid from (card, account or method)"
-          srch transactions none txn_untag; seen 'Not tagged' txn_untag "transactions: Not tagged filter"
+          # Keep Transactions alive while selecting a period with mixed tagged/untagged sample entries.
+          # The current month may contain only one untagged entry on day 1; Last month has both kinds.
+          txn_capture() {
+            local name="$1"
+            if rm -f "shots/$name.xml" &&
+               adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 &&
+               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
+               adb pull /sdcard/ui.xml "shots/$name.xml" >/dev/null 2>&1 &&
+               [ -s "shots/$name.xml" ]; then
+              echo "---- On screen ($name):"
+              grep -o 'text="[^"]\+"' "shots/$name.xml" | sort -u | head -40
+              return 0
+            fi
+            rm -f "shots/$name.xml"
+            echo "CHECK transactions: $name fresh screen capture: FAIL"
+            echo "CHECK transactions: $name fresh screen capture: FAIL" >> shots/checks.txt
+            return 1
+          }
+          adb shell cmd statusbar collapse >/dev/null 2>&1
+          adb shell am start -W -n $PKG/.DemoActivity --es route transactions --es ask none >/dev/null 2>&1
+          sleep 8
+          if txn_capture txn_untag_initial && ! grep -q 'text="Not tagged ([1-9][0-9]*)"' shots/txn_untag_initial.xml; then
+            if tap_text 'Last month' txn_untag_period; then
+              r=PASS
+            else
+              r=FAIL
+            fi
+            echo "CHECK transactions: Last month control was tapped: $r"
+            echo "CHECK transactions: Last month control was tapped: $r" >> shots/checks.txt
+            sleep 2
+          fi
+          shot demo_txn_untag
+          if txn_capture txn_untag; then
+            seen 'text="Not tagged ([1-9][0-9]*)"' txn_untag "transactions: Not tagged filter"
+          fi
+          adb shell am force-stop $PKG
           srch search none search_empty; seen 'Search all of SARAH AI' search_empty "search: the empty page says what it searches"
           srch search_q Netflix search_netflix; seen 'All (' search_netflix "search: results with an All filter and counts"
           seen 'Subscriptions (' search_netflix "search: results from Subscriptions"
