@@ -793,12 +793,49 @@ jobs:
           echo "Android version: $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk))"
           if adb install -r apk/app-debug.apk; then result "installs" PASS; else result "installs" FAIL; fi
           adb logcat -c
+          capture_stage() {
+            local name="$1" attempt="$2" stage="$3" limit="$4" code
+            shift 4
+            local log="a9/$name-capture.log"
+            printf 'attempt=%s/3 stage=%s timeout=%s\n' "$attempt" "$stage" "$limit" >> "$log"
+            if timeout --kill-after=2s "$limit" "$@" >> "$log" 2>&1; then
+              return 0
+            else
+              code=$?
+              printf 'Android 9 XML capture %s attempt %s/3: %s failed (exit %s)\n' "$name" "$attempt" "$stage" "$code" | tee -a "$log"
+              return 1
+            fi
+          }
+          capture_xml() {
+            local name="$1" xml="a9/$1.xml" log="a9/$1-capture.log" attempt partial remote invocation
+            a9_xml_capture_sequence=$((${a9_xml_capture_sequence:-0} + 1))
+            invocation="$BASHPID-$a9_xml_capture_sequence"
+            printf '\nCapture invocation %s\n' "$invocation" >> "$log" || exit 1
+            for attempt in 1 2 3; do
+              # Late output cannot be reused by another attempt or a repeated same-name capture.
+              partial="a9/$name-$invocation-attempt-$attempt.partial.xml"
+              remote="/sdcard/a9-$invocation-$name-$attempt.xml"
+              # If an old local result cannot be removed, stop before any assertion can read it.
+              capture_stage "$name" "$attempt" local-clear 5s rm -f -- "$xml" "$partial" || { result "XML capture for $name" FAIL; exit 1; }
+              if capture_stage "$name" "$attempt" remote-clear 5s adb shell rm -f "$remote" &&
+                capture_stage "$name" "$attempt" dump 20s adb shell uiautomator dump "$remote" &&
+                capture_stage "$name" "$attempt" pull 10s adb pull "$remote" "$partial" &&
+                capture_stage "$name" "$attempt" nonempty 5s test -s "$partial" &&
+                capture_stage "$name" "$attempt" validate 5s python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial" &&
+                capture_stage "$name" "$attempt" publish 5s mv -f -- "$partial" "$xml"; then
+                printf 'Android 9 XML capture %s: fresh hierarchy captured on attempt %s/3\n' "$name" "$attempt" | tee -a "$log"
+                return 0
+              fi
+              capture_stage "$name" "$attempt" discard 5s rm -f -- "$partial" "$xml" || { result "XML capture for $name" FAIL; exit 1; }
+              [ "$attempt" -eq 3 ] || sleep 1
+            done
+            result "XML capture for $name" FAIL
+            echo "::error::Android 9 XML capture $name failed after 3 attempts; see $name-capture.log."
+            return 1
+          }
           dump() {
-            # A failed capture must not reuse an earlier screen and accidentally pass a check.
-            rm -f "a9/$1.xml" "a9/$1.png"
-            adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 &&
-              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
-              adb pull /sdcard/ui.xml "a9/$1.xml" >/dev/null 2>&1 || rm -f "a9/$1.xml"
+            capture_xml "$1"
+            rm -f "a9/$1.png"
             adb shell rm -f /sdcard/s.png >/dev/null 2>&1 &&
               adb shell screencap -p /sdcard/s.png >/dev/null 2>&1 &&
               adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1 || rm -f "a9/$1.png"

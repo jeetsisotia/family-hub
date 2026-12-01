@@ -34,10 +34,11 @@ jobs:
           node --check web/sync-state.mjs
           node --check web/fitness-coach.mjs
           node --check web/session-security.mjs
+          node --check web/statement-csv.mjs
           node --test tools/web-test/security.mjs
           python3 -c "import json; json.load(open('web/manifest.webmanifest'))"
           # The service worker caches every shell file; each must exist.
-          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png sync-state.mjs fitness-coach.mjs session-security.mjs; do test -f "web/$f"; done
+          for f in index.html styles.css app.js manifest.webmanifest icon.svg icon-192.png icon-512.png sync-state.mjs fitness-coach.mjs session-security.mjs statement-csv.mjs; do test -f "web/$f"; done
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       # Inline the Pages archive step so its artifact upload can also be SHA-pinned.
       - name: Archive web app
