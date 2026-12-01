@@ -66,7 +66,7 @@ function appHarness() {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     ...sessionSecurity, ...syncState, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
-    URL: { createObjectURL: () => "blob:https://app.test/safe", revokeObjectURL: (url) => revoked.push(url) },
+    URL: class extends URL { static createObjectURL() { return "blob:https://app.test/safe"; } static revokeObjectURL(url) { revoked.push(url); } },
     crypto: { randomUUID: () => "test-conversation" },
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
@@ -184,6 +184,29 @@ test("switching families invalidates a pending trip editor", async () => {
   assert.equal(h.updates[0].path.join("/"), "families/family/trips/trip");
   assert.equal(h.run("tripEditor.familyId"), "another");
   assert.equal(h.node("tripStatus").textContent, "New draft");
+});
+
+test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family"; openProductEditor();');
+  h.node("productTitle").value = "Backpack";
+  h.node("productPrice").value = "1150.99";
+  h.node("productTarget").value = "1000";
+  const submit = () => h.node("productForm").handlers.get("submit")({ preventDefault() {} });
+  for (const value of ["javascript:alert(1)", "http://example.test", "https://user:pass@example.test"]) {
+    h.node("productLink").value = value;
+    await submit();
+  }
+  assert.equal(h.writes.length, 0);
+  h.node("productLink").value = "https://example.test/store";
+  await submit();
+  assert.equal(h.writes[0].path.join("/"), "users/alice/items/auto-id");
+  assert.equal(h.writes[0].data.type, "product");
+  assert.equal(h.writes[0].data.price, 1150.99);
+  assert.equal(h.writes[0].data.link, "https://example.test/store");
+  h.run('S.mine.items = [{ id: "x", type: "product", title: "Old product", link: "javascript:alert(1)" }]; renderProducts();');
+  assert.doesNotMatch(h.node("productList").innerHTML, /javascript:|Open store/);
 });
 
 test("a Gemini response arriving after account switching is never saved to the new account", async () => {

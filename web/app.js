@@ -105,14 +105,14 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", apps: "App Hub", notes: "Private notes", products: "Saved products", money: "Money", insights: "Insights", chat: "Family chat", plan: "Reminders", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   if (tab === "more") tab = "settings";
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "more" && ["apps", "notes", "products", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -132,7 +132,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["apps", "notes", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["apps", "notes", "products", "insights", "plan", "tasks", "trips", "family", "health", "docs", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -142,6 +142,7 @@ const APP_DIRECTORY = [
   ["Communication & family", ["chat", "family", "tasks"]],
   ["Productivity & AI", ["ai", "notes", "plan", "docs", "search"]],
   ["Money, health & travel", ["money", "insights", "health", "trips"]],
+  ["Shopping", ["products"]],
   ["Settings", ["settings"]]
 ];
 function renderAppDirectory() {
@@ -281,6 +282,8 @@ function closeFamilyUi() {
   tripEditor = null;
   $("tripForm").reset();
   $("tripNew").classList.add("hidden");
+  productEditor = null;
+  $("productForm").reset();
   $("tripList").replaceChildren();
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
@@ -304,6 +307,8 @@ function resetRealtimeSession() {
   resetNoteEditor();
   privateItemsReady = false;
   $("privateNotes").replaceChildren();
+  $("productList").replaceChildren();
+  delete $("productList").dataset.rendered;
   delete $("privateNotes").dataset.rendered;
   $("appSearch").value = "";
   renderAppDirectory();
@@ -500,6 +505,7 @@ function doRender() {
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
   if (tab === "notes") renderPrivateNotes();
+  if (tab === "products") renderProducts();
   if (tab === "search") renderSearch();
   const blocked = [...S.errors].filter((t) => !t.startsWith("my "));
   if (blocked.length && !S._warned) { S._warned = true; toast("Some sections are not shared with you: " + blocked.join(", ")); }
@@ -1030,7 +1036,7 @@ function renderSearch() {
   const out = [];
   allExpenses().filter((r) => hit(r.title, r.category, r.notes, sourceOf(r))).slice(0, 30).forEach((r) => out.push(["Money", r.title || r.category, inr(r.amountInr) + " · " + fmtDate(num(r.dateMillis)), "money"]));
   S.messages.filter((m) => !m.deletedForAll && hit(m.text)).slice(-20).forEach((m) => out.push(["Chat", m.text, (m.senderName || "") + " · " + fmtDate(num(m.clientAt)), "chat"]));
-  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
+  allItems().filter((r) => hit(r.title, r.notes, r.category, r.bank)).slice(0, 40).forEach((r) => out.push([String(r.type || "item").replace("_", " "), r.title, r.category || "", r.type === "reminder" ? "plan" : r.type === "note" && r._private ? "notes" : r.type === "product" && r._private ? "products" : FIN_TYPES.includes(r.type) ? "money" : "docs"]));
   allEvents().filter((e) => hit(e.title)).slice(0, 20).forEach((e) => out.push(["Event", e.title, fmtDate(num(e.startTimeMillis)), "plan"]));
   $("qList").innerHTML = out.map(([k, t, s, go]) => `<li class="click" data-go="${go}"><div><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span class="tag">${esc(k)}</span></li>`).join("") || `<li class="muted">Nothing found.</li>`;
 }
@@ -1621,6 +1627,118 @@ $("privateNotes").addEventListener("click", (event) => {
     $("noteTitle").focus();
   } else if (confirm("Permanently delete this private note from all your devices?")) {
     void writePrivateNote({ id: row.id, remove: true });
+  }
+});
+
+// Saved Products is private by default in the Android app.
+let productEditor = null;
+const productFields = { title: "productTitle", store: "productStore", link: "productLink", notes: "productNotes",
+  price: "productPrice", targetPrice: "productTarget" };
+const productCurrency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const products = () => S.mine.items.filter((row) => row.type === "product" && !row.isDeleted)
+  .sort((a, b) => num(b.createdAtMillis) - num(a.createdAtMillis));
+
+function productHttpsUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
+function renderProducts() {
+  $("productNew").disabled = DEMO;
+  const html = products().map((row) => {
+    const price = row.price === null || row.price === undefined ? "" : "Seen " + productCurrency.format(num(row.price));
+    const target = row.targetPrice === null || row.targetPrice === undefined ? "" : "Target " + productCurrency.format(num(row.targetPrice));
+    const link = productHttpsUrl(row.link);
+    return `<li><div><b>${esc(row.title)}</b><div class="small muted">${[row.store, price, target].filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="small note-body">${esc(row.notes)}</div></div>
+      <div class="row">${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open store</a>` : ""}
+        <button class="btn" type="button" data-product-edit="${esc(row.id)}">Edit</button>
+        <button class="btn" type="button" data-product-delete="${esc(row.id)}">Remove</button></div></li>`;
+  }).join("") || `<li class="muted">${S.errors.has("my items") ? "Could not load saved products." :
+    privateItemsReady || DEMO ? "No saved products to show." : "Loading saved products…"}</li>`;
+  const list = $("productList");
+  if (list.dataset.rendered !== html) {
+    list.innerHTML = html;
+    list.dataset.rendered = html;
+  }
+}
+
+function openProductEditor(row = null) {
+  if (DEMO || !S.user) return;
+  $("productForm").reset();
+  $("productHeading").textContent = row ? "Edit product" : "Save a product";
+  $("productSave").disabled = false;
+  $("productStatus").textContent = "";
+  for (const [key, id] of Object.entries(productFields)) $(id).value = row?.[key] ?? "";
+  productEditor = { id: row?.id, uid: S.user.uid, session: accountSession.capture() };
+  $("productDialog").showModal();
+}
+const productEditorIsCurrent = (editor) => productEditor === editor && accountSession.isCurrent(editor.session);
+$("productNew").addEventListener("click", () => openProductEditor());
+$("productCancel").addEventListener("click", () => { productEditor = null; $("productDialog").close(); });
+$("productDialog").addEventListener("cancel", () => { productEditor = null; });
+$("productList").addEventListener("click", async (event) => {
+  if (DEMO || !S.user) return;
+  const edit = event.target.closest("[data-product-edit]");
+  const remove = event.target.closest("[data-product-delete]");
+  const row = products().find((product) => product.id === (edit?.dataset.productEdit || remove?.dataset.productDelete));
+  if (!row) return;
+  if (edit) {
+    openProductEditor(row);
+    return;
+  }
+  if (!confirm("Remove this saved product from all your devices?")) return;
+  const session = accountSession.capture();
+  const ref = doc(db, "users", S.user.uid, "items", row.id);
+  remove.disabled = true;
+  try {
+    await deleteDoc(ref);
+    if (accountSession.isCurrent(session)) toast("Product removed.");
+  } catch {
+    if (accountSession.isCurrent(session)) {
+      remove.disabled = false;
+      toast("Could not remove this product. Try again.");
+    }
+  }
+});
+$("productForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const editor = productEditor;
+  if (!editor || !productEditorIsCurrent(editor) || $("productSave").disabled) return;
+  const { title, store, notes, link: rawLink, price: rawPrice, targetPrice: rawTargetPrice } =
+    Object.fromEntries(Object.entries(productFields).map(([key, id]) => [key, $(id).value.trim()]));
+  const link = productHttpsUrl(rawLink);
+  const price = rawPrice === "" ? null : Number(rawPrice);
+  const targetPrice = rawTargetPrice === "" ? null : Number(rawTargetPrice);
+  if (!title || (rawLink && !link) || [price, targetPrice].some((n) => n !== null && (!Number.isFinite(n) || n < 0))) {
+    $("productStatus").textContent = "Enter a product name, a valid HTTPS link if provided, and nonnegative prices.";
+    return;
+  }
+  if (editor.id && !products().some((row) => row.id === editor.id)) {
+    $("productStatus").textContent = "This product is unavailable. Wait for sync or cancel the edit.";
+    return;
+  }
+  const data = { title, store, link, notes, price, targetPrice,
+    priceText: price === null ? "" : inr(price) };
+  $("productSave").disabled = true;
+  $("productStatus").textContent = "Saving product…";
+  const items = collection(db, "users", editor.uid, "items");
+  try {
+    if (editor.id) await updateDoc(doc(items, editor.id), data);
+    else await setDoc(doc(items), { ...data, type: "product", createdAtMillis: Date.now(), createdByUid: editor.uid,
+      createdByName: S.profile?.name || S.user.displayName || "" });
+    if (!productEditorIsCurrent(editor)) return;
+    productEditor = null;
+    $("productDialog").close();
+    toast("Product saved.");
+  } catch {
+    if (productEditorIsCurrent(editor)) {
+      $("productSave").disabled = false;
+      $("productStatus").textContent = "Could not save the product. Try again.";
+    }
   }
 });
 

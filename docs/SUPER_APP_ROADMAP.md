@@ -9,13 +9,15 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 
 - **Web trip planner** lets family members with Travel edit access create and edit itinerary, budget and packing details using the same records as Android.
 
+- **Web saved products** lets users manage their private Android wishlist from the PWA, with manual seen and target prices and user-opened HTTPS store links.
+
 ## Blueprint coverage and gaps
 
 | Area | Already in SARAH AI | Next improvement |
 | --- | --- | --- |
 | Communication | Family chat, attachments, voice notes and calls on Android and web. Android also has additional chat screens. | Add cross-platform encrypted message storage with a reviewed key/device recovery model, and check call behavior on restrictive networks. |
 | AI and productivity | Assistant, tasks, reminders, documents and private notes on web. Android also has planner, research, meeting notes and study tools. | Add local-only document OCR and searchable text, then expand the web planner and note parity. |
-| Embedded browser | Android browser, saved products and service links. | Add permission-aware wishlist parity on web. Validate Android session isolation and media controls against WebView/website support. |
+| Embedded browser | Android browser, service links and a private wishlist on Android and web. | Add shared wishlist parity using the Home section permissions. Validate Android session isolation and media controls against WebView/website support. |
 | Finance | Transactions, accounts, cards, budgeting and statement tools. Android offers more import and reconciliation tools. | Add browser-local statement import with duplicate review and no bank-credential collection. |
 | Navigation | Android trip planning, saved places and map handoffs. Web edits synced trips and itineraries. | Prototype OpenStreetMap/MapLibre navigation and opt-in GPS tracks separately from shared family location. |
 | Media | Android memories, photos and local capture. | Add a family-permission-aware web album view. Follow with local crop, rotate and export tools. |

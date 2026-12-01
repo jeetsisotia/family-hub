@@ -274,3 +274,7 @@ table.dt input { width: 100%; min-width: 60px; }
 .trip-summary p { white-space: pre-wrap; }
 #tripDialog { max-height: calc(100dvh - 24px); }
 #tripForm textarea { width: 100%; resize: vertical; }
+
+#productList li { flex-wrap: wrap; }
+#productList li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+#productDialog { max-height: calc(100dvh - 24px); }
