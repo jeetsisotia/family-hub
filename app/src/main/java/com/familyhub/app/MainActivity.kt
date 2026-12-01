@@ -169,10 +169,10 @@ class MainActivity : FragmentActivity() {
                 val firebaseUser by authRepository.authStateFlow.collectAsState(initial = null)
                 var isLoading by remember { mutableStateOf(false) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
-                var selectedTab by remember { mutableStateOf(PrimaryTab.HOME) }
-                var subRoute by remember { mutableStateOf<String?>(null) }
+                var selectedTab by remember(firebaseUser?.uid) { mutableStateOf(PrimaryTab.HOME) }
+                var subRoute by remember(firebaseUser?.uid) { mutableStateOf<String?>(null) }
                 // Screens opened from another screen (for example Medicines from the Health hub), so Back returns there.
-                val backStack = remember { mutableStateListOf<String>() }
+                val backStack = remember(firebaseUser?.uid) { mutableStateListOf<String>() }
                 val goBack: () -> Unit = {
                     subRoute = if (backStack.isEmpty()) null else backStack.removeAt(backStack.size - 1)
                 }
@@ -200,7 +200,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     )
-                } else {
+                } else androidx.compose.runtime.key(fbUser.uid) {
                     val uid = fbUser.uid
 
                     LaunchedEffect(uid) {

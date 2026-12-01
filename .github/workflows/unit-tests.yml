@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, work/sarah-ai-free-only-routing]
   workflow_dispatch:
 
 permissions:
@@ -126,6 +126,16 @@ jobs:
           run "Android URL and permission boundaries" "$W/security.jar"
           if kotlinc "$A/core/security/AccountSecrets.kt" "$A/core/security/AccountSessionGate.kt" tools/security-test/AccountSecretsTest.kt -include-runtime -d "$W/account-security.jar" && java -jar "$W/account-security.jar"; then
             echo "PASS Android account-bound secrets and session lifecycle"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/security-test/run-connectors.sh; then
+            echo "PASS Android connector account-switch requests"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/security-test/run-gmail.sh; then
+            echo "PASS Gmail authorization and import account isolation"
           else
             fails=$((fails+1))
           fi

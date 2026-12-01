@@ -1,5 +1,7 @@
 package com.familyhub.app.core.agent
 
+import java.security.MessageDigest
+
 /**
  * Plain rules for the assistant's agent: which steps need the person's approval, how a task moves from step to
  * step, and how job applications are tracked without duplicates. No Android code, so tools/agent-test runs it.
@@ -36,7 +38,7 @@ object AgentLogic {
     enum class StepState { WAITING, NEEDS_APPROVAL, APPROVED, RUNNING, DONE, SKIPPED, FAILED }
     enum class TaskState { DRAFT, RUNNING, PAUSED, NEEDS_YOU, DONE, CANCELLED, FAILED }
 
-    data class Step(val kind: StepKind, val title: String, val detail: String = "", val state: StepState = StepState.WAITING, val note: String = "")
+    data class Step(val kind: StepKind, val title: String, val detail: String = "", val state: StepState = StepState.WAITING, val note: String = "", val agentId: String = "assistant")
 
     data class Task(
         val id: String,
@@ -117,6 +119,107 @@ object AgentLogic {
     fun claimsSuccess(text: String): Boolean =
         Regex("(?i)\\b(booked|confirmed|applied|submitted|order placed|paid|ride (is )?on the way)\\b").containsMatchIn(text)
 
+
+
+    /**
+     * Pure account/migration policy shared by the encrypted agent store and its regression tests.
+     * The returned key is a one-way identifier; raw account IDs are not used as in-memory map keys or migration markers.
+     */
+    object AgentStorePolicy {
+        fun accountKey(uid: String): String? {
+            if (uid.isBlank()) return null
+            val digest = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
+        fun schemaSupported(version: Int, currentVersion: Int): Boolean =
+            version in 0..currentVersion
+    }
+
+    // ---------- Agent registry and dependency-aware orchestration ----------
+
+    data class AgentDescriptor(val id: String, val name: String, val capabilities: Set<String>)
+
+    object AgentRegistry {
+        val all = listOf(
+            AgentDescriptor("travel", "Travel agent", setOf("itinerary", "transport-search", "trip-planning")),
+            AgentDescriptor("calendar", "Calendar agent", setOf("events", "dates", "reminders")),
+            AgentDescriptor("finance", "Finance agent", setOf("budget", "expense-reminders")),
+            AgentDescriptor("documents", "Document agent", setOf("checklists", "document-search")),
+            AgentDescriptor("browser", "Browser agent", setOf("read-page", "safe-form-fill")),
+            AgentDescriptor("cab", "Cab agent", setOf("ride-deep-links", "pickup-drop")),
+            AgentDescriptor("jobs", "Jobs agent", setOf("job-search", "profile-match", "cover-note"))
+        )
+        fun get(id: String): AgentDescriptor? = all.firstOrNull { it.id == id }
+    }
+
+    object Orchestrator {
+        data class Node(
+            val id: String,
+            val agentId: String,
+            val title: String,
+            val kind: StepKind,
+            val detail: String = "",
+            val dependsOn: Set<String> = emptySet()
+        )
+        data class Plan(val title: String, val workflow: String, val nodes: List<Node>)
+
+        /** Returns all structural problems; invalid plans must never be executed. */
+        fun validate(plan: Plan): List<String> {
+            val errors = ArrayList<String>()
+            if (plan.title.isBlank()) errors.add("Plan title is required")
+            if (plan.workflow.isBlank()) errors.add("Workflow id is required")
+            val ids = plan.nodes.map { it.id }
+            if (ids.any { it.isBlank() }) errors.add("Every step needs an id")
+            if (ids.distinct().size != ids.size) errors.add("Step ids must be unique")
+            val known = ids.toSet()
+            plan.nodes.forEach { n ->
+                if (AgentRegistry.get(n.agentId) == null) errors.add("Unknown agent: ${n.agentId}")
+                n.dependsOn.filter { it !in known }.forEach { errors.add("Missing dependency: $it") }
+                if (n.id in n.dependsOn) errors.add("A step cannot depend on itself: ${n.id}")
+            }
+            if (errors.isNotEmpty()) return errors.distinct()
+            val byId = plan.nodes.associateBy { it.id }
+            val visiting = HashSet<String>()
+            val visited = HashSet<String>()
+            fun visit(id: String): Boolean {
+                if (id in visiting) return false
+                if (id in visited) return true
+                visiting.add(id)
+                for (dep in byId.getValue(id).dependsOn) if (!visit(dep)) return false
+                visiting.remove(id); visited.add(id)
+                return true
+            }
+            if (ids.any { !visit(it) }) errors.add("Plan contains a dependency cycle")
+            return errors
+        }
+
+        /** Stable topological ordering keeps the authored order when dependencies allow it. */
+        fun ordered(plan: Plan): List<Node> {
+            require(validate(plan).isEmpty()) { validate(plan).joinToString("; ") }
+            val remaining = plan.nodes.toMutableList()
+            val done = HashSet<String>()
+            val out = ArrayList<Node>()
+            while (remaining.isNotEmpty()) {
+                val next = remaining.firstOrNull { done.containsAll(it.dependsOn) }
+                    ?: error("Plan contains a dependency cycle")
+                remaining.remove(next); out.add(next); done.add(next.id)
+            }
+            return out
+        }
+
+        /** A node is ready only when every dependency is explicitly completed. */
+        fun ready(plan: Plan, completed: Set<String>): List<Node> {
+            if (validate(plan).isNotEmpty()) return emptyList()
+            return plan.nodes.filter { it.id !in completed && completed.containsAll(it.dependsOn) }
+        }
+
+        fun toTask(plan: Plan, id: String, now: Long = 0L): Task {
+            val steps = ordered(plan).map { n -> Step(n.kind, n.title, n.detail, agentId = n.agentId) }
+            return Task(id, plan.title, plan.workflow, steps, TaskState.DRAFT, now, now)
+        }
+    }
+
     // ---------- Cab booking ----------
 
     data class Cab(val pickup: String, val drop: String, val service: String)
@@ -128,10 +231,10 @@ object AgentLogic {
     }
 
     fun cabSteps(c: Cab): List<Step> = listOf(
-        Step(StepKind.PREPARE, "Check pickup and drop", (c.pickup.ifBlank { "Current location" }) + " → " + c.drop),
-        Step(StepKind.OPEN_PAGE, "Open ${c.service.replaceFirstChar { it.uppercase() }} with the drop filled in", "Uses the app if installed, else its website"),
-        Step(StepKind.BOOK, "You compare the fare and tap Book in ${c.service.replaceFirstChar { it.uppercase() }}", "SARAH AI never taps Book or pays"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what the app showed", "Only then is the ride marked booked")
+        Step(StepKind.PREPARE, "Check pickup and drop", (c.pickup.ifBlank { "Current location" }) + " → " + c.drop, agentId = "cab"),
+        Step(StepKind.OPEN_PAGE, "Open ${c.service.replaceFirstChar { it.uppercase() }} with the drop filled in", "Uses the app if installed, else its website", agentId = "cab"),
+        Step(StepKind.BOOK, "You compare the fare and tap Book in ${c.service.replaceFirstChar { it.uppercase() }}", "SARAH AI never taps Book or pays", agentId = "cab"),
+        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what the app showed", "Only then is the ride marked booked", agentId = "cab")
     )
 
     // ---------- Job applications ----------
@@ -163,11 +266,11 @@ object AgentLogic {
             .filter { fields[it.first].isNullOrBlank() }.map { it.second }
 
     fun jobSteps(j: Job): List<Step> = listOf(
-        Step(StepKind.PREPARE, "Match your profile to ${j.role} at ${j.company}", "Uses only what is in your career profile"),
-        Step(StepKind.PREPARE, "Draft a cover note for you to edit", "Nothing is invented: gaps are marked [add]"),
-        Step(StepKind.OPEN_PAGE, "Open the job page", j.url.ifBlank { "LinkedIn job search" }),
-        Step(StepKind.SUBMIT_APPLICATION, "You review and tap Apply or Submit on the site", "SARAH AI never submits for you"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI whether the site confirmed it", "Only then is it marked Applied")
+        Step(StepKind.PREPARE, "Match your profile to ${j.role} at ${j.company}", "Uses only what is in your career profile", agentId = "jobs"),
+        Step(StepKind.PREPARE, "Draft a cover note for you to edit", "Nothing is invented: gaps are marked [add]", agentId = "jobs"),
+        Step(StepKind.OPEN_PAGE, "Open the job page", j.url.ifBlank { "LinkedIn job search" }, agentId = "jobs"),
+        Step(StepKind.SUBMIT_APPLICATION, "You review and tap Apply or Submit on the site", "SARAH AI never submits for you", agentId = "jobs"),
+        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI whether the site confirmed it", "Only then is it marked Applied", agentId = "jobs")
     )
 
     /** A cover note from the profile alone. Anything not in the profile is left as [add …] for the person to fill. */
@@ -197,15 +300,18 @@ object AgentLogic {
     }
 
     /** Each step names the agent that owns it, so the task centre shows who does what. */
-    fun tripSteps(t: Trip): List<Step> = listOf(
-        Step(StepKind.PREPARE, "Travel agent: plan ${t.destination}", "${t.people} traveller(s)"),
-        Step(StepKind.SAVE_RECORD, "Calendar agent: add the trip to the family calendar", "trip"),
-        Step(StepKind.SAVE_RECORD, "Finance agent: set a reminder for the trip budget", if (t.budget != null) "budget" else "skip"),
-        Step(StepKind.SAVE_RECORD, "Document agent: add a packing and documents checklist", "checklist"),
-        Step(StepKind.OPEN_PAGE, "Travel agent: compare flights and trains", "flights"),
-        Step(StepKind.BOOK, "You compare prices and book on the site", "SARAH AI never books or pays"),
-        Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what was booked", "Only then is the trip marked booked")
-    )
+    fun tripSteps(t: Trip): List<Step> = Orchestrator.toTask(
+        Orchestrator.Plan("Plan ${t.destination}", "trip", listOf(
+            Orchestrator.Node("research", "travel", "Travel agent: plan ${t.destination}", StepKind.PREPARE, "${t.people} traveller(s)"),
+            Orchestrator.Node("calendar", "calendar", "Calendar agent: add the trip to the family calendar", StepKind.SAVE_RECORD, "trip", setOf("research")),
+            Orchestrator.Node("budget", "finance", "Finance agent: set a reminder for the trip budget", StepKind.SAVE_RECORD, if (t.budget != null) "budget" else "skip", setOf("research")),
+            Orchestrator.Node("documents", "documents", "Document agent: add a packing and documents checklist", StepKind.SAVE_RECORD, "checklist", setOf("research")),
+            Orchestrator.Node("compare", "travel", "Travel agent: compare flights and trains", StepKind.OPEN_PAGE, "flights", setOf("research")),
+            Orchestrator.Node("book", "travel", "You compare prices and book on the site", StepKind.BOOK, "SARAH AI never books or pays", setOf("calendar", "budget", "documents", "compare")),
+            Orchestrator.Node("confirm", "travel", "Tell SARAH AI what was booked", StepKind.CONFIRM_RESULT, "Only then is the trip marked booked", setOf("book"))
+        )),
+        "trip-${t.startMillis}"
+    ).steps
 
     /** A checklist from the trip, without inventing anything about the person. */
     fun tripChecklist(t: Trip, international: Boolean): List<String> = buildList {

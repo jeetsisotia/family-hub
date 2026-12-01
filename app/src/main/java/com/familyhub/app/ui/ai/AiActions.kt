@@ -533,12 +533,12 @@ suspend fun runAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = t
     applyAction(env, context, a)
     a.created = if (a.kind == FinanceActions.KIND) null else env.repo.lastCreated
     a.state = "added"
-    AiAudit.record(context, a, true)
+    AiAudit.record(context, env.uid, a, true)
     true
 } catch (e: Exception) {
     a.state = "failed"
     a.error = e.message ?: "Could not save"
-    AiAudit.record(context, a, false, a.error)
+    AiAudit.record(context, env.uid, a, false, a.error)
     false
 }
 
@@ -583,10 +583,10 @@ suspend fun undoAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = 
     }
     a.state = "undone"
     a.error = ""
-    AiAudit.record(context, a.copy(title = "Undo: " + a.title), true)
+    AiAudit.record(context, env.uid, a.copy(title = "Undo: " + a.title), true)
     true
 } catch (e: Exception) {
     a.error = "Undo failed: " + (e.message ?: "")
-    AiAudit.record(context, a.copy(title = "Undo: " + a.title), false, a.error)
+    AiAudit.record(context, env.uid, a.copy(title = "Undo: " + a.title), false, a.error)
     false
 }

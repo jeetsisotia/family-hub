@@ -1,6 +1,7 @@
-/** An account lifetime, including sign-out/sign-in to the same account. No credentials persist to disk. */
-export function createAccountSession() {
+/** An account lifetime, including sign-out/sign-in to the same account. The active credential belongs to this account lifetime. */
+export function createAccountSession(authenticatedUid = null) {
   let uid = null, generation = 0, key = "";
+  const ownerMatches = () => !authenticatedUid || authenticatedUid() === uid;
   return {
     begin(nextUid) {
       if (nextUid !== uid) key = "";
@@ -9,10 +10,10 @@ export function createAccountSession() {
       return this.capture();
     },
     capture() { return Object.freeze({ uid, generation }); },
-    isCurrent(session) { return !!uid && session?.uid === uid && session.generation === generation; },
-    getKey() { return uid ? key : ""; },
+    isCurrent(session) { return !!uid && session?.uid === uid && session.generation === generation && ownerMatches(); },
+    getKey() { return uid && ownerMatches() ? key : ""; },
     setKey(value) {
-      if (!uid) throw new Error("Sign in before adding an API key");
+      if (!uid || !ownerMatches()) throw new Error("Sign in before adding an API key");
       key = String(value || "").trim();
     }
   };

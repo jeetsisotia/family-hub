@@ -13,7 +13,6 @@ import com.familyhub.app.core.ai.AiSession
 import com.familyhub.app.core.ai.GoogleLinks
 import com.familyhub.app.core.connectors.GoogleWrite
 import com.familyhub.app.core.connectors.MicrosoftLink
-import com.familyhub.app.ui.browser.BrowserStore
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +59,9 @@ object BrowserSessions {
             if (next != observedUid) {
                 observedUid = next
                 AiSession.signOut()
+                if (next != null) AiSession.start(app, next)
+                com.familyhub.app.core.platform.AuditLog.load(app)
+                com.familyhub.app.ui.ai.AiDraft.open(null)
                 GoogleLinks.Service.values().forEach(GoogleLinks::forget)
                 GoogleWrite.forget()
                 MicrosoftLink.signOut()
@@ -151,8 +153,6 @@ object BrowserSessions {
         GeolocationPermissions.getInstance().clearAll()
         WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
         WebViewDatabase.getInstance(app).clearFormData()
-        BrowserStore.clearHistory(app)
-        BrowserStore.clearSitePermissions(app)
         // Unlike legacy WebStorage.deleteAllData, this includes service workers/cache storage and
         // completes before the next account can create a page. Bookmarks and downloaded files remain.
         withTimeout(15_000L) {

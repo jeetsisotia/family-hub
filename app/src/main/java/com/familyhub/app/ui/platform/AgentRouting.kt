@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.agent.AgentStore
 import com.familyhub.app.core.agent.AgentIntents
 import com.familyhub.app.core.agent.TaskSuggester
 import com.familyhub.app.core.theme.BrandColors
@@ -46,10 +47,10 @@ import java.net.URLEncoder
  * A task opens the right agent (cab, trip, jobs, web agent) and is listed in Tasks with its status.
  */
 object AgentRouting {
-    @Volatile private var prompt: String? = null
+    private var prompt: Pair<String, String>? = null
     /** A question handed from the Search-or-ask box to the AI chat (read once). */
-    fun handPrompt(q: String) { prompt = q }
-    fun takePrompt(): String? = prompt.also { prompt = null }
+    @Synchronized fun handPrompt(uid: String, q: String) { prompt = if (uid.isBlank()) null else uid to q }
+    @Synchronized fun takePrompt(uid: String): String? = prompt.also { prompt = null }?.takeIf { it.first == uid }?.second
 
     private fun places(env: AppEnv): List<Triple<String, String, String>> =
         env.data["items"].orEmpty().filter { it.str("type") == "place" && !it.bool("isDeleted") }
@@ -71,7 +72,7 @@ object AgentRouting {
             AgentIntents.Kind.AI_APP -> "browser:${AgentIntents.aiAppUrl(i.service, i.goal)}" to "Opening ${i.service.replaceFirstChar { it.uppercase() }} with your own account."
             AgentIntents.Kind.NONE -> null
         } ?: return null
-        AgentTaskStore.add(ctx ?: return r, text, r.first)
+        AgentTaskStore.add(ctx ?: return r, env.uid, text, r.first)
         com.familyhub.app.core.theme.Haptics.success(ctx)
         return r
     }
@@ -105,16 +106,16 @@ object AgentRouting {
     }
 
     fun suggestions(ctx: Context, env: AppEnv, max: Int = 6): List<TaskSuggester.Suggestion> {
-        val due = AgentTaskStore.dueRepeats(ctx).map { r ->
+        val due = AgentTaskStore.dueRepeats(ctx, env.uid).map { r ->
             TaskSuggester.Suggestion("rep:${r.goal}:${r.lastAt}", r.goal, if (r.everyDays == 1) "Your daily task" else "Your weekly task", r.route, "repeat")
         }
-        return (due + TaskSuggester.suggest(signals(env), System.currentTimeMillis(), AgentTaskStore.dismissed(ctx), max)).take(max)
+        return (due + TaskSuggester.suggest(signals(env), System.currentTimeMillis(), AgentTaskStore.dismissed(ctx, env.uid), max)).take(max)
     }
 
     fun run(ctx: Context, env: AppEnv, s: TaskSuggester.Suggestion) {
-        if (s.id.startsWith("rep:")) AgentTaskStore.ranRepeat(ctx, s.title)
-        AgentTaskStore.add(ctx, s.title, s.route)
-        AgentTaskStore.dismiss(ctx, s.id)
+        if (s.id.startsWith("rep:")) AgentTaskStore.ranRepeat(ctx, env.uid, s.title)
+        AgentTaskStore.add(ctx, env.uid, s.title, s.route)
+        AgentTaskStore.dismiss(ctx, env.uid, s.id)
         env.navigate(s.route)
     }
 }
@@ -122,53 +123,72 @@ object AgentRouting {
 /** Your agent tasks on this phone: what ran, what is waiting for you and what finished. */
 object AgentTaskStore {
     data class Task(val id: Long, val goal: String, val route: String, val status: String, val note: String, val at: Long)
-    private fun prefs(c: Context) = c.getSharedPreferences("fh_agent_tasks", Context.MODE_PRIVATE)
+    private const val ACTIVITY = "browser_activity"
+    private fun read(c: Context, uid: String, key: String) =
+        AgentStore.meta(c, ACTIVITY, uid)[key] ?: "[]"
+
+    private fun write(c: Context, uid: String, key: String, value: String) {
+        AgentStore.saveMeta(c, ACTIVITY, AgentStore.meta(c, ACTIVITY, uid) + (key to value), uid)
+        version.value++
+    }
     val version = mutableStateOf(0)
 
-    fun all(c: Context): List<Task> = runCatching {
-        val a = JSONArray(prefs(c).getString("t", "[]"))
+    fun all(c: Context, uid: String): List<Task> = runCatching {
+        val a = JSONArray(read(c, uid, "t"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { Task(it.getLong("i"), it.getString("g"), it.optString("r"), it.optString("s"), it.optString("n"), it.optLong("a")) }
     }.getOrDefault(emptyList())
 
-    private fun save(c: Context, list: List<Task>) {
+    private fun save(c: Context, uid: String, list: List<Task>) {
         val a = JSONArray(); list.take(60).forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at)) }
-        prefs(c).edit().putString("t", a.toString()).apply(); version.value++
+        write(c, uid, "t", a.toString())
     }
 
-    fun add(c: Context, goal: String, route: String, status: String = "started"): Long {
+    @Synchronized
+    fun add(c: Context, uid: String, goal: String, route: String, status: String = "started"): Long {
         val t = Task(System.currentTimeMillis(), goal, route, status, "", System.currentTimeMillis())
-        save(c, listOf(t) + all(c)); return t.id
+        save(c, uid, listOf(t) + all(c, uid)); return t.id
     }
 
     /** Updates the newest task with this goal (the web agent reports running, needs you, done or stopped). */
-    fun update(c: Context, goal: String, status: String, note: String = "") {
-        val list = all(c).toMutableList()
+    @Synchronized
+    fun update(c: Context, uid: String, goal: String, status: String, note: String = "") {
+        val list = all(c, uid).toMutableList()
         val i = list.indexOfFirst { it.goal == goal || it.route == "webagent:$goal" }
         if (i < 0) list.add(0, Task(System.currentTimeMillis(), goal, "webagent:$goal", status, note, System.currentTimeMillis()))
         else list[i] = list[i].copy(status = status, note = note.ifBlank { list[i].note }, at = System.currentTimeMillis())
-        save(c, list)
+        save(c, uid, list)
         when (status) { "needs_you" -> com.familyhub.app.core.theme.Haptics.attention(c); "done" -> com.familyhub.app.core.theme.Haptics.success(c) }
     }
 
-    fun remove(c: Context, id: Long) = save(c, all(c).filter { it.id != id })
+    @Synchronized
+    fun remove(c: Context, uid: String, id: Long) = save(c, uid, all(c, uid).filter { it.id != id })
 
     /** Repeating tasks ("every day", "every week"). They are offered when due; the agent runs with you there. */
     data class Repeat(val goal: String, val route: String, val everyDays: Int, val lastAt: Long)
-    fun repeats(c: Context): List<Repeat> = runCatching {
-        val a = JSONArray(prefs(c).getString("rep", "[]"))
+    fun repeats(c: Context, uid: String): List<Repeat> = runCatching {
+        val a = JSONArray(read(c, uid, "rep"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { Repeat(it.getString("g"), it.getString("r"), it.getInt("d"), it.optLong("l")) }
     }.getOrDefault(emptyList())
-    private fun saveRepeats(c: Context, l: List<Repeat>) {
+    private fun saveRepeats(c: Context, uid: String, l: List<Repeat>) {
         val a = JSONArray(); l.take(30).forEach { a.put(JSONObject().put("g", it.goal).put("r", it.route).put("d", it.everyDays).put("l", it.lastAt)) }
-        prefs(c).edit().putString("rep", a.toString()).apply(); version.value++
+        write(c, uid, "rep", a.toString())
     }
-    fun setRepeat(c: Context, goal: String, route: String, everyDays: Int) =
-        saveRepeats(c, repeats(c).filter { it.goal != goal } + if (everyDays > 0) listOf(Repeat(goal, route, everyDays, System.currentTimeMillis())) else emptyList())
-    fun repeatOf(c: Context, goal: String): Int = repeats(c).firstOrNull { it.goal == goal }?.everyDays ?: 0
-    fun ranRepeat(c: Context, goal: String) = saveRepeats(c, repeats(c).map { if (it.goal == goal) it.copy(lastAt = System.currentTimeMillis()) else it })
-    fun dueRepeats(c: Context, now: Long = System.currentTimeMillis()): List<Repeat> = repeats(c).filter { now - it.lastAt >= it.everyDays * 86_400_000L - 3_600_000L }
-    fun dismissed(c: Context): Set<String> = prefs(c).getStringSet("dis", emptySet()).orEmpty()
-    fun dismiss(c: Context, id: String) { prefs(c).edit().putStringSet("dis", (dismissed(c) + id).toList().takeLast(200).toSet()).apply(); version.value++ }
+    @Synchronized
+    fun setRepeat(c: Context, uid: String, goal: String, route: String, everyDays: Int) =
+        saveRepeats(c, uid, repeats(c, uid).filter { it.goal != goal } + if (everyDays > 0) listOf(Repeat(goal, route, everyDays, System.currentTimeMillis())) else emptyList())
+    fun repeatOf(c: Context, uid: String, goal: String): Int = repeats(c, uid).firstOrNull { it.goal == goal }?.everyDays ?: 0
+    @Synchronized
+    fun ranRepeat(c: Context, uid: String, goal: String) = saveRepeats(c, uid, repeats(c, uid).map { if (it.goal == goal) it.copy(lastAt = System.currentTimeMillis()) else it })
+    fun dueRepeats(c: Context, uid: String, now: Long = System.currentTimeMillis()): List<Repeat> = repeats(c, uid).filter { now - it.lastAt >= it.everyDays * 86_400_000L - 3_600_000L }
+    fun dismissed(c: Context, uid: String): Set<String> {
+        val array = JSONArray(read(c, uid, "dis"))
+        return (0 until array.length()).map { array.getString(it) }.toSet()
+    }
+
+    @Synchronized
+    fun dismiss(c: Context, uid: String, id: String) {
+        write(c, uid, "dis", JSONArray((dismissed(c, uid) + id).toList().takeLast(200)).toString())
+    }
 }
 
 private fun iconFor(k: String): ImageVector = when (k) {
@@ -182,7 +202,7 @@ private fun iconFor(k: String): ImageVector = when (k) {
 fun SuggestedTasksCard(env: AppEnv) {
     val ctx = LocalContext.current
     val v by AgentTaskStore.version
-    val list = remember(env.data, v) { AgentRouting.suggestions(ctx, env, 3) }
+    val list = remember(env.uid, env.data, v) { AgentRouting.suggestions(ctx, env, 3) }
     GlassCard {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +211,7 @@ fun SuggestedTasksCard(env: AppEnv) {
             }
             if (list.isEmpty()) Text("Nothing needs doing right now. Ask me anything with Search or ask, for example \"book cab to office\".",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            list.forEach { s -> SuggestionRow(s, { AgentRouting.run(ctx, env, s) }, { AgentTaskStore.dismiss(ctx, s.id) }) }
+            list.forEach { s -> SuggestionRow(s, { AgentRouting.run(ctx, env, s) }, { AgentTaskStore.dismiss(ctx, env.uid, s.id) }) }
         }
     }
 }
@@ -217,13 +237,13 @@ private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDism
 fun AgentTasksScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val v by AgentTaskStore.version
-    val tasks = remember(v) { AgentTaskStore.all(ctx) }
-    val sugg = remember(env.data, v) { AgentRouting.suggestions(ctx, env) }
-    var ask by remember { mutableStateOf("") }
+    val tasks = remember(env.uid, v) { AgentTaskStore.all(ctx, env.uid) }
+    val sugg = remember(env.uid, env.data, v) { AgentRouting.suggestions(ctx, env) }
+    var ask by remember(env.uid) { mutableStateOf("") }
     fun go(q: String) {
         if (q.isBlank()) return
         val r = AgentRouting.routeFor(env, q, ctx)
-        if (r != null) env.navigate(r.first) else { AgentTaskStore.add(ctx, q, "webagent:$q"); env.navigate("webagent:$q") }
+        if (r != null) env.navigate(r.first) else { AgentTaskStore.add(ctx, env.uid, q, "webagent:$q"); env.navigate("webagent:$q") }
         ask = ""
     }
     Column(Modifier.fillMaxSize()) {
@@ -239,15 +259,15 @@ fun AgentTasksScreen(env: AppEnv) {
             }
             if (sugg.isNotEmpty()) {
                 item { Section("Suggested for you") }
-                items(sugg, key = { it.id }) { s -> GlassCard { Box(Modifier.padding(horizontal = 12.dp)) { SuggestionRow(s, { AgentRouting.run(ctx, env, s) }, { AgentTaskStore.dismiss(ctx, s.id) }) } } }
+                items(sugg, key = { it.id }) { s -> GlassCard { Box(Modifier.padding(horizontal = 12.dp)) { SuggestionRow(s, { AgentRouting.run(ctx, env, s) }, { AgentTaskStore.dismiss(ctx, env.uid, s.id) }) } } }
             }
             val groups = listOf("needs_you" to "Needs you", "running" to "Running", "started" to "Started", "done" to "Done", "stopped" to "Stopped")
             for ((st, label) in groups) {
                 val g = tasks.filter { it.status == st }
                 if (g.isEmpty()) continue
                 item { Section(label) }
-                items(g, key = { it.id }) { t -> TaskRow(t, AgentTaskStore.repeatOf(ctx, t.goal), onOpen = { env.navigate(t.route.ifBlank { "webagent:${t.goal}" }) },
-                    onRemove = { AgentTaskStore.remove(ctx, t.id) }, onRepeat = { d -> AgentTaskStore.setRepeat(ctx, t.goal, t.route.ifBlank { "webagent:${t.goal}" }, d) }) }
+                items(g, key = { it.id }) { t -> TaskRow(t, AgentTaskStore.repeatOf(ctx, env.uid, t.goal), onOpen = { env.navigate(t.route.ifBlank { "webagent:${t.goal}" }) },
+                    onRemove = { AgentTaskStore.remove(ctx, env.uid, t.id) }, onRepeat = { d -> AgentTaskStore.setRepeat(ctx, env.uid, t.goal, t.route.ifBlank { "webagent:${t.goal}" }, d) }) }
             }
             if (tasks.isEmpty() && sugg.isEmpty()) item {
                 Text("No tasks yet. Type one above, or say it in Search or ask on Home.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -288,16 +308,16 @@ private fun TaskRow(t: AgentTaskStore.Task, repeat: Int, onOpen: () -> Unit, onR
 @Composable
 fun OmniScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    var q by remember { mutableStateOf("") }
+    var q by remember(env.uid) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val intent = remember(q) { AgentIntents.classify(q) }
-    fun ask() { AgentRouting.handPrompt(q); env.navigate("ai_tab") }
+    fun ask() { AgentRouting.handPrompt(env.uid, q); env.navigate("ai_tab") }
     // Speak instead of typing (Android's own speech recogniser; English, Hindi and Hinglish).
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { q = it }
     }
-    fun doIt() { val r = AgentRouting.routeFor(env, q, ctx); if (r != null) env.navigate(r.first) else { AgentTaskStore.add(ctx, q, "webagent:$q"); env.navigate("webagent:$q") } }
+    fun doIt() { val r = AgentRouting.routeFor(env, q, ctx); if (r != null) env.navigate(r.first) else { AgentTaskStore.add(ctx, env.uid, q, "webagent:$q"); env.navigate("webagent:$q") } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(com.familyhub.app.core.theme.Lang.w("Search or ask"), env.onBack)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

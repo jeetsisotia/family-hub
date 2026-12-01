@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.AccentCard
 import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.core.ai.AiSession
+import com.familyhub.app.core.security.AccountScope
 import com.familyhub.app.money.GmailAuthException
 import com.familyhub.app.money.GmailReader
 import com.familyhub.app.money.AlertParser
@@ -44,6 +46,7 @@ import com.familyhub.app.ui.modules.PAYMENT_METHODS
 import com.familyhub.app.ui.modules.financeCategories
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,11 +62,13 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private fun ignoredKeys(ctx: Context): Set<String> =
-    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_IGNORED, emptySet()).orEmpty()
+private fun ignoredKeys(ctx: Context, uid: String): Set<String> = AccountScope.key(uid)?.let { owner ->
+    ctx.getSharedPreferences("${PREFS}_$owner", Context.MODE_PRIVATE).getStringSet(KEY_IGNORED, emptySet()).orEmpty()
+}.orEmpty()
 
-private fun addIgnored(ctx: Context, keys: Collection<String>) {
-    val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+private fun addIgnored(ctx: Context, uid: String, keys: Collection<String>) {
+    val owner = AccountScope.key(uid) ?: return
+    val p = ctx.getSharedPreferences("${PREFS}_$owner", Context.MODE_PRIVATE)
     val all = (p.getStringSet(KEY_IGNORED, emptySet()).orEmpty() + keys).toList().takeLast(3000).toSet()
     p.edit().putStringSet(KEY_IGNORED, all).apply()
 }
@@ -96,11 +101,12 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<List<ParsedTxn>>(emptyList()) }
-    var ignored by remember { mutableStateOf(ignoredKeys(context)) }
+    var ignored by remember(env.uid) { mutableStateOf(ignoredKeys(context, env.uid)) }
     val selected = remember { mutableStateMapOf<String, Boolean>() }
     val category = remember { mutableStateMapOf<String, String>() }
     var expanded by remember { mutableStateOf<String?>(null) }
-    var gmailToken by remember { mutableStateOf<String?>(null) }
+    var gmailToken by remember(env.uid) { mutableStateOf<GmailReader.Access?>(null) }
+    var gmailConsentLease by remember(env.uid) { mutableStateOf<AiSession.Lease?>(null) }
     var showPaste by remember { mutableStateOf(false) }
     var pasted by remember { mutableStateOf("") }
     var alerts by remember { mutableStateOf<List<ParsedAlert>>(emptyList()) }
@@ -197,20 +203,29 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
         }
     }
 
-    fun scanGmail(token: String) {
+    fun scanGmail(token: GmailReader.Access) {
+        if (AiSession.leaseFor(env.uid) != token.lease) return
+        val scanDays = days
         busy = true
         message = null
         scope.launch {
             try {
-                val mailTxns = GmailReader.fetch(token, days, if (days > 90) 300 else 120)
+                val mailTxns = GmailReader.fetch(token, scanDays, if (scanDays > 90) 300 else 120)
+                GmailReader.requireActive(token.lease)
                 accept(mailTxns, "Email")
-                acceptAlerts(GmailReader.fetchAlerts(token, days, if (days > 90) 300 else 150) + AlertParser.accounts(mailTxns), "Email")
+                val mailAlerts = GmailReader.fetchAlerts(token, scanDays, if (scanDays > 90) 300 else 150)
+                GmailReader.requireActive(token.lease)
+                acceptAlerts(mailAlerts + AlertParser.accounts(mailTxns), "Email")
                 // Statement PDFs attached to emails (card bills like CRED reads them): opened with your saved passwords.
-                val pdfs = runCatching { GmailReader.fetchStatementPdfs(token, days) }.getOrDefault(emptyList())
-                val pw = com.familyhub.app.money.PdfText.passwords(context)
+                val pdfs = try { GmailReader.fetchStatementPdfs(token, scanDays) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { emptyList() }
+                GmailReader.requireActive(token.lease)
+                val pw = com.familyhub.app.money.PdfText.passwords(context, token.lease.uid)
                 var locked = 0
                 val pdfAlerts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     pdfs.mapNotNull { p ->
+                        GmailReader.requireActive(token.lease)
                         when (val r = com.familyhub.app.money.PdfText.read(context, p.bytes, pw)) {
                             is com.familyhub.app.money.PdfText.Result.Ok -> AlertParser.parse(p.subject + ". " + r.text.take(6000), p.sender, p.receivedMillis, "Email", "pdf" + p.messageId)
                             is com.familyhub.app.money.PdfText.Result.Locked -> { locked++; null }
@@ -218,21 +233,34 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         }
                     }
                 }
+                GmailReader.requireActive(token.lease)
                 if (pdfAlerts.isNotEmpty()) acceptAlerts(pdfAlerts, "Email")
                 if (locked > 0) message = "$locked statement PDF${if (locked > 1) "s are" else " is"} locked. Add the password under Statement PDF passwords, then scan again."
-                context.getSharedPreferences("family_hub_worker", Context.MODE_PRIVATE).edit().putBoolean("gmailConnected", true).apply()
+                GmailReader.enableBackground(context, token)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: GmailAuthException) {
+                GmailReader.requireActive(token.lease)
                 gmailToken = null
                 message = e.message
             } catch (e: Exception) {
+                GmailReader.requireActive(token.lease)
                 message = "Could not read Gmail: ${e.message ?: "please try again"}"
+            } finally {
+                if (AiSession.leaseFor(env.uid) == token.lease) busy = false
             }
-            busy = false
         }
     }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        val token = GmailReader.tokenFromConsent(context, res.data)
+        val lease = gmailConsentLease ?: return@rememberLauncherForActivityResult
+        gmailConsentLease = null
+        if (AiSession.leaseFor(env.uid) != lease) return@rememberLauncherForActivityResult
+        val token = try {
+            if (res.resultCode == Activity.RESULT_OK) GmailReader.tokenFromConsent(context, res.data, lease) else null
+        } catch (e: CancellationException) {
+            return@rememberLauncherForActivityResult
+        }
         if (token != null) {
             gmailToken = token
             scanGmail(token)
@@ -244,27 +272,46 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
 
     fun connectGmail() {
         val activity = context.findActivity() ?: return
+        val lease = AiSession.leaseFor(env.uid) ?: return
         busy = true
         message = null
         scope.launch {
             try {
-                when (val a = GmailReader.authorize(activity)) {
+                when (val a = GmailReader.authorize(activity, lease)) {
                     is GmailReader.Auth.Token -> {
                         gmailToken = a.token
                         scanGmail(a.token)
                     }
                     is GmailReader.Auth.NeedsConsent -> {
                         val pi = a.result.pendingIntent
-                        if (pi != null) consent.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        if (pi != null) {
+                            gmailConsentLease = lease
+                            consent.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        }
                         else {
                             busy = false
                             message = "Google did not offer the Gmail permission screen."
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                GmailReader.requireActive(lease)
                 busy = false
                 message = "Could not connect Gmail: ${e.message ?: "please try again"}"
+            }
+        }
+    }
+
+    fun scanConnectedGmail() {
+        val lease = AiSession.leaseFor(env.uid) ?: return
+        val token = gmailToken?.takeIf { it.lease == lease }
+        if (token != null) scanGmail(token) else scope.launch {
+            GmailReader.silentToken(context, lease)?.let { access ->
+                GmailReader.requireActive(lease)
+                gmailToken = access
+                scanGmail(access)
             }
         }
     }
@@ -306,10 +353,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     // One tap: SMS, the phone's calendars (Google calendars synced from Gmail included) and Gmail if connected.
     val allPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (CalendarReader.canRead(context)) scanCalendar()
-        val t = gmailToken
-        if (t != null) scanGmail(t) else scope.launch {
-            GmailReader.silentToken(context)?.let { tok -> gmailToken = tok; scanGmail(tok) }
-        }
+        scanConnectedGmail()
     }
 
     fun scanEverything() {
@@ -321,10 +365,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
         if (need.isNotEmpty()) allPermissions.launch(need.toTypedArray())
         else {
             scanCalendar()
-            val t = gmailToken
-            if (t != null) scanGmail(t) else scope.launch {
-                GmailReader.silentToken(context)?.let { tok -> gmailToken = tok; scanGmail(tok) }
-            }
+            scanConnectedGmail()
         }
     }
 
@@ -518,7 +559,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 }
             }
             item {
-                var pwText by remember { mutableStateOf(com.familyhub.app.money.PdfText.passwords(context).joinToString("\n")) }
+                var pwText by remember { mutableStateOf(com.familyhub.app.money.PdfText.passwords(context, env.uid).joinToString("\n")) }
                 var show by remember { mutableStateOf(false) }
                 TextButton(onClick = { show = !show }) { Text(if (show) "Hide statement PDF passwords" else "Statement PDF passwords (for locked card bills)") }
                 if (show) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -526,7 +567,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         "Put one password per line. They stay encrypted on this phone and are only used to open your statements.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(pwText, { pwText = it }, Modifier.fillMaxWidth(), minLines = 2,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                    Button(onClick = { com.familyhub.app.money.PdfText.savePasswords(context, pwText.lines()); message = "Saved. Scan Gmail again to read locked statements." }) { Text("Save") }
+                    Button(onClick = { com.familyhub.app.money.PdfText.savePasswords(context, env.uid, pwText.lines()); message = "Saved. Scan Gmail again to read locked statements." }) { Text("Save") }
                 }
             }
             item {
@@ -605,8 +646,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                     TextButton(onClick = {
                                         val skip = shownAlerts.filter { alertSel[it.key] != true }.map { it.key } +
                                             shownEvents.filter { eventSel[it.key] != true }.map { it.key }
-                                        addIgnored(context, skip)
-                                        ignored = ignoredKeys(context)
+                                        addIgnored(context, env.uid, skip)
+                                        ignored = ignoredKeys(context, env.uid)
                                     }) { Text("Hide unticked", color = Color.White) }
                                 }
                             }
@@ -657,8 +698,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                 ) { Text("Add $n to Finance") }
                                 TextButton(onClick = {
                                     val skip = fresh.filter { selected[it.key] != true }.map { it.key }
-                                    addIgnored(context, skip)
-                                    ignored = ignoredKeys(context)
+                                    addIgnored(context, env.uid, skip)
+                                    ignored = ignoredKeys(context, env.uid)
                                 }) { Text("Hide unticked", color = Color.White) }
                             }
                         }

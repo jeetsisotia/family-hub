@@ -178,10 +178,36 @@ object AiRouting {
      * Providers to try, in order. Manual: only the chosen one. Preferred: the chosen one, then the others the person
      * allowed for fallback. Auto: allowed providers by lowest price. Only connected providers are ever used.
      */
-    fun order(mode: Mode, chosen: String, connected: Set<String>, fallbackAllowed: Set<String>, price: Map<String, Double>): List<String> = when (mode) {
-        Mode.MANUAL -> listOf(chosen).filter { it in connected }
-        Mode.PREFERRED -> (listOf(chosen) + fallbackAllowed.sortedBy { price[it] ?: Double.MAX_VALUE }).distinct().filter { it in connected }
-        Mode.AUTO -> (fallbackAllowed + chosen).distinct().filter { it in connected }.sortedBy { price[it] ?: Double.MAX_VALUE }
+    val FREE_TIER_PROVIDERS = setOf("gemini", "groq", "openrouter")
+    val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.6-flash")
+    const val OPENROUTER_FREE_MODEL = "openrouter/free"
+    const val GROQ_FREE_MODEL = "qwen/qwen3.8-27b"
+
+    fun isFreeModel(provider: String, model: String): Boolean = when (provider) {
+        "gemini" -> model in GEMINI_MODELS
+        "groq" -> model == GROQ_FREE_MODEL
+        "openrouter" -> model == OPENROUTER_FREE_MODEL
+        else -> false
+    }
+
+    fun order(
+        mode: Mode,
+        chosen: String,
+        connected: Set<String>,
+        fallbackAllowed: Set<String>,
+        price: Map<String, Double>,
+        freeOnly: Boolean = false
+    ): List<String> {
+        val eligible = if (freeOnly) connected intersect FREE_TIER_PROVIDERS else connected
+        val selected = if (freeOnly) chosen.takeIf { it in FREE_TIER_PROVIDERS } else chosen
+        val fallbacks = if (freeOnly) fallbackAllowed intersect FREE_TIER_PROVIDERS else fallbackAllowed
+        return when (mode) {
+            Mode.MANUAL -> listOfNotNull(selected).filter { it in eligible }
+            Mode.PREFERRED -> (listOfNotNull(selected) + fallbacks.sortedBy { price[it] ?: Double.MAX_VALUE })
+                .distinct().filter { it in eligible }
+            Mode.AUTO -> (fallbacks + listOfNotNull(selected)).distinct().filter { it in eligible }
+                .sortedBy { price[it] ?: Double.MAX_VALUE }
+        }
     }
 
     /** Estimated cost in US dollars from per-million-token prices the person can edit (prices change). */
@@ -190,6 +216,10 @@ object AiRouting {
     /** Health and money details go to an AI only with the person's consent for that provider. */
     fun mayShare(section: String, consented: Set<String>, provider: String): Boolean =
         section !in setOf("health", "finance") || "$provider:$section" in consented
+
+    /** Gemini uses the chat's Family data switch. Other providers also need their own permission. */
+    fun <T : Any> requestForProvider(provider: String, consented: Set<String>, basic: T, withFamily: T?): T =
+        if (withFamily != null && (provider == "gemini" || "$provider:family" in consented)) withFamily else basic
 }
 
 /** Flashcards with Leitner boxes: a card you know moves up a box and comes back later; one you miss goes back to box 1. */

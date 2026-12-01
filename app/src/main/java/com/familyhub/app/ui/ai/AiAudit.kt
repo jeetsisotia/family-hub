@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.core.security.AccountScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -29,26 +30,30 @@ object AiAudit {
 
     data class Entry(val at: Long, val what: String, val ok: Boolean, val error: String)
 
-    fun record(ctx: Context, a: AiAction, ok: Boolean, error: String = "") {
+    fun record(ctx: Context, uid: String, a: AiAction, ok: Boolean, error: String = "") {
+        val owner = AccountScope.key(uid) ?: return
         try {
             val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val arr = JSONArray(p.getString("log", "[]"))
+            val arr = JSONArray(p.getString("log_$owner", "[]"))
             val what = actionLabel(a).lines().firstOrNull().orEmpty().take(120)
             arr.put(JSONObject().put("at", System.currentTimeMillis()).put("what", what).put("ok", ok).put("error", error.take(120)))
             val keep = JSONArray()
             val start = maxOf(0, arr.length() - KEEP)
             for (i in start until arr.length()) keep.put(arr.get(i))
-            p.edit().putString("log", keep.toString()).apply()
+            p.edit().putString("log_$owner", keep.toString()).apply()
         } catch (_: Exception) { }
     }
 
-    fun list(ctx: Context): List<Entry> = try {
-        val arr = JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("log", "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Entry(o.getLong("at"), o.optString("what"), o.optBoolean("ok"), o.optString("error"))
-        }.sortedByDescending { it.at }
-    } catch (_: Exception) { emptyList() }
+    fun list(ctx: Context, uid: String): List<Entry> {
+        val owner = AccountScope.key(uid) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("log_$owner", "[]"))
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Entry(o.getLong("at"), o.optString("what"), o.optBoolean("ok"), o.optString("error"))
+            }.sortedByDescending { it.at }
+        }.getOrDefault(emptyList())
+    }
 }
 
 /** Kinds of action that change money records: they need Finance editing to be on for the person. */
@@ -85,9 +90,9 @@ fun actionSection(a: AiAction): String? = when {
 
 /** The last AI actions on this phone (AI settings). */
 @Composable
-fun AiActivityList() {
+fun AiActivityList(uid: String) {
     val ctx = LocalContext.current
-    val log = remember { AiAudit.list(ctx) }
+    val log = remember(uid) { AiAudit.list(ctx, uid) }
     val fmt = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     Column(Modifier.fillMaxWidth()) {
         Text("Recent AI actions", style = MaterialTheme.typography.titleSmall)

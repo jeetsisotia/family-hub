@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.ai.AiSession
 import com.familyhub.app.core.ai.GoogleLinks
 import com.familyhub.app.core.connectors.ConnectorRegistry
 import com.familyhub.app.core.connectors.GoogleWrite
@@ -55,27 +56,28 @@ fun ConnectorsScreen(env: AppEnv) {
     var msList by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var confirm by remember { mutableStateOf<Pending?>(null) }
     var busy by remember { mutableStateOf("") }
-    var afterConsent by remember { mutableStateOf<Pair<GoogleWrite.Kind, suspend (String) -> Unit>?>(null) }
+    var afterConsent by remember { mutableStateOf<Triple<GoogleWrite.Kind, AiSession.Lease, suspend (AiSession.Lease, String) -> Unit>?>(null) }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val a = afterConsent; afterConsent = null
         if (a != null) {
-            val t = GoogleWrite.tokenFromConsent(ctx, a.first, res.data)
-            if (t == null) { busy = ""; Toast.makeText(ctx, "Google access was not given.", Toast.LENGTH_SHORT).show() } else scope.launch { a.second(t) }
+            val t = GoogleWrite.tokenFromConsent(ctx, a.first, res.data, a.second)
+            if (t == null) { busy = ""; Toast.makeText(ctx, "Google access was not given.", Toast.LENGTH_SHORT).show() } else scope.launch { a.third(a.second, t) }
         }
     }
     val df = remember { SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()) }
 
-    fun withGoogle(kind: GoogleWrite.Kind, run: suspend (String) -> Unit) {
+    fun withGoogle(kind: GoogleWrite.Kind, run: suspend (AiSession.Lease, String) -> Unit) {
         val act = ctx.activity() ?: return
+        val lease = runCatching { AiSession.lease() }.getOrNull()?.takeIf { it.uid == env.uid } ?: return
         busy = kind.label
         scope.launch {
             try {
-                when (val a = GoogleWrite.authorize(act, kind)) {
-                    is GoogleLinks.Auth.Token -> run(a.token)
+                when (val a = GoogleWrite.authorize(act, kind, lease)) {
+                    is GoogleLinks.Auth.Token -> run(lease, a.token)
                     is GoogleLinks.Auth.NeedsConsent -> {
                         val pi = a.result.pendingIntent
                         if (pi == null) { busy = ""; Toast.makeText(ctx, "Google could not ask for access.", Toast.LENGTH_SHORT).show() }
-                        else { afterConsent = kind to run; consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+                        else { afterConsent = Triple(kind, lease, run); consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
                     }
                 }
             } catch (e: Exception) { busy = ""; Toast.makeText(ctx, "Google access failed: ${e.message?.take(80)}", Toast.LENGTH_LONG).show() }
@@ -90,16 +92,16 @@ fun ConnectorsScreen(env: AppEnv) {
             askGuardian(ctx, env, when (p) { is Pending.Event -> "Add \"${p.title}\" to Google Calendar"; is Pending.Upload -> "Save ${p.file.name} to Google Drive" }, "", "connector", emptyMap()); return
         }
         when (p) {
-            is Pending.Event -> withGoogle(GoogleWrite.Kind.CALENDAR_EVENTS) { t ->
-                try { GoogleWrite.addEvent(t, p.title, p.start, p.end, p.details); AuditLog.add(ctx, "Google Calendar", "Added \"${p.title}\"", "Google confirmed it")
+            is Pending.Event -> withGoogle(GoogleWrite.Kind.CALENDAR_EVENTS) { lease, t ->
+                try { GoogleWrite.addEvent(lease, t, p.title, p.start, p.end, p.details); AuditLog.add(ctx, "Google Calendar", "Added \"${p.title}\"", "Google confirmed it")
                     Toast.makeText(ctx, "Added to Google Calendar", Toast.LENGTH_SHORT).show() }
-                catch (e: Exception) { AuditLog.add(ctx, "Google Calendar", p.title, "Failed: ${e.message?.take(80)}"); Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
+                catch (e: Exception) { if (AiSession.uid != env.uid) return@withGoogle; AuditLog.add(ctx, "Google Calendar", p.title, "Failed: ${e.message?.take(80)}"); Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
                 busy = ""
             }
-            is Pending.Upload -> withGoogle(GoogleWrite.Kind.DRIVE_FILE) { t ->
-                try { val n = GoogleWrite.saveFile(t, p.file, p.mime); AuditLog.add(ctx, "Google Drive", "Saved $n", "Google confirmed it")
+            is Pending.Upload -> withGoogle(GoogleWrite.Kind.DRIVE_FILE) { lease, t ->
+                try { val n = GoogleWrite.saveFile(lease, t, p.file, p.mime); AuditLog.add(ctx, "Google Drive", "Saved $n", "Google confirmed it")
                     Toast.makeText(ctx, "Saved to Google Drive", Toast.LENGTH_SHORT).show() }
-                catch (e: Exception) { AuditLog.add(ctx, "Google Drive", p.file.name, "Failed: ${e.message?.take(80)}"); Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
+                catch (e: Exception) { if (AiSession.uid != env.uid) return@withGoogle; AuditLog.add(ctx, "Google Drive", p.file.name, "Failed: ${e.message?.take(80)}"); Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
                 busy = ""
             }
         }
@@ -149,7 +151,7 @@ fun ConnectorsScreen(env: AppEnv) {
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(clientId, { clientId = it }, Modifier.fillMaxWidth(), label = { Text("Application (client) ID") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = clientId.isNotBlank() && !EmergencyStop.on.value && com.familyhub.app.core.platform.Plugins.enabled(ctx, "microsoft365"), onClick = {
+                        Button(enabled = clientId.isNotBlank() && !EmergencyStop.on.collectAsState().value && com.familyhub.app.core.platform.Plugins.enabled(ctx, "microsoft365"), onClick = {
                             MicrosoftLink.setClientId(ctx, clientId)
                             MicrosoftLink.signInUrl(ctx)?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }) { Text(if (ms is MicrosoftLink.State.On) "Reconnect" else "Connect") }

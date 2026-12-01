@@ -75,7 +75,7 @@ data class AgentStep(val text: String, val kind: String = "step")
  * page text as data. Uses your AI (Gemini's free tier works).
  */
 @Composable
-fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
+fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val steps = remember { mutableStateListOf<AgentStep>() }
@@ -92,14 +92,15 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
     fun start() {
         val wv = tab.view ?: return
         val owner = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        if (!BrowserSessions.isReadyFor(owner)) return
+        if (uid != owner || !BrowserSessions.isReadyFor(owner)) return
+        val lease = com.familyhub.app.core.ai.AiSession.leaseFor(owner) ?: return
         if (EmergencyStop.on.value) { log("Paused by the emergency stop (You → Privacy centre).", "stop"); return }
         if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Plugins.", "stop"); return }
         if (!AiRouter.anyConnected(ctx)) { log("Add your free Gemini key (You → AI) so the agent can think.", "stop"); return }
         running = true
         val startHost = BrowserAgentLogic.host(tab.url)
         AuditLog.add(ctx, "Web agent", "Started: $goal", "On ${startHost.ifBlank { "page" }}")
-        com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, "running")
+        com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, uid, goal, "running")
         var outcome = "stopped"
         job = scope.launch {
             val history = ArrayList<String>()
@@ -122,7 +123,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                         AiRouter.chatStream(ctx, GeminiClient.ChatRequest(
                             "You are SARAH AI's careful web agent. Answer with one JSON object only.",
                             listOf(GeminiClient.Msg(true, listOf(GeminiClient.Part(text = BrowserAgentLogic.prompt(goal, url, snap.optString("t"), elements, text, history))))),
-                            json = true, temperature = 0.2)) { }
+                            json = true, temperature = 0.2), lease = lease) { }
                     } catch (e: Exception) { log("AI: ${e.message?.take(140)}", "stop"); break }
                     val a = BrowserAgentLogic.parse(reply.text)
                     if (a.kind == Kind.NAVIGATE && !WebUrlPolicy.isHttpsUrl(a.text.ifBlank { a.target })) {
@@ -164,7 +165,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
                 running = false
                 if (BrowserSessions.isReadyFor(owner) && tab.view === wv) {
                     AuditLog.add(ctx, "Web agent", goal, steps.lastOrNull()?.text?.take(120) ?: "Stopped")
-                    com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, outcome, steps.lastOrNull()?.text?.take(160).orEmpty())
+                    com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, owner, goal, outcome, steps.lastOrNull()?.text?.take(160).orEmpty())
                 }
             }
         }
