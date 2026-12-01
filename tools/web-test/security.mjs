@@ -260,6 +260,33 @@ test("trip drafts survive unrelated renders and clear on family or account chang
   assert.equal(h.node("tripStart").value, "");
 });
 
+test("backup exports only authorized trips, including deleted trips regardless of the space filter", async () => {
+  const h = appHarness(), downloads = [];
+  await h.state.authCallback(user("alice"));
+  h.context.URL.createObjectURL = (blob) => { downloads.push(blob); return "blob:https://app.test/backup"; };
+  h.node("a").click = () => {};
+  h.run('S.familyId = "family"; listen(); S.members = [{ uid: "alice", status: "ACTIVE", perms: { travel: "view" } }]; S.shared.trips = [{ id: "trip", hotelDetails: "Private booking" }, { id: "deleted", hotelDetails: "Deleted booking", isDeleted: true }]; S.space = "personal";');
+  const backup = async () => {
+    h.node("btnBackup").handlers.get("click")();
+    return JSON.parse(await downloads.at(-1).text());
+  };
+  assert.equal(h.run("visibleTrips().length"), 0, "Personal space still hides the family trip list");
+  const allowed = await backup();
+  assert.deepEqual(allowed.family.trips.map((trip) => trip.id), ["trip", "deleted"]);
+  assert.equal(allowed.family.trips[1].isDeleted, true, "authorized backups retain recoverable records");
+  h.run('S.members[0].perms.travel = "none";');
+  const revoked = await backup();
+  assert.deepEqual(revoked.family.trips, []);
+  assert.doesNotMatch(JSON.stringify(revoked), /Private booking|Deleted booking/);
+  assert.equal(h.run("S.shared.trips.length"), 2, "the export must reject retained cached records");
+  h.run('S.members[0].perms.travel = "view";');
+  const listener = h.listeners.find(([ref]) => ref.path.join("/") === "families/family/trips");
+  listener[3]({ code: "permission-denied" });
+  assert.deepEqual((await backup()).family.trips, [], "a failed trips listener invalidates backup access");
+  h.run('S.errors.clear(); S.members[0].status = "PENDING_APPROVAL";');
+  assert.deepEqual((await backup()).family.trips, [], "inactive members cannot export cached trips");
+});
+
 test("saved product links must use HTTPS and writes stay in the owner collection", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));

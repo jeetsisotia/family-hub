@@ -1025,13 +1025,15 @@ const visibleTrips = () => !canSeeTrips() ? [] : S.shared.trips
   .filter((trip) => !trip.isDeleted)
   .sort((a, b) => num(a.startDateMillis ?? a.startMillis) - num(b.startDateMillis ?? b.startMillis));
 
-function canSeeTrips() {
-  if (S.space === "personal" || !S.familyId || !S.user || S.errors.has("trips") || S.errors.has("members")) return false;
+function canReadTrips() {
+  if (!S.familyId || !S.user || S.errors.has("trips") || S.errors.has("members")) return false;
   if (DEMO) return S.user.uid === "demo" && S.familyId === "demo";
   const me = S.members.find((member) => member.uid === S.user.uid);
   const owner = S.families.find((family) => family.id === S.familyId)?.ownerUid === S.user.uid;
   return me?.status === "ACTIVE" && (owner || me.isAdmin === true || (me.perms?.travel ?? "edit") !== "none");
 }
+
+function canSeeTrips() { return S.space !== "personal" && canReadTrips(); }
 
 function canEditTrips() {
   if (DEMO || !canSeeTrips()) return false;
@@ -2769,7 +2771,7 @@ $("btnBackup").addEventListener("click", () => {
   const fam = S.families.find((x) => x.id === S.familyId) || {};
   const data = { app: "SARAH AI", format: "FamilyHub web backup v1", exportedAt: new Date().toISOString(), family: { id: S.familyId, name: fam.name || "" },
     onlyMe: { expenses: strip(S.mine.expenses), items: strip(S.mine.items), events: strip(S.mine.events), tasks: strip(S.mine.tasks), aiConversations: strip(S.aiChats) },
-    family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(S.shared.trips),
+    family: { expenses: strip(S.shared.expenses), items: strip(S.shared.items), events: strip(S.shared.events), tasks: strip(S.shared.tasks), trips: strip(canReadTrips() ? S.shared.trips : []),
       chatMessages: strip(S.messages).map((m) => ({ ...m, attachment: m.attachment ? { kind: m.attachment.kind, name: m.attachment.name } : undefined })) } };
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
   a.download = `sarah-ai-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); toast("Backup downloaded (keep it private)");
