@@ -4,7 +4,7 @@ SARAH AI already runs as a native Android app and a GitHub Pages PWA. This work 
 
 ## First delivery
 
-- **App Hub** groups the existing Android destinations and web views by purpose and lets users search them. The Android view applies the current family section permissions. The web hub links to views available in the PWA.
+- **App Hub** groups the existing Android destinations and web views by purpose and lets users search them from Home. The Android view applies the current family section permissions. The web hub links to views available in the PWA.
 - **Private notes on web** support creation, editing and deletion in the existing account-owned notes collection. They appear as **Only me** in Android Family Notes. They are independent of the active family and are excluded from web AI context. Android still supports both shared and private notes.
 
 ## Blueprint coverage and gaps
