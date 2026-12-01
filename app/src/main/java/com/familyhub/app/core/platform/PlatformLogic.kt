@@ -216,6 +216,10 @@ object AiRouting {
     /** Health and money details go to an AI only with the person's consent for that provider. */
     fun mayShare(section: String, consented: Set<String>, provider: String): Boolean =
         section !in setOf("health", "finance") || "$provider:$section" in consented
+
+    /** Gemini uses the chat's Family data switch. Other providers also need their own permission. */
+    fun <T : Any> requestForProvider(provider: String, consented: Set<String>, basic: T, withFamily: T?): T =
+        if (withFamily != null && (provider == "gemini" || "$provider:family" in consented)) withFamily else basic
 }
 
 /** Flashcards with Leitner boxes: a card you know moves up a box and comes back later; one you miss goes back to box 1. */

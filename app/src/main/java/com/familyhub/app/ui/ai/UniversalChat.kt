@@ -76,7 +76,9 @@ data class UMsg(
     /** Handled on the phone as a FamilyHub action: never sent to the AI as history. */
     val local: Boolean = false,
     /** Action cards (confirm, result, Undo); saved with the conversation (see AiActionStore). */
-    val actions: List<AiAction> = emptyList()
+    val actions: List<AiAction> = emptyList(),
+    /** Older replies have unknown provenance and require consent before being reused. */
+    val usedFamilyContext: Boolean = !fromUser
 )
 data class Conversation(val id: String, val title: String, val updatedAt: Long, val messages: List<UMsg>,
     val pinned: Boolean = false, val archived: Boolean = false)
@@ -111,7 +113,8 @@ object ChatStore {
             (0 until src.length()).map { k -> src.getJSONObject(k).let { ChatSource(it.optString("t"), it.optString("u")) } },
             m.optBoolean("w"), m.optString("md"), m.optBoolean("e"), m.optBoolean("l"),
             // Action cards: what was done keeps its Undo; offers not acted on come back as expired.
-            (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } })
+            (m.optJSONArray("ac") ?: JSONArray()).let { ac -> (0 until ac.length()).map { k -> AiActionStore.fromJson(ac.getJSONObject(k)) } },
+            m.optBoolean("fc", !m.optBoolean("me")))
     }
 
     fun messageJson(m: UMsg): JSONObject {
@@ -119,6 +122,7 @@ object ChatStore {
         m.sources.forEach { src.put(JSONObject().put("t", it.title).put("u", it.url)) }
         return JSONObject().put("me", m.fromUser).put("x", m.text).put("a", m.attachment).put("s", src)
             .put("w", m.searched).put("md", m.model).put("e", m.error).put("l", m.local)
+            .put("fc", m.usedFamilyContext)
             .put("ac", JSONArray().also { ac -> m.actions.forEach { ac.put(AiActionStore.toJson(it)) } })
     }
 
@@ -496,25 +500,30 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             try {
                 // Only the recent turns go to the model, to keep requests small.
                 val history = msgs.filter { !it.error && !it.local }.takeLast(MAX_CONTEXT_TURNS)
-                val req = history.mapIndexed { idx, m ->
+                val turns = history.mapIndexed { idx, m ->
                     val parts = ArrayList<GeminiClient.Part>()
                     if (idx == history.size - 1 && sendAttachment != null) parts.add(GeminiClient.Part(mime = sendAttachment.second, base64 = sendAttachment.third))
                     else if (m.attachment.isNotBlank()) parts.add(GeminiClient.Part(text = "[The user attached \"${m.attachment}\" earlier.]"))
                     parts.add(GeminiClient.Part(text = m.text))
                     GeminiClient.Msg(m.fromUser, parts)
                 }
-                // Family data (money, health and more) goes to OpenAI or Claude only if you allowed that provider.
-                val firstProvider = com.familyhub.app.core.ai.AiRouter.order(context).firstOrNull() ?: "gemini"
-                val familyAllowed = firstProvider == "gemini" || "$firstProvider:family" in com.familyhub.app.core.ai.ProviderSettings.consent(context)
-                val family = if (useFamily && familyAllowed) AiContext.build(env) else null
+                // Replies can quote family data. Send only the turns after the last protected reply without consent.
+                val firstSafeTurn = history.indexOfLast { it.usedFamilyContext } + 1
+                val personalMemory = com.familyhub.app.ui.platform.AiMemory.prompt(context, "", env.uid)
+                val basic = GeminiClient.ChatRequest(universalSystem(null) + personalMemory, turns.drop(firstSafeTurn), AiSession.model, searchNow)
+                val familyRequest = if (useFamily) {
+                    val family = AiContext.build(env)
+                    val memory = com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId, env.uid)
+                    basic.copy(system = universalSystem(family) + memory, messages = turns).takeIf { it != basic }
+                } else null
                 partial = ""
-                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, GeminiClient.ChatRequest(universalSystem(family) + com.familyhub.app.ui.platform.AiMemory.prompt(context, env.familyId, env.uid), req, AiSession.model, searchNow)) { t ->
+                val r = com.familyhub.app.core.ai.AiRouter.chatStream(context, basic, familyRequest) { t ->
                     if (activeRequest == requestId && accountActive()) partial = t
                 }
                 // A reply that arrives after Stop is ignored.
                 if (activeRequest != requestId) return@launch
                 persist(conv.copy(messages = msgs + UMsg(false, r.text, sources = r.sources.map { ChatSource(it.title, it.url) },
-                    searched = r.searched, model = r.model), updatedAt = System.currentTimeMillis()))
+                    searched = r.searched, model = r.model, usedFamilyContext = r.usedFamilyContext), updatedAt = System.currentTimeMillis()))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Stop already showed "Stopped."
             } catch (e: AiException) {

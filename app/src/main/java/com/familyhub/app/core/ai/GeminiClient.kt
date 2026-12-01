@@ -167,7 +167,8 @@ object GeminiClient : AiProvider {
         val model: String,
         val tokens: Long,
         /** True when Google Search was actually used for this answer. */
-        val searched: Boolean
+        val searched: Boolean,
+        val usedFamilyContext: Boolean = false
     )
 
     private class ModelUnavailable(message: String) : Exception(message)

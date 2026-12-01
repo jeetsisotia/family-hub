@@ -103,6 +103,24 @@ fun main() {
     check("free-only manual blocks paid OpenAI", AiRouting.order(AiRouting.Mode.MANUAL, "openai", connected, setOf("gemini"), price, freeOnly = true).isEmpty())
     check("free-only preferred filters paid primary and fallbacks", AiRouting.order(AiRouting.Mode.PREFERRED, "anthropic", setOf("anthropic", "gemini", "groq"), setOf("openai", "groq"), price, freeOnly = true) == listOf("groq"))
     check("free-only auto never selects paid providers", AiRouting.order(AiRouting.Mode.AUTO, "openai", setOf("openai", "anthropic", "gemini", "groq", "openrouter"), setOf("openai", "anthropic", "gemini", "groq", "openrouter"), price, freeOnly = true).toSet() == setOf("gemini", "groq", "openrouter"))
+    val basic = "General question"
+    val familyRequest = "Family summary, family memory and prior family reply"
+    val familyRoute = AiRouting.order(AiRouting.Mode.PREFERRED, "gemini", setOf("gemini", "groq"), setOf("groq"), price, freeOnly = true)
+    val attempts = mutableListOf<Pair<String, String>>()
+    val fallbackAnswer = familyRoute.firstNotNullOfOrNull { provider ->
+        val request = AiRouting.requestForProvider(provider, emptySet(), basic, familyRequest)
+        attempts += provider to request
+        // Simulate Gemini failing and Groq returning an answer.
+        request.takeIf { provider == "groq" }
+    }
+    check("fallback after failure receives only the request without family context",
+        attempts == listOf("gemini" to familyRequest, "groq" to basic) && fallbackAnswer == basic)
+    check("an explicitly consented fallback receives family context",
+        AiRouting.requestForProvider("groq", setOf("groq:family"), basic, familyRequest) == familyRequest)
+    check("an unrelated provider's consent cannot authorize a fallback",
+        AiRouting.requestForProvider("openrouter", setOf("groq:family"), basic, familyRequest) == basic)
+    check("a chat with Family data off shares no family context even with Gemini",
+        AiRouting.requestForProvider("gemini", emptySet(), basic, null) == basic)
 
     learningChecks()
     // Action gateway: deletion requests are recognised, never answered as "show bills".

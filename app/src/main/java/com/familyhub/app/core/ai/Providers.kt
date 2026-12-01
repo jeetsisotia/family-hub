@@ -320,8 +320,13 @@ object AiRouter {
 
     fun anyConnected(ctx: Context) = order(ctx).isNotEmpty()
 
-    /** Streams with every provider (Gemini, OpenAI and Claude). Web search only with Gemini. */
-    suspend fun chatStream(ctx: Context, req: GeminiClient.ChatRequest, onText: (String) -> Unit): GeminiClient.Reply {
+    /** Streams through connected free-tier providers, applying family-data consent to every attempt. */
+    suspend fun chatStream(
+        ctx: Context,
+        req: GeminiClient.ChatRequest,
+        familyRequest: GeminiClient.ChatRequest? = null,
+        onText: (String) -> Unit
+    ): GeminiClient.Reply {
         val lease = AiSession.lease()
         val ids = order(ctx)
         if (ids.isEmpty()) throw AiException(
@@ -331,12 +336,13 @@ object AiRouter {
         for ((n, id) in ids.withIndex()) {
             AiSession.requireActive(lease)
             try {
-                val r2 = req.copy(
+                val attempt = AiRouting.requestForProvider(id, ProviderSettings.consent(ctx), req, familyRequest)
+                val r2 = attempt.copy(
                     webSearch = false,
                     model = when {
                         // Never let a saved custom OpenRouter model switch the zero-cost route to a paid model.
                         id == "openrouter" -> AiRouting.OPENROUTER_FREE_MODEL
-                        n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL -> req.model
+                        n == 0 && ProviderSettings.mode(ctx) == AiRouting.Mode.MANUAL -> attempt.model
                         else -> ""
                     }
                 )
@@ -347,11 +353,12 @@ object AiRouter {
                     else -> throw AiException("This provider is disabled in free-only mode.")
                 }
                 AiSession.requireActive(lease)
+                val reply = r.copy(usedFamilyContext = attempt === familyRequest)
                 if (n > 0) {
                     AuditLog.add(ctx, "AI router", "Answered by ${ProviderKeys.label(id)} after ${ProviderKeys.label(ids[0])} failed", "Fallback you allowed")
-                    return r.copy(model = r.model + " (fallback)")
+                    return reply.copy(model = reply.model + " (fallback)")
                 }
-                return r
+                return reply
             } catch (e: AiException) { last = e }
         }
         throw last ?: AiException("No AI provider answered.")

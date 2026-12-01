@@ -108,6 +108,8 @@ How it works now, in **both** AI screens (FamilyHub actions and the Gemini chat)
 
 ## Account isolation and upgrades
 
+Android chat applies the Family data switch and provider permissions to each attempt, including fallbacks. A provider without permission receives neither the automatic family summary nor family-space memories. Older replies that may include family data stay visible in your conversation and are excluded from the prompt sent without permission.
+
 The Android chat, streaming and model-comparison paths use the app's free-tier provider list. Gemini requests use the two pinned Flash models offered by the app. OpenRouter requests use `openrouter/free` and Groq uses `qwen/qwen3.8-27b`. The app can restrict requests to free-tier models. Gemini and Groq apply billing and quotas according to the supplied key’s project or organization, so use a project or organization with billing disabled.
 
 Agent history, browser progress, repeats, dismissals, memory, career profiles and AI keys are scoped to the signed-in user. Data from earlier builds with no verifiable owner stays on the device. Signing in never claims that data. Keys, career profiles and provider preferences stored under older short-hash identifiers need to be entered again. A device-wide memory pause is respected as a conservative default until the user explicitly changes it. Older Android chat history without verifiable ownership stays on-device and hidden. Chat history already synced to Firestore returns after the owner's sign-in. Legacy browser metadata, statement passwords and Microsoft client IDs stay on-device without being assigned to the next account. Re-enter saved passwords or the Microsoft client ID if you use those features.
