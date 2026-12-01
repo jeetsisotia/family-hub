@@ -85,6 +85,10 @@ Track **S: AI Feature Builder**, fully specified in [SARAH_AI_STUDIO_ROADMAP.md]
 
 **Required order:** strict schema validator and sandboxed renderer first; then private per-account local storage and feature versioning; then reviewed automation/connectors; native extensions only through audited releases. Generated code is never executed dynamically. Do not introduce paid APIs or cross-account data access. This is planning work on the protected branch while G0/PR #48 remains blocked.
 
+## Unified user experience and curated feature priorities
+
+The [SARAH AI Unified User Experience Roadmap](SARAH_AI_UNIFIED_USER_EXPERIENCE_ROADMAP.md) is the prioritization and usability entry point for Studio, Creative Studio, Hark-style AI, Axio/CRED finance and the existing Family Hub modules. It selects compact Home / Ask SARAH / My Life / Studio destinations (with Trust & Settings accessible), suggested one-tap prebuilts, privacy/cost status, synthetic previews, review/undo and accessible mobile layouts. It also documents **Must/Should/Could** scope, non-duplication rules and exact-head acceptance gates. This addition is **planning only**, not a UI change, merge, or release.
+
 ## Delivery sequence and acceptance gates
 
 **G0 — Current gate, BLOCKED:** PR #48 must be reconciled with the newer `main` source; all conflicts resolved and exact-head Android compile/lint, unit, Firestore rules, CodeQL and Playwright account/family switching/browser tests green. Physical-device approval/session transitions remain required for release.
