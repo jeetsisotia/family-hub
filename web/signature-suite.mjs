@@ -2,6 +2,8 @@
 // Existing application state and routes remain owned by app.js.
 // All visible figures are rendered by existing app panels, never invented samples.
 const SECTION_DESIGNS = Object.freeze({
+  today: ["Today", "Make today count.", "A connected overview of reminders, tasks, events and family activity.", "◷", [["Family Inbox","inbox"],["Calendar","plan"]]],
+  inbox: ["Family Inbox", "Every important thing, together.", "Your actionable family updates, grounded in current visible records.", "▧", [["Today","today"],["Chat","chat"]]],
   apps: ["App Hub", "Everything, beautifully connected.", "Discover every tool in your personal and family workspace.", "▦", [["View tools", "tools"],["My records","records"]]],
   records: ["Records", "Your essentials. In one place.", "Find and manage the records that power everyday family life.", "▤", [["App Hub","apps"],["Documents","docs"]]],
   decisions: ["Family decisions", "Better decisions, together.", "Organize the important choices with your family.", "◇", [["Family","family"],["App Hub","apps"]]],
