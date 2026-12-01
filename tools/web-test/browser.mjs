@@ -174,16 +174,26 @@ try {
   await noOverflow("Desktop Home");
   await viewportScreenshot("desktop-home-viewport");
   await screenshot("desktop-home");
-  await page.locator('.story-chapter[data-story-stage="0"]').scrollIntoViewIfNeeded();
+  // Explicitly center each chapter in the visible viewport. Merely checking if a
+  // partially visible chapter "needs" scrolling can leave the prior chapter active.
+  async function centerChapter(stageNumber) {
+    await page.evaluate((number) => {
+      const element = document.querySelector('.story-chapter[data-story-stage="' + number + '"]');
+      const box = element.getBoundingClientRect();
+      const desired = window.scrollY + box.top + box.height / 2 - window.innerHeight * .5;
+      window.scrollTo({ top: desired, behavior: "instant" });
+    },stageNumber);
+  }
+  await centerChapter(0);
   await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "0");
   const firstDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
-  await page.locator('.story-chapter[data-story-stage="1"]').scrollIntoViewIfNeeded();
+  await centerChapter(1);
   await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
   assert.equal(await page.locator('.story-screen[data-scene="1"]').isVisible(),true);
   const midDrift = await page.locator("#sarahScrollStory").evaluate(n => n.style.getPropertyValue("--story-shift"));
   assert.notEqual(firstDrift,midDrift,"Background parallax should respond to page scroll");
   await viewportScreenshot("desktop-scroll-iphone");
-  await page.locator('.story-chapter[data-story-stage="2"]').scrollIntoViewIfNeeded();
+  await centerChapter(2);
   await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "2");
   await page.evaluate(() => scrollTo(0,0));
   findings.push({ check:"Live luxury theme colors change app icons; iPhone-like screen and background follow scrolling",passed:true });
@@ -232,7 +242,7 @@ try {
   await noOverflow("Mobile Home");
   await viewportScreenshot("mobile-home-viewport");
   await screenshot("mobile-home");
-  await page.locator('.story-chapter[data-story-stage="1"]').scrollIntoViewIfNeeded();
+  await centerChapter(1);
   await page.waitForFunction(() => document.getElementById("sarahScrollStory")?.dataset.scene === "1");
   await noOverflow("Mobile scroll-responsive phone");
   await viewportScreenshot("mobile-scroll-iphone");
