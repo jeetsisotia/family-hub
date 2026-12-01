@@ -1,3 +1,4 @@
+import { loadGeminiKey, saveGeminiKey } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
@@ -255,6 +256,7 @@ function resetRealtimeSession() {
 onAuthStateChanged(auth, async (user) => {
   if (DEMO) return;
   const previousUid = S.user?.uid || null;
+  if (!user || previousUid !== user.uid) resetAiCredentials();
   if (!user) {
     if (previousUid || profileUnsub || S.familyId) resetRealtimeSession();
     else { stopListening(); clearAccountState(S); }
@@ -264,18 +266,23 @@ onAuthStateChanged(auth, async (user) => {
   }
   if (previousUid && previousUid !== user.uid) resetRealtimeSession();
   S.user = user;
+  if (previousUid !== user.uid) void restoreAiCredentials(user.uid);
   $("signin").classList.add("hidden");
   splashGreet(user.displayName);
+  const epoch = aiSessionEpoch;
+  const active = () => aiSessionEpoch === epoch && auth.currentUser?.uid === user.uid;
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
+    if (!active()) return;
     S.profile = snap.exists() ? snap.data() : {};
-  } catch (e) { S.profile = {}; }
+  } catch (e) { if (!active()) return; S.profile = {}; }
   const ids = [...new Set([S.profile.activeFamilyId, ...(S.profile.familyIds || [])].filter(Boolean))];
   S.families = [];
   for (const id of ids) {
-    try { const f = await getDoc(doc(db, "families", id)); if (f.exists()) S.families.push({ id, ...f.data() }); }
+    try { const f = await getDoc(doc(db, "families", id)); if (!active()) return; if (f.exists()) S.families.push({ id, ...f.data() }); }
     catch (e) { /* a family this person is no longer in */ }
   }
+  if (!active()) return;
   hideSplash(); $("app").classList.remove("hidden");
   const name = (S.profile.name || user.displayName || "").split(" ")[0];
   const h = new Date().getHours();
@@ -1065,15 +1072,56 @@ setInterval(() => {
 }, 30000);
 
 // ---------- assistant (the person's own free Gemini key, kept in this browser only) ----------
-$("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";
-$("btnSaveKey").addEventListener("click", () => {
-  const v = $("geminiKey").value.trim();
-  if (v && !v.startsWith("••")) { localStorage.setItem("fh_gemini", v); toast("Key saved in this browser"); }
-  else if (!v) { localStorage.removeItem("fh_gemini"); toast("Key removed"); }
-  $("geminiKey").value = localStorage.getItem("fh_gemini") ? "••••••••" : "";
+let aiSessionEpoch = 0;
+let activeGeminiKey = "";
+function resetAiCredentials() {
+  aiSessionEpoch++;
+  activeGeminiKey = "";
+  $("geminiKey").value = "";
+  $("btnSaveKey").disabled = true;
+  $("aiText").value = "";
   aiNote();
+}
+
+async function restoreAiCredentials(uid) {
+  const epoch = aiSessionEpoch;
+  try {
+    const key = await loadGeminiKey(uid);
+    if (epoch !== aiSessionEpoch) return;
+    activeGeminiKey = key;
+    $("geminiKey").value = key ? "••••••••" : "";
+  } catch {
+    if (epoch === aiSessionEpoch) toast("Could not read this account’s AI key.");
+  } finally {
+    if (epoch === aiSessionEpoch) { $("btnSaveKey").disabled = false; aiNote(); }
+  }
+}
+
+$("btnSaveKey").addEventListener("click", async () => {
+  const uid = auth.currentUser?.uid;
+  if (!uid || uid !== S.user?.uid) return;
+  const epoch = aiSessionEpoch;
+  const value = $("geminiKey").value.trim();
+  if (value === "••••••••") return;
+  $("btnSaveKey").disabled = true;
+  try {
+    await saveGeminiKey(uid, value);
+    if (epoch !== aiSessionEpoch) return;
+    activeGeminiKey = value;
+    $("geminiKey").value = value ? "••••••••" : "";
+    toast(value ? "Key saved for this account" : "Key removed");
+    aiNote();
+  } catch {
+    if (epoch === aiSessionEpoch) toast("Could not save this account’s AI key.");
+  } finally {
+    if (epoch === aiSessionEpoch) $("btnSaveKey").disabled = false;
+  }
 });
-function aiNote() { $("aiNote").textContent = localStorage.getItem("fh_gemini") ? "Answers use your own Gemini key. Only a short summary of your data is sent." : "Add your free Gemini key in Settings to ask anything. Money questions below are answered here without AI."; }
+
+function aiNote() {
+  $("aiNote").textContent = activeGeminiKey ? "Answers use your own Gemini key. Only a short summary of your data is sent." :
+    "Add your own free-tier Gemini key in Settings for cloud answers. Money questions work locally.";
+}
 aiNote();
 // Conversations are shared with the Android app: users/{uid}/aiChats/{id}, owner only. Fields: t title, u updated
 // (ms), p pinned, ar archived, del deleted (tombstone), m messages as JSON text in the app's format
@@ -1216,23 +1264,30 @@ async function gatewayRun(q) {
   if (DEMO) return `Demo: would ${word.toLowerCase()} ${picked.length} reminders. Nothing is saved.`;
   const now = Date.now(); const f = a.verb === "delete" ? { isDeleted: true, deletedAt: now, updatedAt: now } : a.verb === "archive" ? { archived: true, done: true, updatedAt: now } : { done: true, updatedAt: now };
   const undoF = a.verb === "delete" ? { isDeleted: false, updatedAt: now } : a.verb === "archive" ? { archived: false, done: false, updatedAt: now } : { done: false, updatedAt: now };
-  const ref = (r) => r._private ? doc(db, "users", S.user.uid, "items", r.id) : doc(db, "families", S.familyId, "items", r.id);
+  const uid = S.user.uid, family = S.familyId, epoch = aiSessionEpoch;
+  const ref = (r) => r._private ? doc(db, "users", uid, "items", r.id) : doc(db, "families", family, "items", r.id);
   const b = writeBatch(db); picked.forEach((r) => b.update(ref(r), f)); await b.commit();
-  S.lastGateway = () => { const u = writeBatch(db); picked.forEach((r) => u.update(ref(r), undoF)); return u.commit(); };
+  if (epoch !== aiSessionEpoch || family !== S.familyId) return null;
+  S.lastGateway = () => { if (epoch !== aiSessionEpoch || family !== S.familyId) return Promise.resolve(); const u = writeBatch(db); picked.forEach((r) => u.update(ref(r), undoF)); return u.commit(); };
   toast(`${word}: ${picked.length} reminders. Type "undo" to restore.`);
   return `${word === "Remove" ? "Removed" : word === "Archive" ? "Archived" : "Marked done"} ${picked.length} ${what}:\n${list}\n\nType "undo" to restore them.`;
 }
 $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const epoch = aiSessionEpoch, uid = S.user?.uid, family = S.familyId;
+  const current = () => epoch === aiSessionEpoch && uid === S.user?.uid && family === S.familyId && (DEMO || uid === auth.currentUser?.uid);
+  if (!DEMO && (!uid || !current())) return;
   const q = $("aiText").value.trim(); if (!q || S.aiBusy) return;
   $("aiText").value = "";
   const c = S.aiCur || { id: crypto.randomUUID(), t: "", u: 0, p: false, ar: false, msgs: [] };
   S.aiCur = c;
   if (/^undo\b/i.test(q) && S.lastGateway) { const u = S.lastGateway; S.lastGateway = null; await u().catch(() => {});
+    if (!current()) return;
     c.msgs.push({ me: true, x: q, l: true }, { me: false, x: "Restored.", l: true }); await aiSave(c); renderAi(); return; }
   const g = await gatewayRun(q).catch((err) => "Could not change reminders: " + (err.code || err.message));
+  if (!current()) return;
   if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c); renderAi(); return; }
-  const key = localStorage.getItem("fh_gemini");
+  const key = activeGeminiKey;
   const local = localAnswer(q);
   if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
     c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Add your free Gemini key in Settings for full answers.", l: true });
@@ -1240,6 +1295,7 @@ $("aiForm").addEventListener("submit", async (e) => {
   }
   c.msgs.push({ me: true, x: q });
   await aiSave(c); // persist the question before the network request, so a tab close cannot lose it
+  if (!current()) return;
   S.aiBusy = true; S.aiPending = "…"; renderAi();
   // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
   const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
@@ -1247,6 +1303,7 @@ $("aiForm").addEventListener("submit", async (e) => {
   const body = { systemInstruction: { parts: [{ text: "You are SARAH AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
   let answer = null, model = "", err = "";
   for (const m of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
+    if (!current()) return;
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body)
@@ -1256,6 +1313,7 @@ $("aiForm").addEventListener("submit", async (e) => {
       answer = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer."; model = m; break;
     } catch (ex) { err = "Could not reach Gemini: " + ex.message; }
   }
+  if (!current()) return;
   S.aiBusy = false; S.aiPending = "";
   if (answer) c.msgs.push({ me: false, x: answer, md: model });
   else c.msgs.push({ me: false, x: local || err || "Gemini is busy right now. Try again in a minute.", e: !local, l: !!local });

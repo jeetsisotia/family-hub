@@ -183,7 +183,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
             } }
             if (query.isNotBlank()) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { com.familyhub.app.ui.platform.AgentRouting.handPrompt(query); env.navigate("ai_tab") }, label = { Text("Ask AI") },
+                    AssistChip(onClick = { com.familyhub.app.ui.platform.AgentRouting.handPrompt(env.uid, query); env.navigate("ai_tab") }, label = { Text("Ask AI") },
                         leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) })
                     AssistChip(onClick = { env.navigate("browser:https://www.google.com/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")) }, label = { Text("Search Google") },
                         leadingIcon = { Icon(Icons.Outlined.Language, null, Modifier.size(16.dp)) })

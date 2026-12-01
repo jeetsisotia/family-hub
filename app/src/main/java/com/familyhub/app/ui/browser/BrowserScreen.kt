@@ -89,7 +89,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
     var pendingPermission by remember { mutableStateOf<Pair<String, (Boolean, Boolean) -> Unit>?>(null) }
     var external by remember { mutableStateOf<Uri?>(null) }
     var bookmarked by remember(tab.url) { mutableStateOf(BrowserStore.isBookmarked(ctx, tab.url)) }
-    var agentGoal by remember { mutableStateOf(initialGoal) }
+    var agentGoal by remember(env.uid) { mutableStateOf(initialGoal) }
     var askGoal by remember { mutableStateOf(false) }
 
     fun load(t: BrowserTab, typed: String) {
@@ -167,10 +167,10 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                             onClick = { menu = false; runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
                         DropdownMenuItem(text = { Text("AI agent: do a task here") }, leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
                             enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
-                                !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; askGoal = true })
+                                !com.familyhub.app.core.platform.EmergencyStop.on.collectAsState().value, onClick = { menu = false; askGoal = true })
                         DropdownMenuItem(text = { Text("Assistant on this page") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
                             enabled = tab.url.startsWith("http") && com.familyhub.app.core.platform.Plugins.enabled(ctx, "browser_agent") &&
-                                !com.familyhub.app.core.platform.EmergencyStop.on.value, onClick = { menu = false; sheet = "agent" })
+                                !com.familyhub.app.core.platform.EmergencyStop.on.collectAsState().value, onClick = { menu = false; sheet = "agent" })
                         DropdownMenuItem(text = { Text("Share link") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, enabled = tab.url.startsWith("http"), onClick = {
                             menu = false
                             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), "Share link"))
@@ -228,7 +228,7 @@ fun BrowserScreen(env: AppEnv, startUrl: String = "", initialGoal: String? = nul
                 )
             }
             agentGoal?.let { g ->
-                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(g) { BrowserAgentPanel(tab, g) { agentGoal = null } } }
+                Box(Modifier.align(Alignment.BottomCenter).padding(10.dp)) { key(env.uid, g) { BrowserAgentPanel(tab, g, env.uid) { agentGoal = null } } }
             }
             if (fullScreen) SmallFloatingActionButton(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 Icon(Icons.Outlined.FullscreenExit, "Exit full screen")

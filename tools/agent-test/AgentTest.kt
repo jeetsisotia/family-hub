@@ -156,10 +156,8 @@ fun storePolicyChecks() {
     val policy = AgentLogic.AgentStorePolicy
     val accountA = policy.accountKey("user-a")!!
     val accountB = policy.accountKey("user-b")!!
-    check("agent store refuses blank account ids", policy.accountKey(" ") == null && !policy.canMigrateLegacy("", null))
-    check("first signed-in account may claim legacy agent data", policy.canMigrateLegacy(accountA, null))
-    check("legacy agent data remains with its migration owner", policy.canMigrateLegacy(accountA, accountA) && !policy.canMigrateLegacy(accountB, accountA))
-    check("only the migration owner may clear legacy data", policy.canClearLegacy(accountA, accountA) && !policy.canClearLegacy(accountB, accountA))
+    check("agent store refuses blank account ids", policy.accountKey(" ") == null)
+    check("legacy hash collisions remain distinct", policy.accountKey("Aa") != policy.accountKey("BB"))
     check("agent account keys are distinct", accountA != accountB)
     check("agent store reads legacy and current schemas", policy.schemaSupported(0, 1) && policy.schemaSupported(1, 1))
     check("agent store rejects future and negative schemas", !policy.schemaSupported(2, 1) && !policy.schemaSupported(-1, 1))

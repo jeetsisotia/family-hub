@@ -40,8 +40,6 @@ object AiMemory {
     data class Item(val id: String, val text: String, val category: String, val space: String)
     val CATEGORIES = listOf("Preference", "Routine", "Goal", "Project", "Important date", "Working style", "Other")
 
-    private const val LEGACY_PREFS = "fh_ai_memory"
-    private fun legacy(ctx: Context) = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
     private fun pausePrefs(ctx: Context, uid: String): android.content.SharedPreferences {
         // Use a collision-resistant account namespace: String.hashCode() can collide across different UIDs.
         val digest = MessageDigest.getInstance("SHA-256")
@@ -66,36 +64,29 @@ object AiMemory {
     /** Memories are encrypted with the device Keystore and isolated to the signed-in account. */
     fun all(ctx: Context, uid: String = AiSession.uid): List<Item> {
         if (uid.isBlank()) return emptyList()
-        val oldPrefs = legacy(ctx)
-        val oldPaused = oldPrefs.getBoolean("paused", false)
-        val stored = KeyVault.loadBlob(ctx, "sarah_ai_memory", uid)
-        if (stored != null) {
-            if (oldPaused) setPaused(ctx, true, uid)
-            oldPrefs.edit().remove("items").remove("paused").apply()
-            return decode(stored)
-        }
-        // One-time migration of the earlier device-wide store to the account signed in during migration.
-        val old = oldPrefs.getString("items", null)
-        if (!old.isNullOrBlank() || oldPaused) {
-            val migrated = decode(old.orEmpty())
-            if (migrated.isNotEmpty()) KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(migrated))
-            if (oldPaused) setPaused(ctx, true, uid)
-            oldPrefs.edit().remove("items").remove("paused").apply()
-            return migrated
-        }
-        return emptyList()
+        return runCatching { KeyVault.loadBlob(ctx, "sarah_ai_memory", uid)?.let(::decode) }
+            .getOrNull().orEmpty()
     }
 
     fun save(ctx: Context, l: List<Item>, uid: String = AiSession.uid) {
         if (uid.isBlank()) return
-        if (l.isEmpty()) KeyVault.clearBlob(ctx, "sarah_ai_memory", uid) else KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(l))
+        // Fail closed if the existing account data cannot be decrypted.
+        if (runCatching { KeyVault.loadBlob(ctx, "sarah_ai_memory", uid) }.isFailure) return
+        if (l.isEmpty()) KeyVault.clearBlob(ctx, "sarah_ai_memory", uid)
+        else KeyVault.saveBlob(ctx, "sarah_ai_memory", uid, encode(l))
     }
 
-    fun isPaused(ctx: Context, uid: String = AiSession.uid): Boolean =
-        uid.isNotBlank() && pausePrefs(ctx, uid).getBoolean("paused", false)
+    fun isPaused(ctx: Context, uid: String = AiSession.uid): Boolean {
+        if (uid.isBlank()) return true
+        return runCatching {
+            KeyVault.loadBlob(ctx, "sarah_ai_memory_settings", uid)?.toBooleanStrict()
+                ?: pausePrefs(ctx, uid).getBoolean("paused",
+                    ctx.getSharedPreferences("fh_ai_memory", Context.MODE_PRIVATE).getBoolean("paused", false))
+        }.getOrDefault(true)
+    }
 
     fun setPaused(ctx: Context, paused: Boolean, uid: String = AiSession.uid) {
-        if (uid.isNotBlank()) pausePrefs(ctx, uid).edit().putBoolean("paused", paused).apply()
+        if (uid.isNotBlank()) KeyVault.saveBlob(ctx, "sarah_ai_memory_settings", uid, paused.toString())
     }
 
     /** What goes to the AI: this account's Personal memories plus its current family, unless paused. */
@@ -111,13 +102,13 @@ object AiMemory {
 @Composable
 fun AiMemoryScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    val uid = remember { AiSession.uid }
-    var items by remember { mutableStateOf(AiMemory.all(ctx, uid)) }
-    var paused by remember { mutableStateOf(AiMemory.isPaused(ctx, uid)) }
-    var text by remember { mutableStateOf("") }
-    var cat by remember { mutableStateOf(AiMemory.CATEGORIES[0]) }
-    var personal by remember { mutableStateOf(true) }
-    var editing by remember { mutableStateOf<AiMemory.Item?>(null) }
+    val uid = env.uid
+    var items by remember(uid) { mutableStateOf(AiMemory.all(ctx, uid)) }
+    var paused by remember(uid) { mutableStateOf(AiMemory.isPaused(ctx, uid)) }
+    var text by remember(uid) { mutableStateOf("") }
+    var cat by remember(uid) { mutableStateOf(AiMemory.CATEGORIES[0]) }
+    var personal by remember(uid) { mutableStateOf(true) }
+    var editing by remember(uid) { mutableStateOf<AiMemory.Item?>(null) }
     fun store(l: List<AiMemory.Item>) { items = l; AiMemory.save(ctx, l, uid) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("AI memory", env.onBack)
@@ -199,7 +190,7 @@ fun ModelLabScreen(env: AppEnv) {
                 connected.forEach { id -> FilterChip(id in chosen, { chosen = if (id in chosen) chosen - id else chosen + id }, label = { Text(ProviderKeys.label(id)) }) }
             }
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().heightIn(min = 100.dp), label = { Text("Your question") })
-            Button(enabled = q.isNotBlank() && chosen.isNotEmpty() && !running && !EmergencyStop.on.value, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
+            Button(enabled = q.isNotBlank() && chosen.isNotEmpty() && !running && !EmergencyStop.on.collectAsState().value, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (running) "Asking…" else "Ask ${chosen.size} provider(s)")
             }
             results.forEach { r ->

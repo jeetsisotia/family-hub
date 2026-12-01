@@ -532,7 +532,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     }
 
     // A question typed in Search or ask is sent straight away.
-    LaunchedEffect(Unit) { com.familyhub.app.ui.platform.AgentRouting.takePrompt()?.takeIf { it.isNotBlank() }?.let { input = it; ask() } }
+    LaunchedEffect(env.uid) { com.familyhub.app.ui.platform.AgentRouting.takePrompt(env.uid)?.takeIf { it.isNotBlank() }?.let { input = it; ask() } }
     LaunchedEffect(messages.size, partial.length / 200) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(if (busy) messages.size else messages.size - 1)
     }
@@ -601,7 +601,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                                         val goal = messages.getOrNull(idx - 1)?.takeIf { it.fromUser }?.text.orEmpty()
                                         if (goal.isNotBlank()) FilledTonalButton(onClick = {
                                             val r = com.familyhub.app.ui.platform.AgentRouting.routeFor(env, goal, context)
-                                            if (r != null) env.navigate(r.first) else { com.familyhub.app.ui.platform.AgentTaskStore.add(context, goal, "webagent:$goal"); env.navigate("webagent:$goal") }
+                                            if (r != null) env.navigate(r.first) else { com.familyhub.app.ui.platform.AgentTaskStore.add(context, env.uid, goal, "webagent:$goal"); env.navigate("webagent:$goal") }
                                         }) { Icon(Icons.Outlined.SmartToy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Let the agent do it") }
                                     }
                                     if (m.actions.isNotEmpty()) key(cardsRefresh) {

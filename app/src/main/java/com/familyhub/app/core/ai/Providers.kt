@@ -16,16 +16,22 @@ import java.net.URL
  * Official APIs only: OpenAI, Anthropic, and the free OpenRouter and Groq tiers (OpenAI-compatible).
  */
 object ProviderKeys {
-    val ALL = listOf("gemini", "openrouter", "groq", "openai", "anthropic")
+    val ALL = listOf("gemini", "openrouter", "groq")
     fun label(id: String) = when (id) { "openai" -> "OpenAI"; "anthropic" -> "Anthropic Claude"; "openrouter" -> "OpenRouter (free)"; "groq" -> "Groq (free)"; else -> "Google Gemini" }
 
-    fun key(ctx: Context, id: String): String =
-        if (id == "gemini") AiSession.key else KeyVault.load(ctx, "ai:$id:" + AiSession.uid).orEmpty()
+    fun key(ctx: Context, id: String): String {
+        val uid = AiSession.uid
+        if (uid.isBlank() || id !in ALL) return ""
+        return if (id == "gemini") AiSession.key
+        else runCatching { KeyVault.loadBlob(ctx, "ai_key_$id", uid) }.getOrNull().orEmpty()
+    }
 
     fun setKey(ctx: Context, id: String, k: String?) {
+        val uid = AiSession.uid
+        if (uid.isBlank() || id !in ALL) return
         if (id == "gemini") { AiSession.setKey(ctx, k); return }
-        val slot = "ai:$id:" + AiSession.uid
-        if (k.isNullOrBlank()) KeyVault.clear(ctx, slot) else KeyVault.save(ctx, slot, k.trim())
+        if (k.isNullOrBlank()) KeyVault.clearBlob(ctx, "ai_key_$id", uid)
+        else KeyVault.saveBlob(ctx, "ai_key_$id", uid, k.trim())
     }
 
     fun connected(ctx: Context): Set<String> = ALL.filter { key(ctx, it).isNotBlank() && (it == "gemini" || com.familyhub.app.core.platform.Plugins.enabled(ctx, it)) }.toSet()
@@ -106,7 +112,7 @@ open class OpenAiCompat(
         val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
         val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
         AiSession.limitMessage()?.let { throw AiException(it) }
-        val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
+        val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).takeIf(modelOk) ?: DEFAULT_MODEL
         val (code, text) = http("$base/chat/completions", auth(key), buildBody(req, model))
         if (code !in 200..299) throw providerError(displayName, code, text)
         val o = JSONObject(text)
@@ -123,7 +129,7 @@ open class OpenAiCompat(
         val ctx = AiSession.appContext ?: throw AiException("AI is not ready yet.")
         val key = ProviderKeys.key(ctx, id).ifBlank { throw AiException("Add your $displayName key in AI settings → Providers.") }
         AiSession.limitMessage()?.let { throw AiException(it) }
-        val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).ifBlank { DEFAULT_MODEL }
+        val model = req.model.takeIf(modelOk) ?: ProviderSettings.model(ctx, id).takeIf(modelOk) ?: DEFAULT_MODEL
         val body = JSONObject(buildBody(req, model)).put("stream", true).put("stream_options", JSONObject().put("include_usage", true)).toString()
         val sb = StringBuilder(); var inT = 0L; var outT = 0L
         val code = sse("$base/chat/completions", auth(key), body) { d ->
@@ -156,7 +162,7 @@ open class OpenAiCompat(
 object OpenAiClient : OpenAiCompat("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", { it.startsWith("gpt") || it.startsWith("o") })
 
 /** Free: openrouter.ai key (no card); "openrouter/free" picks a free model for each request. */
-object OpenRouterClient : OpenAiCompat("openrouter", "OpenRouter (free)", "https://openrouter.ai/api/v1", "openrouter/free", { it.contains('/') },
+object OpenRouterClient : OpenAiCompat("openrouter", "OpenRouter (free)", "https://openrouter.ai/api/v1", "openrouter/free", { it == "openrouter/free" },
     mapOf("X-Title" to "ALZERA"))
 
 /** Free tier: console.groq.com key; fast Llama models. */
@@ -241,7 +247,7 @@ object AnthropicClient : AiProvider {
 
 /** Router settings, prices you can edit (they change), estimated spend and health/finance consent per provider. */
 object ProviderSettings {
-    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("ai_router_" + AiSession.uid.hashCode().toString(16), Context.MODE_PRIVATE)
+    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("ai_router_" + com.familyhub.app.core.agent.AgentLogic.AgentStorePolicy.accountKey(AiSession.uid), Context.MODE_PRIVATE)
 
     fun mode(ctx: Context) = runCatching { AiRouting.Mode.valueOf(p(ctx).getString("mode", "MANUAL")!!) }.getOrDefault(AiRouting.Mode.MANUAL)
     fun setMode(ctx: Context, m: AiRouting.Mode) = p(ctx).edit().putString("mode", m.name).apply()
@@ -279,7 +285,7 @@ object ProviderSettings {
  * or Auto (cheapest connected among those allowed). The reply always names the provider and model.
  */
 object AiRouter {
-    fun provider(id: String): AiProvider = when (id) { "openai" -> OpenAiClient; "openrouter" -> OpenRouterClient; "groq" -> GroqClient; "anthropic" -> AnthropicClient; else -> GeminiClient }
+    fun provider(id: String): AiProvider = when (id) { "gemini" -> GeminiClient; "openrouter" -> OpenRouterClient; "groq" -> GroqClient; else -> throw AiException("This provider is disabled in free-only mode.") }
 
     /** SARAH AI is configured for zero-cost providers only; paid OpenAI/Anthropic routes are excluded. */
     fun order(ctx: Context): List<String> = AiRouting.order(ProviderSettings.mode(ctx), ProviderSettings.chosen(ctx), ProviderKeys.connected(ctx),
@@ -307,10 +313,9 @@ object AiRouter {
                 )
                 val r = when (id) {
                     "gemini" -> GeminiClient.chatStream(req, onText)
-                    "openai" -> OpenAiClient.chatStream(r2, onText)
                     "openrouter" -> OpenRouterClient.chatStream(r2, onText)
                     "groq" -> GroqClient.chatStream(r2, onText)
-                    else -> AnthropicClient.chatStream(r2, onText)
+                    else -> throw AiException("This provider is disabled in free-only mode.")
                 }
                 if (n > 0) {
                     AuditLog.add(ctx, "AI router", "Answered by ${ProviderKeys.label(id)} after ${ProviderKeys.label(ids[0])} failed", "Fallback you allowed")

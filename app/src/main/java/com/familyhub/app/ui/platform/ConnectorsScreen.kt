@@ -149,7 +149,7 @@ fun ConnectorsScreen(env: AppEnv) {
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(clientId, { clientId = it }, Modifier.fillMaxWidth(), label = { Text("Application (client) ID") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = clientId.isNotBlank() && !EmergencyStop.on.value && com.familyhub.app.core.platform.Plugins.enabled(ctx, "microsoft365"), onClick = {
+                        Button(enabled = clientId.isNotBlank() && !EmergencyStop.on.collectAsState().value && com.familyhub.app.core.platform.Plugins.enabled(ctx, "microsoft365"), onClick = {
                             MicrosoftLink.setClientId(ctx, clientId)
                             MicrosoftLink.signInUrl(ctx)?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }) { Text(if (ms is MicrosoftLink.State.On) "Reconnect" else "Connect") }

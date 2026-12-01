@@ -132,12 +132,6 @@ object AgentLogic {
             return digest.joinToString("") { "%02x".format(it) }
         }
 
-        fun canMigrateLegacy(accountKey: String, ownerKey: String?): Boolean =
-            accountKey.isNotBlank() && (ownerKey.isNullOrBlank() || ownerKey == accountKey)
-
-        fun canClearLegacy(accountKey: String, ownerKey: String?): Boolean =
-            accountKey.isNotBlank() && ownerKey == accountKey
-
         fun schemaSupported(version: Int, currentVersion: Int): Boolean =
             version in 0..currentVersion
     }

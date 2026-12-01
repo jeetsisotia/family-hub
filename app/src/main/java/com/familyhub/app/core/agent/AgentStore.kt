@@ -18,11 +18,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Agent tasks, job tracking, workflow metadata and mode are encrypted on this phone and scoped to the signed-in
- * account. The career profile uses its own encrypted slot. The old device-wide store is migrated once to the first
- * account that opens the agent centre; it is never copied to every account.
+ * account. The career profile uses its own encrypted slot. Legacy device-wide records lack verified ownership and remain untouched.
  */
 object AgentStore {
-    private const val LEGACY_PREFS = "fh_agent"
     private const val BLOB_NAMESPACE = "sarah_ai_agent_store"
     private const val SCHEMA_VERSION = 1
 
@@ -40,7 +38,6 @@ object AgentStore {
         var meta: Map<String, Map<String, String>> = emptyMap()
         var loaded = false
         var writable = true
-        var migrationPending = false
     }
 
     private val accounts = ConcurrentHashMap<String, AccountState>()
@@ -56,45 +53,13 @@ object AgentStore {
         val account = state(uid) ?: return
         synchronized(account) {
             if (account.loaded) return
-            val encrypted = KeyVault.loadBlob(ctx, BLOB_NAMESPACE, uid)
-            if (encrypted != null) {
-                try {
-                    apply(account, decode(encrypted))
-                    clearLegacyIfOwned(ctx, uid)
-                } catch (_: Exception) {
-                    // An unknown or corrupt schema must not be overwritten by an empty store.
-                    account.writable = false
-                }
-                account.loaded = true
-                return
-            }
-
-            val legacy = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
-            val old = legacy.all
-            val accountKey = AgentLogic.AgentStorePolicy.accountKey(uid) ?: return
-            if (old.isNotEmpty()) {
-                val owner = legacy.getString("migration_owner", null)
-                if (AgentLogic.AgentStorePolicy.canMigrateLegacy(accountKey, owner)) {
-                    if (owner.isNullOrBlank() && !legacy.edit().putString("migration_owner", accountKey).commit()) {
-                        // Do not copy or clear legacy data unless its migration owner is durable too.
-                        account.loaded = false
-                        return
-                    }
-                    apply(account, decodeLegacy(old))
-                    account.migrationPending = true
-                    // Migration uses a synchronous encrypted commit before the plaintext source is cleared.
-                    persist(ctx, uid, account)
-                }
+            try {
+                KeyVault.loadBlob(ctx, BLOB_NAMESPACE, uid)?.let { apply(account, decode(it)) }
+            } catch (_: Exception) {
+                // Preserve unreadable ciphertext and unknown schemas for recovery.
+                account.writable = false
             }
             account.loaded = true
-        }
-    }
-
-    private fun clearLegacyIfOwned(ctx: Context, uid: String) {
-        val legacy = ctx.applicationContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
-        val accountKey = AgentLogic.AgentStorePolicy.accountKey(uid) ?: return
-        if (AgentLogic.AgentStorePolicy.canClearLegacy(accountKey, legacy.getString("migration_owner", null))) {
-            legacy.edit().clear().apply()
         }
     }
 
@@ -110,16 +75,7 @@ object AgentStore {
         if (!account.writable || uid.isBlank()) return false
         return try {
             val payload = encode(tasks, mode, jobs, meta)
-            val saved = if (account.migrationPending) {
-                KeyVault.saveBlobDurable(ctx, BLOB_NAMESPACE, uid, payload)
-            } else {
-                KeyVault.saveBlob(ctx, BLOB_NAMESPACE, uid, payload)
-                true
-            }
-            if (!saved) return false
-            account.migrationPending = false
-            clearLegacyIfOwned(ctx, uid)
-            true
+            KeyVault.saveBlobDurable(ctx, BLOB_NAMESPACE, uid, payload)
         } catch (_: Exception) {
             false
         }
@@ -171,22 +127,6 @@ object AgentStore {
             jobs = parseJobs(root.optJSONArray("jobs") ?: JSONArray()),
             meta = meta
         )
-    }
-
-    private fun decodeLegacy(values: Map<String, *>): Snapshot {
-        // SharedPreferences stored JSON arrays as strings, unlike the encrypted schema's JSON arrays.
-        // Parse each legacy section independently so one malformed value does not discard the rest.
-        val tasks = runCatching { parseTasks(JSONArray(values["tasks"]?.toString() ?: "[]")) }.getOrDefault(emptyList())
-        val mode = parseMode(values["mode"]?.toString() ?: Mode.APPROVAL.name)
-        val jobs = runCatching { parseJobs(JSONArray(values["jobs"]?.toString() ?: "[]")) }.getOrDefault(emptyList())
-        val meta = LinkedHashMap<String, Map<String, String>>()
-        values.forEach { (key, value) ->
-            if (key.startsWith("meta_")) {
-                val taskId = key.removePrefix("meta_")
-                runCatching { JSONObject(value?.toString().orEmpty()) }.getOrNull()?.let { meta[taskId] = stringMap(it) }
-            }
-        }
-        return Snapshot(tasks, mode, jobs, meta)
     }
 
     private fun parseTasks(array: JSONArray): List<Task> =
@@ -339,12 +279,10 @@ object AgentStore {
         "roles" to "Roles you want", "locations" to "Preferred job locations", "notice" to "Notice period"
     )
 
-    private fun slot(uid: String) = "career:$uid"
-
     fun profile(ctx: Context, uid: String): Map<String, String> {
         if (uid.isBlank()) return emptyMap()
         return runCatching {
-            val o = JSONObject(KeyVault.load(ctx, slot(uid)) ?: "{}")
+            val o = JSONObject(KeyVault.loadBlob(ctx, "career_profile", uid) ?: "{}")
             val keys = o.keys()
             val values = LinkedHashMap<String, String>()
             while (keys.hasNext()) {
@@ -359,6 +297,6 @@ object AgentStore {
         if (uid.isBlank()) return
         val o = JSONObject()
         values.filterValues { it.isNotBlank() }.forEach { (key, value) -> o.put(key, value) }
-        if (o.length() == 0) KeyVault.clear(ctx, slot(uid)) else KeyVault.save(ctx, slot(uid), o.toString())
+        if (o.length() == 0) KeyVault.clearBlob(ctx, "career_profile", uid) else KeyVault.saveBlob(ctx, "career_profile", uid, o.toString())
     }
 }

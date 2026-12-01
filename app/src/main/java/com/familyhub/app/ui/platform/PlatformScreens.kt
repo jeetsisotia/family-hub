@@ -360,7 +360,7 @@ private fun PendingCard(env: AppEnv, p: AutomationStore.Pending) {
 
 fun approvePending(ctx: Context, env: AppEnv, p: AutomationStore.Pending, guardianApproved: Boolean = false) {
     val d = PermissionEngine.decide(actorFor(env), familySpace(env), if (p.act == Automations.Act.NOTIFY || p.act == Automations.Act.ADD_TO_PLANNER) null else "tasks",
-        PermissionEngine.Op.WRITE, EmergencyStop.on.value)
+        PermissionEngine.Op.WRITE, EmergencyStop.on.collectAsState().value)
     if (!d.allowed) { Toast.makeText(ctx, d.reason, Toast.LENGTH_LONG).show(); return }
     if (d.approver == PermissionEngine.Approver.GUARDIAN && !guardianApproved) {
         askGuardian(ctx, env, p.act.label + ": " + p.title, p.ruleName, "automation",

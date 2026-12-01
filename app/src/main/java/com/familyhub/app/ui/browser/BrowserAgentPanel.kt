@@ -72,7 +72,7 @@ data class AgentStep(val text: String, val kind: String = "step")
  * page text as data. Uses your AI (Gemini's free tier works).
  */
 @Composable
-fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
+fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val steps = remember { mutableStateListOf<AgentStep>() }
@@ -94,7 +94,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
         running = true
         val startHost = BrowserAgentLogic.host(tab.url)
         AuditLog.add(ctx, "Web agent", "Started: $goal", "On ${startHost.ifBlank { "page" }}")
-        com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, "running")
+        com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, uid, goal, "running")
         var outcome = "stopped"
         job = scope.launch {
             val history = ArrayList<String>()
@@ -146,7 +146,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, onClose: () -> Unit) {
             } finally {
                 running = false
                 AuditLog.add(ctx, "Web agent", goal, steps.lastOrNull()?.text?.take(120) ?: "Stopped")
-                com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, goal, outcome, steps.lastOrNull()?.text?.take(160).orEmpty())
+                com.familyhub.app.ui.platform.AgentTaskStore.update(ctx, uid, goal, outcome, steps.lastOrNull()?.text?.take(160).orEmpty())
             }
         }
     }

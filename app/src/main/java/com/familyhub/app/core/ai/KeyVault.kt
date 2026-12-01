@@ -21,6 +21,7 @@ object KeyVault {
     private const val ALIAS = "familyhub_ai_key_v1"
     private const val PREFS = "ai_key_vault"
 
+    @Synchronized
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -104,18 +105,14 @@ object KeyVault {
         if (namespace.isBlank() || identifier.isBlank()) return null
         val key = blobSlot(namespace, identifier)
         val packed = prefs(ctx).getString(key, null) ?: return null
-        return try {
-            val parts = packed.split(":")
-            require(parts.size == 2)
-            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
-            val ct = Base64.decode(parts[1], Base64.NO_WRAP)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(ct), Charsets.UTF_8)
-        } catch (e: Exception) {
-            prefs(ctx).edit().remove(key).apply()
-            null
-        }
+        val parts = packed.split(":")
+        require(parts.size == 2)
+        val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+        val ct = Base64.decode(parts[1], Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ct), Charsets.UTF_8)
+
     }
 
     fun clearBlob(ctx: Context, namespace: String, identifier: String) {

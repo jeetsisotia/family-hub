@@ -119,3 +119,11 @@ How it works now, in **both** AI screens (FamilyHub actions and the Gemini chat)
 - "Only me" records of other people are never in the assistant's data; Gmail access is read-only and only on request.
 - PR #2 (moving Gemini to Cloud Functions) is **closed and not merged**: it needs the paid Blaze plan. AI Logic stays off.
 - If a key was ever pasted into a public place, revoke it in Google AI Studio → API keys.
+
+## Account isolation and upgrades
+
+The Android chat, streaming and model-comparison paths use the app's free-tier provider list. Gemini requests use the two Flash aliases offered by the app. OpenRouter requests use `openrouter/free`. Provider quotas and account billing settings remain under the provider's control. Use an unbilled account or project for zero spend.
+
+Agent history, browser progress, repeats, dismissals, memory, career profiles and AI keys are scoped to the signed-in user. Data from earlier builds with no verifiable owner stays on the device. Signing in never claims that data. Keys, career profiles and provider preferences stored under older short-hash identifiers need to be entered again. A device-wide memory pause is respected as a conservative default until the user explicitly changes it.
+
+Web keys are encrypted locally with a non-exportable browser key and scoped by Firebase UID. On a shared browser, re-enter your key after upgrading from the version with one browser-wide key. Previously saved global credentials are ignored. Removing a key in the new settings affects only the active account. Clearing all browser site data also removes local credentials for every account.
