@@ -318,6 +318,23 @@ try {
   assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
     "Contacts should be previewed in composer before explicit send");
   await page.locator("#chatText").fill("");
+  // A late device location callback must never fill another account's chat draft.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition(ok) { window.__pendingShareLocation = ok; } }
+    });
+  });
+  await page.locator(".sarah-more-button").click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator('[data-share="location"]').click();
+  await page.waitForFunction(() => typeof window.__pendingShareLocation === "function");
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+    window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } });
+  });
+  assert.equal(await page.locator("#chatText").inputValue(), "",
+    "late GPS result must not enter a cleared account or family draft");
   await noOverflow("Mobile chat enhancements");
 
 
