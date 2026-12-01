@@ -4,5 +4,5 @@ plugins {
     id("com.google.gms.google-services") version "4.4.2" apply false
     id("com.google.firebase.crashlytics") version "3.0.6" apply false
     id("com.google.dagger.hilt.android") version "2.52" apply false
-    id("com.google.devtools.ksp") version "1.9.24-1.0.20" apply false
+    id("com.google.devtools.ksp") version "2.3.14" apply false
 }
