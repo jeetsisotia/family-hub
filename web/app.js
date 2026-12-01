@@ -171,12 +171,15 @@ more.addEventListener("click", (e) => {
 }, true);
 
 const APP_DIRECTORY = [
-  ["Communication & family", ["chat", "family", "tasks", "decisions"]],
-  ["Productivity & AI", ["today", "inbox", "ai", "notes", "plan", "docs", "learning", "tools", "search"]],
-  ["Money, health & travel", ["money", "insights", "health", "trips"]],
-  ["Shopping", ["products"]],
-  ["Media", ["memories"]],
-  ["Settings", ["settings"]]
+  ["SARAH AI & agents", ["ai", "search"]],
+  ["Chats & family", ["chat", "family", "inbox", "decisions"]],
+  ["Plans, work & documents", ["today", "plan", "notes", "docs", "tasks"]],
+  ["Learn & research", ["learning"]],
+  ["Money & business", ["money", "insights"]],
+  ["Health & wellbeing", ["health"]],
+  ["Travel & places", ["trips"]],
+  ["Home, shopping & memories", ["products", "memories"]],
+  ["Apps, utilities & privacy", ["tools", "settings"]]
 ];
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -188,7 +191,7 @@ function renderAppDirectory() {
     return matches.length ? [[title, matches]] : [];
   });
   $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
-    `<section class="card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
+    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
       `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
   const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
   $("recordDirectory").innerHTML = catalog;
