@@ -366,3 +366,80 @@ The existing native vehicle record module and Web portable vehicle editor are th
 5. **Release gate:** per-feature cost manifest and fallback, platform-specific functional and negative access tests, exact-head CI, real-device acceptance where applicable, export/restore, performance and owner approval. Keep unavailable functions explicit. No new subscriptions, billing, paid API/SDK/cloud dependency or automatic charges.
 
 **Traceability:** 71 new tracked expansion entries: 20 JRN + 20 VEH + 15 LIFE + 6 INT + 10 UTIL. Related earlier scope is extended rather than counted as new shipped functionality. Existing release train #68, security #70, AI Core #86, Hark parity #88 and cost gate #91 remain authoritative. Do not merge, deploy, publish, migrate production data or spend money without the owner's explicit authorization.
+
+
+## Approved six-category navigation and shared-engine consolidation
+
+**Decision date:** 2026-12-03 (IST). **Status:** approved design/backlog amendment; implementation pending. The owner accepted the consolidation proposal following review of the existing nine-category App Hub and expanded roadmap. This supersedes the nine-category presentation target only, not the earlier functional scope, security rules, release gates, roadmap IDs, priorities or provider limits. Maintain all existing navigation routes and record types. Treat recently suggested but not separately approved enhancements as candidate subfeatures for review within these same categories; do not imply implementation or silently expand the current release scope.
+
+### Six primary App Hub categories
+
+| Category | Canonical modules and scope |
+| --- | --- |
+| Life & Family | Personal Life (all 20 JRN tasks, habits, goals, timeline, reviews); family membership, parenting, baby/elder care, decisions, relationships; planner, calendar, tasks, events, reminders; household inventory, staff, warranties, maintenance, smart home; shopping, pantry, recipes, gifts, returns; memories, albums, legacy; pets, garden, community and citizen services. |
+| Money & Business | Finance, accounts, income/expense, imports, cards, splits, loans, EMI, budgeting, investments, net worth, debt and retirement; bills, subscriptions, rent, insurance; CRM, payroll, stock, vendors, invoices, business planning; tax, legal and property; financial reporting and analytics. |
+| Health & Wellness | Health Connect, fitness/gym/HIIT, nutrition/hydration, food and vitals, sleep, wellness, symptoms, medicines, appointments, special care and emergency references. Health-journal views link to the owner-scoped Journal engine; no automatic health disclosure. |
+| Work & Learning | Office Studio (DOCX/XLSX/PPTX/PDF, scanner), Academy, study, flashcards, research, career, coding lessons, projects, meetings, professional skills, Second Brain and authorized connected office. Developer tools link to Studio. |
+| Travel & Vehicles | All 20 VEH tasks, garage, fuel/EV, service, vehicle papers, expenses, trip/route planner, navigation/GPS, saved places, parking, journey check-in, road safety, train/flight/hotel/cab handoffs, travel journal and scrapbook. |
+| Studio & Tools | Creative camera/photo/video/audio/GIF/design, Builder Studio, Developer Studio, calculator/converter/tools, file manager, browser/Handoff, connectors/plugins, keyboard/phone agent, supported device connectivity, entertainment, local games and accessibility utilities. |
+
+Four persistent navigation destinations: **Home, SARAH, Chats, Apps**. Home hosts account-scoped favorites, recent tools, authorized widgets, proactive cards and the Life Dashboard. SARAH is the shared AI/agent entry point (chat, voice/vision, memory, research, expert roles, action approval, tasks). Chats hosts messenger/calling, contacts, groups and permitted rich media. Apps hosts the six categories. Global search, notifications, automation, security/approvals, profile/settings and System Health must be accessible without creating new primary categories. Preserve user-customized shortcuts, theme and accessibility settings. Support responsive Android and PWA layouts, with honest native-only or limited states.
+
+### Existing portable record route crosswalk
+
+The following map covers every distinct route found in main's `web/record-catalog.mjs` at review. It describes discovery/navigation only: never rename IDs, reassign Firestore ownership, merge user records or bypass `routeVisible` and server rules. Links may appear contextually in other modules but must point to the same authorized implementation. Studio has actual tools outside the portable record catalog; its zero catalog routes are not a lack of scope.
+
+| Category | Existing record routes |
+| --- | --- |
+| Life & Family | `home_vault`, `staff`, `notices`, `maintenance`, `notes`, `meals`, `chores`, `birthdays`, `pets`, `goals`, `reminders`, `habits`, `orders`, `wishlist`, `memories` |
+| Money & Business | `property`, `subscriptions`, `loans`, `settle`, `card_list`, `policies`, `accounts`, `debit_cards`, `categories` |
+| Health & Wellness | `health`, `emergency`, `medicines`, `food`, `vitals`, `workouts`, `challenges` |
+| Work & Learning | `documents`, `school`, `meeting_notes`, `projects`, `flashcards`, `knowledge` |
+| Travel & Vehicles | `vehicles`, `places`, `travel` |
+| Studio & Tools | No primary portable record route; existing browser/tools/studio routes remain. |
+
+Reconcile the live Android hub and PWA tab registry separately before implementation, including all current module routes and deep links beyond the above catalog. Do not remove entries or expose permission-restricted names through search, favorites, widgets, links or caches.
+
+### Shared engines — one implementation, multiple authorized views
+
+| ID | Engine | Reuse across features |
+| --- | --- | --- |
+| ENG-01 | Journal | Journal, diary, reflections, mood, travel/investment/work/health journal, life timeline; reuse compatible private notes without co-mingling permissions. |
+| ENG-02 | Planner | Tasks, calendar, routines, projects, chores and habits. |
+| ENG-03 | Reminders | Bills, medication, vehicle service, birthdays, expiry, recurring tasks; preserve per-feature privacy and notification consent. |
+| ENG-04 | Calculators | Financial, health, everyday, vehicle and business calculations with deterministic validated formulas. |
+| ENG-05 | Documents | Vault, receipts, medical and vehicle documents, expiry, export and controlled sharing. |
+| ENG-06 | Smart Capture | Camera, scanner, OCR, barcode and receipt extraction with preview and confirmation. |
+| ENG-07 | Media | Albums, editing, attachments, local compression and original-preserving export. |
+| ENG-08 | Goals | Milestones, habits, achievements and progress. |
+| ENG-09 | SARAH Agents | Advisor, coaches, experts, Specialties, research, browser and task orchestration; typed permissioned tools. |
+| ENG-10 | Dashboards | Home widgets, Life Dashboard, Panels and analytics presentation. |
+| ENG-11 | Automation | Skills, workflows, triggers, approvals, cancel/retry and user-controlled schedules. |
+| ENG-12 | Location | Opt-in foreground GPS, parking, travel and activity tracks; distinct consent/lifetimes by feature. |
+| ENG-13 | Analytics | Reports, trends, forecasts and insights with source and calculation provenance. |
+| ENG-14 | Records | Shared schemas, forms, trackers and mini-apps; no arbitrary executable code or access expansion. |
+| ENG-15 | Data Management | Import/export, backups, restore, versioning, sync conflicts and verified deletion. |
+| ENG-16 | Security | Identity/session scope, permissions, vault, access audit, approvals and free-only policy. |
+
+Use links/references and idempotent, validated cross-module operations rather than redundant records. For example, a vehicle service can link the vehicle's maintenance record, expense, invoice and next-service reminder. Show each proposed action and confirm sensitive writes, retain ownership, reconcile expenses without double counting, and only report success after actual persistence. Shared engines are software reuse, not a shared private-data pool. Journal, health, identity documents and credentials retain dedicated access boundaries; a general-purpose engine cannot read them by default.
+
+### Capability and backlog preservation
+
+- All original v9 domains, HK-01–HK-45, HP-00–HP-09 and the 71 JRN/VEH/LIFE/INT/UTIL entries above remain in scope under the six categories or global services. Keep every individual acceptance test; consolidation is not a reduction in supported functionality.
+- Later idea groups (personal/family life, wellness and finance extensions, AI assistants and simulators, productivity/device tools, entertainment, smart home, India-specific tools, business and learning, travel, community and security) fit the same category structure. Track these as candidate enhancements and deduplicate against existing records/roadmap before individually approving and implementing them. Architectural candidates such as SARAH Connect, Record Engine, Mini Apps, visual workflows, feature packs, sandbox, help and model manager fit Studio or global platform services; do not create additional primary categories.
+- New modules have real local/free-compatible implementations or an honest Planned/Limited/Unavailable state; no paid or restricted substitute is authorized. Existing legal/medical limitations and provider billing audit #91 still apply.
+
+### Consolidation implementation tasks (P1; P0 privacy/cost and P8 verification gates)
+
+| ID | Task and exit criterion |
+| --- | --- |
+| NAV-01 | Inventory all Android and Web destinations, record routes, aliases, deep links, permissions and live feature status; produce one canonical registry/crosswalk. Zero unmapped existing destinations. |
+| NAV-02 | Add a tested six-category presentation layer to Android and PWA, preserving all current route IDs, record contracts and role checks. Keep existing pages reachable until replacement navigation passes parity. |
+| NAV-03 | Implement four persistent navigation destinations and global search, notifications, approvals, privacy/settings and System Health shortcuts; accessible mobile/desktop layouts, account-scoped favorites and recent items. |
+| NAV-04 | Map each approved roadmap feature to a canonical module and engine, deduplicate equivalent tasks without removing IDs or acceptance criteria; track every unsupported platform explicitly. |
+| NAV-05 | Refactor shared engines incrementally behind existing tested interfaces; prioritize local operations, deterministic calculators, planner, reminders, capture and secure record access. No mass storage migration or destructive refactor. |
+| NAV-06 | Test cross-module linking, idempotency, stale callbacks, owner/family isolation, private data indexing, feature permission revocation, offline edits, sync conflict recovery and zero-cost hard stops. |
+| NAV-07 | Verify no broken existing route/deep link or lost customized preferences; run screen-reader, contrast, reduced-motion and 320/390px and desktop checks, all relevant exact-head CI and real-device acceptance. |
+| NAV-08 | Integrate only after security #70 and cost #91 gates; preserve release train #68, current R2 candidate and existing production configuration. Owner approval required before merge, deployment, publication or data migration. |
+
+**Acceptance:** six main categories, four global navigation destinations, 100% existing route coverage, zero intentionally removed approved features, explicit capability availability and preserved data/permissions. No claims of reduced APK size, performance improvement or complete parity until measured and tested. This amendment does not change any runtime code.
