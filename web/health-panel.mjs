@@ -70,6 +70,7 @@ export function mountHealthPanel(container, adapter) {
       <article class="card"><div class="row wrap"><h3 class="grow">Daily habits</h3>${addButton("habit", "Add habit")}</div><ul class="list health-list" data-h="habits"></ul></article>
     </section>
     <section data-health-view="steps" class="hidden">
+      <article class="card hidden" data-h="stepBoard"><h3>Steps shared by your family</h3><ul class="list" data-h="stepMembers"></ul></article>
       <div class="health-summary">
         <article class="card"><div class="small muted">Today's synced steps · Only me</div><div class="health-number" data-h="stepTodayDetail">—</div><p class="small muted" data-h="stepGoal">Daily goal comes from your phone.</p></article>
         <article class="card"><div class="small muted">Steps in recorded days · last 7 days</div><div class="health-number" data-h="stepSeven">—</div><p class="small muted" data-h="stepCoverage">No days synced yet.</p></article>
@@ -144,8 +145,9 @@ export function mountHealthPanel(container, adapter) {
     if ($("periodDialog").open) $("periodDialog").close();
     $("gymSession").classList.add("hidden"); $("gymMinutes").value = ""; $("setForm").reset();
     $("periodState").textContent = ""; say(""); doseMap.clear(); habitMap.clear(); periodMap.clear(); itemMap.clear();
-    for (const name of ["water","dosesCount","minutes","adherence","waterNote","periodSummary","periodEstimate","foodToday","foodMissing","foodAverage","foodDays","bests"]) $(name).textContent = "";
-    for (const name of ["doses","habits","periods","calendar","gymHistory","foods","sets"]) { $(name).innerHTML = ""; delete $(name).dataset.rendered; }
+    $("stepBoard").classList.add("hidden");
+    for (const name of ["stepToday","stepTodayDetail","stepTodayNote","stepGoal","stepSeven","stepCoverage","stepLastSync","water","dosesCount","minutes","adherence","waterNote","periodSummary","periodEstimate","foodToday","foodMissing","foodAverage","foodDays","bests"]) $(name).textContent = "";
+    for (const name of ["stepDays","stepMembers","doses","habits","periods","calendar","gymHistory","foods","sets"]) { $(name).innerHTML = ""; delete $(name).dataset.rendered; }
     $("periodForm").reset(); $("gymDiscard").textContent = "Discard session";
   }
   function calendar(snapshot, overview) {
@@ -184,6 +186,20 @@ export function mountHealthPanel(container, adapter) {
     if (contextKey && contextKey !== nextKey) reset(); contextKey = nextKey;
     const overview = healthOverview(snapshot), personal = hasPersonalTools(snapshot);
     itemMap = new Map(snapshot.items.map((row) => [healthRecordKey(row), row]));
+    const access = snapshot.access;
+    const shared = snapshot.space !== "personal" && access?.verified && access.active &&
+      access.uid === snapshot.user?.uid && access.familyId === snapshot.familyId &&
+      (access.admin || access.perms?.health !== "none");
+    $("stepBoard").classList.toggle("hidden", !shared);
+    const members = shared ? (snapshot.members || []).filter(member =>
+      (member.status ?? "ACTIVE") === "ACTIVE" && member.stepsDate === overview.day &&
+      Number.isSafeInteger(member.stepsToday) && member.stepsToday >= 0
+    ).sort((a, b) => b.stepsToday - a.stepsToday) : [];
+    setHtml($("stepMembers"), shared ? members.map(member => {
+      const week = Number.isSafeInteger(member.stepsWeek) && member.stepsWeek >= 0 ? " · " + count(member.stepsWeek) + " this week" : "";
+      return '<li><div><b>' + esc(member.name || "Family member") + '</b><div class="small">' +
+        count(member.stepsToday) + ' today' + week + '</div></div></li>';
+    }).join("") || '<li class="muted">No family member has shared steps for today.</li>' : "");
     const privateSpace = snapshot.space !== "family";
     const stepReport = summarizePrivateSteps(privateSpace ? snapshot.activity : [], snapshot.now, 7);
     const recordedToday = privateSpace && stepReport.today.recorded;
