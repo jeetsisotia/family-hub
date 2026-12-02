@@ -4,6 +4,7 @@ import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } f
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { mountIntervalTimer } from "./interval-timer.mjs";
 import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
@@ -16,6 +17,7 @@ import { mountHealthPanel } from "./health-panel.mjs";
 import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
 import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
 import { mountLifePanel } from "./life-panel.mjs";
+import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -108,6 +110,7 @@ const allItems = () => merged("items");
 const allEvents = () => merged("events");
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+let intervalTimer = null, localPhotoPanel = null, localOutdoorPanel = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -130,19 +133,21 @@ document.querySelectorAll('input[name="theme"]').forEach((r) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "dark"));
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
   if (recordType && Object.hasOwn(RECORD_SPECS, recordType)) tab = "records";
   if (tab === "more") tab = "settings";
+  if (tab !== "health") intervalTimer?.pause();
+  if (tab !== "outdoor") localOutdoorPanel?.pause();
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools", "studio", "outdoor"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "studio", "outdoor", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -165,7 +170,7 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "studio", "outdoor", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
@@ -178,8 +183,8 @@ const APP_DIRECTORY = [
   ["Learn & research", ["learning"]],
   ["Money & business", ["money", "insights"]],
   ["Health & wellbeing", ["health"]],
-  ["Travel & places", ["trips"]],
-  ["Home, shopping & memories", ["products", "memories"]],
+  ["Travel & places", ["trips", "outdoor"]],
+  ["Home, shopping & memories", ["products", "memories", "studio"]],
   ["Apps, utilities & privacy", ["tools", "settings"]]
 ];
 function renderAppDirectory() {
@@ -203,6 +208,8 @@ function renderAppDirectory() {
 $("appSearch").addEventListener("input", renderAppDirectory);
 $("homeAppHub").addEventListener("click", () => show("apps"));
 renderAppDirectory();
+localPhotoPanel = mountLocalMedia($("localPhotoWorkspace"));
+localOutdoorPanel = mountOutdoorTrack($("localOutdoorWorkspace"));
 $("homeQuickTools").innerHTML = homeQuickToolsMarkup();
 document.querySelectorAll("[data-record-group]").forEach(node => { node.innerHTML = recordShortcutMarkup(node.dataset.recordGroup); });
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(entries => {
@@ -347,6 +354,11 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  // Invalidate pending opt-in contact/GPS responses before any family/account switch.
+  document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+  intervalTimer?.reset();
+  localPhotoPanel?.reset();
+  localOutdoorPanel?.reset();
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
@@ -3343,6 +3355,9 @@ financePanel = mountFinancePanel($("financeWorkspace"), {
   getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
   canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")),
   commitIntent: (intent, scope) => commitPanelIntent(intent, scope, financePlan, withFinanceDocuments, ["items", "expenses"])
+});
+intervalTimer = mountIntervalTimer($("intervalTimerWorkspace"), {
+  captureScope: captureMutationScope, isCurrent: isMutationScopeCurrent
 });
 healthPanel = mountHealthPanel($("healthWorkspace"), {
   getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
