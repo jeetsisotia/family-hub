@@ -302,6 +302,12 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
   await open("chat"); await noOverflow("Mobile family chat");
+  assert.equal(await page.locator("#callHistoryPanel").isVisible(),true,"Recent calls panel must be available");
+  await page.locator("#callHistoryPanel summary").click();
+  assert.equal(await page.locator("#callHistoryList").isVisible(),true);
+  assert.ok((await page.locator("#callHistoryList").textContent()).includes("No recent calls"),
+    "Demo history must display an honest empty state");
+  await page.locator("#callHistoryPanel summary").click();
   for(const id of ["btnCallVoice","btnCallVideo","btnGroupCall","btnChatCamera"]){
     assert.equal(await page.locator("#"+id).isVisible(),true,id+" must be visible on a 390px phone");
     const rect=await page.locator("#"+id).boundingBox();
