@@ -1,5 +1,7 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from check import MANIFEST, validate
 
@@ -28,19 +30,24 @@ class CostInventoryTests(unittest.TestCase):
 
     def test_complete_zero_cost_inventory_can_clear_release(self):
         self.manifest["coverage"] = "complete"
-        path = self.manifest["paths"][0].copy()
-        path.update(
+        distribution = next(p for p in self.manifest["paths"] if p["id"] == "distribution").copy()
+        distribution.update(
             status="verified_zero",
+            scope="Application release distribution and hosting",
+            source_sdk="GitHub Actions and Pages",
+            license_or_terms="Reviewed account plan and usage conditions",
+            last_reviewed="2026-12-02",
+            remaining_verification="",
             billing_required=False,
             payment_method_required=False,
             automatic_overage=False,
             paid_fallback=False,
-            free_limits="10 operations a day",
-            expected_usage="Fewer than 10 operations a day",
-            hard_stop="Local counter stops operations 11 and above",
-            fallback="Local assistant",
+            free_limits="Verified capped plan and published limits",
+            expected_usage="Fewer operations than available at zero cost",
+            hard_stop="Release gate blocks unverified overages",
+            fallback="Hold publication",
         )
-        self.manifest["paths"] = [path]
+        self.manifest["paths"] = [distribution]
         self.assertEqual(validate(self.manifest), ([], []))
 
     def test_absent_gif_provider_is_an_inventory_error(self):
@@ -93,6 +100,49 @@ class CostInventoryTests(unittest.TestCase):
         errors, _ = validate(self.manifest)
         self.assertIn("The roadmap must list HK-01 through HK-45 exactly once.", errors)
 
+
+    def test_invalid_manifest_and_nested_entries_fail_closed(self):
+        self.assertIn("Cost manifest must be a JSON object.", validate([])[0])
+        self.manifest["paths"].append(None)
+        self.manifest["paths"][0]["surfaces"] = [["android"]]
+        self.manifest["roadmap"].append(None)
+        errors, _ = validate(self.manifest)
+        self.assertIn("Each cost inventory path must be an object.", errors)
+        self.assertIn("gemini: invalid platform coverage.", errors)
+        self.assertIn("Malformed roadmap cost review entry.", errors)
+
+    def test_unqualified_https_evidence_is_rejected(self):
+        self.manifest["paths"][0]["evidence"] = ["https:/not-a-host"]
+        errors, _ = validate(self.manifest)
+        self.assertIn("gemini: invalid HTTPS evidence URL https:/not-a-host.", errors)
+
+    def test_evidence_must_not_escape_repository(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "repo"
+            root.mkdir()
+            (Path(temp) / "outside.txt").write_text("not repository evidence")
+            self.manifest["paths"][0]["evidence"] = ["../outside.txt"]
+            errors, _ = validate(self.manifest, root=root)
+            self.assertIn("gemini: missing evidence file ../outside.txt.", errors)
+
+    def test_verified_zero_requires_review_metadata_and_no_open_verification(self):
+        path = self.manifest["paths"][0]
+        path["status"] = "verified_zero"
+        path["last_reviewed"] = "invalid"
+        _, blockers = validate(self.manifest)
+        self.assertIn("gemini: missing scope for verified path.", blockers)
+        self.assertIn("gemini: missing source_sdk for verified path.", blockers)
+        self.assertIn("gemini: missing license_or_terms for verified path.", blockers)
+        self.assertIn("gemini: verified path needs a valid review date.", blockers)
+        self.assertIn("gemini: unresolved verification remains on a verified path.", blockers)
+
+    def test_complete_inventory_cannot_bypass_unverified_distribution(self):
+        self.manifest["coverage"] = "complete"
+        _, blockers = validate(self.manifest)
+        self.assertIn("distribution: release and hosting costs are not verified zero.", blockers)
+        self.manifest["paths"] = [p for p in self.manifest["paths"] if p["id"] != "distribution"]
+        _, blockers = validate(self.manifest)
+        self.assertIn("distribution: no audited release and hosting path is recorded.", blockers)
 
 if __name__ == "__main__":
     unittest.main()

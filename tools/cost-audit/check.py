@@ -19,6 +19,8 @@ def validate(manifest, root=ROOT):
     """Return inventory errors separately from unresolved release blockers."""
     errors = []
     blockers = []
+    if not isinstance(manifest, dict):
+        return ["Cost manifest must be a JSON object."], []
     if manifest.get("schema_version") != 1:
         errors.append("Unsupported cost manifest schema version.")
     try:
@@ -36,6 +38,9 @@ def validate(manifest, root=ROOT):
     if not isinstance(paths, list) or not paths:
         return errors + ["At least one runtime or infrastructure path is required."], blockers
     for path in paths:
+        if not isinstance(path, dict):
+            errors.append("Each cost inventory path must be an object.")
+            continue
         path_id = path.get("id")
         if not has_text(path_id) or path_id in by_id:
             errors.append(f"Missing or duplicate path ID: {path_id}")
@@ -44,7 +49,9 @@ def validate(manifest, root=ROOT):
         if not has_text(path.get("name")):
             errors.append(f"{path_id}: missing path name.")
         surfaces = path.get("surfaces")
-        if not isinstance(surfaces, list) or not surfaces or set(surfaces) - {"android", "pwa", "ci"}:
+        if not isinstance(surfaces, list) or not surfaces or not all(
+            isinstance(surface, str) and surface in {"android", "pwa", "ci"} for surface in surfaces
+        ):
             errors.append(f"{path_id}: invalid platform coverage.")
         evidence = path.get("evidence")
         if not isinstance(evidence, list) or not evidence:
@@ -53,16 +60,29 @@ def validate(manifest, root=ROOT):
             for entry in evidence:
                 if not has_text(entry):
                     errors.append(f"{path_id}: invalid evidence entry.")
-                elif urlparse(entry).scheme != "https" and not (root / entry).is_file():
-                    errors.append(f"{path_id}: missing evidence file {entry}.")
+                else:
+                    url = urlparse(entry)
+                    if url.scheme:
+                        if url.scheme != "https" or not url.hostname or url.username or url.password:
+                            errors.append(f"{path_id}: invalid HTTPS evidence URL {entry}.")
+                    else:
+                        evidence_path = (root / entry).resolve()
+                        if not evidence_path.is_relative_to(root.resolve()) or not evidence_path.is_file():
+                            errors.append(f"{path_id}: missing evidence file {entry}.")
         status = path.get("status")
         if status == "verified_zero":
             for field in ("billing_required", "payment_method_required", "automatic_overage", "paid_fallback"):
                 if path.get(field) is not False:
                     blockers.append(f"{path_id}: {field} must be explicitly false.")
-            for field in ("free_limits", "expected_usage", "hard_stop", "fallback"):
+            for field in ("scope", "source_sdk", "license_or_terms", "free_limits", "expected_usage", "hard_stop", "fallback"):
                 if not has_text(path.get(field)):
                     blockers.append(f"{path_id}: missing {field} for verified path.")
+            try:
+                date.fromisoformat(path["last_reviewed"])
+            except (KeyError, TypeError, ValueError):
+                blockers.append(f"{path_id}: verified path needs a valid review date.")
+            if has_text(path.get("remaining_verification")):
+                blockers.append(f"{path_id}: unresolved verification remains on a verified path.")
         elif status in {"unverified", "paid", "billing_required"}:
             blockers.append(f"{path_id}: {status}. {path.get('remaining_verification', '')}".strip())
         elif status != "disabled":
@@ -105,13 +125,25 @@ def validate(manifest, root=ROOT):
     for node in by_id:
         visit(node)
 
+    if coverage == "complete":
+        distribution = by_id.get("distribution")
+        if distribution is None:
+            blockers.append("distribution: no audited release and hosting path is recorded.")
+        elif distribution.get("status") != "verified_zero":
+            blockers.append("distribution: release and hosting costs are not verified zero.")
+
     roadmap = manifest.get("roadmap", [])
+    if not isinstance(roadmap, list):
+        errors.append("Roadmap cost review entries must be a list.")
+        roadmap = []
     expected = {f"HK-{n:02}" for n in range(1, 46)}
-    ids = [entry.get("id") for entry in roadmap]
+    ids = [entry.get("id") if isinstance(entry, dict) else None for entry in roadmap]
     if len(ids) != len(expected) or set(ids) != expected:
         errors.append("The roadmap must list HK-01 through HK-45 exactly once.")
     for entry in roadmap:
-        if not has_text(entry.get("name")) or entry.get("cost_review") not in {"pending", "reviewed", "excluded"}:
+        if not isinstance(entry, dict):
+            errors.append("Malformed roadmap cost review entry.")
+        elif not has_text(entry.get("name")) or entry.get("cost_review") not in {"pending", "reviewed", "excluded"}:
             errors.append(f"{entry.get('id')}: invalid roadmap cost review entry.")
     return errors, blockers
 
