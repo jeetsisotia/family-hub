@@ -133,7 +133,7 @@ export function mountHealthPanel(container, adapter) {
   function hasPersonalTools(snapshot = state()) { return snapshot.space !== "family" && allowed(true, "health"); }
   function say(message) { $("status").textContent = message; }
   function show(next) {
-    if (!["today", "periods", "gym", "food"].includes(next)) return;
+    if (!["today", "steps", "periods", "gym", "food"].includes(next)) return;
     tab = next;
     for (const button of container.querySelectorAll("[data-health-tab]")) button.setAttribute("aria-pressed", String(button.dataset.healthTab === tab));
     for (const view of container.querySelectorAll("[data-health-view]")) view.classList.toggle("hidden", view.dataset.healthView !== tab);
