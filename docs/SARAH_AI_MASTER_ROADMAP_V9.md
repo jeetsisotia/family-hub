@@ -501,3 +501,385 @@ Use one authoritative record or domain-specific owner per logical entity and per
 5. **Release:** exact-head regression, rules, build/lint, Web/PWA tests, real-device offline/account/permission and two-device tests, backup/restore, cost gate #91 and owner-approved publish. Keep known pending/conditional features honest.
 
 **Additional gap review principle:** apply this audit whenever a feature is implemented: if the same fact appears in Calendar, Reminders, Finance, Journal, Health, Vehicle, Documents, Shopping, Projects or Home, identify its authoritative source and link other authorized views. A notification is not a new record, a planned expense is not a payment, and a transfer is not consumption. All 28 tasks are tracked here; earlier roadmap and candidate suggestions are not automatically certified or separately implemented. Related smart-entry, record linking, conflict detection, prioritized reminders, universal undo, automation dry run, custom trackers, pattern recognition, smart checklists, report builder and platform suggestions are mapped into existing engines/NAV/LINK tasks rather than additional categories; remaining novel suggestions remain candidates until individually scoped. No new runtime code, production writes, credentials, paid API calls, migrations, merges or releases are authorized by this amendment.
+
+
+## Owner-approved consolidated feature scope — six-category capability register
+
+**Decision date:** 2026-12-03 (IST). **Status:** approved scope register/backlog, not proof of implementation or release readiness. The owner requested that the complete consolidated suggestions be added. This is the canonical navigation/capability crosswalk and extends the original v9 scope. Preserve original roadmap rows, all Hark requirements, existing functionality and all previously approved amendments. Supersede only earlier wording that treated these listed suggestions as unapproved candidates. Maintain six primary categories, Home/SARAH/Chats/Apps navigation, 16 engines and 28 LINK tasks. A CAP ID identifies a capability family (possibly already implemented, partly implemented or planned), not a duplicate development ticket or a claim that every underlying function is new. Reconcile each CAP against code, existing issues and acceptance criteria before assigning implementation work. Cross-links are reuse guidance, not an assertion that the referenced item fully covers every subfeature.
+
+**Scope and cost freeze:** finish and stabilize existing features and the release train first. Avoid unsolicited expansion beyond this consolidated register until stable; exceptions for safety, defects, missing parity and owner-approved requirements. Preserve #68, #70, #86, #88 and #91 gates and current draft integrations; no merge, deploy, publish, paid request or production migration without owner authorization. Strict INR 0/USD 0 operating target, no ads or subscription requirement; existing free quotas, licenses, provider terms, device constraints and distribution must be verified. Third-party goods, tickets, tolls and other actual services can still cost money. Local/manual alternative or clearly labeled Limited/Unavailable where a genuinely free supported implementation cannot be verified.
+
+### 1. Life & Family (29 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-LIF-01 | Life Dashboard | Personal growth, goals, achievements, priorities, weekly/monthly/yearly reviews and life administration | LIFE-14/15, ENG-10 |
+| CAP-LIF-02 | Journal Hub | All 20 journal requirements: daily, gratitude, mood, dreams, travel, work, learning, health, investment, attachments, prompts, search, export and recovery | JRN-01–20, ENG-01, LINK-16 |
+| CAP-LIF-03 | Life Timeline | Unified permission-filtered history of achievements, journals, events and memories | LIFE-01, LINK-16 |
+| CAP-LIF-04 | Goal Manager | Lifetime goals, bucket list, vision boards, milestones, habit tracking and progress | LIFE-02, ENG-08, LINK-11 |
+| CAP-LIF-05 | Personal Planner | Tasks, routines, schedules, focus, time audit, commitments and availability | LIFE-07, UTIL-03, ENG-02, LINK-11 |
+| CAP-LIF-06 | Calendar | Birthdays, anniversaries, holidays, regional festivals, validated Panchang where feasible, appointments and conflict detection | LINK-01/12/20 |
+| CAP-LIF-07 | Relationship Manager | Important dates, promises, gifts, follow-ups and authorized contacts | LIFE-13, LINK-20 |
+| CAP-LIF-08 | Family Manager | Family tree, member profiles, shared availability, polls and decisions; family newsletters with consent | NAV-01/06, LINK-23 |
+| CAP-LIF-09 | Parenting | Child profiles, age-appropriate learning, homework, school schedules, approved parental controls and progress | LINK-22/23 |
+| CAP-LIF-10 | Baby Care | Feeding, sleep, growth records and vaccination reminders | ENG-02/03/14 |
+| CAP-LIF-11 | Elder Care | Care schedules, appointments and authorized caregiver coordination | ENG-02/03/16 |
+| CAP-LIF-12 | Memories | Albums, scrapbooks, newsletters, personal time capsules and family history | ENG-07, LINK-16 |
+| CAP-LIF-13 | Digital Legacy | Private instructions and user-controlled encrypted family exports; no automatic disclosure | LIFE-06 |
+| CAP-LIF-14 | Home Manager | Household inventory, appliances, floor plans, room dimensions, maintenance and renovation estimates | LIFE-11, LINK-09 |
+| CAP-LIF-15 | Property Manager | Property documents, registration guidance, renovation, rental records and upkeep; canonical asset linked to Money | LINK-09, ENG-05/14 |
+| CAP-LIF-16 | Home Utilities | Electricity, water, gas consumption, estimated savings, resource and waste tracking | UTIL-05/08, LINK-05 |
+| CAP-LIF-17 | Smart Home | Supported local devices, approved automation, home security and safety checklists | ENG-11/16 |
+| CAP-LIF-18 | Pantry Manager | Food inventory, expiry tracking, quantities and grocery requirements | LIFE-12, LINK-10 |
+| CAP-LIF-19 | Recipe Book | Ingredient scaling, meal planning and recipes, no unverified allergen assurances | LINK-10 |
+| CAP-LIF-20 | Shopping Manager | Wishlist, product comparisons, lists, orders, returns, price observations, warranty and receipts | LIFE-11, LINK-08/09 |
+| CAP-LIF-21 | Event Manager | Guest lists, invitations, budgets and preparation checklists; external sends require approval | LINK-12/20 |
+| CAP-LIF-22 | Household Staff | Attendance, duties, rotating chores and salary records | ENG-02/14, LINK-11 |
+| CAP-LIF-23 | Pet Care | Feeding, veterinary visits, vaccinations, expenses and reminders | ENG-03/14, LINK-12 |
+| CAP-LIF-24 | Garden Manager | Plant care, watering schedules, garden journal and applicable agriculture tools | ENG-01/03 |
+| CAP-LIF-25 | Lending Tracker | Borrowed/lent household items and return reminders | ENG-03/14 |
+| CAP-LIF-26 | Collections | Books, watches, coins, hobbies, valuables and personal assets | ENG-14, LINK-09 |
+| CAP-LIF-27 | Moving Home | Relocation budget, packing, address-change checklists | ENG-02, LINK-17 |
+| CAP-LIF-28 | Community | Volunteering, donations, local contacts, NGO and community events, controlled lost-and-found records | ENG-14/16 |
+| CAP-LIF-29 | Citizen Services | Government schemes, eligibility guidance, document checklists, official portal links and grievance support | ENG-05/09, official source gate |
+
+### 2. Money & Business (30 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-MON-01 | Universal Finance | Income, expenses, accounts, credit/debit cards, cash, wallets, multi-currency ledger with rate provenance and existing INR accounting | LINK-05/07/18, ENG-04 |
+| CAP-MON-02 | Smart Transaction Import | Supported SMS share/paste, consented Gmail, statements, CSV, receipts and deduplication | LINK-07/19 |
+| CAP-MON-03 | Expense Intelligence | Merchant rules, categorization, review, spending patterns and accuracy checks | LINK-07, ENG-13 |
+| CAP-MON-04 | Budget Manager | Personal, family, category, trip, emergency and grocery budgets | LINK-10/17 |
+| CAP-MON-05 | Bill Manager | Electricity, water, internet, mobile, rent, subscriptions and dues | LINK-05 |
+| CAP-MON-06 | Loan Manager | EMI, prepayments, refinancing, comparisons and schedules | LINK-05, ENG-04 |
+| CAP-MON-07 | Debt Freedom | Snowball and avalanche planning | ENG-04/13 |
+| CAP-MON-08 | Investment Tracker | Stocks, mutual funds, gold, deposits, investment journal and manual/user-authorized valuations; no trading | JRN-01–20, ENG-04/13 |
+| CAP-MON-09 | Net Worth | Assets, liabilities and historical values | ENG-13 |
+| CAP-MON-10 | Financial Freedom | Retirement, pension, inflation, emergency fund and savings projections | ENG-04 |
+| CAP-MON-11 | Insurance Manager | Policies, premiums, renewal, claims and documents | LINK-04/06 |
+| CAP-MON-12 | Tax Manager | GST, income tax, salary, financial-year records, versioned jurisdiction rules | ENG-04/05 |
+| CAP-MON-13 | Financial Forecast | Cash flow, expected expenses and scenario assumptions | ENG-13 |
+| CAP-MON-14 | Financial Stress Test | Job loss, unexpected expense and income scenarios; no guarantee | ENG-04/13 |
+| CAP-MON-15 | Financial Review | Annual income, spending, debt and savings reports, transparent formula-based indicators | ENG-13 |
+| CAP-MON-16 | Purchase Advisor | Price per unit, affordability, total ownership cost and comparisons | LIFE-08, ENG-04 |
+| CAP-MON-17 | Expense Splitting | Itemized receipt splits, group obligations and settlements | LINK-18 |
+| CAP-MON-18 | Reimbursement Manager | Office, travel and medical claims and reimbursement status | LINK-18/19 |
+| CAP-MON-19 | Rent Manager | Rent, deposits, receipts and agreement renewal; link property | LINK-05/09 |
+| CAP-MON-20 | Asset Lifecycle | Purchase, depreciation, repairs and disposal | LINK-09, ENG-13 |
+| CAP-MON-21 | Business Manager | CRM, customers, vendors, quotations, stock, purchase orders and deliveries | ENG-14 |
+| CAP-MON-22 | Shop Manager | Sales, stock, expenses and customer credit | ENG-14, LINK-07 |
+| CAP-MON-23 | Employee Manager | Attendance, payroll, leave and onboarding | ENG-02/14 |
+| CAP-MON-24 | Startup Studio | Business plan, feasibility, break-even and startup ideas | ENG-04/09 |
+| CAP-MON-25 | Freelancer Manager | Clients, proposals, contracts, projects, invoices and scope | ENG-02/05/14 |
+| CAP-MON-26 | Marketing Studio | Campaign planning, promotional drafts and social content calendars | ENG-02/09 |
+| CAP-MON-27 | Customer Support | Complaints, requests and resolution workflow | ENG-02/14 |
+| CAP-MON-28 | Business Knowledge | SOPs, training material and operational checklists | LIFE-03, ENG-14 |
+| CAP-MON-29 | Legal Assistant | Agreements, consumer complaints, official-source legal guidance and document checklists | ENG-05/09, official source gate |
+| CAP-MON-30 | Business Analytics | Profitability, sales trends, risks and forecasts | ENG-13 |
+
+### 3. Health & Wellness (23 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-HLT-01 | Health Dashboard | Steps, sleep, weight, vitals, heart rate, calories and supported Health Connect data | LINK-15 |
+| CAP-HLT-02 | Fitness Coach | Workout plans, alternatives and progress | LINK-14 |
+| CAP-HLT-03 | Gym Manager | Exercise library, sets, repetitions, weight and rest timer | LINK-14 |
+| CAP-HLT-04 | HIIT | Interval, Tabata and configurable timers | LINK-14 |
+| CAP-HLT-05 | Outdoor Fitness | Walking, running, cycling, explicitly opted-in GPS | ENG-12, LINK-14 |
+| CAP-HLT-06 | Nutrition | Food diary, meal plans and nutrition/calorie estimates | LINK-10/15 |
+| CAP-HLT-07 | Hydration | Water intake and reminders using existing delta queue | LINK-15 |
+| CAP-HLT-08 | Medical Timeline | History, symptoms, reports and appointments | LINK-12, ENG-05/14 |
+| CAP-HLT-09 | Medicine Manager | User-prescribed schedule, adherence, quantity, stock, refill and expiry | LINK-13 |
+| CAP-HLT-10 | Doctor Assistant | Appointment prep, questions and selected record summaries; not diagnosis | LINK-12, ENG-09 |
+| CAP-HLT-11 | Vaccination Manager | Personal/family vaccination records and reminders | ENG-03/14 |
+| CAP-HLT-12 | Allergy Manager | User-recorded allergies and ingredient review; no safety certification | ENG-14/16 |
+| CAP-HLT-13 | Recovery Journal | Rehabilitation and user-reported recovery history | JRN-07, LINK-16 |
+| CAP-HLT-14 | Women's Health | Private cycle and pregnancy records, visits and preparation | ENG-14/16 |
+| CAP-HLT-15 | Mental Wellness | Private mood journal, reflection and relaxation exercises | JRN-04, LINK-16 |
+| CAP-HLT-16 | Meditation | Offline guided exercises, breathing and timers | UTIL-03 |
+| CAP-HLT-17 | Sleep Journal | User-entered sleep duration, patterns and quality | JRN-07, LINK-15 |
+| CAP-HLT-18 | Dental Care | Visits and care reminders | ENG-03, LINK-12 |
+| CAP-HLT-19 | Eye Care | Screen breaks and appointments | ENG-03, LINK-12 |
+| CAP-HLT-20 | Ergonomics | Desk setup, posture and movement reminders | ENG-03 |
+| CAP-HLT-21 | Caregiver Assistant | Explicitly authorized care schedules, handover notes and tasks | ENG-02/16, LINK-23 |
+| CAP-HLT-22 | Emergency Center | Offline essential information, voluntary SOS and disaster preparation | LIFE-05 |
+| CAP-HLT-23 | First Aid | Verified, licensed offline reference materials with source/version | LIFE-05 |
+
+### 4. Work & Learning (29 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-WRK-01 | Word Studio | Documents, letters, reports, templates and real DOCX editing/export | Office Studio, ENG-05 |
+| CAP-WRK-02 | Excel Studio | XLSX/CSV, formulas, validated charts and dashboards | Office Studio, ENG-04/13 |
+| CAP-WRK-03 | Presentation Studio | PPTX, slides, themes, diagrams and speaker notes | Office Studio, ENG-05 |
+| CAP-WRK-04 | PDF Studio | Create, edit, merge, split, compress, annotate, redact and convert supported PDFs | Office Studio, ENG-05 |
+| CAP-WRK-05 | Document Scanner | Local OCR, receipts, crop, preview and searchable PDF | LIFE-09, INT-04, LINK-19 |
+| CAP-WRK-06 | Document Comparison | Version comparison, changes and provenance | ENG-05/15 |
+| CAP-WRK-07 | Document Vault | Private files and metadata, expiry, controlled access and export | ENG-05/16, LINK-04/19 |
+| CAP-WRK-08 | Meeting Assistant | Notes, summaries, decisions, tasks, presentation rehearsal and follow-ups | LINK-21 |
+| CAP-WRK-09 | Project Manager | Milestones, dependencies, Kanban, requirements, acceptance criteria, delegation and progress | LINK-11, ENG-02 |
+| CAP-WRK-10 | Time Manager | Tracking, focus and productivity analysis | LIFE-07 |
+| CAP-WRK-11 | Research Studio | Research, source verification, references and bibliography | LIFE-03, INT-05 |
+| CAP-WRK-12 | Second Brain | Selected notes, documents, projects, knowledge and memories | LIFE-03, INT-02 |
+| CAP-WRK-13 | Personal Wiki | Searchable linked knowledge pages and glossary | ENG-14 |
+| CAP-WRK-14 | AI Academy | Personal tutoring, courses, skills, learning paths, kids' learning and analytics | UTIL-04, ENG-09 |
+| CAP-WRK-15 | Exam Hub | Practice tests, government exams, countdown and preparation | LINK-22 |
+| CAP-WRK-16 | Flashcards | Spaced repetition, mistake notebook, vocabulary, memory techniques and grading | LINK-22 |
+| CAP-WRK-17 | Mathematics Studio | Verified calculations and step-by-step educational explanations | ENG-04 |
+| CAP-WRK-18 | Science Lab | Safe local educational simulations | ENG-09/14 |
+| CAP-WRK-19 | Coding Academy | Programming lessons, sandbox exercises and assessments | Builder Studio |
+| CAP-WRK-20 | Language Coach | Vocabulary, grammar, translation, pronunciation and typing/handwriting practice | UTIL-04, INT-06 |
+| CAP-WRK-21 | Communication Coach | Public speaking, negotiation, presentation practice and feedback | INT-03 |
+| CAP-WRK-22 | Career Hub | Resume, cover letter, job research and applications | ENG-05/09 |
+| CAP-WRK-23 | Interview Simulator | Mock interviews and feedback | INT-03 |
+| CAP-WRK-24 | Professional Network | Contacts and follow-ups | LIFE-13, ENG-03 |
+| CAP-WRK-25 | Portfolio Builder | Skills, projects, achievements and certificate management | ENG-05/14 |
+| CAP-WRK-26 | Scholarship Manager | Opportunities, eligibility, deadlines and verified sources | LINK-22 |
+| CAP-WRK-27 | School Organizer | Homework, exams and parent–teacher meetings | LINK-11/22 |
+| CAP-WRK-28 | Connected Office | Authorized Google, Microsoft and Slack connectors, no paid fallback | HK-21–26 |
+| CAP-WRK-29 | Analytics Studio | Statistics, forecasts, tabular cleaning, transformations and dashboards | ENG-13 |
+
+### 5. Travel & Vehicles (28 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-TRV-01 | Vehicle Garage | Multiple cars, bikes, scooters, EVs; canonical vehicle records | VEH-01/20 |
+| CAP-TRV-02 | Vehicle Documents | RC, insurance, PUC, permits, licence, warranty and reminders | VEH-02/09/10/11, LINK-04 |
+| CAP-TRV-03 | Fuel Manager | Fuel logs, mileage, odometer and efficiency | VEH-03/04/05, LINK-03 |
+| CAP-TRV-04 | EV Manager | Charging sessions, charging time estimates, energy and cost | VEH-03/04/18 |
+| CAP-TRV-05 | FASTag Manager | Tolls, top-ups, refunds, fees, masked vehicle mapping, dedup and reconciliation | VEH-14, LINK-02 |
+| CAP-TRV-06 | Vehicle Expenses | Fuel, service, tolls, repairs, parking and insurance from canonical ledger | VEH-12, LINK-02/03 |
+| CAP-TRV-07 | Service Manager | Maintenance, parts, history and service schedules | VEH-06/07, LINK-03 |
+| CAP-TRV-08 | Tyre & Battery | Replacement and maintenance reminders | VEH-08 |
+| CAP-TRV-09 | Driver Log | Authorized drivers and vehicle usage records | ENG-14/16 |
+| CAP-TRV-10 | Vehicle Inspection | Pre-trip/routine safety checklists, not diagnostics | VEH-17 |
+| CAP-TRV-11 | Accident Manager | Incident records, images and insurance claim prep | ENG-05/07, LINK-06 |
+| CAP-TRV-12 | Challan Manager | Manual records, official portal links and compliance checklist | VEH-15 |
+| CAP-TRV-13 | Parking Assistant | Saved location, photo, notes and local timer | VEH-16 |
+| CAP-TRV-14 | Roadside Assistance | Offline kit, stored contacts and user-approved call handoff | VEH-17 |
+| CAP-TRV-15 | Vehicle Cost Planner | Cost/km, ownership, EV/ICE comparison, estimates and exports | VEH-18/19 |
+| CAP-TRV-16 | Vehicle Resale | Estimated depreciation and resale checklist | VEH-18 |
+| CAP-TRV-17 | GPS Tracker | Opt-in foreground tracks and local export, no hidden tracking | VEH-13, ENG-12 |
+| CAP-TRV-18 | Navigation | Supported maps, saved places and route handoff | ENG-12 |
+| CAP-TRV-19 | Trip Planner | Itinerary, packing, dates, budget and timezone planning | LINK-17 |
+| CAP-TRV-20 | Road Trip Planner | Stops, preparation, distance and trip expenses | LINK-17 |
+| CAP-TRV-21 | Booking Assistant | Hotels, flights, trains, cabs and events with authorized handoff | HK-27–30 |
+| CAP-TRV-22 | Travel Safety | Voluntary journey check-ins, disruption kit and accessibility needs | LIFE-05, ENG-12 |
+| CAP-TRV-23 | Travel Documents | Passport, visa, tickets and permit checklist | ENG-05, LINK-17 |
+| CAP-TRV-24 | Camping Assistant | Equipment, supplies and safety checklists | ENG-02 |
+| CAP-TRV-25 | Travel Language | Offline phrases and supported translation | INT-06 |
+| CAP-TRV-26 | Travel Journal | Photos, memories and trip scrapbook | JRN-06, LINK-16/17 |
+| CAP-TRV-27 | Group Travel | Shared plans, tasks and settlements | LINK-17/18 |
+| CAP-TRV-28 | Weather | Verified free sources, timestamps, appropriate alerts and unavailable fallback | Cost gate #91 |
+
+### 6. Studio & Tools (40 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-STU-01 | AI Camera | Auto Clear, Auto/Pro, local enhancements and capability checks | ENG-06/07 |
+| CAP-STU-02 | Photo Studio | Crop, rotate, restore, filters, masks, background and consented transformations | ENG-07 |
+| CAP-STU-03 | Image Generator | Verified local or genuinely free image generation, explicit privacy and safety gates | INT-06, #91 |
+| CAP-STU-04 | Video Studio | Trim, merge, transitions, captions, stabilization and supported consent-controlled editing | ENG-07 |
+| CAP-STU-05 | Audio Studio | Record, edit, cleanup and transcription workspace | ENG-07 |
+| CAP-STU-06 | Design Studio | Logos, posters, banners, thumbnails, colors and contrast | UTIL-09 |
+| CAP-STU-07 | Animation Studio | GIF, animation, storyboards and comic creation | UTIL-09 |
+| CAP-STU-08 | Drawing Studio | Sketches, painting, whiteboard and diagrams | ENG-07 |
+| CAP-STU-09 | Music Tools | Metronome, practice timer and local audio tools | UTIL-03/09 |
+| CAP-STU-10 | App Builder | Create and safely preview app projects; Mini Apps and free template gallery | ENG-14, Builder Studio |
+| CAP-STU-11 | Website Builder | Websites, landing pages, offline HTML editor and preview | Builder Studio |
+| CAP-STU-12 | PWA Builder | Installable web app projects and verified build/export | Builder Studio |
+| CAP-STU-13 | Game Builder | Playable supported games and sandbox | Builder Studio |
+| CAP-STU-14 | UI & Theme Builder | Interfaces, themes, widgets, layout and accessibility checks | ENG-10 |
+| CAP-STU-15 | Agent Builder | Specialist roles, task scope and permissions | INT-03, ENG-09 |
+| CAP-STU-16 | Skill Builder | Reusable assistant capabilities with tests | ENG-09/11 |
+| CAP-STU-17 | Workflow Builder | Visual triggers, conditions, dry run, approvals, actions and receipts | ENG-11, LINK-24 |
+| CAP-STU-18 | API Builder | Supported API source/project generation; no hosted billing by default | Builder Studio |
+| CAP-STU-19 | Database Builder | Custom fields, records, relationships, authorized viewer and filtering | ENG-14 |
+| CAP-STU-20 | Form Builder | Reusable custom forms and personal trackers | ENG-14 |
+| CAP-STU-21 | Report Builder | Combined reports from selected authorized records | ENG-13 |
+| CAP-STU-22 | Checklist Builder | Reusable task, process and instructional templates | ENG-02/14 |
+| CAP-STU-23 | Flowchart Builder | Process diagrams and decision trees | Builder Studio |
+| CAP-STU-24 | Test Builder | Generate and run supported tests in sandbox; honest result reporting | Builder Studio |
+| CAP-STU-25 | Developer Studio | Code editor, debug, regex, text cleanup/comparison and isolated sandbox | Builder Studio |
+| CAP-STU-26 | Browser Agent | Authorized website navigation, Handoff and browser sessions | HK-13–20 |
+| CAP-STU-27 | Computer Assistant | Supported device actions with consent, stop and access boundaries | HK-13–20 |
+| CAP-STU-28 | File Manager | Organize, search, inspect storage and review user-selected files | LIFE-10 |
+| CAP-STU-29 | File Tools | Convert, compress, encrypt, detect duplicates and preview deletions | ENG-05/15 |
+| CAP-STU-30 | Secure Vault | Encrypted files and credentials, reviewed recovery and scope | ENG-16 |
+| CAP-STU-31 | File Transfer | User-approved nearby/local-network exchange and revocation | ENG-15/16 |
+| CAP-STU-32 | Smart Keyboard | Optional Android IME, correction, dictation, multilingual and translation; PWA composer | Smart Keyboard |
+| CAP-STU-33 | Phone Assistant | Supported native roles, commands, shortcuts and notification consent | Phone Agent |
+| CAP-STU-34 | Device Tools | Battery/storage, stopwatch, timer, QR/barcode, supported measurements, clipboard opt-in | UTIL-01/02/03 |
+| CAP-STU-35 | Calculator Hub | Financial, scientific, everyday, vehicle, unit/date and health calculations | ENG-04 |
+| CAP-STU-36 | Accessibility | Magnifier, text size, screen readers, supported voice navigation and checks | UTIL-07 |
+| CAP-STU-37 | Entertainment | Chess, Sudoku, puzzles, logic/brain games and licensed offline assets | UTIL-10 |
+| CAP-STU-38 | Reading Hub | Reading lists, books, public-domain library and lawful summaries | ENG-14 |
+| CAP-STU-39 | Media Tracker | Movies, series, podcasts and watchlists | ENG-14 |
+| CAP-STU-40 | Hobby Tracker | Practice, achievements and collections | ENG-08/14 |
+
+### 7. Global AI, communications and platform services (44 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-GLB-01 | Personal AI Advisor | Everyday decisions, planning, reflection and coaching with assumptions and uncertainty | INT-01, LIFE-08 |
+| CAP-GLB-02 | AI Expert Team | Specialist research, coding, finance, learning, creativity, debate, life coach and accountability roles | INT-03 |
+| CAP-GLB-03 | Personal Knowledge Graph | Opt-in links, private index, scoped sources, delete propagation | INT-02, LIFE-03 |
+| CAP-GLB-04 | Universal Smart Capture | Screenshots, receipts, notes, voice and documents with preview | INT-04, LINK-19 |
+| CAP-GLB-05 | Universal Smart Entry | Natural-language typed record proposals, explicit confirmation and real receipts | LINK-24 |
+| CAP-GLB-06 | Morning & Evening Assistant | Opt-in briefings, review and preparation; no unverified background scheduler | HK-01–12 |
+| CAP-GLB-07 | AI Scenario Simulator | What-if analysis, simulations, alternative outcomes, lessons and idea evaluation | LIFE-08, INT-01 |
+| CAP-GLB-08 | AI Self-Verification | Calculation/source/file/action checks and confidence limitations | INT-05 |
+| CAP-GLB-09 | AI Task Recorder | User-demonstrated permitted reusable workflows with dry run and stop | ENG-11, LINK-24 |
+| CAP-GLB-10 | AI Context Manager | Selected preference profile, personal handbook and per-agent access; no hidden digital twin | ENG-09/16 |
+| CAP-GLB-11 | Offline Intelligence | Local tools, models, rules and search | INT-06 |
+| CAP-GLB-12 | Prompt & Specialty Library | Saved prompts, roles, workflow templates and safe sharing | ENG-09/11 |
+| CAP-GLB-13 | Universal Search | All permitted tools and records, no restricted index leakage | NAV-03 |
+| CAP-GLB-14 | Global Command Palette | Open actual features, execute typed actions with confirmation | NAV-03, LINK-24 |
+| CAP-GLB-15 | Intelligent Record Linking | Scoped canonical references without duplicate storage | LINK-01–28 |
+| CAP-GLB-16 | Universal Undo | Reverse supported operations safely with version checks | LINK-25 |
+| CAP-GLB-17 | Record Version History | Review edits and recover known prior states | ENG-15, LINK-25 |
+| CAP-GLB-18 | Sync Conflict Center | Explicit merge/recovery for concurrent updates | LINK-26 |
+| CAP-GLB-19 | Offline Sync Queue | Scoped pending/failed operations, retry and bounded storage | LINK-26/27 |
+| CAP-GLB-20 | Notification Center | Prioritize and group occurrences, user delivery settings | LINK-26 |
+| CAP-GLB-21 | Automation Dry Run | Preview consequences, authorization and cancel | ENG-11, LINK-24 |
+| CAP-GLB-22 | Smart Checklists | Reusable task and trip checklists | ENG-02/14 |
+| CAP-GLB-23 | Custom Trackers | Shared record schema and mini-app templates | ENG-14 |
+| CAP-GLB-24 | Widget Center | Custom permitted dashboards and Hark Panels | ENG-10 |
+| CAP-GLB-25 | Template Library | Documents, reports, journals, checklists and workflows | ENG-05/14 |
+| CAP-GLB-26 | Feature Packs | Enable/hide modules, dependency-aware configuration | NAV-03/04 |
+| CAP-GLB-27 | Favorite Tools | Pinned, account-scoped favorites and recent tools | NAV-03 |
+| CAP-GLB-28 | Adaptive Dashboard | User-controlled relevant shortcuts | LIFE-15 |
+| CAP-GLB-29 | Smart Onboarding | Guided setup for student, family and professional needs | NAV-03 |
+| CAP-GLB-30 | Demo Mode | Synthetic sandbox/guest data, isolated from real accounts | ENG-14/16 |
+| CAP-GLB-31 | Crash Recovery | Recover supported unsaved work and report errors | ENG-15 |
+| CAP-GLB-32 | Device Migration | Authorized transfer of records and preferences | ENG-15 |
+| CAP-GLB-33 | Secure Device Pairing | QR identity verification, approval and revocation | ENG-16 |
+| CAP-GLB-34 | SARAH Connect | Supported local device links and remote assistance with explicit consent | ENG-15/16 |
+| CAP-GLB-35 | System Health Center | Actual sync, quota, errors and capability status | LINK-26/27 |
+| CAP-GLB-36 | Feature Health Monitor | Available/Limited/Planned/Unavailable and evidence; no fabricated checks | NAV-04, LINK-28 |
+| CAP-GLB-37 | Local Model Manager | Model storage, compatibility, resources and verified free licensing | INT-06, #91 |
+| CAP-GLB-38 | Storage Manager | Bounded media/storage, quota and retention controls | LINK-27 |
+| CAP-GLB-39 | Help Center | Searchable tutorials, offline resources, data dictionary and troubleshooting | NAV-03 |
+| CAP-GLB-40 | SARAH Labs | Opt-in experiments disabled by default and isolated from stable records | ENG-16 |
+| CAP-GLB-41 | Mini App Gallery | Free templates, record-based tools, skills and workflows | ENG-14 |
+| CAP-GLB-42 | Multi-language Interface | English/Hindi/Hinglish and supported localization/translation | NAV-07 |
+| CAP-GLB-43 | Universal Share Menu | Explicit user-selected content intake and preview | INT-04, LINK-19 |
+| CAP-GLB-44 | Messenger & Calling | 1:1/group/family chat, calls, files, voice, stickers/GIF, reactions, receipts and opt-in location; E2EE only if verified | Existing Messenger, HK-34–41 |
+
+Global services are accessible from Home/SARAH/Chats/Apps or Settings, not additional primary categories. Preserve all 45 Hark parity tasks and ten waves. Preserve assistant voice/vision, model selection, multilingual features, free routing, task management and existing messaging; Hark payment/card features remain non-funded record/budget/approved handoff equivalents only, not regulated payment products. Never promise browser-native system keyboard, always-on agent, unsupported background alarms, unrestricted website control, universal external service access, cloud AI generation or E2EE without actual capability evidence.
+
+### 8. Security and privacy (20 capability families)
+
+| ID | Capability family | Scope | Existing dependency/reuse |
+| --- | --- | --- | --- |
+| CAP-SEC-01 | Scam Detector | Local link/message/QR warnings, no guaranteed detection | LIFE-04 |
+| CAP-SEC-02 | Emergency Lock | Lock sensitive views without destroying records | ENG-16 |
+| CAP-SEC-03 | Privacy Dashboard | Explain access, sources and sharing | ENG-16 |
+| CAP-SEC-04 | Permission Manager | Granular scoped access and revocation | LINK-23 |
+| CAP-SEC-05 | Permission Expiry | Time-limited access where enforceable | ENG-16 |
+| CAP-SEC-06 | Session Manager | Review/revoke supported device sessions | ENG-16 |
+| CAP-SEC-07 | Data Redaction | Review sensitive details before sharing, verify actual output | ENG-05 |
+| CAP-SEC-08 | Secure Sharing | Explicit recipient and permission, revoke where supported; disclose exported copy limitations | LINK-23 |
+| CAP-SEC-09 | Password Generator | Local cryptographic generation | UTIL-01 |
+| CAP-SEC-10 | Credential Vault | Encrypted isolated secret storage and no AI exposure | ENG-16 |
+| CAP-SEC-11 | Backup Integrity | Verify integrity before restore | ENG-15, LINK-25 |
+| CAP-SEC-12 | Data Retention | User-controlled deletion and retention, bounded storage | LINK-27 |
+| CAP-SEC-13 | Audit History | Record supported changes and execution receipts with privacy | ENG-16 |
+| CAP-SEC-14 | Recovery Assistant | Account/data recovery guidance and verified restore | ENG-15 |
+| CAP-SEC-15 | Child Safety | Age-appropriate content and authorized controls | ENG-16 |
+| CAP-SEC-16 | Safe Automation | Preview, consent, cancellation, idempotency and receipts | LINK-24/25 |
+| CAP-SEC-17 | API Cost Protection | Free-only verified routing, quotas and no paid fallback | #91, LINK-27 |
+| CAP-SEC-18 | Resource Protection | Bound storage, jobs, retries and processing | LINK-27 |
+| CAP-SEC-19 | Legal Compliance | Terms, privacy notice, disclaimers and applicable permissions | P0, official-source gate |
+| CAP-SEC-20 | Data Authenticity | Integrity and tamper indicators, no guarantee of authenticity | ENG-05/16 |
+
+Shared engines are code reuse, not shared private data access. Health, journal, credentials, children's data and identity documents retain explicit scope. Never auto-diagnose, change prescriptions, provide guaranteed regulated advice, copy private data into family views, upload sensitive records without explicit selected consent, execute payments or external submissions without valid authorization, or scrape unsupported services. Calendar/legal/weather/financial data require appropriate source/date and uncertainty; local deterministic tools remain preferred. No fabricated live data, task receipts, metrics or tests.
+
+### 9. Consolidated synchronization scenarios
+
+These 35 scenario rows expand acceptance coverage under the existing 28 LINK tasks (not additional LINK IDs). Canonical sources, typed references, scoped IDs, reviewable backfill, stale-write rejection, idempotency and cost protections remain mandatory.
+
+| Scenario | Linked views/actions | Existing task |
+| --- | --- | --- |
+| Birthday | Calendar, Reminders, Planner, gifts | LINK-01/20 |
+| Anniversary | Calendar, family occasions, reminders | LINK-01 |
+| FASTag transaction | Finance, Vehicle Hub, relevant trip expenses; separate funding/toll/refund | LINK-02/17 |
+| Fuel expense | Finance, vehicle costs, confirmed mileage inputs | LINK-03 |
+| Vehicle service | Maintenance, invoice, Finance, next-service reminder | LINK-03 |
+| Vehicle insurance | Documents, renewal and premium records | LINK-04/06 |
+| Credit card payment | Account balance, outstanding, due status; not spending again | LINK-05 |
+| EMI payment | Loan balance, transaction history, due calendar | LINK-05 |
+| Electricity bill | Utilities, Finance and bill reminders | LINK-05 |
+| Rent payment | Property, Finance and rent schedule | LINK-05/09 |
+| Shopping purchase | Finance, receipt, warranty, inventory | LINK-08/09 |
+| Product return | Order, refund, inventory correction | LINK-08 |
+| Grocery purchase | Pantry, shopping list, actual expense | LINK-10 |
+| Meal plan | Ingredient requirements and proposed shopping list | LINK-10 |
+| Medicine purchase | Medicine stock/refill/expiry and actual expense; confirm quantity and scope | LINK-13/19 |
+| Medicine taken | Adherence, stock and health history | LINK-13 |
+| Medical appointment | Calendar, reminders, selected medical records | LINK-12 |
+| Gym workout | Fitness history, progress and goals | LINK-14 |
+| Completed HIIT | Actual duration and workout history | LINK-14 |
+| Water intake | Health dashboard and daily goals | LINK-15 |
+| Journal entry | Private timeline and explicitly selected references | LINK-16 |
+| New project | Workspace, planner, deadlines | LINK-11 |
+| Meeting notes | Proposed tasks, decisions and follow-ups | LINK-21 |
+| Exam date | Calendar, study schedule, reminders | LINK-22 |
+| School fee | Finance, education records, due calendar; actual payment only | LINK-05/22 |
+| Pet vaccination | Pet record, appointment and reminders | LINK-12 |
+| Trip booking | Itinerary, tickets, calendar and confirmed cost | LINK-17 |
+| Trip expense | Finance, trip budget, split | LINK-17/18 |
+| Household repair | Maintenance, asset history and expense | LINK-09 |
+| Document expiry | Relevant module and renewal reminder | LINK-04/19 |
+| Salary received | Income, account and budgets | LINK-07 |
+| Investment contribution | Investment records, account and goals; preserve transfer/investment accounting | LINK-07/18 |
+| Reimbursement received | Claim status and correct ledger adjustment | LINK-18 |
+| Completed task | Planner, project and goal | LINK-11 |
+| Recurring obligation | Next occurrence and alerts | LINK-12/26 |
+
+Example: a recorded INR 5,000 vehicle service and confirmed next due date create/link one maintenance record, one actual ledger expense, an invoice reference if provided, and one logical reminder/calendar occurrence. Vehicle analytics and finance read the same expense, never INR 10,000. Failed partial operations are visible and safely retried; actual persistence is verified before success. A user can correct or reverse the linked operation without overwriting unrelated edits.
+
+### 10. Delivery priority and scope control
+
+| Priority | Execution grouping |
+| --- | --- |
+| P0 | Security/privacy, account isolation, strict zero-cost audit, duplicate prevention, safe undo, queue/conflict recovery and backups |
+| P1 | Existing feature completion, six-category navigation, LINK-01 birthday, LINK-02 FASTag, remaining integration gaps |
+| P2 | AI, Smart Entry, knowledge graph, expert roles and offline intelligence |
+| P3 | Messenger/calls, optional keyboard, phone agent and supported device connectivity |
+| P4 | Office, Academy, scanner, research, career and analytics |
+| P5 | Camera, photo, video, audio and design |
+| P6 | Builder, mini apps, templates, workflows and Hark capabilities |
+| P7 | Journal, Vehicle, Life/Family, Finance, Health and Travel lifestyle extensions |
+| P8 | Functional/negative-access/accuracy/sync/performance testing and physical-device verification |
+| P9 | Verified APK/PWA, documentation, owner-approved publication and maintenance |
+
+Priorities are dependency-ordered workstream labels, not justification to defer P0 checks for later features. Parallelize independent work on isolated branches, integrate/test sequentially with one owner per shared schema and integration branch; no competing duplicate implementation. Map CAP families to existing issues/tasks and mark actual evidence and platform limits before adding only genuinely missing implementation tickets.
+
+### 11. Per-feature definition of done (20 checks)
+
+- [ ] 01. Actual working functionality
+- [ ] 02. No duplicate records or calculations
+- [ ] 03. Correct category and navigation
+- [ ] 04. Permission-filtered universal search
+- [ ] 05. Relevant cross-module sync
+- [ ] 06. Android and PWA parity where feasible
+- [ ] 07. Account and family isolation
+- [ ] 08. Offline or explicit limitation
+- [ ] 09. Create/edit/delete and error recovery
+- [ ] 10. Safe undo where supported
+- [ ] 11. Verified calculation accuracy
+- [ ] 12. Clear failure states
+- [ ] 13. Accessibility and responsive layout
+- [ ] 14. Verified free dependencies and distribution
+- [ ] 15. No paid fallback
+- [ ] 16. Automated regression tests
+- [ ] 17. Physical-device and two-device tests where required
+- [ ] 18. Preserve data and configuration
+- [ ] 19. Documentation and usage guidance
+- [ ] 20. Owner-approved release
+
+These are uncompleted acceptance requirements, not test results. Exact-head CI, real functional acceptance, authenticated cross-device validation, cost manifest and owner release authorization remain required. Targets: no known release-blocking defects, no intentional feature removal, no destructive data loss, no paid fallback, no duplicate expenses/records. Do not promise zero defects forever or perpetual availability of third-party free tiers.
+
+**Register summary:** 243 capability-family rows (Life & Family 29; Money & Business 30; Health & Wellness 23; Work & Learning 29; Travel & Vehicles 28; Studio & Tools 40; global 44; security 20), 35 synchronization scenarios, 20 acceptance checks. All original HK-01–45, JRN-01–20, VEH-01–20, LIFE-01–15, INT-01–06, UTIL-01–10, ENG-01–16, NAV-01–08 and LINK-01–28 IDs retain their implementation and acceptance scope. This register is a documentation-only consolidation; it does not imply 243 new features, completed code, or completed verification.
