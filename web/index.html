@@ -296,12 +296,12 @@
         <div class="grid two">
           <div class="card"><h3>Health check</h3><div id="insParts"></div>
             <p class="small muted">From your transactions only. Emergency fund, debt load and card use need bank balances, loans and card limits: see Financial health in the app.</p></div>
-          <div class="card"><h3>Categories: this month vs a usual month</h3><table class="dt" id="insCats"></table></div>
+          <div class="card"><h3>Categories: this month vs a usual month</h3><div class="sarah-table-scroll" role="region" tabindex="0" aria-label="Category insights horizontally scrollable table"><table class="dt" id="insCats"></table></div></div>
         </div>
         <div class="grid two">
           <div class="card"><h3>What if I cut spending?</h3>
             <label class="small">Cut by <input id="cutPct" type="range" min="5" max="50" step="5" value="10"> <b id="cutVal">10%</b></label>
-            <table class="dt" id="whatIf"></table></div>
+            <div class="sarah-table-scroll" role="region" tabindex="0" aria-label="Savings scenarios horizontally scrollable table"><table class="dt" id="whatIf"></table></div></div>
           <div class="card"><h3>Savings goal</h3>
             <div class="row wrap"><input id="goalAmt" type="number" min="0" placeholder="Goal ₹" aria-label="Goal amount">
               <input id="goalMonthly" type="number" min="0" placeholder="Save ₹ a month" aria-label="Monthly saving">
@@ -310,7 +310,7 @@
         </div>
         <div class="card"><h3>Debt payoff planner</h3>
           <p class="small muted">Enter your loans and cards (nothing is saved). Avalanche pays the highest rate first (least interest); Snowball the smallest balance first.</p>
-          <table class="dt" id="debtTable"><thead><tr><th>Name</th><th>Balance ₹</th><th>Rate % a year</th><th>Monthly minimum ₹</th><th></th></tr></thead><tbody></tbody></table>
+          <div class="sarah-table-scroll" role="region" tabindex="0" aria-label="Debt payoff inputs horizontally scrollable table"><table class="dt" id="debtTable"><thead><tr><th>Name</th><th>Balance ₹</th><th>Rate % a year</th><th>Monthly minimum ₹</th><th></th></tr></thead><tbody></tbody></table></div>
           <div class="row wrap"><button class="btn" type="button" id="debtAdd">+ Add a debt</button>
             <label class="small">Extra each month ₹ <input id="debtExtra" type="number" min="0" value="0"></label></div>
           <div id="debtOut"></div></div>
