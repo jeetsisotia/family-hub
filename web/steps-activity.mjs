@@ -1,6 +1,12 @@
 // Personal step totals from the existing Android -> Firestore activity contract.
 // Read-only. No Health Connect permissions, inferred readings or new database writes.
-const DAY_RE=/^\d{4}-\d{2}-\d{2}$/;
+function normalizeDay(raw) {
+  if (typeof raw !== "string") return null;
+  const iso = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [year, month, day] = iso.split("-").map(Number);
+  return key(new Date(year, month - 1, day)) === iso ? iso : null;
+}
 function key(date){
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
 }
@@ -17,10 +23,11 @@ export function summarizePrivateSteps(activity, now=Date.now(), windowDays=7){
   const when=Number.isFinite(now)?new Date(now):new Date();
   const countDays=Number.isInteger(windowDays)?Math.min(60,Math.max(1,windowDays)):7;
   const byDay=new Map();
+  const todayKey=key(when);
   for(const row of (Array.isArray(activity)?activity:[])){
     if(!row||typeof row!=="object"||row.isDeleted===true)continue;
-    const day=typeof row.day==="string"?row.day:row.id;
-    if(typeof day!=="string"||!DAY_RE.test(day))continue;
+    const day=normalizeDay(row.day ?? row.id);
+    if(!day || day > todayKey)continue;
     const value=safeSteps(row.steps);
     if(value===null)continue; // Water-only entries are not zero-step readings.
     const goal=safeGoal(row.goal),updatedAt=safeTimestamp(row.updatedAt);

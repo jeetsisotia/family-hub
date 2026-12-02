@@ -8,8 +8,8 @@ assert.equal(empty.totalSteps,null,"No sensor reading must never look like a zer
 assert.equal(empty.today.steps,null);
 assert.equal(empty.days.length,7);
 const rows=[
-  {id:"2026-12-02",day:"2026-12-02",steps:0,goal:8000,updatedAt:time-10000},
-  {id:"2026-12-01",steps:9300,goal:7000,updatedAt:time-86400000},
+  {id:"20261202",day:"20261202",steps:0,goal:8000,updatedAt:time-10000},
+  {id:"20261201",steps:9300,goal:7000,updatedAt:time-86400000},
   {id:"2026-12-01",steps:9200,goal:7000,updatedAt:time-90000000},
   {id:"2026-11-30",water:8,updatedAt:time-2*86400000},
   {id:"2026-11-29",steps:-10},
