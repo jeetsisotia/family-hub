@@ -1,0 +1,40 @@
+name: Sequential SARAH candidate verification
+
+on:
+  pull_request:
+    branches: ["staging/sarah-roadmap-ready-20261202"]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sarah-sequential-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    uses: ./.github/workflows/web-preview-checks.yml
+
+  rules:
+    needs: web
+    uses: ./.github/workflows/rules-test.yml
+
+  security:
+    needs: rules
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
+  compile:
+    needs: security
+    uses: ./.github/workflows/android-compile.yml
+
+  unit:
+    needs: compile
+    uses: ./.github/workflows/unit-tests.yml
+
+  build:
+    needs: unit
+    uses: ./.github/workflows/android-pr-build.yml

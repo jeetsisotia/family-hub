@@ -3,6 +3,7 @@ name: Android PR build
 on:
   pull_request:
     branches: [main, feature/browser-agent-job-workflows, feature/sarah-free-routing-account-isolation]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
