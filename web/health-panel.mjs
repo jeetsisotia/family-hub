@@ -3,6 +3,7 @@ import {
   GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, gymVolume,
 } from "./health-tools.mjs";
 import { recordDateInput, recordDateToMillis } from "./record-catalog.mjs";
+import { summarizePrivateSteps } from "./steps-activity.mjs";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const dateLabel = (millis) => Number.isFinite(millis) ? new Date(millis).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Date not recorded";
@@ -57,15 +58,26 @@ export function mountHealthPanel(container, adapter) {
       <p class="small muted">Log what you did and see the records you entered. Water, periods and gym sessions are saved Only me. Medicine and habit check-ins keep each record's chosen privacy.</p>
       <p data-h="status" class="small" role="status" aria-live="polite"></p>
     </div>
-    <nav class="health-tabs" aria-label="Health tools">${[["today", "Today"], ["periods", "Periods"], ["gym", "Gym journal"], ["food", "Food diary"]].map(([key, label]) => `<button class="btn" type="button" data-health-tab="${key}" aria-pressed="${key === "today"}">${label}</button>`).join("")}</nav>
+    <nav class="health-tabs" aria-label="Health tools">${[["today", "Today"], ["steps", "Steps & activity"], ["periods", "Periods"], ["gym", "Gym journal"], ["food", "Food diary"]].map(([key, label]) => `<button class="btn" type="button" data-health-tab="${key}" aria-pressed="${key === "today"}">${label}</button>`).join("")}</nav>
     <section data-health-view="today">
       <div class="health-summary">
         <article class="card"><div class="small muted">Water · Only me</div><div class="health-number" data-h="water"></div><p class="small muted" data-h="waterNote"></p><div class="health-actions"><button class="btn" type="button" data-h="waterMinus" aria-label="Remove one logged glass">−1 glass</button><button class="btn primary" type="button" data-h="waterPlus">+1 glass</button></div></article>
         <article class="card"><div class="small muted">Medicine check-ins today</div><div class="health-number" data-h="dosesCount"></div><p class="small muted" data-h="adherence"></p></article>
         <article class="card"><div class="small muted">Logged activity · last 7 days</div><div class="health-number" data-h="minutes"></div><p class="small muted">Minutes from your workout records.</p>${addButton("workout", "Log a workout")}</article>
+        <article class="card"><div class="small muted">Phone steps · Only me</div><div class="health-number" data-h="stepToday">—</div><p class="small muted" data-h="stepTodayNote">Step totals appear when the Android step service syncs.</p></article>
       </div>
       <article class="card"><div class="row wrap"><h3 class="grow">Medicines today</h3>${addButton("medicine", "Add medicine")}</div><ul class="list health-list" data-h="doses"></ul></article>
       <article class="card"><div class="row wrap"><h3 class="grow">Daily habits</h3>${addButton("habit", "Add habit")}</div><ul class="list health-list" data-h="habits"></ul></article>
+    </section>
+    <section data-health-view="steps" class="hidden">
+      <div class="health-summary">
+        <article class="card"><div class="small muted">Today's synced steps · Only me</div><div class="health-number" data-h="stepTodayDetail">—</div><p class="small muted" data-h="stepGoal">Daily goal comes from your phone.</p></article>
+        <article class="card"><div class="small muted">Steps in recorded days · last 7 days</div><div class="health-number" data-h="stepSeven">—</div><p class="small muted" data-h="stepCoverage">No days synced yet.</p></article>
+      </div>
+      <article class="card"><div class="row wrap"><h3 class="grow">Your last 7 days</h3><span class="tag">Only me</span></div>
+        <p class="small muted" data-h="stepLastSync"></p><ul class="list health-list" data-h="stepDays" aria-label="Last seven days of step counts"></ul>
+        <p class="small muted">Phone sensor steps are read from your private Firestore activity records. The phone must enable step tracking and finish a sync. Missing days are shown as not synced, never as zero. Health Connect sleep, heart-rate and other device-only readings stay on Android and are not uploaded to the web.</p>
+      </article>
     </section>
     <section data-health-view="periods" class="hidden">
       <article class="card"><div class="row wrap"><h3 class="grow">Period tracker</h3><span class="tag">Only me</span></div><p data-h="periodSummary"></p><p class="small muted" data-h="periodEstimate"></p>
@@ -172,6 +184,35 @@ export function mountHealthPanel(container, adapter) {
     if (contextKey && contextKey !== nextKey) reset(); contextKey = nextKey;
     const overview = healthOverview(snapshot), personal = hasPersonalTools(snapshot);
     itemMap = new Map(snapshot.items.map((row) => [healthRecordKey(row), row]));
+    const privateSpace = snapshot.space !== "family";
+    const stepReport = summarizePrivateSteps(privateSpace ? snapshot.activity : [], snapshot.now, 7);
+    const recordedToday = privateSpace && stepReport.today.recorded;
+    const todayText = recordedToday ? count(stepReport.today.steps) + " steps" : "—";
+    const lastStepUpload = privateSpace && stepReport.latest?.updatedAt
+      ? "Last step update: " + new Date(stepReport.latest.updatedAt).toLocaleString()
+      : "No uploaded step timestamp available.";
+    $("stepToday").textContent = todayText;
+    $("stepTodayDetail").textContent = todayText;
+    $("stepTodayNote").textContent = !privateSpace ? "Private steps are hidden in Family space." :
+      recordedToday ? lastStepUpload : "No phone step total synced for today.";
+    $("stepGoal").textContent = recordedToday && stepReport.today.goal !== null
+      ? "Phone goal: " + count(stepReport.today.goal) + " steps." : "No phone step goal recorded for today.";
+    $("stepSeven").textContent = privateSpace && stepReport.totalSteps !== null
+      ? count(stepReport.totalSteps) + " steps" : "—";
+    $("stepCoverage").textContent = !privateSpace ? "Switch to Personal or Everything to see your private steps." :
+      stepReport.recordedDays + " of " + stepReport.days.length + " days have recorded readings.";
+    $("stepLastSync").textContent = !privateSpace ? "Private daily step logs are only visible in Personal or Everything." :
+      lastStepUpload + " Missing dates do not imply you took zero steps.";
+    setHtml($("stepDays"),!privateSpace ? '<li class="muted">Step records are private to your account.</li>' :
+      stepReport.days.slice().reverse().map((row) => {
+        const date = new Date(row.day + "T12:00:00");
+        const label = date.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+        const value = row.recorded ? count(row.steps) + " steps" : "Not synced";
+        const goal = row.recorded && row.goal !== null ? " · goal " + count(row.goal) : "";
+        return '<li><div><b>' + esc(label) + '</b><div class="small muted">' + esc(value + goal) + '</div></div>' +
+          (row.recorded && row.goal !== null ? '<progress aria-label="' + esc(label) + ' goal progress" value="' +
+          Math.min(row.steps,row.goal) + '" max="' + row.goal + '"></progress>' : "") + '</li>';
+      }).join(""));
     $("water").textContent = overview.water.recorded ? `${count(overview.water.value)} glasses` : "—";
     $("waterNote").textContent = snapshot.space === "family" ? "Switch to Personal or Everything to see your private log." : overview.water.recorded ? "Your glasses entered today." : "No water logged today.";
     $("waterMinus").disabled = busy || !personal || !overview.water.recorded || overview.water.value <= 0;
