@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="app-directory.css?v=1">
   <link rel="stylesheet" href="sync-health.css?v=1">
   <link rel="stylesheet" href="chat-rich.css?v=2">
+  <link rel="stylesheet" href="chat-camera.css?v=1">
   <link rel="stylesheet" href="premium-navigation.css?v=1">
   <link rel="stylesheet" href="sarah-experience-v2.css?v=1">
 </head>
@@ -247,16 +248,20 @@
       <!-- Chat -->
       <section data-view="chat" class="view hidden">
         <div class="card chat">
-          <div class="row chat-head"><span class="small muted grow">Family group</span>
-            <button type="button" class="btn" id="btnCallVoice" title="Voice call">📞 Voice call</button>
-            <button type="button" class="btn" id="btnCallVideo" title="Video call">🎥 Video call</button>
-            <button type="button" class="btn" id="btnGroupCall" title="Group call (up to 4 people)">👥 Group call</button></div>
+          <div class="row chat-head">
+            <div class="sarah-chat-headline"><strong>Family chat</strong><span>Private family conversation</span></div>
+            <div class="sarah-chat-call-controls" role="group" aria-label="Call your family">
+              <button type="button" class="btn" id="btnCallVoice" title="Start voice call" aria-label="Voice call">📞 Voice call</button>
+              <button type="button" class="btn" id="btnCallVideo" title="Start video call" aria-label="Video call">🎥 Video call</button>
+              <button type="button" class="btn" id="btnGroupCall" title="Start group call (up to 4)" aria-label="Group call">👥 Group call</button>
+            </div></div>
           <div id="msgs" class="msgs" aria-live="polite"></div>
           <div id="typingLine" class="small muted typing"></div>
           <div id="replyBar" class="reply-bar hidden"><span id="replyText"></span><button type="button" class="btn" id="replyCancel" aria-label="Cancel reply">✕</button></div>
           <div id="stickerPanel" class="stickers hidden" aria-label="Stickers"></div>
           <form id="chatForm" class="row">
             <button type="button" class="btn" id="btnStickers" aria-label="Stickers">☺</button>
+            <button type="button" class="btn sarah-camera-quick" id="btnChatCamera" aria-label="Open camera to send a photo" title="Open camera">📸</button>
             <button type="button" class="btn" id="btnAttach" aria-label="Send a photo or file" title="Photo or file">📎</button>
             <input type="file" id="attachFile" class="hidden" accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt">
             <button type="button" class="btn" id="btnMic" aria-label="Record a voice message" title="Voice message">🎤</button>
@@ -635,6 +640,7 @@
   <script type="module" src="product-experience.mjs?v=2"></script>
   <script type="module" src="welcome-voice.mjs?v=1"></script>
   <script type="module" src="chat-rich.mjs?v=2"></script>
+  <script type="module" src="chat-camera.mjs?v=1"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
   <script type="module" src="sarah-experience-v2.mjs?v=1"></script>
 </body>
