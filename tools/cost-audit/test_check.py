@@ -63,6 +63,18 @@ class CostInventoryTests(unittest.TestCase):
         errors, _ = validate(self.manifest)
         self.assertIn("gemini: depends_on must be a list of path IDs.", errors)
 
+    def test_circular_cost_dependencies_fail_closed(self):
+        entries = {entry["id"]: entry for entry in self.manifest["paths"]}
+        entries["gemini"]["depends_on"] = ["gif-ai-plan"]
+        errors, _ = validate(self.manifest)
+        self.assertTrue(any("circular cost dependency" in error for error in errors))
+
+    def test_self_dependency_cannot_clear_release(self):
+        self.manifest["paths"][0]["depends_on"] = ["gemini"]
+        errors, _ = validate(self.manifest)
+        self.assertTrue(any("duplicate or self-referencing" in error for error in errors))
+        self.assertTrue(any("circular cost dependency" in error for error in errors))
+
     def test_duplicate_or_missing_roadmap_entry_is_invalid(self):
         self.manifest["roadmap"][-1] = self.manifest["roadmap"][0].copy()
         errors, _ = validate(self.manifest)
