@@ -114,7 +114,15 @@ object ToolMath {
         "Speed" to listOf(Measure("m/s", 1.0), Measure("km/h", 1 / 3.6), Measure("mph", 0.44704), Measure("knot", 0.514444)),
         "Data" to listOf(Measure("byte", 1.0), Measure("KB", 1024.0), Measure("MB", 1048576.0), Measure("GB", 1073741824.0), Measure("TB", 1099511627776.0)),
         "Time" to listOf(Measure("second", 1.0), Measure("minute", 60.0), Measure("hour", 3600.0), Measure("day", 86400.0), Measure("week", 604800.0)),
-        "Temperature" to listOf(Measure("°C", 0.0), Measure("°F", 0.0), Measure("K", 0.0))
+        "Temperature" to listOf(Measure("°C", 0.0), Measure("°F", 0.0), Measure("K", 0.0)),
+        "Energy" to listOf(
+            Measure("kWh", 3_600_000.0), Measure("Wh", 3_600.0),
+            Measure("J", 1.0), Measure("kJ", 1_000.0), Measure("MJ", 1_000_000.0)
+        ),
+        "Power" to listOf(
+            Measure("kW", 1_000.0), Measure("W", 1.0),
+            Measure("mW", 0.001), Measure("MW", 1_000_000.0)
+        )
     )
 
     fun convert(category: String, value: Double, from: String, to: String): Double {
@@ -124,7 +132,7 @@ object ToolMath {
         }
         val list = UNITS[category] ?: return value
         val f = list.first { it.name == from }; val t = list.first { it.name == to }
-        return value * f.toBase / t.toBase
+        return value * (f.toBase / t.toBase)
     }
 
     /** Currency at a rate the person typed (Family Hub has no paid rates feed). */
