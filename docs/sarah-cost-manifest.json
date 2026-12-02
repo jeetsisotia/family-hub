@@ -1,0 +1,653 @@
+{
+  "schema_version": 1,
+  "last_reviewed": "2026-12-02",
+  "issue": "https://github.com/jeetsisotia/family-hub/issues/91",
+  "coverage": "partial",
+  "roadmap_source": "https://github.com/jeetsisotia/family-hub/pull/89",
+  "paths": [
+    {
+      "id": "gemini",
+      "name": "Gemini answers and key checks",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Local assistant",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/GeminiClient.kt",
+        "web/app.js",
+        "https://ai.google.dev/gemini-api/docs/pricing",
+        "https://ai.google.dev/gemini-api/docs/rate-limits"
+      ],
+      "remaining_verification": "Confirm that only supported free models are available, that the actual project cannot incur charges, and that the application enforces the applicable rate and usage limits."
+    },
+    {
+      "id": "groq",
+      "name": "Groq answers, streaming and key checks",
+      "surfaces": [
+        "android"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Local assistant",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
+        "https://console.groq.com/docs/billing-faqs",
+        "https://console.groq.com/docs/rate-limits"
+      ],
+      "remaining_verification": "Verify that the actual organization can only use the free plan and that the application enforces the applicable rate and usage limits."
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter answers, streaming and key checks",
+      "surfaces": [
+        "android"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Local assistant",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
+        "https://openrouter.ai/docs/guides/routing/routers/free-router",
+        "https://openrouter.ai/docs/guides/features/plugins"
+      ],
+      "remaining_verification": "Verify that paid account-level plugins and external provider credentials are impossible for the actual account. Verify provider quota and application hard stops."
+    },
+    {
+      "id": "excluded-paid-ai",
+      "name": "OpenAI and Anthropic API adapters",
+      "surfaces": [
+        "android"
+      ],
+      "status": "disabled",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Local assistant",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
+        "docs/ANDROID_FREE_TIER_AI.md"
+      ],
+      "remaining_verification": "Keep the provider and model hard-deny regression tests when adapter code changes."
+    },
+    {
+      "id": "gemini-live-ci",
+      "name": "Manually dispatched Gemini live check",
+      "surfaces": [
+        "ci"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Offline synthetic tests",
+      "evidence": [
+        ".github/workflows/ai-live-check.yml",
+        "tools/ai-live/check.py"
+      ],
+      "remaining_verification": "Verify the project behind the CI secret has billing disabled or disable the live workflow. Keep offline tests as the required verification path."
+    },
+    {
+      "id": "firebase-firestore",
+      "name": "Firebase Firestore sync and signaling",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Surface sync unavailable and preserve local records where supported",
+      "evidence": [
+        "app/build.gradle.kts",
+        "web/app.js",
+        "firebase/firestore.rules",
+        "https://firebase.google.com/docs/firestore/quotas",
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans"
+      ],
+      "remaining_verification": "Verify the actual Firebase billing plan, database eligibility, stored bytes, daily operations, usage and overage behavior. Establish budgets and graceful quota exhaustion."
+    },
+    {
+      "id": "firebase-services",
+      "name": "Firebase Authentication, Cloud Messaging and Crashlytics",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Surface service unavailable and preserve local features where supported",
+      "evidence": [
+        "app/build.gradle.kts",
+        "web/app.js",
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans"
+      ],
+      "remaining_verification": "Inventory actual authentication methods, per-product deployment and limits. Verify which services must be included for each platform and their behavior at limits."
+    },
+    {
+      "id": "distribution",
+      "name": "GitHub Actions, Pages and APK distribution",
+      "surfaces": [
+        "ci",
+        "android",
+        "pwa"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Hold publication",
+      "evidence": [
+        ".github/workflows/pages.yml",
+        ".github/workflows/build-apk.yml",
+        ".github/workflows/unit-tests.yml"
+      ],
+      "remaining_verification": "Verify current account plan, runners, storage, artifact retention, site bandwidth and settings that prevent overage charges."
+    },
+    {
+      "id": "android-connectors",
+      "name": "Google, Microsoft and token-based service connectors",
+      "surfaces": [
+        "android"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Manual entry or export where supported",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/Connectors.kt",
+        "app/src/main/java/com/familyhub/app/core/connectors/TokenConnectors.kt"
+      ],
+      "remaining_verification": "Split into individual services and verify account eligibility, quota, terms, token scope and fail-closed behavior for each endpoint."
+    },
+    {
+      "id": "android-public-data",
+      "name": "Weather, exchange rates, Wikipedia and news data",
+      "surfaces": [
+        "android"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Manual values or unavailable context",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/FreeData.kt"
+      ],
+      "remaining_verification": "Audit each public endpoint for usage terms and rate limits and implement local limits and an unavailable state."
+    },
+    {
+      "id": "media-and-maps",
+      "name": "PWA media, external map links, and Android STUN",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "unverified",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Static content, plain links and call-unavailable state",
+      "evidence": [
+        "web/immersive-experience.mjs",
+        "web/chat-rich.mjs",
+        "app/src/main/java/com/familyhub/app/calling/CallEngine.kt"
+      ],
+      "remaining_verification": "Split external links from automatically loaded third-party media and network services. Verify terms, quotas, licensing, and offline fallback by feature."
+    },
+    {
+      "id": "hiit-local",
+      "name": "HIIT and Tabata timer",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Browser timers and DOM",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No provider quota. Each workout accepts 1–30 rounds and 1–600 seconds per work/rest period.",
+      "expected_usage": "One active local timer per mounted workout panel.",
+      "hard_stop": "Reject invalid durations or round counts before starting.",
+      "fallback": "Edit the plan or reset the timer.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/interval-timer.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/interval-timer.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gst-local",
+      "name": "GST estimate with a user-entered rate",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "JavaScript BigInt and DOM",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No provider quota. Input amount is capped at 100,000,000,000 paise and the rate at 100%.",
+      "expected_usage": "One local calculation per form submission.",
+      "hard_stop": "Reject malformed or out-of-range amounts and rates.",
+      "fallback": "Correct the inputs and calculate locally.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/gst-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/gst-calculator.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/gst-tools.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "photo-studio-local",
+      "name": "Photo Studio import, edits and PNG export",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Canvas, ImageBitmap and Blob",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No processing API. The editor accepts JPEG, PNG or WebP up to 15 MiB, with an 8192-pixel source-edge limit and a 4096-pixel export-edge limit.",
+      "expected_usage": "One chosen image per editor instance.",
+      "hard_stop": "The editor refuses unsupported inputs, bounds rendering dimensions and reports local processing failures.",
+      "fallback": "Choose a smaller supported image or clear the editor.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-studio.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/local-studio.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gps-track-local",
+      "name": "Foreground track recording and local GeoJSON export",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Browser Geolocation, Canvas and Blob",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No SARAH map/route API. Each local track stores at most 5,000 accepted points. Browser location availability and accuracy vary by device.",
+      "expected_usage": "One opt-in foreground watch per mounted panel.",
+      "hard_stop": "Stop the watch at the track limit, on permission errors, navigation, visibility loss or scope reset.",
+      "fallback": "Keep or export an available track locally, or leave recording off.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-studio.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/local-studio.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-caption-local",
+      "name": "Create caption GIF on device",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Canvas 2D, typed arrays, Blob and object URL",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No model call for the caption button. The renderer uses 16 frames at 200 by 130 pixels and caps the caption at 44 Unicode code points.",
+      "expected_usage": "One browser-rendered preview per explicit generation.",
+      "hard_stop": "Reject empty captions and bound the render plan and frame count.",
+      "fallback": "Edit or cancel the preview. Sending it is a separate chat delivery path.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/gif-maker.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-ai-plan",
+      "name": "Create with AI in the GIF maker",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "unverified",
+      "depends_on": [
+        "gemini"
+      ],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "An explicit generation sends up to 300 input characters to the configured Gemini endpoint.",
+      "hard_stop": null,
+      "fallback": "Choose Create caption GIF to render on the device.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/gif-maker.mjs"
+      ],
+      "remaining_verification": "This path makes its own model request. Verify project billing and model entitlement plus a shared, enforceable request/token hard stop. Prompt length and key confirmation do not bound account charges.",
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-chat-delivery",
+      "name": "Fetch bundled reactions and send GIFs through family chat",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "unverified",
+      "depends_on": [
+        "distribution",
+        "firebase-firestore",
+        "firebase-services"
+      ],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "Choosing a bundled reaction fetches a same-origin GIF. An actual send writes attachment data and message metadata through Firestore.",
+      "hard_stop": null,
+      "fallback": "Keep a generated preview on the device or cancel sending.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-gifs.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/sw.js"
+      ],
+      "remaining_verification": "Verify bundled artwork provenance, distribution limits, currently applicable Firestore plan, aggregate storage/read/write quotas and a hard stop. A maximum attachment size alone cannot bound total usage.",
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-external-preview",
+      "name": "Opt-in GIPHY and Tenor link previews",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "unverified",
+      "depends_on": [],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "After the recipient selects Preview GIF, their browser may fetch an allowed provider image or load a Tenor embed.",
+      "hard_stop": null,
+      "fallback": "Leave the message link as text without opening an external preview.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-gifs.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-rich.mjs"
+      ],
+      "remaining_verification": "Confirm current provider embed permissions, licensing, any usage limits and the effective request ceiling. Opt-in and an allowlist alone cannot establish perpetual free operation.",
+      "last_reviewed": "2026-12-02"
+    }
+  ],
+  "roadmap": [
+    {
+      "id": "HK-01",
+      "name": "Three simple product views: customizable Home, one persistent conversational Chat, and optional topical Projects",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-02",
+      "name": "Proactive thinking: predict useful next steps from connected email, calendars, bills, preferences, school/work, and conversations",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-03",
+      "name": "Home Action Buttons / Action Cards to pay, RSVP, cancel, review, book, reply, or address a task",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-04",
+      "name": "User-generated Panels / miniature apps on Home (trackers, dashboards, charts, media)",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-05",
+      "name": "Talk to a Panel using Reply to ask questions and redesign it",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-06",
+      "name": "Continuous context-sensitive chat, concise conversational replies and rich charts/media when helpful",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-07",
+      "name": "Persistent learning from conversations and preferences, with explicit forget/delete",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-08",
+      "name": "Long-lived Projects with their own conversations, attached files and work history",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-09",
+      "name": "Specialties: reusable multi-step workflows learned automatically or created by request",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-10",
+      "name": "Natural-language Scheduled Tasks for recurring reminders, deliveries, check-ins and jobs",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-11",
+      "name": "Timely proactive follow-ups and order/delivery/status monitoring",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-12",
+      "name": "Interactive live sky/atmosphere background based on location, time, wind and clouds",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-13",
+      "name": "Handoff computer-use agent operating websites end-to-end via clicking, typing, scrolling, forms",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-14",
+      "name": "Isolated virtual browser/computer with files and terminal for research, purchases, builds and documents",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-15",
+      "name": "Concurrent browser research and optimized multi-step tool batching / repeatable browser macros (Handoff²)",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-16",
+      "name": "Save website accounts, log in and use secure identity/payment context during Handoff",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-17",
+      "name": "Secure one-time links for password/payment input when initiated outside the app",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-18",
+      "name": "Confirm before checkouts or other irreversible tasks; improve clarity about agent activity",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-19",
+      "name": "Web-wide research, comparisons, PDF analysis, forms, quotations and source synthesis",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-20",
+      "name": "Flexible API Services and open connector standard (MCP) alongside browser automation",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-21",
+      "name": "Google Workspace: Gmail, Calendar, Drive/Docs and connected files",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-22",
+      "name": "Microsoft 365 / Outlook integration",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-23",
+      "name": "Slack: thread/channel summaries, project follow-up, schedule meetings, action from messages",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-24",
+      "name": "Connected Panel data across fitness, music/media, finance, school and entertainment services",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-25",
+      "name": "Email-driven daily schedule, inbox triage and workplace digests",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-26",
+      "name": "Food and grocery delivery, personalized repeats and order tracking",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-27",
+      "name": "Restaurant, medical/dental and service appointments; insurance-aware search",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-28",
+      "name": "Flights, hotels, ride handoff, concert/event tickets, travel itineraries",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-29",
+      "name": "Shopping, price comparison, returns/refunds, warranties, subscriptions and cancellation",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-30",
+      "name": "Bill audit, spend anomalies, negotiated savings, card top-ups and insurance comparisons",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-31",
+      "name": "Job applications, recruiting messages, scheduling interviews, professional follow-ups",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-32",
+      "name": "Websites, mini-apps, spreadsheets, slides, PDFs and custom Pages from requests",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-33",
+      "name": "Persistent task tracking and service receipts for purchases, bookings, returns, deliveries",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-34",
+      "name": "Agent conversation through iMessage and RCS, syncing to its normal thread",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-35",
+      "name": "SMS/RCS-like read receipts, typing dots, emoji reactions and activity status (Using Computer, Cancelled, Completed)",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-36",
+      "name": "Rich cards in messaging: checkout image, flight details, tabular comparisons, exported PDFs and browsable trip Pages",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-37",
+      "name": "Web, Android, iOS and macOS access, with persistent conversations and controls",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-38",
+      "name": "Free tier with feature usage caps; larger optional paid usage tiers",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-39",
+      "name": "Encrypted credential/card vault, personal data ownership, deletion, privacy assurances",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-40",
+      "name": "No-ad experience, feedback/support access and user-controllable notification preferences",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-41",
+      "name": "Limits, metered usage top-ups and user-defined spend ceilings",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-42",
+      "name": "Wallet, transaction/receipt dashboard and spend intelligence",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-43",
+      "name": "Merchant-specific card issuance and exact-amount funding",
+      "cost_review": "excluded"
+    },
+    {
+      "id": "HK-44",
+      "name": "Offline rewards comparison",
+      "cost_review": "pending"
+    },
+    {
+      "id": "HK-45",
+      "name": "Offline payment and checkout planning",
+      "cost_review": "pending"
+    }
+  ]
+}

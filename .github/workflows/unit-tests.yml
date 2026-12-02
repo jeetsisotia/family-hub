@@ -26,6 +26,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate the cost inventory
+        run: |
+          python3 -m unittest discover -s tools/cost-audit -q
+          python3 tools/cost-audit/check.py --inventory-only
+
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
