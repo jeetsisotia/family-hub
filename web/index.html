@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="scroll-experience.css?v=1">
   <link rel="stylesheet" href="app-directory.css?v=1">
   <link rel="stylesheet" href="sync-health.css?v=1">
+  <link rel="stylesheet" href="local-studio.css?v=1">
   <link rel="stylesheet" href="chat-rich.css?v=2">
   <link rel="stylesheet" href="premium-navigation.css?v=1">
   <link rel="stylesheet" href="sarah-experience-v2.css?v=1">
@@ -128,6 +129,8 @@
       <section data-view="decisions" class="view hidden"><div id="lifeWorkspace"></div></section>
       <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
       <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
+      <section data-view="studio" class="view hidden"><div id="localPhotoWorkspace"></div></section>
+      <section data-view="outdoor" class="view hidden"><div id="localOutdoorWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -211,6 +214,7 @@
       <section data-view="money" class="view hidden">
         <div class="module-shortcuts" data-record-group="money"></div>
         <div id="financeWorkspace"></div>
+        <div id="gstCalculatorWorkspace"></div>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
           <button class="btn" id="statementOpen" type="button">Import CSV</button>
@@ -355,6 +359,7 @@
           </form>
           <div id="fitnessPlan" aria-live="polite"></div>
         </div>
+        <div id="intervalTimerWorkspace"></div>
       </section>
 
       <!-- Family travel planner -->
@@ -634,7 +639,8 @@
   <script type="module" src="sarah-next.mjs?v=1"></script>
   <script type="module" src="product-experience.mjs?v=2"></script>
   <script type="module" src="welcome-voice.mjs?v=1"></script>
-  <script type="module" src="chat-rich.mjs?v=2"></script>
+  <script type="module" src="chat-rich.mjs?v=3"></script>
+  <script type="module" src="gst-calculator.mjs?v=1"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
   <script type="module" src="sarah-experience-v2.mjs?v=1"></script>
 </body>
