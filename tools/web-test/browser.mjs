@@ -286,9 +286,11 @@ try {
   assert.equal(await page.locator("[data-interval-rounds]").inputValue(), "8");
   await page.locator("[data-interval-form] button[type=submit]").click();
   await page.waitForFunction(() => document.querySelector("[data-interval-status]")?.textContent?.includes("Work · round 1 of 8"));
-  await open("money");
+  await page.evaluate(() => { location.hash = "#money"; });
+  await waitForRoute("money");
   assert.match(await page.locator("[data-interval-status]").textContent(), /paused/, "Leaving Health must pause its timer");
-  await open("health");
+  await page.evaluate(() => { location.hash = "#health"; });
+  await waitForRoute("health");
   assert.equal(await page.locator("[data-interval-resume]").isEnabled(), true);
   await page.locator("[data-interval-reset]").click();
   assert.equal(await page.locator("[data-interval-status]").textContent(), "Ready to train");
