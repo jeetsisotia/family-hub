@@ -93,7 +93,7 @@ async function systemAppearance(colorScheme) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 try {
-  // New installations use Black & Gold, without modifying existing saved preferences.
+  // New installations follow the system appearance.
   await page.emulateMedia({ colorScheme: "dark" });
   await open("settings");
   assert.equal(await page.locator("#syncHealthState").textContent(),"Preview only",
@@ -107,8 +107,8 @@ try {
   await waitForRoute("settings","Settings");
   assert.equal(await page.locator("#syncCenter").isVisible(),true,
     "Clicking header sync status must open its details");
-  await expectAppearance("black-gold", "dark", "dark");
-  await systemAppearance("light"); await expectAppearance("black-gold", "dark", "dark");
+  await expectAppearance("black-gold", "dark", "auto");
+  await systemAppearance("light"); await expectAppearance("pearl", "light", "auto");
   await page.locator('input[name="theme"][value="auto"]').check();
   await expectAppearance("pearl", "light", "auto");
   await systemAppearance("dark"); await expectAppearance("black-gold", "dark", "auto");
@@ -179,12 +179,12 @@ try {
   assert.equal(await page.locator(".product-launchpad .product-app").count(), 8, "Home should offer eight clickable app icons");
   assert.equal(await page.locator(".product-actionbar .product-action").count(), 5, "Quick dock should expose five functional actions");
   const heroHeight = (await page.locator("#s2HomeHero").boundingBox()).height;
-  assert.ok(heroHeight > 550 && heroHeight < 1200,
-    "Desktop needs an immersive Apple-like first-screen product hero");
+  assert.ok(heroHeight >= 300 && heroHeight <= 600,
+    "Desktop home should leave room for app shortcuts");
   await page.locator('.product-app[aria-label="Open Money"]').click();
   await waitForRoute("money", "Money");
-  assert.ok((await page.locator('.view[data-view="money"] .s2-category-hero').boundingBox()).height > 280,
-    "Money page must have a proper editorial product introduction");
+  assert.ok((await page.locator('.view[data-view="money"] .s2-category-hero').boundingBox()).height < 200,
+    "Money controls should follow a compact header");
   await open("home");
   findings.push({ check: "All categories styled; theme switching, launcher, quick dock and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
@@ -282,6 +282,38 @@ try {
   await noOverflow("Categorized desktop App Hub");
   await screenshot("desktop-organized-app-hub");
 
+  for(const [query,route] of [["calendar","plan"],["messages","chat"],["wishlist","products"]]){
+    await page.locator("#appSearch").fill(query);
+    assert.equal(await page.locator('#appDirectory a[href="#'+route+'"]').isVisible(),true);
+  }
+  await page.locator("#appSearch").fill("");
+  const sectionNav=page.locator('.view[data-view="apps"] .section-jump');
+  await sectionNav.locator("summary").click();
+  await sectionNav.getByRole("button",{name:"Health & wellbeing",exact:true}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),"Health & wellbeing");
+  const recordRoutes = await page.locator("#recordDirectory a").evaluateAll(links => links.map(link=>link.hash.slice(1)));
+  let checkedOptions=0;
+  for(const route of recordRoutes){
+    await page.locator('#recordDirectory a[href="#'+route+'"]').click();
+    await waitForRoute(route);
+    const sort=page.getByRole("combobox",{name:"Sort records"});
+    for(const value of ["name","date","updated"])await sort.selectOption(value);
+    await page.locator("[data-record-search]").fill("fixture record");
+    await page.locator('[data-record-action="add"]').first().click();
+    const editor=page.locator("#recDialog");
+    await editor.waitFor({state:"visible"});
+    assert.ok(await editor.getAttribute("aria-labelledby"));
+    assert.ok(await editor.locator("[data-k]").count()>0,route+" editor missing fields");
+    for(const select of await editor.locator("select[data-k]").all()){
+      if(!await select.isVisible())continue;
+      const values=await select.locator("option").evaluateAll(options=>options.map(option=>option.value));
+      for(const value of values){await select.selectOption(value);checkedOptions++;}
+    }
+    await editor.getByRole("button",{name:"Cancel",exact:true}).click();
+    await page.locator('.s2-global-link[data-sarah-route="apps"]').click();
+    await waitForRoute("apps");
+  }
+  findings.push({check:"Record editors, sorting, search and selectable values",editors:recordRoutes.length,checkedOptions,passed:true});
   await page.locator("#appSearch").fill("loans");
   await page.locator('#recordDirectory a[href="#records/loan"]').click();
   await waitForRoute("records/loan", "Loans & EMIs");
@@ -348,8 +380,8 @@ try {
   await screenshot("mobile-sync-center");
   await open("home");
   assert.equal(await page.locator(".product-launchpad .product-app").count(),8);
-  assert.ok((await page.locator("#s2HomeHero").boundingBox()).height > 400,
-    "Mobile home must retain a full-screen cinematic experience");
+  assert.ok((await page.locator("#s2HomeHero").boundingBox()).height <= 400,
+    "Mobile home should show app shortcuts in the first viewport");
   await noOverflow("Mobile Home");
   await viewportScreenshot("mobile-home-viewport");
   await screenshot("mobile-home");

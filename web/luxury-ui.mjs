@@ -3,7 +3,7 @@
 const finishes = Object.freeze(["black-gold", "pearl", "champagne", "obsidian", "sapphire"]);
 const KEY = "sarah_luxury_finish_v1";
 const stored = (() => { try { return localStorage.getItem(KEY); } catch (_) { return null; } })();
-const savedMode = (() => { try { return localStorage.getItem("fh_theme") || "dark"; } catch (_) { return "dark"; } })();
+const savedMode = (() => { try { return localStorage.getItem("fh_theme") || "auto"; } catch (_) { return "dark"; } })();
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 let preferredFinish = finishes.includes(stored) ? stored : null;
 let automatic = savedMode === "auto";

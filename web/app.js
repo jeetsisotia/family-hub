@@ -1,3 +1,4 @@
+import { APP_DIRECTORY, appSearchNames } from "./app-sections.mjs";
 import { reactions as gifReactions } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
@@ -126,13 +127,13 @@ function applyTheme(v) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.querySelector('meta[name="theme-color"]').content = dark ? "#070B1A" : "#f4f6fb";
 }
-const savedTheme = localStorage.getItem("fh_theme") || "dark";
+const savedTheme = localStorage.getItem("fh_theme") || "auto";
 applyTheme(savedTheme);
 document.querySelectorAll('input[name="theme"]').forEach((r) => {
   r.checked = r.value === savedTheme;
   r.addEventListener("change", () => { localStorage.setItem("fh_theme", r.value); applyTheme(r.value); });
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "dark"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
 
 // ---------- navigation ----------
 const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
@@ -179,22 +180,11 @@ more.addEventListener("click", (e) => {
   } else sheet.remove();
 }, true);
 
-const APP_DIRECTORY = [
-  ["SARAH AI & agents", ["ai", "search"]],
-  ["Chats & family", ["chat", "family", "inbox", "decisions"]],
-  ["Plans, work & documents", ["today", "plan", "notes", "docs", "tasks"]],
-  ["Learn & research", ["learning"]],
-  ["Money & business", ["money", "insights"]],
-  ["Health & wellbeing", ["health"]],
-  ["Travel & places", ["trips", "outdoor"]],
-  ["Home, shopping & memories", ["products", "memories", "studio"]],
-  ["Apps, utilities & privacy", ["tools", "settings"]]
-];
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const sections = APP_DIRECTORY.flatMap(([title, tabs]) => {
     const matches = tabs.filter((tab) => {
-      const text = (title + " " + TITLES[tab]).toLowerCase();
+      const text = [title, TITLES[tab], appSearchNames[tab]].join(" ").toLowerCase();
       return words.every((word) => text.includes(word));
     });
     return matches.length ? [[title, matches]] : [];

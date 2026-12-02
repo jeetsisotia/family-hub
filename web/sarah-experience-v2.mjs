@@ -1,3 +1,4 @@
+import { APP_DIRECTORY, appSearchNames } from "./app-sections.mjs";
 /**
  * SARAH AI / Experience 02
  * A unified, product-led UI. Presentation-only: all data, access controls,
@@ -43,12 +44,7 @@ const ROUTES=Object.freeze({
   outdoor:   ["Outdoor activity","The journey is yours.","Record a route only when you choose. Your location stays on device.","journey","trips","Explore your world"]
 });
 const navItems=["home","today","apps","money","chat","family","health","ai"];
-const groups=[
-  ["Your world",["home","today","inbox","apps","ai","search"]],
-  ["Everyday life",["money","insights","plan","tasks","trips","outdoor","health","family","chat"]],
-  ["Create & organize",["records","docs","notes","decisions","learning","products","memories","studio","tools"]],
-  ["Preferences",["settings"]]
-];
+const groups=[["Overview",["home","apps","records"]], ...APP_DIRECTORY];
 function label(key){return ROUTES[key]?.[0]||key}
 function navigate(route){
   if(!Object.hasOwn(ROUTES,route))return;
@@ -113,7 +109,7 @@ function makeNav(){
 function makeLauncher(opener){
   const dialog=make("dialog","s2-launcher");dialog.id="s2Launcher";dialog.setAttribute("aria-label","Explore all SARAH AI apps");
   const header=make("div","s2-launcher-header");
-  const title=make("div");title.append(make("p","s2-eyebrow","SARAH AI / APP LIBRARY"),make("h2",null,"Everything in your world."));
+  const title=make("div");title.append(make("h2",null,"App library"));
   const close=make("button","s2-launcher-close","✕");close.type="button";close.setAttribute("aria-label","Close app library");
   close.addEventListener("click",()=>dialog.close());header.append(title,close);
   const finder=make("input","s2-launcher-search");finder.type="search";finder.placeholder="Search apps, tools and categories…";
@@ -131,7 +127,7 @@ function makeLauncher(opener){
       const arrow=make("span","s2-launcher-arrow","↗");arrow.setAttribute("aria-hidden","true");
       button.append(emblem,copy,arrow);
       button.addEventListener("click",()=>{dialog.close();navigate(key)});
-      tiles.append(button);results.push([button,(label(key)+" "+ROUTES[key].slice(1).join(" ")).toLowerCase()]);
+      tiles.append(button);results.push([button,[group,label(key),appSearchNames[key],...ROUTES[key].slice(1)].join(" ").toLowerCase()]);
     }
     section.append(heading,tiles);grid.append(section);
   }
@@ -181,21 +177,15 @@ function makeArtwork(variant,key,compact=false){
 function homeHero(){
   const section=make("section","s2-home-hero");section.id="s2HomeHero";
   const copy=make("div","s2-hero-copy");
-  copy.append(make("p","s2-kicker","THE NEXT CHAPTER OF YOUR EVERYDAY"),
-    make("h2","s2-home-headline","Everything in life. Beautifully connected."),
-    make("p","s2-home-description","A place for your people, your plans and everything in between. Thoughtfully personal. Effortlessly together."));
+  copy.append(make("h2","s2-home-headline","Your family space"),
+    make("p","s2-home-description","See what’s due, catch up in chat, or open a family app."));
   const ctas=make("div","s2-hero-actions");
-  const start=make("button","s2-button s2-button-gold","Explore your world");start.type="button";
+  const start=make("button","s2-button s2-button-gold","Browse apps");start.type="button";
   start.addEventListener("click",()=>navigate("apps"));
-  const day=make("button","s2-button s2-button-outline","See your day ↓");day.type="button";
+  const day=make("button","s2-button s2-button-outline","Today’s overview");day.type="button";
   day.addEventListener("click",()=>document.getElementById("homeToday")?.scrollIntoView({behavior:motion.matches?"instant":"smooth",block:"start"}));
-  ctas.append(start,day);copy.append(ctas,make("p","s2-private-note","YOUR SPACE. YOUR PEOPLE. YOUR RULES."));
-  const artwork=makeArtwork("intelligence","home");
-  const left=make("div","s2-preview s2-preview-left");left.append(make("small",null,"YOUR WORLD"),make("strong",null,"One connected space"),make("span",null,"Personal  ·  Family"));
-  const right=make("div","s2-preview s2-preview-right");right.append(make("small",null,"SARAH AI"),make("strong",null,"Made for real life"),make("span",null,"Always yours"));
-  artwork.append(left,right);
-  const scroll=make("div","s2-scroll-cue","SCROLL TO DISCOVER");scroll.append(make("span",null,"↓"));
-  section.append(copy,artwork,scroll);home.prepend(section);
+  ctas.append(start,day);copy.append(ctas);
+  section.append(copy,makeArtwork("intelligence","home"));home.prepend(section);
 }
 function story(){
   const wrap=make("section","s2-story");wrap.id="s2Story";wrap.setAttribute("aria-label","Discover your SARAH AI experience");
@@ -270,20 +260,32 @@ function pageHero(view){
   const hero=make("section","s2-category-hero");
   hero.dataset.sarahVariant=meta[3];hero.setAttribute("aria-label",label(key)+" introduction");
   const copy=make("div","s2-category-copy");
-  copy.append(make("p","s2-kicker","SARAH AI / "+meta[5].toUpperCase()),
-    make("h2",null,meta[1]),make("p","s2-category-description",meta[2]));
-  const buttons=make("div","s2-category-actions");
-  const explore=make("button","s2-button s2-button-gold","Explore "+label(key)+" ↓");
-  explore.type="button";
-  explore.addEventListener("click",()=>{
-    const next=[...view.children].find(el=>!el.classList.contains("s2-category-hero")&&
-      !el.classList.contains("suite-masthead")&&!el.classList.contains("sarah-cinema"));
-    if(next)next.scrollIntoView({behavior:motion.matches?"instant":"smooth",block:"start"});
+  const emblem=make("span","section-emblem");emblem.setAttribute("aria-hidden","true");emblem.append(icon(key));
+  const category=APP_DIRECTORY.find(([,routes])=>routes.includes(key))?.[0] || "App library";
+  copy.append(make("p","s2-kicker",category),make("h2",null,label(key)));
+  const jump=make("details","section-jump");
+  const summary=make("summary",null,"On this page");
+  const options=make("div","section-jump-options");
+  jump.append(summary,options);
+  jump.addEventListener("toggle",()=>{
+    options.replaceChildren();
+    if(!jump.open)return;
+    const headings=[...view.querySelectorAll("h3,h4")].filter(h=>h.getClientRects().length && !h.closest("dialog,.s2-category-hero") && h.textContent.trim());
+    for(const heading of headings){
+      const prefix=heading.closest("#recordDirectory")?"Records · ":"";
+      const item=make("button",null,prefix+heading.textContent.trim());item.type="button";
+      item.addEventListener("click",()=>{jump.open=false;heading.tabIndex=-1;heading.focus({preventScroll:true});heading.scrollIntoView({block:"start",behavior:motion.matches?"instant":"smooth"});});
+      options.append(item);
+    }
+    if(!headings.length)options.append(make("span",null,"All controls are shown below."));
   });
-  const related=make("button","s2-button s2-button-quiet",label(meta[4])+" ↗");
+  const related=make("button","section-related",label(meta[4]));
   related.type="button";related.addEventListener("click",()=>navigate(meta[4]));
-  buttons.append(explore,related);copy.append(buttons);
-  hero.append(copy,makeArtwork(meta[3],key,true));view.prepend(hero);
+  const actions=make("div","section-actions");actions.append(jump,related);
+  document.addEventListener("sarah:chat-reset",()=>{jump.open=false;options.replaceChildren();});
+  jump.addEventListener("keydown",event=>{if(event.key==="Escape"){jump.open=false;summary.focus();}});
+  jump.addEventListener("focusout",event=>{if(!jump.contains(event.relatedTarget))jump.open=false;});
+  hero.append(emblem,copy,actions);view.prepend(hero);
 }
 function syncNav(){
   const active=pages.find(p=>!p.classList.contains("hidden"))?.dataset.view||"home";
@@ -293,6 +295,7 @@ function syncNav(){
     if(current)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
   }
   document.body.dataset.sarahPage=active;
+  for(const panel of document.querySelectorAll(".section-jump[open]"))panel.open=false;
 }
 function revealOnEntry(){
   if(!("IntersectionObserver" in window)||motion.matches)return;
