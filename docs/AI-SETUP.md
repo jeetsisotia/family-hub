@@ -28,7 +28,7 @@ To add it later, these would be needed:
 
 **Status: NEEDS EXTERNAL SETUP.**
 
-The APK build does not use the `GEMINI_API_KEY` repository secret. That secret is only for the manual API check below.
+The APK build and the offline AI verification workflow do not use a `GEMINI_API_KEY` repository secret. The legacy live check is retired; it exits with an error even if a key is present. No live provider request is authorized by the zero-cost test policy.
 
 ## 3. Models, limits and cost
 
@@ -49,7 +49,7 @@ Gemini requests leave Search grounding disabled. The in-app browser and its exis
 
 ## 4a. Verify AI provider routing
 
-Run **Offline AI provider checks** in GitHub Actions, or run `bash tools/ai-test/run-free-tier.sh` locally with the Kotlin compiler installed. The suite exercises the Android provider implementation with synthetic credentials and local HTTP fixtures. Provider billing and quota verification are tracked separately in issue #91.
+Run **Offline AI provider checks** in GitHub Actions, or run `bash tools/ai-test/run-free-tier.sh` locally with the Kotlin compiler installed. The suite exercises the Android provider implementation with synthetic credentials and local HTTP fixtures. Provider billing and quota verification are tracked separately in issue #91. Do not run historical live probes to establish free-tier eligibility.
 
 ## 5. Gmail, Google Drive and Google Calendar (optional, read-only)
 

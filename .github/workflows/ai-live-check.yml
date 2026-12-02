@@ -27,5 +27,8 @@ jobs:
           unzip -q kc.zip -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
 
+      - name: Verify retired live probe cannot run
+        run: python3 -m unittest discover -s tools/ai-live -p test_retired.py
+
       - name: Test provider eligibility and account isolation with local fixtures
         run: bash tools/ai-test/run-free-tier.sh
