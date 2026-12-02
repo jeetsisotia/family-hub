@@ -63,6 +63,12 @@ function icon(name){
   if(original){const svg=original.cloneNode(true);svg.setAttribute("aria-hidden","true");return svg}
   // Original authored glyph geometry: never interpret text or message content as HTML.
   const paths={
+    records:"M3 7h7l2 2h9v11H3z M5 4h6l2 2h6",
+    decisions:"M5 20v-5c0-5 12-3 12-9 M13 7l4-4 4 4 M5 15V4 M2 7l3-3 3 3",
+    learning:"M3 4q5-1 9 3 4-4 9-3v14q-5-1-9 3-4-4-9-3z M12 7v14",
+    products:"M6 3h12v18l-6-4-6 4z",
+    memories:"M3 4h18v16H3z M4 18l5-6 4 4 3-4 5 6 M15 8h2",
+    tools:"M3 6h8m4 0h6 M3 12h2m4 0h12 M3 18h12m4 0h2 M11 4h4v4h-4z M5 10h4v4H5z M15 16h4v4h-4z",
     discover:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     finance:"M6 5h12a3 3 0 0 1 3 3v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3z M3 11h18 M7 16h4",
     people:"M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6z M3 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M18 14a5 5 0 0 1 3 4v2",
@@ -87,7 +93,9 @@ function makeNav(){
   const brand=make("button","s2-brand");brand.type="button";brand.setAttribute("aria-label","SARAH AI home");
   const logo=make("img","s2-brand-icon");logo.src="icon-192.png";logo.alt="";logo.width=34;logo.height=34;
   const name=make("strong","s2-brand-name","SARAH");
-  const monogram=make("span","s2-brand-ai","AI");brand.append(logo,name,monogram);
+  const monogram=make("span","s2-brand-ai","AI");const pageIcon=make("span","s2-brand-page-icon");
+  pageIcon.setAttribute("aria-hidden","true");
+  brand.append(logo,name,monogram,pageIcon);
   brand.addEventListener("click",()=>navigate("home"));
   const links=make("div","s2-global-links");allButtons(links,"s2-global-link",navItems);
   const controls=make("div","s2-global-controls");
@@ -292,7 +300,10 @@ function syncNav(){
     item.classList.toggle("s2-active",current);
     if(current)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
   }
-  document.body.dataset.sarahPage=active;
+  if(document.body.dataset.sarahPage!==active){
+    document.body.dataset.sarahPage=active;
+    document.querySelector(".s2-brand-page-icon")?.replaceChildren(icon(active));
+  }
   for(const panel of document.querySelectorAll(".section-jump[open]"))panel.open=false;
 }
 function revealOnEntry(){

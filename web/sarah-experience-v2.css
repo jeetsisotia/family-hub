@@ -743,11 +743,6 @@ html[data-luxury="champagne"] body.sarah-v2 .s2-global-nav{background:color-mix(
 /* Experience 02 intentionally retires decorative backdrops and duplicate App Hub introductions. */
 body.sarah-v2 #aurora{display:none!important}
 body.sarah-v2 .view[data-view="apps"]>.page-intro{display:none!important}
-html[data-luxury="black-gold"] body.sarah-v2 .s2-brand-icon{filter:grayscale(.75) sepia(.45) saturate(1.5) brightness(1.07)}
-html[data-luxury="pearl"] body.sarah-v2 .s2-brand-icon{filter:hue-rotate(160deg) saturate(.82) brightness(1.12)}
-html[data-luxury="champagne"] body.sarah-v2 .s2-brand-icon{filter:sepia(.18) saturate(.87) brightness(1.05)}
-html[data-luxury="obsidian"] body.sarah-v2 .s2-brand-icon{filter:grayscale(.75) brightness(.99)}
-html[data-luxury="sapphire"] body.sarah-v2 .s2-brand-icon{filter:saturate(1.3) brightness(.95)}
 
 /* Real information, given the same generous hierarchy as the product pages. */
 body.sarah-v2 .today-hub{padding-block:clamp(22px,3.4vw,54px)}
@@ -906,4 +901,48 @@ body.sarah-v2 .view :is(h3,h4){scroll-margin-top:calc(var(--s2-nav-height) + var
   body.sarah-v2 #main>header.top .luxury-menu-panel{position:fixed;left:auto;right:8px;top:calc(var(--s2-nav-height) + 64px)}
   body.sarah-v2 #sarahVoiceWelcome{flex:none;width:32px;min-width:32px;height:32px;font-size:0!important;padding:0}
   body.sarah-v2 #sarahVoiceWelcome::before{content:"♪";font-size:16px}
+}
+
+/* Page accents follow the visible workspace, including nested record routes. */
+body[data-sarah-page="home"]{--page-accent:#bd924a;--logo-hue:-3deg;--logo-chroma:2.1}
+body[data-sarah-page="today"]{--page-accent:#c7842c;--logo-hue:-13deg;--logo-chroma:2.1}
+body[data-sarah-page="inbox"]{--page-accent:#9d5889;--logo-hue:275deg;--logo-chroma:2.1}
+body[data-sarah-page="apps"]{--page-accent:#399399;--logo-hue:140deg;--logo-chroma:2.1}
+body[data-sarah-page="money"]{--page-accent:#c6a152;--logo-hue:-2deg;--logo-chroma:2.1}
+body[data-sarah-page="insights"]{--page-accent:#429b86;--logo-hue:117deg;--logo-chroma:2.1}
+body[data-sarah-page="records"]{--page-accent:#8396a8;--logo-hue:164deg;--logo-chroma:0.4}
+body[data-sarah-page="docs"]{--page-accent:#ab794d;--logo-hue:-18deg;--logo-chroma:2.1}
+body[data-sarah-page="family"]{--page-accent:#aa5468;--logo-hue:301deg;--logo-chroma:2.1}
+body[data-sarah-page="chat"]{--page-accent:#32958f;--logo-hue:132deg;--logo-chroma:2.1}
+body[data-sarah-page="decisions"]{--page-accent:#ad832d;--logo-hue:-4deg;--logo-chroma:2.1}
+body[data-sarah-page="memories"]{--page-accent:#b16a86;--logo-hue:289deg;--logo-chroma:2.1}
+body[data-sarah-page="plan"]{--page-accent:#9471b3;--logo-hue:233deg;--logo-chroma:2.1}
+body[data-sarah-page="tasks"]{--page-accent:#7d8945;--logo-hue:25deg;--logo-chroma:2.1}
+body[data-sarah-page="trips"]{--page-accent:#498ec7;--logo-hue:162deg;--logo-chroma:2.1}
+body[data-sarah-page="products"]{--page-accent:#b77653;--logo-hue:-22deg;--logo-chroma:2.1}
+body[data-sarah-page="health"]{--page-accent:#448b66;--logo-hue:104deg;--logo-chroma:2.1}
+body[data-sarah-page="learning"]{--page-accent:#607db7;--logo-hue:175deg;--logo-chroma:2.1}
+body[data-sarah-page="notes"]{--page-accent:#936987;--logo-hue:272deg;--logo-chroma:2.1}
+body[data-sarah-page="tools"]{--page-accent:#818b97;--logo-hue:167deg;--logo-chroma:0.4}
+body[data-sarah-page="ai"]{--page-accent:#329ead;--logo-hue:142deg;--logo-chroma:2.1}
+body[data-sarah-page="search"]{--page-accent:#527bc2;--logo-hue:173deg;--logo-chroma:2.1}
+body[data-sarah-page="settings"]{--page-accent:#9299a3;--logo-hue:172deg;--logo-chroma:0.4}
+
+body.sarah-v2 #s2GlobalNav{
+  background-color:color-mix(in srgb,var(--page-accent) 9%,var(--chrome));
+  border-bottom-color:color-mix(in srgb,var(--page-accent) 32%,var(--line));
+}
+.s2-brand .s2-brand-icon{
+  filter:grayscale(1) sepia(1) saturate(var(--logo-chroma)) hue-rotate(var(--logo-hue));
+}
+.s2-brand .s2-brand-name,.s2-brand .s2-brand-ai,.s2-brand-page-icon{
+  color:color-mix(in srgb,var(--fg) 66%,var(--page-accent));
+}
+.s2-brand-page-icon{display:inline-flex;align-items:center;padding-inline-start:7px;border-inline-start:1px solid var(--line)}
+.s2-brand-page-icon svg{display:block;width:17px;height:17px;fill:none;stroke:currentColor}
+body.sarah-v2 .s2-category-hero[data-sarah-variant]{--section-tint:var(--page-accent)!important}
+@media(max-width:460px){
+  .s2-brand{gap:6px}
+  .s2-brand-page-icon{padding-inline-start:5px}
+  .s2-brand-page-icon svg{width:15px;height:15px}
 }
