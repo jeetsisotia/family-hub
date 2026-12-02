@@ -28,6 +28,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # Production Pages must fail closed until every cost dependency is verified.
+      - name: Enforce zero-cost release gate
+        run: python3 tools/cost-audit/check.py
+
       - name: Check the web app
         run: |
           node --check web/app.js
