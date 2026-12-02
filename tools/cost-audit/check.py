@@ -31,16 +31,16 @@ def validate(manifest, root=ROOT):
     elif coverage != "complete":
         blockers.append("Runtime and infrastructure inventory is incomplete.")
 
-    seen = set()
+    by_id = {}
     paths = manifest.get("paths")
     if not isinstance(paths, list) or not paths:
         return errors + ["At least one runtime or infrastructure path is required."], blockers
     for path in paths:
         path_id = path.get("id")
-        if not has_text(path_id) or path_id in seen:
+        if not has_text(path_id) or path_id in by_id:
             errors.append(f"Missing or duplicate path ID: {path_id}")
         else:
-            seen.add(path_id)
+            by_id[path_id] = path
         if not has_text(path.get("name")):
             errors.append(f"{path_id}: missing path name.")
         surfaces = path.get("surfaces")
@@ -67,6 +67,21 @@ def validate(manifest, root=ROOT):
             blockers.append(f"{path_id}: {status}. {path.get('remaining_verification', '')}".strip())
         elif status != "disabled":
             errors.append(f"{path_id}: unsupported cost status {status}.")
+
+    # A feature can use several separately billed services. Validate references
+    # after the first pass so paths may appear in any order in the manifest.
+    for path_id, path in by_id.items():
+        dependencies = path.get("depends_on", [])
+        if not isinstance(dependencies, list) or not all(has_text(dep) for dep in dependencies):
+            errors.append(f"{path_id}: depends_on must be a list of path IDs.")
+            continue
+        if len(dependencies) != len(set(dependencies)) or path_id in dependencies:
+            errors.append(f"{path_id}: duplicate or self-referencing cost dependency.")
+        for dep in dependencies:
+            if dep not in by_id:
+                errors.append(f"{path_id}: missing cost dependency {dep}.")
+            elif path.get("status") == "verified_zero" and by_id[dep].get("status") != "verified_zero":
+                blockers.append(f"{path_id}: cost dependency {dep} is not verified zero.")
 
     roadmap = manifest.get("roadmap", [])
     expected = {f"HK-{n:02}" for n in range(1, 46)}

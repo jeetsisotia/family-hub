@@ -43,6 +43,26 @@ class CostInventoryTests(unittest.TestCase):
         self.manifest["paths"] = [path]
         self.assertEqual(validate(self.manifest), ([], []))
 
+    def test_absent_gif_provider_is_an_inventory_error(self):
+        self.manifest["paths"] = [p for p in self.manifest["paths"] if p["id"] != "gemini"]
+        errors, _ = validate(self.manifest)
+        self.assertIn("gif-ai-plan: missing cost dependency gemini.", errors)
+
+    def test_verified_feature_cannot_rely_on_an_unverified_or_disabled_service(self):
+        entries = {path["id"]: path for path in self.manifest["paths"]}
+        feature = entries["gif-ai-plan"]
+        feature["status"] = "verified_zero"
+        for status in ("unverified", "disabled", "paid", "billing_required"):
+            with self.subTest(status=status):
+                entries["gemini"]["status"] = status
+                _, blockers = validate(self.manifest)
+                self.assertIn("gif-ai-plan: cost dependency gemini is not verified zero.", blockers)
+
+    def test_malformed_cost_dependency_is_rejected(self):
+        self.manifest["paths"][0]["depends_on"] = "firebase-services"
+        errors, _ = validate(self.manifest)
+        self.assertIn("gemini: depends_on must be a list of path IDs.", errors)
+
     def test_duplicate_or_missing_roadmap_entry_is_invalid(self):
         self.manifest["roadmap"][-1] = self.manifest["roadmap"][0].copy()
         errors, _ = validate(self.manifest)

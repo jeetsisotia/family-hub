@@ -228,6 +228,199 @@
         "app/src/main/java/com/familyhub/app/calling/CallEngine.kt"
       ],
       "remaining_verification": "Split external links from automatically loaded third-party media and network services. Verify terms, quotas, licensing, and offline fallback by feature."
+    },
+    {
+      "id": "hiit-local",
+      "name": "HIIT and Tabata timer",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Browser timers and DOM",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No provider quota. Each workout accepts 1–30 rounds and 1–600 seconds per work/rest period.",
+      "expected_usage": "One active local timer per mounted workout panel.",
+      "hard_stop": "Reject invalid durations or round counts before starting.",
+      "fallback": "Edit the plan or reset the timer.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/interval-timer.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/interval-timer.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gst-local",
+      "name": "GST estimate with a user-entered rate",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "JavaScript BigInt and DOM",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No provider quota. Input amount is capped at 100,000,000,000 paise and the rate at 100%.",
+      "expected_usage": "One local calculation per form submission.",
+      "hard_stop": "Reject malformed or out-of-range amounts and rates.",
+      "fallback": "Correct the inputs and calculate locally.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/gst-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/gst-calculator.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/gst-tools.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "photo-studio-local",
+      "name": "Photo Studio import, edits and PNG export",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Canvas, ImageBitmap and Blob",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No processing API. The editor accepts JPEG, PNG or WebP up to 15 MiB, with an 8192-pixel source-edge limit and a 4096-pixel export-edge limit.",
+      "expected_usage": "One chosen image per editor instance.",
+      "hard_stop": "The editor refuses unsupported inputs, bounds rendering dimensions and reports local processing failures.",
+      "fallback": "Choose a smaller supported image or clear the editor.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-studio.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/local-studio.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gps-track-local",
+      "name": "Foreground track recording and local GeoJSON export",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Browser Geolocation, Canvas and Blob",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No SARAH map/route API. Each local track stores at most 5,000 accepted points. Browser location availability and accuracy vary by device.",
+      "expected_usage": "One opt-in foreground watch per mounted panel.",
+      "hard_stop": "Stop the watch at the track limit, on permission errors, navigation, visibility loss or scope reset.",
+      "fallback": "Keep or export an available track locally, or leave recording off.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-studio.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/local-studio.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-caption-local",
+      "name": "Create caption GIF on device",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Canvas 2D, typed arrays, Blob and object URL",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No model call for the caption button. The renderer uses 16 frames at 200 by 130 pixels and caps the caption at 44 Unicode code points.",
+      "expected_usage": "One browser-rendered preview per explicit generation.",
+      "hard_stop": "Reject empty captions and bound the render plan and frame count.",
+      "fallback": "Edit or cancel the preview. Sending it is a separate chat delivery path.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/gif-maker.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-ai-plan",
+      "name": "Create with AI in the GIF maker",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "unverified",
+      "depends_on": [
+        "gemini"
+      ],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "An explicit generation sends up to 300 input characters to the configured Gemini endpoint.",
+      "hard_stop": null,
+      "fallback": "Choose Create caption GIF to render on the device.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/gif-maker.mjs"
+      ],
+      "remaining_verification": "This path makes its own model request. Verify project billing and model entitlement plus a shared, enforceable request/token hard stop. Prompt length and key confirmation do not bound account charges.",
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-chat-delivery",
+      "name": "Fetch bundled reactions and send GIFs through family chat",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "unverified",
+      "depends_on": [
+        "distribution",
+        "firebase-firestore",
+        "firebase-services"
+      ],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "Choosing a bundled reaction fetches a same-origin GIF. An actual send writes attachment data and message metadata through Firestore.",
+      "hard_stop": null,
+      "fallback": "Keep a generated preview on the device or cancel sending.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-gifs.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/sw.js"
+      ],
+      "remaining_verification": "Verify bundled artwork provenance, distribution limits, currently applicable Firestore plan, aggregate storage/read/write quotas and a hard stop. A maximum attachment size alone cannot bound total usage.",
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-external-preview",
+      "name": "Opt-in GIPHY and Tenor link previews",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "unverified",
+      "depends_on": [],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "After the recipient selects Preview GIF, their browser may fetch an allowed provider image or load a Tenor embed.",
+      "hard_stop": null,
+      "fallback": "Leave the message link as text without opening an external preview.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-gifs.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-rich.mjs"
+      ],
+      "remaining_verification": "Confirm current provider embed permissions, licensing, any usage limits and the effective request ceiling. Opt-in and an allowlist alone cannot establish perpetual free operation.",
+      "last_reviewed": "2026-12-02"
     }
   ],
   "roadmap": [
