@@ -78,6 +78,7 @@ object AgentLogic {
     }
 
     fun approve(t: Task, now: Long = 0L): Task {
+        if (t.state != TaskState.NEEDS_YOU) return t
         val i = t.current
         val s = t.steps.getOrNull(i) ?: return t
         if (s.state != StepState.NEEDS_APPROVAL) return t
@@ -86,6 +87,7 @@ object AgentLogic {
 
     /** The current step finished. A confirmation step only finishes with the person's own words about the service. */
     fun complete(t: Task, note: String = "", now: Long = 0L): Task {
+        if (t.state != TaskState.RUNNING) return t
         val i = t.current
         val s = t.steps.getOrNull(i) ?: return t
         if (s.state != StepState.RUNNING) return t
@@ -96,8 +98,10 @@ object AgentLogic {
     }
 
     fun fail(t: Task, why: String, now: Long = 0L): Task {
+        if (t.state != TaskState.RUNNING) return t
         val i = t.current
         val s = t.steps.getOrNull(i) ?: return t
+        if (s.state != StepState.RUNNING) return t
         return t.copy(steps = t.steps.toMutableList().also { it[i] = s.copy(state = StepState.FAILED, note = why) },
             state = TaskState.FAILED, updatedAt = now, result = why)
     }
@@ -112,8 +116,14 @@ object AgentLogic {
     }
 
     fun pause(t: Task, now: Long = 0L) = if (t.state in setOf(TaskState.RUNNING, TaskState.NEEDS_YOU, TaskState.DRAFT)) t.copy(state = TaskState.PAUSED, updatedAt = now) else t
-    fun resume(t: Task, now: Long = 0L) = if (t.state == TaskState.PAUSED) t.copy(state = TaskState.RUNNING, updatedAt = now) else t
-    fun cancel(t: Task, now: Long = 0L) = if (t.state == TaskState.DONE) t else t.copy(state = TaskState.CANCELLED, updatedAt = now)
+    fun resume(t: Task, now: Long = 0L): Task {
+        if (t.state != TaskState.PAUSED) return t
+        // A paused approval must reappear for explicit review, not become an orphaned running task.
+        val state = if (t.currentStep?.state == StepState.NEEDS_APPROVAL) TaskState.NEEDS_YOU else TaskState.RUNNING
+        return t.copy(state = state, updatedAt = now)
+    }
+
+    fun cancel(t: Task, now: Long = 0L) = if (t.state in setOf(TaskState.DONE, TaskState.CANCELLED)) t else t.copy(state = TaskState.CANCELLED, updatedAt = now)
 
     /** Words that only count as a booking or application result when the person says the service showed them. */
     fun claimsSuccess(text: String): Boolean =
