@@ -105,14 +105,18 @@ object ApprovalExecutionRules {
 
     /** A failed commit may already update preferences in memory. Always demand
      * an acknowledged commit on retry, including when its receipt matches.
+     * Both receipt callbacks use the marker captured for the initiating UID,
+     * family and request. A displayed effect needs that receipt even if the
+     * session changes during display. The final scope check guards completion.
      */
     fun completeLocal(
         signature: String, savedSignature: () -> String?, perform: () -> Unit,
         commitReceipt: () -> Boolean, assertScope: () -> Unit
     ) {
         assertScope()
-        if (requiresLocalRun(signature, savedSignature())) { assertScope(); perform() }
+        val needsEffect = requiresLocalRun(signature, savedSignature())
         assertScope()
+        if (needsEffect) perform()
         check(commitReceipt()) { "The phone could not save this action's completion. The request remains approved." }
         assertScope()
     }

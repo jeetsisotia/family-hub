@@ -165,10 +165,25 @@ private fun sessionAndLocalChecks() {
     verify("explicit retry acknowledges durability without repeating side effect", effects == 1 && commits == 3 && diskReceipt == "signature")
     verify("a changed local action cannot reuse its receipt", runCatching { Rules.completeLocal("changed", { memoryReceipt }, { effects++ }, { true }, {}) }.isFailure && effects == 1)
     var active = true
-    var wroteReceipt = false
-    verify("account loss during local action suppresses completion receipt", runCatching {
-        Rules.completeLocal("s", { null }, { active = false }, { wroteReceipt = true; true }, { check(active) })
-    }.isFailure && !wroteReceipt)
+    val receipts = mutableMapOf<String, String>()
+    val aliceMarker = Rules.localMarker("alice", "family", "notification")
+    val bobMarker = Rules.localMarker("bob", "family", "notification")
+    var notifications = 0
+    fun notifyForAlice() = Rules.completeLocal("s", { receipts[aliceMarker] }, {
+        notifications++
+        active = false
+    }, { receipts[aliceMarker] = "s"; true }, { check(active) })
+    verify("account loss after notification blocks completion and retains only the initiating receipt",
+        runCatching { notifyForAlice() }.isFailure && notifications == 1 &&
+            receipts[aliceMarker] == "s" && receipts[bobMarker] == null)
+    active = true
+    notifyForAlice()
+    verify("returning to the original account can finish without a second notification", notifications == 1)
+    var staleWrite = false
+    verify("account loss while reading the receipt prevents both notification and receipt write", runCatching {
+        Rules.completeLocal("s", { active = false; null }, { notifications++ },
+            { staleWrite = true; true }, { check(active) })
+    }.isFailure && notifications == 1 && !staleWrite)
 }
 
 private fun snapshotChecks() {

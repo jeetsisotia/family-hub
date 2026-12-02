@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.AccentCard
@@ -57,6 +59,7 @@ fun LoginScreen(
         delay(startDelay.toLong())
         started = true
     }
+    var legalAccepted by remember { mutableStateOf(false) }
     val float = rememberInfiniteTransition(label = "float")
     val bob = float.animateFloat(
         initialValue = -6f,
@@ -168,8 +171,17 @@ fun LoginScreen(
                     }
                 }
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .toggleable(value = legalAccepted, role = Role.Checkbox, onValueChange = { legalAccepted = it })
+                        .padding(vertical = 8.dp)
+                ) {
+                    Checkbox(checked = legalAccepted, onCheckedChange = null)
+                    Text("I agree to the Terms & Conditions and acknowledge the Privacy Notice. Optional AI and device permissions are separate.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 12.dp))
+                }
                 AccentCard(
-                    onClick = { if (!isLoading) onGoogleSignInClick() },
+                    onClick = onGoogleSignInClick.takeIf { legalAccepted && !isLoading },
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth().height(60.dp)
                 ) {

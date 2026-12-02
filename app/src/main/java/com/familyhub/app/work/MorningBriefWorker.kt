@@ -9,6 +9,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.familyhub.app.core.connectors.FreeData
+import androidx.work.workDataOf
+import com.familyhub.app.core.security.AccountScope
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -19,8 +24,11 @@ import java.util.concurrent.TimeUnit
 class MorningBriefWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        if (!enabled(ctx) || !Notifier.canPost(ctx)) return Result.success()
-        val w = FreeData.savedPlace(ctx)?.let { p -> runCatching { FreeData.weather(p) }.getOrNull() }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
+        val owner = inputData.getString("owner") ?: return Result.success()
+        fun canDeliver() = owner == AccountScope.key(uid) && enabled(ctx, uid) && Notifier.canPost(ctx)
+        if (!canDeliver()) return Result.success()
+        val w = FreeData.savedPlace(ctx, uid)?.let { p -> runCatching { FreeData.weather(p) }.getOrNull() }
         val line = if (w != null) "${w.place}: ${w.tempC}°, ${w.summary.lowercase()}, ${w.loC}–${w.hiC}°" +
             (if (w.rainPct >= 40) ". ${w.rainPct}% chance of rain: take an umbrella." else ".") else "Set your city on Home for the weather."
         Notifier.ensureChannels(ctx)
@@ -32,24 +40,55 @@ class MorningBriefWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             .setAutoCancel(true)
             .setContentIntent(Notifier.openApp(ctx, "home", 4501))
             .build()
-        runCatching { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(4501, n) }
+        withContext(Dispatchers.Main.immediate) {
+            if (!canDeliver()) return@withContext
+            runCatching { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(TAG + owner, 4501, n) }
+        }
         return Result.success()
     }
 
     companion object {
         private const val NAME = "morning_brief"
-        private fun p(c: Context) = c.applicationContext.getSharedPreferences("fh_brief", Context.MODE_PRIVATE)
-        fun enabled(c: Context) = p(c).getBoolean("on", false)
-        fun setEnabled(c: Context, on: Boolean) {
-            p(c).edit().putBoolean("on", on).apply()
+        private const val TAG = "sarah.morning_brief."
+        private fun p(c: Context) = c.applicationContext.getSharedPreferences("fh_brief_accounts", Context.MODE_PRIVATE)
+
+        fun install(c: Context) {
+            val ctx = c.applicationContext
+            // Old requests carried neither an owner nor an account-specific opt-in.
+            WorkManager.getInstance(ctx).cancelUniqueWork(NAME)
+            FirebaseAuth.getInstance().addAuthStateListener { auth ->
+                val activeTag = AccountScope.key(auth.currentUser?.uid.orEmpty())?.let { TAG + it }
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.activeNotifications.filter { record ->
+                    (record.tag?.startsWith(TAG) == true && record.tag != activeTag) ||
+                        (record.id == 4501 && record.tag == null &&
+                            record.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == "Good morning: your day")
+                }.forEach { nm.cancel(it.tag, it.id) }
+            }
+        }
+
+        fun enabled(c: Context, uid: String): Boolean {
+            val owner = AccountScope.activeKey(uid, FirebaseAuth.getInstance().currentUser?.uid) ?: return false
+            return p(c).getBoolean(owner, false)
+        }
+
+        fun setEnabled(c: Context, uid: String, on: Boolean) {
+            val owner = AccountScope.activeKey(uid, FirebaseAuth.getInstance().currentUser?.uid) ?: return
+            p(c).edit().putBoolean(owner, on).apply()
+            val workName = NAME + "_" + owner
             runCatching {
                 val wm = WorkManager.getInstance(c)
-                if (!on) { wm.cancelUniqueWork(NAME); return }
+                if (!on) {
+                    wm.cancelUniqueWork(workName)
+                    (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(TAG + owner, 4501)
+                    return
+                }
                 val now = Calendar.getInstance()
                 val next = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 7); set(Calendar.MINUTE, 30); set(Calendar.SECOND, 0)
                     if (before(now)) add(Calendar.DAY_OF_MONTH, 1) }
-                wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE,
+                wm.enqueueUniquePeriodicWork(workName, ExistingPeriodicWorkPolicy.UPDATE,
                     PeriodicWorkRequestBuilder<MorningBriefWorker>(24, TimeUnit.HOURS)
+                        .setInputData(workDataOf("owner" to owner))
                         .setInitialDelay(next.timeInMillis - now.timeInMillis, TimeUnit.MILLISECONDS).build())
             }
         }

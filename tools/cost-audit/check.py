@@ -10,6 +10,16 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs/sarah-cost-manifest.json"
 
+# Keep known cost paths in review even after disabling a feature. Removing a
+# row while closing an audit must not remove the obligation to review its use.
+KNOWN_COST_PATHS = {
+    "gemini", "groq", "openrouter", "excluded-paid-ai", "gemini-live-ci",
+    "firebase-firestore", "firebase-services", "distribution", "android-connectors",
+    "android-public-data", "media-and-maps", "hiit-local", "gst-local",
+    "photo-studio-local", "gps-track-local", "gif-caption-local", "gif-ai-plan",
+    "gif-chat-delivery", "gif-external-preview",
+}
+
 
 def has_text(value):
     return isinstance(value, str) and bool(value.strip())
@@ -126,6 +136,8 @@ def validate(manifest, root=ROOT):
         visit(node)
 
     if coverage == "complete":
+        for missing in sorted(KNOWN_COST_PATHS - by_id.keys()):
+            blockers.append(f"{missing}: known cost path is missing from the complete inventory.")
         distribution = by_id.get("distribution")
         if distribution is None:
             blockers.append("distribution: no audited release and hosting path is recorded.")

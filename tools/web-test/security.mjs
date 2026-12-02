@@ -8,6 +8,7 @@ import * as syncState from "../../web/sync-state.mjs";
 import * as syncHealth from "../../web/sync-health.mjs";
 import * as dataPortability from "../../web/data-portability.mjs";
 import * as recordCatalog from "../../web/record-catalog.mjs";
+import { meetingDocument } from "../../web/meeting-docx.mjs";
 import * as recordPanels from "../../web/records-panel.mjs";
 import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
@@ -100,7 +101,7 @@ function appHarness(credentialStore = new Map()) {
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
     ...sessionSecurity, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
-    mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
+    meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
     mountIntervalTimer: () => ({ pause() {}, reset() {} }),
@@ -165,6 +166,22 @@ function appHarness(credentialStore = new Map()) {
   return { context, node, state, writes, deletes, updates, listeners, revoked, storage, credentials, peers, run: (source) => vm.runInContext(source, context) };
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
+test("each signed-out session requires a fresh legal acknowledgement", async () => {
+  const h = appHarness();
+  await h.state.authCallback(null);
+  const checkbox = h.node("legalAccepted");
+  const button = h.node("btnSignIn");
+  assert.equal(checkbox.checked, false);
+  assert.equal(button.disabled, true);
+  checkbox.checked = true;
+  checkbox.handlers.get("change")();
+  assert.equal(button.disabled, false);
+  await h.state.authCallback(user("alice"));
+  await h.state.authCallback(null);
+  assert.equal(checkbox.checked, false);
+  assert.equal(button.disabled, true);
+});
+
 const tick = () => new Promise((r) => setImmediate(r));
 const serverMetadata = { fromCache: false, hasPendingWrites: false };
 const liveListener = (h, path) => h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === path);
@@ -1453,4 +1470,28 @@ test("cached shell preserves origin-only referrers and never substitutes HTML fo
   network = async () => { throw new Error("offline"); };
   const response = await event("session-security.mjs");
   assert.equal(response.type, "error", "a module cache miss must not return the app's HTML");
+});
+
+test("Word download requires the current meeting, account, family, space and read access", async () => {
+  const { h, member } = await familyHarness({ tasks: "view" });
+  h.run(`var downloads = [], meetingScope = captureMutationScope();
+    download = (name, blob) => downloads.push(blob);
+    S.mine.items = [{ id: "same", type: "meeting_note", title: "Owner-only note" }];
+    S.shared.items = [{ id: "same", type: "meeting_note", title: "Shared note" }];`);
+  const exportFile = (privateScope, scope = "meetingScope") =>
+    h.run(`recordsPanel.adapter.exportMeeting("same", ${privateScope}, ${scope})`);
+  exportFile(true); exportFile(false);
+  assert.match(await h.run("downloads[0].text()"), /Owner-only note/);
+  assert.doesNotMatch(await h.run("downloads[0].text()"), /Shared note/);
+  assert.match(await h.run("downloads[1].text()"), /Shared note/);
+  h.run('S.space = "personal"');
+  assert.throws(() => exportFile(false));
+  h.run('S.space = "all"; S.mine.items[0].isDeleted = true;');
+  assert.throws(() => exportFile(true));
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { tasks: "none" } });
+  assert.throws(() => exportFile(false));
+  assert.throws(() => exportFile(false, "captureMutationScope()"));
+  await h.state.authCallback(user("bob"));
+  assert.throws(() => exportFile(true));
+  assert.equal(h.run("downloads.length"), 2);
 });

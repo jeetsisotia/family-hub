@@ -482,12 +482,12 @@ fun SettingsScreen(
                 }
             }
             item {
-                var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
+                var brief by remember(user.uid) { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx, user.uid)) }
                 com.familyhub.app.core.theme.GroupedSection(title = "Notifications") {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Morning brief at 7:30",
                         checked = brief,
-                        onChange = { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, it) },
+                        onChange = { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, user.uid, it) },
                         divider = false
                     )
                 }
@@ -517,6 +517,16 @@ fun SettingsScreen(
                     com.familyhub.app.core.theme.GroupedRow("Send the link to myself", note = "Share it to email, WhatsApp or your computer", icon = Icons.Outlined.Share, tile = 5, divider = false) {
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "SARAH AI on the web: $WEB_APP_URL")
                         try { ctx.startActivity(Intent.createChooser(send, "Send the link")) } catch (_: Exception) {}
+                    }
+                }
+            }
+            item {
+                com.familyhub.app.core.theme.GroupedSection(title = "Legal & safety") {
+                    val legalDocs = listOf("Legal centre" to "index", "Terms & Conditions" to "terms", "Privacy Notice" to "privacy", "AI & professional disclaimers" to "disclaimer", "Community & children safety" to "safety", "Permissions & cookies" to "permissions", "Data rights & deletion" to "deletion", "Contact & grievances" to "contact")
+                    legalDocs.forEachIndexed { idx, pair ->
+                        com.familyhub.app.core.theme.GroupedRow(title = pair.first, note = if (idx == 0) "Available offline. Draft pending operator/legal approval." else null, icon = Icons.Outlined.Gavel, tile = idx % 7, divider = idx != legalDocs.lastIndex) {
+                            ctx.startActivity(com.familyhub.app.LegalActivity.intent(ctx, pair.second))
+                        }
                     }
                 }
             }

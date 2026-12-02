@@ -21,6 +21,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,6 +111,7 @@ object AgentRouting {
         val due = AgentTaskStore.dueRepeats(ctx, env.uid).map { r ->
             TaskSuggester.Suggestion("rep:${r.goal}:${r.lastAt}", r.goal, if (r.everyDays == 1) "Your daily task" else "Your weekly task", r.route, "repeat")
         }
+        if (!AgentTaskStore.suggestionsEnabled(ctx, env.uid, env.familyId)) return due.take(max)
         return (due + TaskSuggester.suggest(signals(env), System.currentTimeMillis(), AgentTaskStore.dismissed(ctx, env.uid), max)).take(max)
     }
 
@@ -180,6 +183,20 @@ object AgentTaskStore {
     @Synchronized
     fun ranRepeat(c: Context, uid: String, goal: String) = saveRepeats(c, uid, repeats(c, uid).map { if (it.goal == goal) it.copy(lastAt = System.currentTimeMillis()) else it })
     fun dueRepeats(c: Context, uid: String, now: Long = System.currentTimeMillis()): List<Repeat> = repeats(c, uid).filter { now - it.lastAt >= it.everyDays * 86_400_000L - 3_600_000L }
+    fun suggestionsEnabled(c: Context, uid: String, familyId: String): Boolean =
+        uid.isNotBlank() && familyId.isNotBlank() &&
+            AgentStore.meta(c, "local_suggestions", uid)[familyId] == "enabled"
+
+    @Synchronized
+    fun setSuggestionsEnabled(c: Context, uid: String, familyId: String, enabled: Boolean): Boolean {
+        if (uid.isBlank() || familyId.isBlank()) return false
+        val previous = AgentStore.meta(c, "local_suggestions", uid)
+        val next = if (enabled) previous + (familyId to "enabled") else previous - familyId
+        AgentStore.saveMeta(c, "local_suggestions", next, uid)
+        version.value++
+        return suggestionsEnabled(c, uid, familyId) == enabled
+    }
+
     fun dismissed(c: Context, uid: String): Set<String> {
         val array = JSONArray(read(c, uid, "dis"))
         return (0 until array.length()).map { array.getString(it) }.toSet()
@@ -202,7 +219,8 @@ private fun iconFor(k: String): ImageVector = when (k) {
 fun SuggestedTasksCard(env: AppEnv) {
     val ctx = LocalContext.current
     val v by AgentTaskStore.version
-    val list = remember(env.uid, env.data, v) { AgentRouting.suggestions(ctx, env, 3) }
+    val list = remember(env.uid, env.familyId, env.data, env.userDoc, env.members, v) { AgentRouting.suggestions(ctx, env, 3) }
+    if (list.isEmpty() && !AgentTaskStore.suggestionsEnabled(ctx, env.uid, env.familyId)) return
     GlassCard {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -238,8 +256,10 @@ fun AgentTasksScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val v by AgentTaskStore.version
     val tasks = remember(env.uid, v) { AgentTaskStore.all(ctx, env.uid) }
-    val sugg = remember(env.uid, env.data, v) { AgentRouting.suggestions(ctx, env) }
-    var ask by remember(env.uid) { mutableStateOf("") }
+    val sugg = remember(env.uid, env.familyId, env.data, env.userDoc, env.members, v) { AgentRouting.suggestions(ctx, env) }
+    val enabled = remember(env.uid, env.familyId, v) { AgentTaskStore.suggestionsEnabled(ctx, env.uid, env.familyId) }
+    var saveError by remember(env.uid, env.familyId) { mutableStateOf(false) }
+    var ask by remember(env.uid, env.familyId) { mutableStateOf("") }
     fun go(q: String) {
         if (q.isBlank()) return
         val r = AgentRouting.routeFor(env, q, ctx)
@@ -256,6 +276,19 @@ fun AgentTasksScreen(env: AppEnv) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go(ask) }))
                 Text("The agent works on your phone, in SARAH AI's browser, and you can watch it. It always stops before paying, booking, submitting or sending.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Local suggestions", fontWeight = FontWeight.SemiBold)
+                        Text("Use records from this family and your profile to suggest tasks on Home and here.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = enabled, enabled = env.uid.isNotBlank() && env.familyId.isNotBlank(),
+                        onCheckedChange = { saveError = !AgentTaskStore.setSuggestionsEnabled(ctx, env.uid, env.familyId, it) },
+                        modifier = Modifier.semantics { contentDescription = "Local suggestions" })
+                }
+                if (saveError) Text("Could not save your preference. Try again.", color = MaterialTheme.colorScheme.error)
             }
             if (sugg.isNotEmpty()) {
                 item { Section("Suggested for you") }

@@ -127,8 +127,9 @@ object ToolMath {
 
     fun convert(category: String, value: Double, from: String, to: String): Double {
         if (category == "Temperature") {
-            val c = when (from) { "°F" -> (value - 32) * 5 / 9; "K" -> value - 273.15; else -> value }
-            return when (to) { "°F" -> c * 9 / 5 + 32; "K" -> c + 273.15; else -> c }
+            if (from == to) return value
+            val c = when (from) { "°F" -> (value - 32) * (5.0 / 9.0); "K" -> value - 273.15; else -> value }
+            return when (to) { "°F" -> c * (9.0 / 5.0) + 32; "K" -> c + 273.15; else -> c }
         }
         val list = UNITS[category] ?: return value
         val f = list.first { it.name == from }; val t = list.first { it.name == to }

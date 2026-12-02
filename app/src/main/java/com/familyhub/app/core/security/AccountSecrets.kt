@@ -14,6 +14,10 @@ object AccountScope {
             .joinToString("") { "%02x".format(it) }
     }
 
+    /** Storage access for a caller that captured its expected Firebase UID before asynchronous work. */
+    fun activeKey(expectedUid: String?, signedInUid: String?): String? =
+        expectedUid?.takeIf { it == signedInUid }?.let(::key)
+
     fun secretSlot(identifier: String): String = "key_v2_" + requireNotNull(key(identifier))
     fun isLegacySecretSlot(slot: String): Boolean = slot.startsWith("k_")
 }

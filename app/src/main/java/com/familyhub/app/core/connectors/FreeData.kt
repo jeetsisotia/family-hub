@@ -1,6 +1,8 @@
 package com.familyhub.app.core.connectors
 
 import android.content.Context
+import com.familyhub.app.core.security.AccountScope
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -45,13 +47,22 @@ object FreeData {
 
 
 
-    // Saved city (on this phone only).
-    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fh_free_data", Context.MODE_PRIVATE)
-    fun savedPlace(c: Context): Place? = prefs(c).let { p ->
-        val n = p.getString("city", null) ?: return null
-        Place(n, p.getFloat("lat", 0f).toDouble(), p.getFloat("lon", 0f).toDouble())
+    // Legacy device-wide city data has no verified owner. Each account chooses its own city.
+    private fun prefs(c: Context, uid: String) = AccountScope.activeKey(uid, FirebaseAuth.getInstance().currentUser?.uid)
+        ?.let { c.applicationContext.getSharedPreferences("fh_weather_$it", Context.MODE_PRIVATE) }
+
+    fun savedPlace(c: Context, uid: String): Place? = prefs(c, uid)?.let { p ->
+        val name = p.getString("city", null) ?: return null
+        Place(name, p.getFloat("lat", 0f).toDouble(), p.getFloat("lon", 0f).toDouble())
     }
-    fun savePlace(c: Context, p: Place) = prefs(c).edit().putString("city", p.name).putFloat("lat", p.lat.toFloat()).putFloat("lon", p.lon.toFloat()).apply()
+
+    fun savePlace(c: Context, uid: String, p: Place) {
+        prefs(c, uid)?.edit()?.putString("city", p.name)?.putFloat("lat", p.lat.toFloat())?.putFloat("lon", p.lon.toFloat())?.apply()
+    }
+
+    fun clearPlace(c: Context, uid: String) {
+        prefs(c, uid)?.edit()?.clear()?.apply()
+    }
 
     // ---- Currency (ECB reference rates, updated on working days) ----
     suspend fun convert(amount: Double, from: String, to: String): Double = withContext(Dispatchers.IO) {
@@ -80,14 +91,14 @@ object FreeData {
 
 
     /** Answers "100 usd to inr" and "weather in Pune" from free sources; null when it is not such a question. */
-    suspend fun quickAnswer(c: Context, text: String): String? {
+    suspend fun quickAnswer(c: Context, uid: String, text: String): String? {
         FreeParse.parseFx(text)?.let { f ->
             return runCatching { "%,.2f %s = **%,.2f %s**\n\nECB reference rate (Frankfurter), updated on working days.".format(f.amount, f.from, convert(f.amount, f.from, f.to), f.to) }
                 .getOrElse { "I couldn't get the ${f.from}→${f.to} rate right now: ${it.message}" }
         }
         FreeParse.parseWeatherCity(text)?.let { city ->
             return runCatching {
-                val p = if (city.isBlank()) savedPlace(c) ?: return "Which city? Try \"weather in Pune\", or set your city on Home." else findPlace(city) ?: return "I couldn't find $city."
+                val p = if (city.isBlank()) savedPlace(c, uid) ?: return "Which city? Try \"weather in Pune\", or set your city on Home." else findPlace(city) ?: return "I couldn't find $city."
                 val w = weather(p)
                 "**${w.place}**: ${w.tempC}°C, ${w.summary.lowercase()} (feels ${w.feelsC}°C). Today ${w.loC}–${w.hiC}°C, ${w.rainPct}% chance of rain.\n\nOpen-Meteo forecast."
             }.getOrElse { "Weather isn't available right now: ${it.message}" }

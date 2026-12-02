@@ -99,6 +99,12 @@ fun main() {
         ToolMath.convert("Energy", Double.MAX_VALUE, "kWh", "kWh") == Double.MAX_VALUE)
     check("a finite scale-down avoids intermediate overflow",
         near(ToolMath.convert("Power", 1e308, "kW", "MW"), 1e305))
+    check("Fahrenheit identity retains small values",
+        ToolMath.convert("Temperature", 1e-20, "°F", "°F") == 1e-20)
+    check("large Fahrenheit converts to a finite Celsius value",
+        near(ToolMath.convert("Temperature", 9e307, "°F", "°C") / 1e307, 5.0))
+    check("large Celsius converts to a finite Fahrenheit value",
+        near(ToolMath.convert("Temperature", 5e307, "°C", "°F") / 1e307, 9.0))
     // Fitness
     check("1RM 100x10 = 133.3", near(ToolMath.oneRepMax(100.0, 10), 133.3333, 1e-3))
     check("volume", ToolMath.volume(listOf(60.0 to 10, 70.0 to 8)) == 1160.0)

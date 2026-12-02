@@ -28,7 +28,7 @@ To add it later, these would be needed:
 
 **Status: NEEDS EXTERNAL SETUP.**
 
-The APK build does not use the `GEMINI_API_KEY` repository secret. That secret is only for the manual API check below.
+The APK build and the manual offline provider checks use no Gemini repository secret. Each member configures their own provider key in the app.
 
 ## 3. Models, limits and cost
 

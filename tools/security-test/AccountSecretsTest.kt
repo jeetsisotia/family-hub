@@ -26,6 +26,11 @@ fun main() {
     expect(!AccountScope.isLegacySecretSlot(ownerA), "Retain the new owner-bound values")
     expect(!AccountScope.isLegacySecretSlot("blob_123"), "Do not delete the independent PR24 blob format")
 
+    expect(AccountScope.activeKey("Aa", "Aa") == AccountScope.key("Aa"), "A weather request uses its initiating account slot")
+    expect(AccountScope.activeKey("Aa", "BB") == null, "A late city result cannot write after switching accounts")
+    expect(AccountScope.activeKey("Aa", null) == null, "Signed-out background weather requests cannot read storage")
+    expect(AccountScope.activeKey("", "") == null, "Ownerless requests cannot read legacy weather or brief settings")
+
     val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     val value = "private token · नमस्ते 🔒"
     val encrypted = AccountSecretCipher.encrypt(key, ownerA, value)

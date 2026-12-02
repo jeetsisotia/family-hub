@@ -27,12 +27,17 @@ private fun weatherIcon(code: Int): ImageVector = when (code) {
     else -> Icons.Outlined.WbSunny
 }
 
-/** Today's weather for your city (free, Open-Meteo). Asks for a city once; only the city name leaves the phone. */
+/** Today's weather for your city (free, Open-Meteo). Asks for a city once; the forecast provider receives the chosen city coordinates. */
 @Composable
 fun WeatherCard(env: AppEnv) {
     val ctx = LocalContext.current
+    key(env.uid) { AccountWeatherCard(env, ctx) }
+}
+
+@Composable
+private fun AccountWeatherCard(env: AppEnv, ctx: android.content.Context) {
     val scope = rememberCoroutineScope()
-    var place by remember { mutableStateOf(FreeData.savedPlace(ctx)) }
+    var place by remember { mutableStateOf(FreeData.savedPlace(ctx, env.uid)) }
     var w by remember { mutableStateOf<FreeData.Weather?>(null) }
     var city by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
@@ -45,7 +50,7 @@ fun WeatherCard(env: AppEnv) {
                 OutlinedTextField(city, { city = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(Lang.t("Your city, e.g. Pune", "आपका शहर")) })
                 TextButton(enabled = city.isNotBlank(), onClick = { scope.launch {
                     val f = runCatching { FreeData.findPlace(city) }.getOrNull()
-                    if (f == null) msg = "Couldn't find that city." else { FreeData.savePlace(ctx, f); place = f; msg = "" }
+                    if (f == null) msg = "Couldn't find that city." else { FreeData.savePlace(ctx, env.uid, f); place = f; msg = "" }
                 } }) { Text(Lang.t("Set", "सेट")) }
             }
             if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

@@ -473,7 +473,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 com.familyhub.app.core.connectors.FreeData.parseWeatherCity(asked) != null)) {
             busy = true
             scope.launch {
-                val ans = com.familyhub.app.core.connectors.FreeData.quickAnswer(context, asked)
+                val ans = com.familyhub.app.core.connectors.FreeData.quickAnswer(context, env.uid, asked)
                 val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
                 persist(conv.copy(messages = mine + UMsg(false, ans ?: "I couldn't get that right now.", local = true), updatedAt = System.currentTimeMillis()))
                 busy = false

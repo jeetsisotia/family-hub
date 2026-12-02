@@ -14,6 +14,7 @@ class FamilyHubApplication : Application() {
         CrashLog.install(this)
         FirebaseApp.initializeApp(this)
         com.familyhub.app.core.security.BrowserSessions.install(this)
+        com.familyhub.app.work.MorningBriefWorker.install(this)
         val settings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(com.google.firebase.firestore.PersistentCacheSettings.newBuilder().build())
             .build()

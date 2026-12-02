@@ -39,6 +39,7 @@ export function homeQuickToolsMarkup() {
 export function mountRecordsPanel(container, adapter) {
   let activeType = "reminder", search = "", sort = "updated", destroyed = false;
   const rowByKey = new Map();
+  let exportScope;
   const keyFor = record => `${record._private ? "p" : "f"}:${record.id}`;
   const allowed = record => adapter.canWrite(Boolean(record?._private), activeType);
   const canAdd = () => adapter.canWrite(true, activeType) || adapter.canWrite(false, activeType);
@@ -66,6 +67,7 @@ export function mountRecordsPanel(container, adapter) {
     });
     const nextDate = record => Math.min(...(spec.dateKeys || []).map(({ key }) => millis(record[key])).filter(Boolean), Infinity);
     rows.sort((a, b) => sort === "name" ? String(a[spec.titleKey] || "").localeCompare(String(b[spec.titleKey] || "")) : sort === "date" ? nextDate(a) - nextDate(b) : millis(b.updatedAt || b.createdAt) - millis(a.updatedAt || a.createdAt));
+    exportScope = activeType === "meeting_note" ? adapter.captureScope() : undefined;
     rowByKey.clear(); rows.forEach(record => rowByKey.set(keyFor(record), record));
     const add = container.querySelector('[data-record-action="add"]');
     add.disabled = !canAdd();
@@ -78,7 +80,7 @@ export function mountRecordsPanel(container, adapter) {
       if (spec.amountKey && record[spec.amountKey] != null) details.unshift(`<div><dt>Amount</dt><dd>${escape(money(record[spec.amountKey]))}</dd></div>`);
       if (record.status) details.push(`<div><dt>Status</dt><dd>${escape(record.status)}</dd></div>`);
       const complete = spec.doneKey ? Boolean(record[spec.doneKey]) : false;
-      return `<article class="card record-card"><div class="record-card-head"><h3>${escape(title)}</h3><span class="tag">${record._private ? "Only me" : "Family"}</span></div>${subtitle ? `<p class="record-subtitle">${escape(subtitle.length > 260 ? subtitle.slice(0, 257) + "…" : subtitle)}</p>` : ""}${details.length ? `<dl class="record-details">${details.join("")}</dl>` : ""}<div class="record-actions"><button class="btn" data-record-action="edit" data-record-key="${escape(keyFor(record))}">${allowed(record) ? "Edit details" : "View details"}</button>${spec.doneKey ? `<button class="btn ${complete ? "" : "primary"}" data-record-action="toggle" data-record-key="${escape(keyFor(record))}" ${allowed(record) ? "" : "disabled"}>${complete ? "Mark incomplete" : "Mark complete"}</button>` : ""}${activeType === "medicine" || activeType === "habit" || activeType === "workout" || activeType === "food" ? '<a class="btn" href="#health">Daily tracking</a>' : ""}${["account", "card", "loan", "policy", "subscription"].includes(activeType) ? '<a class="btn" href="#money">Balances & payments</a>' : ""}${activeType === "flashcard" ? '<a class="btn" href="#learning">Study cards</a>' : ""}</div></article>`;
+      return `<article class="card record-card"><div class="record-card-head"><h3>${escape(title)}</h3><span class="tag">${record._private ? "Only me" : "Family"}</span></div>${subtitle ? `<p class="record-subtitle">${escape(subtitle.length > 260 ? subtitle.slice(0, 257) + "…" : subtitle)}</p>` : ""}${details.length ? `<dl class="record-details">${details.join("")}</dl>` : ""}<div class="record-actions"><button class="btn" data-record-action="edit" data-record-key="${escape(keyFor(record))}">${allowed(record) ? "Edit details" : "View details"}</button>${spec.doneKey ? `<button class="btn ${complete ? "" : "primary"}" data-record-action="toggle" data-record-key="${escape(keyFor(record))}" ${allowed(record) ? "" : "disabled"}>${complete ? "Mark incomplete" : "Mark complete"}</button>` : ""}${activeType === "medicine" || activeType === "habit" || activeType === "workout" || activeType === "food" ? '<a class="btn" href="#health">Daily tracking</a>' : ""}${["account", "card", "loan", "policy", "subscription"].includes(activeType) ? '<a class="btn" href="#money">Balances & payments</a>' : ""}${activeType === "meeting_note" ? `<button class="btn" data-record-action="docx" data-record-key="${escape(keyFor(record))}">Download Word document</button>` : ""}${activeType === "flashcard" ? '<a class="btn" href="#learning">Study cards</a>' : ""}</div></article>`;
     }).join("") : `<div class="record-empty"><h3>${search ? "No matching records" : `Your ${escape(spec.moduleTitle.toLowerCase())} start here`}</h3><p>${search ? "Try another name, date or detail." : escape(spec.emptyText || `Add your first ${spec.title.toLowerCase()} and it will be available on your other devices.`)}</p>${!search && canAdd() ? `<button class="btn primary" data-record-action="add">Add ${escape(spec.title.toLowerCase())}</button>` : ""}</div>`;
   }
 
@@ -92,6 +94,10 @@ export function mountRecordsPanel(container, adapter) {
     const action = button.dataset.recordAction, record = rowByKey.get(button.dataset.recordKey);
     if (action === "add" && canAdd()) adapter.onEdit(activeType, null);
     else if (action === "edit" && record) adapter.onEdit(activeType, record);
+    else if (action === "docx" && activeType === "meeting_note" && record) {
+      try { adapter.exportMeeting(record.id, Boolean(record._private), exportScope); }
+      catch (error) { adapter.onError?.(error); }
+    }
     else if (action === "toggle" && record && allowed(record)) {
       button.disabled = true;
       try { await adapter.onToggle(activeType, record, RECORD_SPECS[activeType].doneKey); }

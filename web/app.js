@@ -12,6 +12,7 @@ import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from 
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+import { meetingDocument } from "./meeting-docx.mjs";
 import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { financePlan, withFinanceDocuments } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
@@ -253,7 +254,9 @@ function hideSplash() {
 }
 
 // ---------- sign in ----------
+$("legalAccepted").addEventListener("change", () => { $("btnSignIn").disabled = !$("legalAccepted").checked; });
 $("btnSignIn").addEventListener("click", async () => {
+  if (!$("legalAccepted").checked) return;
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try { await signInWithPopup(auth, provider); }
@@ -416,6 +419,8 @@ onAuthStateChanged(auth, async (user) => {
   syncKeyUi();
   const previousUid = S.user?.uid || null;
   if (!user) {
+    $("legalAccepted").checked = false;
+    $("btnSignIn").disabled = true;
     if (previousUid || profileUnsub || S.familyId) resetRealtimeSession();
     else { stopListening(); clearAccountState(S); }
     S.user = null;
@@ -3452,6 +3457,16 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
 }
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
   getState: () => ({ items: allItems() }), canWrite: canWriteRecord, onEdit: openRecord,
+  captureScope: captureMutationScope,
+  exportMeeting(id, privateScope, scope) {
+    assertMutationScope(scope);
+    if (!S.user?.uid || (!privateScope && !canSeeSection(itemSection("meeting_note")))) throw new Error("Meeting access changed.");
+    const source = privateScope ? S.mine.items : S.shared.items;
+    const record = source.find(row => row.id === id && row.type === "meeting_note" && !row.isDeleted);
+    if (!record || !inSpace({ _private: privateScope })) throw new Error("Meeting note unavailable in this space.");
+    const file = meetingDocument(record);
+    download("meeting-notes.docx", file, file.type);
+  },
   onToggle: async (type, record, doneKey) => { await updateCatalogRecord(type, record, { [doneKey]: !record[doneKey] }); if (!DEMO) toast(record[doneKey] ? "Marked incomplete" : "Marked complete"); },
   onError: error => toast(mutationMessage(error))
 });
