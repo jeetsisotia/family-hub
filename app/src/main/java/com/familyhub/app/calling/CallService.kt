@@ -40,7 +40,12 @@ class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val name = intent?.getStringExtra(EXTRA_NAME).orEmpty()
+        // Service commands can arrive after account changes independently of the cancelled call jobs.
+        // An old command must neither expose its former peer nor stop a newer valid call.
+        val name = currentCallForegroundName() ?: run {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         val n = build(name)
         try {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -52,7 +57,7 @@ class CallService : Service() {
         } catch (e: Exception) {
             // Without the foreground service the call still works while the app is on screen.
             Log.w("CallService", "Foreground start refused", e)
-            stopSelf()
+            stopSelfResult(startId)
         }
         return START_NOT_STICKY
     }

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const root = path.resolve("web"), artifacts = path.resolve(process.env.WEB_UI_ARTIFACTS || ".artifacts/web-ui");
 await mkdir(artifacts, { recursive: true });
-const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const server = createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -32,9 +32,15 @@ const stub = `
 `;
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 850 }, reducedMotion: "reduce", colorScheme: "light", serviceWorkers: "block" });
+const gifFixtureUrl = "https://media.tenor.com/example/reaction.gif";
+let gifPreviewRequests = 0;
 await context.route("**/*", async route => {
   const url = route.request().url();
   if (url.startsWith("https://www.gstatic.com/firebasejs/")) await route.fulfill({ status: 200, contentType: "text/javascript", body: stub });
+  else if (url === gifFixtureUrl) {
+    gifPreviewRequests++;
+    await route.fulfill({ path: path.join(root, "gifs/hello.gif"), contentType: "image/gif" });
+  }
   else if (url.startsWith(origin)) await route.continue();
   else await route.abort();
 });
@@ -444,6 +450,29 @@ try {
   await page.evaluate(() => window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } }));
   assert.equal(await page.locator("#chatText").inputValue(), "",
     "A location request from before ordinary route navigation must not fill the composer");
+  await page.locator(".sarah-more-button").click();
+  await page.locator('[data-share="gif"]').click();
+  const gifDialog = page.locator("#sarahChatShareDialog");
+  await gifDialog.locator('input[type="search"]').fill("grateful");
+  await gifDialog.getByRole("button", {name:"Thank you",exact:true}).click();
+  await gifDialog.getByRole("button", {name:"Send GIF",exact:true}).click();
+  await gifDialog.waitFor({state:"hidden"});
+  await page.locator("#msgs").evaluate((node, url) => {
+    const bubble = document.createElement("div");
+    bubble.className = "msg"; bubble.dataset.mid = "gif-fixture";
+    const body = document.createElement("div");
+    body.className = "chat-message-body";
+    body.textContent = url;
+    bubble.append(body);
+    node.append(bubble);
+  }, gifFixtureUrl);
+  const gifPreview = page.locator('[data-mid="gif-fixture"]').getByRole("button", { name: "Preview GIF" });
+  await gifPreview.waitFor({ state: "visible" });
+  assert.equal(gifPreviewRequests, 0, "A family message must not load its external GIF before preview consent");
+  const previewResponse = page.waitForResponse(gifFixtureUrl);
+  await gifPreview.click();
+  assert.equal((await previewResponse).ok(), true);
+  assert.equal(await page.locator('[data-mid="gif-fixture"] .sarah-gif-image').getAttribute("src"), gifFixtureUrl);
   await noOverflow("Mobile chat enhancements");
 
 
