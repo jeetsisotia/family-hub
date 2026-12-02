@@ -200,6 +200,22 @@ object AgentStore {
         }
     }
 
+    /** Compare and persist under the same account lock; never resurrect a deleted task. */
+    fun resolveApproval(ctx: Context, expected: Task, decision: AgentLogic.ApprovalDecision, uid: String): Boolean {
+        val account = state(uid) ?: return false
+        load(ctx, uid)
+        synchronized(account) {
+            val next = account.tasks.value.toMutableList()
+            val index = next.indexOfFirst { it.id == expected.id }
+            if (index < 0) return false
+            val resolved = AgentLogic.resolveApproval(next[index], expected, decision, account.mode, System.currentTimeMillis()) ?: return false
+            next[index] = resolved
+            if (!persist(ctx, uid, account, tasks = next)) return false
+            account.tasks.value = next
+            return true
+        }
+    }
+
     fun delete(ctx: Context, id: String, uid: String = AiSession.uid) {
         val account = state(uid) ?: return
         load(ctx, uid)
