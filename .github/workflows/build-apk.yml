@@ -30,6 +30,10 @@ jobs:
         with:
           persist-credentials: true
           fetch-depth: 0
+      # Run before creating any release tag: incomplete cost reviews must not publish.
+      - name: Enforce zero-cost release gate before tag reservation
+        run: python3 tools/cost-audit/check.py
+
       - name: Reserve release tag on the current main commit
         env:
           N: ${{ github.run_number }}
