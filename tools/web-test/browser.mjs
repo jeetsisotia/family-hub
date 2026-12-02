@@ -56,8 +56,21 @@ async function open(route) {
   await waitForRoute(route);
 }
 async function noOverflow(label) {
-  const dimensions = await page.evaluate(() => ({ viewport: innerWidth, page: document.documentElement.scrollWidth }));
-  assert.ok(dimensions.page <= dimensions.viewport + 1, `${label}: horizontal page overflow ${JSON.stringify(dimensions)}`);
+  const dimensions = await page.evaluate(() => {
+    const viewport=innerWidth, width=document.documentElement.scrollWidth;
+    const overflowing=width>viewport+1 ? [...document.querySelectorAll("body *")].filter(node=>{
+      const rect=node.getBoundingClientRect();
+      const style=getComputedStyle(node);
+      return rect.width>0&&rect.right>viewport+1&&style.display!=="none"&&!node.closest("[hidden]");
+    }).slice(0,12).map(node=>{
+      const rect=node.getBoundingClientRect();
+      return {tag:node.tagName,id:node.id,css:String(node.className?.baseVal||node.className||"").slice(0,95),
+        right:Math.round(rect.right),width:Math.round(rect.width)};
+    }) : [];
+    return {viewport,page:width,overflowing};
+  });
+  assert.ok(dimensions.page<=dimensions.viewport+1,
+    `${label}: horizontal page overflow ${JSON.stringify(dimensions)}`);
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
 async function viewportScreenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: false }); }
@@ -398,10 +411,11 @@ try {
   // Full real-Chromium UI audit of all 23 pages at desktop and mobile widths.
   const routes=await page.locator("#main .view[data-view]").evaluateAll(nodes=>nodes.map(n=>n.dataset.view));
   assert.equal(routes.length,23,"All existing web view IDs must remain present");
-  const pageAudit=[];
+  const pageAudit=[],pageErrors=[];
   for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:640}]){
     await page.setViewportSize(viewport);
     for(const route of routes){
+      try{
       await open(route);
       await noOverflow(viewport.width+"px "+route);
       for(const id of ["title","family","space"]) {
@@ -424,9 +438,15 @@ try {
       }
       if(viewport.width!==320)await viewportScreenshot("audit-"+viewport.width+"-"+route);
       pageAudit.push({route,width:viewport.width,passed:true});
+      }catch(error){
+        const problem={route,width:viewport.width,passed:false,error:String(error.message||error).slice(0,850)};
+        pageAudit.push(problem);pageErrors.push(problem);
+        console.error("PAGE_AUDIT_FAIL",JSON.stringify(problem));
+      }
     }
   }
   await writeFile(path.join(artifacts,"all-pages-audit.json"),JSON.stringify(pageAudit,null,2));
+  assert.deepEqual(pageErrors,[],JSON.stringify(pageErrors,null,2));
   findings.push({check:"All 23 real application pages audited in Chromium at 1440px, 390px and 320px, with 46 screenshots",passed:true});
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
