@@ -1900,6 +1900,7 @@ setInterval(() => {
 
 // ---------- assistant (account-encrypted credentials in this browser) ----------
 function stopCloudAnswers() {
+  document.dispatchEvent?.(new Event("sarah:cloud-paused"));
   aiRequestController?.abort(); aiRequestController = null;
   S.aiBusy = false; S.aiPending = "";
   if (S.user) renderAi();
@@ -2155,6 +2156,41 @@ async function gatewayRun(q) {
   toast(`${word}: ${picked.length} reminders. Type "undo" to restore.`);
   return `${word === "Remove" ? "Removed" : word === "Archive" ? "Archived" : "Marked done"} ${picked.length} ${what}:\n${list}\n\nType "undo" to restore them.`;
 }
+async function confirmedCloudCredential(session, cloud, cloudCurrent) {
+    if (!cloudCurrent()) return false;
+    try {
+      const credential = await loadGeminiCredential(session.uid);
+      if (!cloudCurrent()) return false;
+      if (credential.freeTierConfirmed && credential.key === cloud.key && credential.revision && credential.revision === cloud.revision) return true;
+    } catch { /* Unreadable or changed credentials fail closed. */ }
+    if (cloudCurrent()) {
+      aiCredentialSaveBlocks.set(session.uid, "changed");
+      pauseCloudCredential(); syncKeyUi();
+      toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
+    }
+    return false;
+  }
+
+document.addEventListener("sarah:plan-gif", async ({detail}) => {
+  const {prompt, signal, resolve, reject} = detail;
+  const session = accountSession.capture(), cloud = accountSession.captureCloud();
+  const scope = captureMediaSession();
+  const current = () => !signal.aborted && !DEMO && !aiCredentialBusy && isMediaSessionCurrent(scope) && accountSession.isCloudCurrent(cloud);
+  try {
+    if (!cloud.key || !await confirmedCloudCredential(session, cloud, current))
+      throw Error("To use AI, confirm your free-tier Gemini key in Settings. You can also create a caption GIF on this device.");
+    const instruction = "Design an animated reaction card from the user's description. Return only JSON with caption (max 44 characters, in the requested language), symbol (one emoji), color (violet, ocean, rose, forest, sunset), motion (bounce, wave, orbit, pulse).";
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+      method:"POST", redirect:"error", signal, headers:{"Content-Type":"application/json","x-goog-api-key":cloud.key},
+      body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{role:"user",parts:[{text:prompt.slice(0,300)}]}],generationConfig:{responseMimeType:"application/json"}})
+    });
+    if (!response.ok) throw Error("Gemini is unavailable. Try again or use Create caption GIF.");
+    const data = await response.json();
+    if (!await confirmedCloudCredential(session, cloud, current)) throw Error("AI settings changed. Please try again.");
+    const output = data.candidates?.[0]?.content?.parts?.map(part=>part.text || "").join("") || "";
+    resolve(JSON.parse(output));
+  } catch(error) { reject(error); }
+});
 $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const session = accountSession.capture(), generation = listenerGeneration;
@@ -2172,20 +2208,7 @@ $("aiForm").addEventListener("submit", async (e) => {
   if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c, session); if (current()) renderAi(); return; }
   const cloud = accountSession.captureCloud(), key = cloud.key;
   const cloudCurrent = () => current() && !aiCredentialBusy && accountSession.isCloudCurrent(cloud);
-  const vaultCurrent = async () => {
-    if (!cloudCurrent()) return false;
-    try {
-      const credential = await loadGeminiCredential(session.uid);
-      if (!cloudCurrent()) return false;
-      if (credential.freeTierConfirmed && credential.key === key && credential.revision && credential.revision === cloud.revision) return true;
-    } catch { /* Unreadable or changed credentials fail closed. */ }
-    if (cloudCurrent()) {
-      aiCredentialSaveBlocks.set(session.uid, "changed");
-      pauseCloudCredential(); syncKeyUi();
-      toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
-    }
-    return false;
-  };
+  const vaultCurrent = () => confirmedCloudCredential(session, cloud, cloudCurrent);
   const local = localAnswer(q);
   if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
     c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Cloud AI is paused. Save a key and confirm in Settings that its Gemini project uses the Free tier with billing disabled. Local assistance remains available.", l: true });

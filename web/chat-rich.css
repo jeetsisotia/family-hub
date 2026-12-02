@@ -47,3 +47,8 @@
 .gif-choices img{max-width:100%;height:auto;border-radius:6px}
 .gif-choices button[aria-pressed=true]{outline:2px solid var(--accent)}
 .sarah-chat-dialog{max-height:85dvh;overflow:auto}
+
+.gif-choices{max-height:32vh;overflow:auto}
+.gif-maker-actions{display:flex;gap:8px;flex-wrap:wrap}
+.gif-maker-preview{width:min(100%,250px);height:auto;align-self:center;border-radius:12px}
+.sarah-share-form textarea{display:block;box-sizing:border-box;width:100%;margin-top:6px}
