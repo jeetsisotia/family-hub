@@ -65,6 +65,12 @@ function icon(name){
   if(original){const svg=original.cloneNode(true);svg.setAttribute("aria-hidden","true");return svg}
   // Original authored glyph geometry: never interpret text or message content as HTML.
   const paths={
+    records:"M3 7h7l2 2h9v11H3z M5 4h6l2 2h6",
+    decisions:"M5 20v-5c0-5 12-3 12-9 M13 7l4-4 4 4 M5 15V4 M2 7l3-3 3 3",
+    learning:"M3 4q5-1 9 3 4-4 9-3v14q-5-1-9 3-4-4-9-3z M12 7v14",
+    products:"M6 3h12v18l-6-4-6 4z",
+    memories:"M3 4h18v16H3z M4 18l5-6 4 4 3-4 5 6 M15 8h2",
+    tools:"M3 6h8m4 0h6 M3 12h2m4 0h12 M3 18h12m4 0h2 M11 4h4v4h-4z M5 10h4v4H5z M15 16h4v4h-4z",
     discover:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     finance:"M6 5h12a3 3 0 0 1 3 3v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3z M3 11h18 M7 16h4",
     people:"M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6z M3 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M18 14a5 5 0 0 1 3 4v2",
@@ -89,9 +95,15 @@ function makeNav(){
   const brand=make("button","s2-brand");brand.type="button";brand.setAttribute("aria-label","SARAH AI home");
   const logo=make("img","s2-brand-icon");logo.src="icon-192.png";logo.alt="";logo.width=34;logo.height=34;
   const name=make("strong","s2-brand-name","SARAH");
-  const monogram=make("span","s2-brand-ai","AI");brand.append(logo,name,monogram);
+  const monogram=make("span","s2-brand-ai","AI");const pageIcon=make("span","s2-brand-page-icon");
+  pageIcon.setAttribute("aria-hidden","true");
+  brand.append(logo,name,monogram,pageIcon);
   brand.addEventListener("click",()=>navigate("home"));
   const links=make("div","s2-global-links");allButtons(links,"s2-global-link",navItems);
+  for(const button of links.children){
+    button.title=button.textContent;
+    button.prepend(icon(button.dataset.sarahRoute));
+  }
   const controls=make("div","s2-global-controls");
   const search=make("button","s2-global-icon","⌕");search.type="button";
   search.setAttribute("aria-label","Search SARAH AI");search.title="Search (Ctrl+K)";
@@ -177,15 +189,15 @@ function makeArtwork(variant,key,compact=false){
 function homeHero(){
   const section=make("section","s2-home-hero");section.id="s2HomeHero";
   const copy=make("div","s2-hero-copy");
-  copy.append(make("h2","s2-home-headline","Your family space"),
-    make("p","s2-home-description","See what’s due, catch up in chat, or open a family app."));
+  copy.append(make("h2","s2-home-headline","How can Sarah help?"),
+    make("p","s2-home-description","Ask about your plans, spending, or family updates."));
   const ctas=make("div","s2-hero-actions");
-  const start=make("button","s2-button s2-button-gold","Browse apps");start.type="button";
-  start.addEventListener("click",()=>navigate("apps"));
+  const start=make("button","s2-button s2-button-gold","Ask Sarah");start.type="button";
+  start.addEventListener("click",()=>navigate("ai"));
   const day=make("button","s2-button s2-button-outline","Today’s overview");day.type="button";
   day.addEventListener("click",()=>document.getElementById("homeToday")?.scrollIntoView({behavior:motion.matches?"instant":"smooth",block:"start"}));
   ctas.append(start,day);copy.append(ctas);
-  section.append(copy,makeArtwork("intelligence","home"));home.prepend(section);
+  section.append(copy);home.prepend(section);
 }
 function story(){
   const wrap=make("section","s2-story");wrap.id="s2Story";wrap.setAttribute("aria-label","Discover your SARAH AI experience");
@@ -294,7 +306,10 @@ function syncNav(){
     item.classList.toggle("s2-active",current);
     if(current)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
   }
-  document.body.dataset.sarahPage=active;
+  if(document.body.dataset.sarahPage!==active){
+    document.body.dataset.sarahPage=active;
+    document.querySelector(".s2-brand-page-icon")?.replaceChildren(icon(active));
+  }
   for(const panel of document.querySelectorAll(".section-jump[open]"))panel.open=false;
 }
 function revealOnEntry(){
