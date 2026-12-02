@@ -414,6 +414,9 @@ try {
   await gifDialog.getByRole("button", {name:"Thank you",exact:true}).click();
   await gifDialog.getByRole("button", {name:"Send GIF",exact:true}).click();
   await gifDialog.waitFor({state:"hidden"});
+  // Fulfill this specific preview locally so its error handler cannot race the assertion.
+  const fixtureGifUrl="https://media.tenor.com/example/reaction.gif";
+  await page.route(fixtureGifUrl, route=>route.fulfill({contentType:"image/gif",path:path.join(root,"gifs","hello.gif")}));
   await page.locator("#msgs").evaluate(node => {
     const bubble = document.createElement("div");
     bubble.className = "msg"; bubble.dataset.mid = "gif-fixture";
@@ -422,6 +425,7 @@ try {
   });
   await page.locator('[data-mid="gif-fixture"]').getByRole("button",{name:"Preview GIF"}).click();
   assert.equal(await page.locator('[data-mid="gif-fixture"] .sarah-gif-image').getAttribute("src"),"https://media.tenor.com/example/reaction.gif");
+  await page.unroute(fixtureGifUrl);
   await noOverflow("Mobile chat enhancements");
 
 
