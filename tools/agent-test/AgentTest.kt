@@ -38,6 +38,15 @@ fun main() {
     t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
     t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
     check("trusted: book step waits for you", t.state == TaskState.NEEDS_YOU && t.currentStep?.kind == StepKind.BOOK)
+    for (decision in AgentLogic.ApprovalDecision.values()) {
+        val resolved = AgentLogic.resolveApproval(t, t, decision, Mode.TRUSTED, 101L)
+        check("fresh approval decision $decision", resolved != null)
+        check("duplicate decision $decision refused", AgentLogic.resolveApproval(resolved, t, decision, Mode.TRUSTED, 102L) == null)
+        check("deleted approval $decision refused", AgentLogic.resolveApproval(null, t, decision, Mode.TRUSTED, 102L) == null)
+        check("cancelled approval $decision refused", AgentLogic.resolveApproval(AgentLogic.cancel(t), t, decision, Mode.TRUSTED, 102L) == null)
+        check("paused approval $decision refused", AgentLogic.resolveApproval(AgentLogic.pause(t), t, decision, Mode.TRUSTED, 102L) == null)
+        check("changed task $decision refused", AgentLogic.resolveApproval(t.copy(title = "changed"), t, decision, Mode.TRUSTED, 102L) == null)
+    }
     val paused = AgentLogic.pause(t)
     check("pause holds the task", AgentLogic.advance(paused, Mode.TRUSTED).state == TaskState.PAUSED)
     val resumed = AgentLogic.resume(paused, 100L)
