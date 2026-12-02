@@ -39,3 +39,11 @@
 .sarah-contact-details{display:flex;flex-direction:column;min-width:0;gap:2px;font-size:12px;overflow-wrap:anywhere}
 .sarah-contact-details strong{font-size:13px}
 .sarah-contact-call{margin-left:auto;font-size:12px;white-space:nowrap;color:var(--accent);text-decoration:underline}
+
+.sarah-gif-search{flex-wrap:wrap}
+.gif-choices{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.gif-choices button{display:grid;justify-items:center}
+.gif-choices button[hidden]{display:none}
+.gif-choices img{max-width:100%;height:auto;border-radius:6px}
+.gif-choices button[aria-pressed=true]{outline:2px solid var(--accent)}
+.sarah-chat-dialog{max-height:85dvh;overflow:auto}

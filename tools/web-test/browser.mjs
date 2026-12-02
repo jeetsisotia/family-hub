@@ -363,6 +363,21 @@ try {
   assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
     "Contacts should be previewed in composer before explicit send");
   await page.locator("#chatText").fill("");
+  await page.locator(".sarah-more-button").click();
+  await page.locator('[data-share="gif"]').click();
+  const gifDialog = page.locator("#sarahChatShareDialog");
+  await gifDialog.locator('input[type="search"]').fill("grateful");
+  await gifDialog.getByRole("button", {name:"Thank you",exact:true}).click();
+  await gifDialog.getByRole("button", {name:"Send GIF",exact:true}).click();
+  await gifDialog.waitFor({state:"hidden"});
+  await page.locator("#msgs").evaluate(node => {
+    const bubble = document.createElement("div");
+    bubble.className = "msg"; bubble.dataset.mid = "gif-fixture";
+    bubble.innerHTML = '<div class="chat-message-body">https://media.tenor.com/example/reaction.gif</div><div class="when">10:30</div>';
+    node.append(bubble);
+  });
+  await page.locator('[data-mid="gif-fixture"]').getByRole("button",{name:"Preview GIF"}).click();
+  assert.equal(await page.locator('[data-mid="gif-fixture"] .sarah-gif-image').getAttribute("src"),"https://media.tenor.com/example/reaction.gif");
   await noOverflow("Mobile chat enhancements");
 
 

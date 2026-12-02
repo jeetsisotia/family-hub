@@ -1,3 +1,4 @@
+import { reactions as gifReactions } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
@@ -347,6 +348,7 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  document.dispatchEvent?.(new Event("sarah:chat-reset"));
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
@@ -953,7 +955,7 @@ function renderChat() {
     const re = Object.values(m.reactions || {}).reduce((a, e) => (a[e] = (a[e] || 0) + 1, a), {});
     const reHtml = Object.keys(re).length ? `<div class="reacts">${Object.entries(re).map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
     const seen = mine && m === lastMine && othersReadAfter(num(m.clientAt)) ? `<div class="seen">Seen</div>` : "";
-    return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div>${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
+    return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div class="chat-message-body">${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
   }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
   loadPhotos();
@@ -2666,6 +2668,20 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   toast("Sending…");
   try { await b.commit(); toast("Sent"); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
 }
+document.addEventListener("sarah:send-gif", async (event) => {
+  const name = event.detail;
+  if (!gifReactions.some(([id]) => id === name)) return;
+  if (DEMO) return toast("Demo: nothing is saved");
+  const scope = captureMediaSession();
+  try {
+    const response = await fetch("./gifs/" + name + ".gif");
+    if (!response.ok) throw new Error("GIF unavailable");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    await sendAttachment(bytes, "photo", name + ".gif", "image/gif", {}, scope);
+  } catch (error) {
+    if (isMediaSessionCurrent(scope)) toast("Could not send GIF: " + error.message);
+  }
+});
 $("btnAttach").addEventListener("click", () => $("attachFile").click());
 $("attachFile").addEventListener("change", async (e) => {
   const scope = captureMediaSession();

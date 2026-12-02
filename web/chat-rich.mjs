@@ -1,3 +1,4 @@
+import { reactions, gifPreview } from "./chat-gifs.mjs";
 // SARAH AI family chat enhancements.
 // Compatibility: all new shares use the existing text composer and current family
 // chat writer, preserving Android rendering and verified family permissions.
@@ -79,7 +80,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   modal.setAttribute("aria-label","Share contact or GIF");
   const modalForm=dom("form","sarah-share-form");modalForm.method="dialog";
   const title=dom("h3",null,"Share");const note=dom("p","small muted");
-  const first=dom("input");first.required=true;first.maxLength=120;
+  const first=dom("input");first.required=true;first.maxLength=1500;
   const second=dom("input");second.maxLength=160;
   const gifSearch=dom("div","sarah-gif-search hidden");
   const gifTerm=dom("input");gifTerm.type="search";gifTerm.placeholder="Search GIFs (e.g. thank you)";gifTerm.setAttribute("aria-label","Search GIFs online");
@@ -88,26 +89,50 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     const term=gifTerm.value.trim().slice(0,100);
     window.open("https://tenor.com/search/"+encodeURIComponent(term||"reactions")+"-gifs","_blank","noopener,noreferrer");
   });
-  gifSearch.append(gifTerm,gifBrowse);
+  const choices=dom("div","gif-choices");
+  let selectedGif="";
+  function selectGif(id){
+    selectedGif=id;
+    first.required=!id;
+    second.disabled=!!id;
+    submit.textContent=id?"Send GIF":"Add to message";
+    for(const button of choices.querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.gif===id));
+  }
+  function filterGifs(){
+    const query=gifTerm.value.trim().toLowerCase();
+    for(const button of choices.querySelectorAll("button"))button.hidden=!button.dataset.keywords.includes(query);
+    if(selectedGif && choices.querySelector('[aria-pressed="true"]')?.hidden)selectGif("");
+  }
+  for(const [id,label,tags] of reactions){
+    const button=dom("button","btn");button.type="button";button.dataset.gif=id;
+    button.dataset.keywords=(label+" "+tags).toLowerCase();
+    const img=dom("img");img.src=new URL("./gifs/"+id+".gif",import.meta.url);img.alt="";img.width=96;img.height=64;
+    button.append(img,dom("span",null,label));button.setAttribute("aria-label",label);
+    button.addEventListener("click",()=>{first.value="";selectGif(id)});
+    choices.append(button);
+  }
+  first.addEventListener("input",()=>{if(mode==="gif" && selectedGif)selectGif("")});
+  gifTerm.addEventListener("input",filterGifs);
+  gifSearch.append(gifTerm,gifBrowse,choices);
   const submit=dom("button","btn primary","Add to message");submit.type="submit";
   const cancel=dom("button","btn","Cancel");cancel.type="button";cancel.addEventListener("click",()=>modal.close());
   const options=dom("div","sarah-share-actions");options.append(cancel,submit);
   modalForm.append(title,note,gifSearch,first,second,options);modal.append(modalForm);document.body.append(modal);
   let mode="";
   function dialogMode(type){
-    mode=type;modalForm.reset();gifSearch.classList.toggle("hidden",type!=="gif");
+    mode=type;modalForm.reset();selectGif("");filterGifs();gifSearch.classList.toggle("hidden",type!=="gif");
     if(type==="contact"){
       title.textContent="Share a contact";
       note.textContent="Only the name and phone number you choose will be posted to this family chat.";
       first.placeholder="Contact name";first.setAttribute("aria-label","Contact name");first.type="text";
       second.placeholder="Phone number (include country code)";second.setAttribute("aria-label","Phone number");second.type="tel";second.required=true;
     }else{
-      title.textContent="Share a GIF link";
-      note.textContent="Choose a GIF from a trusted source, then paste its direct HTTPS link. Family members on Android will see the link.";
+      title.textContent="Share a GIF";
+      note.textContent="Choose a reaction to send, or paste a GIPHY or Tenor link below.";
       first.placeholder="https://media.tenor.com/…gif";first.setAttribute("aria-label","Direct GIF URL");first.type="url";
       second.placeholder="Caption (optional)";second.setAttribute("aria-label","GIF caption");second.type="text";second.required=false;
     }
-    modal.showModal();first.focus();
+    modal.showModal();(type==="gif"?gifTerm:first).focus();
   }
   function insertText(text){
     // Never silently submit: preview what will be shared before explicit send.
@@ -115,16 +140,11 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     if(value && value.length+text.length>4000){toast("Message is too long");return}
     input.value=value?value+"\n"+text:text;input.dispatchEvent(new Event("input",{bubbles:true}));input.focus();
   }
-  const safeGif=url=>{
-    try{
-      const u=new URL(url);
-      return u.protocol==="https:" &&
-       /^(media(\d+)?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)$/i.test(u.hostname) &&
-       /\.(gif|webp)(\?|$)/i.test(u.pathname+u.search) && u.href.length<1500;
-    }catch{return false}
-  };
   modalForm.addEventListener("submit",(event)=>{
     event.preventDefault();
+    if(mode==="gif" && selectedGif){
+      modal.close();document.dispatchEvent(new CustomEvent("sarah:send-gif",{detail:selectedGif}));return;
+    }
     if(mode==="contact"){
       const name=first.value.trim().replace(/[\r\n]/g," ").slice(0,90);
       const phone=second.value.trim().replace(/[\s().-]/g,"");
@@ -132,7 +152,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
       insertText("👤 Contact: "+name+"\nPhone: "+phone);
     }else{
       const url=first.value.trim(),caption=second.value.trim().slice(0,100);
-      if(!safeGif(url)){toast("Use a direct HTTPS GIF from GIPHY or Tenor");return}
+      if(!gifPreview(url)){first.setCustomValidity("Use a GIPHY or Tenor GIF or share link.");first.reportValidity();first.setCustomValidity("");return}
       insertText("🎞 GIF"+(caption?" — "+caption:"")+"\n"+url);
     }
     modal.close();
@@ -221,18 +241,29 @@ if(chat&&form&&input&&attach&&sticker&&picker){
 
     for(const element of messages.querySelectorAll(".msg[data-mid]")){
       if(element.querySelector(".sarah-gif-preview"))continue;
-      const text=element.textContent||"";
-      const match=text.match(/https:\/\/(?:media\d*\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/[^\s]+/i);
-      if(!match||!safeGif(match[0]))continue;
+      const body=element.querySelector(".chat-message-body")?.textContent || "";
+      const url=(body.match(/https:\/\/[^\s]+/gi)||[]).find(value=>gifPreview(value));
+      if(!url)continue;
       const container=dom("div","sarah-gif-preview");
       const action=dom("button","sarah-gif-load","▶ Preview GIF");
       action.type="button";
-      action.addEventListener("click",()=>{
-        action.replaceWith(Object.assign(dom("img","sarah-gif-image"),{src:match[0],alt:"Shared GIF",loading:"lazy",referrerPolicy:"no-referrer"}));
-      });
+      const load=()=>{
+        const preview=gifPreview(url);
+        const media=dom(preview.image?"img":"iframe","sarah-gif-image");
+        if(preview.image)media.alt="Shared GIF";
+        else {media.title="Shared Tenor GIF";media.setAttribute("sandbox","allow-scripts allow-same-origin");}
+        media.referrerPolicy="no-referrer";
+        media.addEventListener("error",()=>{opened.delete(element.dataset.mid);action.textContent="Retry GIF preview";container.replaceChildren(action);});
+        media.src=preview.image || preview.frame;
+        container.replaceChildren(media);
+      };
+      action.addEventListener("click",()=>{opened.set(element.dataset.mid,url);load();});
       container.append(action);element.append(container);
+      if(opened.get(element.dataset.mid)===url)load();
     }
   }
+  const opened=new Map();
+  document.addEventListener("sarah:chat-reset",()=>opened.clear());
   const observer=new MutationObserver(enhanceMessages);
   observer.observe(messages,{childList:true});
   enhanceMessages();
