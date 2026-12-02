@@ -75,6 +75,19 @@ class CostInventoryTests(unittest.TestCase):
         self.assertTrue(any("duplicate or self-referencing" in error for error in errors))
         self.assertTrue(any("circular cost dependency" in error for error in errors))
 
+    def test_publication_workflows_fail_closed_before_effects(self):
+        root = MANIFEST.parents[1]
+        pages = (root / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        apk = (root / ".github/workflows/build-apk.yml").read_text(encoding="utf-8")
+        aab = (root / ".github/workflows/build-aab.yml").read_text(encoding="utf-8")
+        guard = "python3 tools/cost-audit/check.py"
+        self.assertIn(guard, pages)
+        self.assertLess(pages.index(guard), pages.index("actions/deploy-pages@"))
+        self.assertIn(guard, apk)
+        self.assertLess(apk.index(guard), apk.index('git tag "$tag"'))
+        self.assertIn(guard, aab)
+        self.assertLess(aab.index(guard), aab.index("gradle bundleRelease"))
+
     def test_duplicate_or_missing_roadmap_entry_is_invalid(self):
         self.manifest["roadmap"][-1] = self.manifest["roadmap"][0].copy()
         errors, _ = validate(self.manifest)
