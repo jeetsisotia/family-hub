@@ -151,7 +151,7 @@ function show(tab) {
   const route = recordType && tab === "records" ? requested : tab;
   if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
   if (tab === "records") recordsPanel?.show(recordType || recordsPanel.type);
-  if (tab === "chat") setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30);
+  if (tab === "chat") { renderCallHistory(); setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30); }
   if (tab === "search") $("q").focus();
   if (tab === "insights") setTimeout(prefillDebts, 0);
   window.scrollTo?.({ top: 0, behavior: "instant" });
