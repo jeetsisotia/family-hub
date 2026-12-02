@@ -176,10 +176,9 @@ private fun ApprovalCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mode) {
             Text(s.title + if (s.detail.isNotBlank()) "\n" + s.detail else "")
             if (t.workflow == "job" && s.kind == StepKind.PREPARE && s.title.startsWith("Draft")) CoverNote(env, t)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Button(onClick = { AgentStore.upsert(ctx, AgentLogic.approve(t, System.currentTimeMillis()), env.uid) }) { Text(if (s.kind.sensitive) "I'll do it now" else "Approve") }
+                Button(onClick = { AgentStore.resolveApproval(ctx, t, AgentLogic.ApprovalDecision.APPROVE, env.uid) }) { Text(if (s.kind.sensitive) "I'll do it now" else "Approve") }
                 OutlinedButton(onClick = {
-                    val steps = t.steps.toMutableList().also { it[t.current] = s.copy(state = StepState.SKIPPED, note = "Skipped by you") }
-                    AgentStore.upsert(ctx, AgentLogic.advance(t.copy(steps = steps, state = TaskState.RUNNING), mode, System.currentTimeMillis()), env.uid)
+                    AgentStore.resolveApproval(ctx, t, AgentLogic.ApprovalDecision.SKIP, env.uid)
                 }) { Text("Skip") }
             }
         }
