@@ -235,8 +235,14 @@ private fun Converter() {
         IconButton(onClick = { val f = from; from = to; to = f }) { Icon(Icons.Outlined.SwapHoriz, "Swap") }
         pick("To", to) { to = it }
     }
-    val v = value.toDoubleOrNull()
-    Text(if (v == null) "Type a number" else "$value $from = " + ToolMath.format(ToolMath.convert(cat, v, from, to)) + " $to", style = MaterialTheme.typography.headlineSmall)
+    val amount = value.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val converted = amount?.let { ToolMath.convert(cat, it, from, to) }
+    val result = when {
+        converted == null -> "Type a finite number"
+        !converted.isFinite() -> "Result is outside the supported range"
+        else -> "$value $from = " + ToolMath.format(converted) + " $to"
+    }
+    Text(result, style = MaterialTheme.typography.headlineSmall)
 }
 
 // ---------- Stopwatch and timer ----------
