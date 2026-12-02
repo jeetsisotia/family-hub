@@ -196,11 +196,14 @@ object AiRouting {
         connected: Set<String>,
         fallbackAllowed: Set<String>,
         price: Map<String, Double>,
-        freeOnly: Boolean = false
+        freeOnly: Boolean = true // Fail closed: omission must never enable paid routes.
     ): List<String> {
-        val eligible = if (freeOnly) connected intersect FREE_TIER_PROVIDERS else connected
-        val selected = if (freeOnly) chosen.takeIf { it in FREE_TIER_PROVIDERS } else chosen
-        val fallbacks = if (freeOnly) fallbackAllowed intersect FREE_TIER_PROVIDERS else fallbackAllowed
+        // SARAH is permanently no-billing: opting out of free-only must fail closed.
+        // Kept as a parameter for compatibility with older callers, never to enable paid models.
+        if (!freeOnly) return emptyList()
+        val eligible = connected intersect FREE_TIER_PROVIDERS
+        val selected = chosen.takeIf { it in FREE_TIER_PROVIDERS }
+        val fallbacks = fallbackAllowed intersect FREE_TIER_PROVIDERS
         return when (mode) {
             Mode.MANUAL -> listOfNotNull(selected).filter { it in eligible }
             Mode.PREFERRED -> (listOfNotNull(selected) + fallbacks.sortedBy { price[it] ?: Double.MAX_VALUE })

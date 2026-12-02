@@ -1,3 +1,4 @@
+import { createShareScope } from "./chat-share-scope.mjs";
 // SARAH AI family chat enhancements.
 // Compatibility: all new shares use the existing text composer and current family
 // chat writer, preserving Android rendering and verified family permissions.
@@ -7,7 +8,6 @@ const form=document.getElementById("chatForm");
 const input=document.getElementById("chatText");
 const attach=document.getElementById("btnAttach");
 const sticker=document.getElementById("btnStickers");
-const picker=document.getElementById("attachFile");
 const messages=document.getElementById("msgs");
 const isPreview=()=>new URLSearchParams(location.search).has("demo");
 const toast=(message)=>{
@@ -22,7 +22,11 @@ const dom=(tag,cls,content)=>{
 const emojis=[
 ["😀","grinning smile happy"],["😃","smile happy"],["😄","laugh smile"],["😁","beaming happy"],["😆","laugh"],["😅","sweat smile"],["😂","joy tears laugh"],["🤣","rofl laughing"],["😊","blush smile"],["🥰","love hearts"],["😍","heart eyes love"],["😘","kiss"],["😎","cool sunglasses"],["🥹","tears grateful"],["🥲","smiling tear"],["😢","cry sad"],["😭","sob crying"],["🥺","pleading"],["😡","angry"],["🤔","thinking"],["🫡","salute"],["🤗","hug"],["🤩","star eyes"],["😴","sleep"],["🥳","party"],["😇","angel"],["🤯","mind blown"],["🙄","eye roll"],["😌","relieved"],["😋","yum"],["🙏","thanks prayer"],["👍","thumbs up yes"],["👎","thumbs down"],["👏","clap"],["🙌","celebrate"],["👋","wave hello"],["🤝","handshake"],["💪","strong"],["🫶","heart hands"],["❤️","red heart love"],["🩷","pink heart"],["💛","yellow heart"],["💚","green heart"],["💙","blue heart"],["💜","purple heart"],["🖤","black heart"],["💔","broken heart"],["💕","hearts"],["💯","hundred"],["🔥","fire"],["✨","sparkles"],["⭐","star"],["🎉","celebration"],["🎂","birthday"],["🎁","gift"],["🌹","rose"],["🌻","sunflower"],["🌈","rainbow"],["☀️","sun"],["🌙","moon"],["☕","coffee"],["🍕","pizza"],["🍔","burger"],["🍰","cake"],["🍫","chocolate"],["🎵","music"],["🎬","movie"],["⚽","football"],["🏏","cricket"],["🚗","car"],["✈️","airplane travel"],["🏠","home"],["📍","location"],["📞","phone"],["📸","camera"],["💬","chat"],["✅","check"],["❌","cross"],["❗","alert"],["💡","idea"],["💰","money"],["👨‍👩‍👧‍👦","family"],["🐶","dog"],["🐱","cat"]
 ];
-if(chat&&form&&input&&attach&&sticker&&picker){
+if(chat&&form&&input&&attach&&sticker){
+  const shareScope=createShareScope();
+  const mayCompleteShare=ticket=>shareScope.isCurrent(ticket) &&
+    !document.getElementById("app")?.classList.contains("hidden") &&
+    !chat.closest(".view")?.classList.contains("hidden");
   const menu=dom("div","sarah-chat-menu hidden");
   menu.id="sarahChatMore";
   menu.setAttribute("role","group");menu.setAttribute("aria-label","Share to family chat");
@@ -58,6 +62,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   // Reuse the sticker trigger as an emoji/sticker palette. Existing sticker selection remains intact.
   sticker.setAttribute("aria-label","Emoji and stickers");
   function close(){menu.classList.add("hidden");panel.classList.add("hidden");auxiliary.setAttribute("aria-expanded","false");}
+  document.addEventListener("sarah:chat-scope-reset",()=>{shareScope.invalidate();close();if(modal.open)modal.close();});
   function toggleMenu(){const open=menu.classList.contains("hidden");close();if(open){menu.classList.remove("hidden");auxiliary.setAttribute("aria-expanded","true");}}
   function showEmoji(){close();panel.classList.remove("hidden");find.focus();renderEmoji();}
   function renderEmoji(){
@@ -137,8 +142,6 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     }
     modal.close();
   });
-  // Restore the broad file chooser when the original paperclip is used.
-  attach.addEventListener("click",()=>{picker.removeAttribute("capture");picker.accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt,.gif"},true);
   auxiliary.addEventListener("click",toggleMenu);
   sticker.addEventListener("click",()=>{document.getElementById("stickerPanel")?.classList.add("hidden");showEmoji();});
   // Existing native sticker panel is still available via the Stickers tab.
@@ -150,15 +153,17 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     if(!window.isSecureContext){toast("Location requires an HTTPS connection");return}
     const accept=confirm("Share your current location once with the selected family? Your location will be visible to family chat members. This does not start live tracking.");
     if(!accept)return;
+    const ticket=shareScope.capture();
     navigator.geolocation.getCurrentPosition(
       position=>{
+        if(!mayCompleteShare(ticket))return;
         // Four decimals limit precision to roughly 11 metres; do not store GPS in browser storage.
         const lat=position.coords.latitude.toFixed(4);
         const lon=position.coords.longitude.toFixed(4);
         insertText("📍 Shared location\nhttps://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=16/"+lat+"/"+lon);
         toast("Location added. Press Send to share.");
       },
-      error=>toast(error.code===1?"Location permission denied":"Could not get current location"),
+      error=>{if(mayCompleteShare(ticket))toast(error.code===1?"Location permission denied":"Could not get current location")},
       {enableHighAccuracy:false,maximumAge:0,timeout:12000}
     );
   }
@@ -166,13 +171,17 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     const a=e.target.closest("[data-share]")?.dataset.share;if(!a)return;
     close();
     if(a==="camera")document.dispatchEvent(new Event("sarah:camera"));
-    if(a==="media"){picker.removeAttribute("capture");picker.accept="image/*,video/*";picker.click()}
-    if(a==="document"){picker.removeAttribute("capture");picker.accept="application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.txt,.zip";picker.click()}
+    if(a==="media"||a==="document"){
+      const accept=a==="media"?"image/*,video/*":"application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.txt,.zip";
+      document.dispatchEvent(new CustomEvent("sarah:chat-attachment-picker",{detail:{accept}}));
+    }
     if(a==="location")shareLocation();
     if(a==="contact"){
+      const ticket=shareScope.capture();
       if(navigator.contacts?.select){
         try{
           const people=await navigator.contacts.select(["name","tel"],{multiple:false});
+          if(!mayCompleteShare(ticket))return;
           const person=people?.[0];
           if(person?.name?.[0] && person.tel?.[0]){
             insertText("👤 Contact: "+String(person.name[0]).slice(0,90)+"\nPhone: "+String(person.tel[0]).slice(0,32));
@@ -180,7 +189,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
           }
         }catch{/* Cancelled or unsupported contact picker: manual entry remains available. */}
       }
-      dialogMode("contact");
+      if(mayCompleteShare(ticket))dialogMode("contact");
     }
     if(a==="gif")dialogMode("gif");
     if(a==="emoji")showEmoji();
@@ -190,7 +199,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     if(!e.target.closest("#sarahChatMore,#sarahEmojiPanel,#chatForm"))close();
   });
   document.addEventListener("visibilitychange",()=>{if(document.hidden)close()});
-  window.addEventListener("hashchange",close);
+  window.addEventListener("hashchange",()=>{shareScope.invalidate();close();});
   // Trusted GIF links are rendered only after user opts into loading third-party media.
   // Until then the existing escaped text remains visible on both web and Android.
   function enhanceMessages(){

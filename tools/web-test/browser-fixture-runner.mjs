@@ -111,9 +111,64 @@ async function run() {
     await select("alice");
     check(!el("aiConvs").textContent.includes("Bob private history"), "Alice can see Bob's history");
     await setKey("alice", "fixture-alice-key");
+    show("money");
+    const gst = (name) => appDoc().querySelector(`[data-gst-${name}]`);
+    gst("amount").value = "12345.67";
+    gst("rate").value = "7.5";
+    gst("form").requestSubmit();
+    check(gst("result").textContent.includes("12,345.67"), "Alice's GST estimate did not render");
+    show("health");
+    const interval = (name) => appDoc().querySelector(`[data-interval-${name}]`);
+    interval("work").value = "99";
+    interval("rounds").value = "13";
+    interval("form").requestSubmit();
+    check(interval("status").textContent.includes("round 1 of 13"), "Alice's custom interval did not start");
+    const appWindow = frame.contentWindow;
+    const nativeInputClick = appWindow.HTMLInputElement.prototype.click;
+    let openedPicker, resolveCamera, stoppedTracks = 0;
+    appWindow.HTMLInputElement.prototype.click = function () {
+      if (this.type === "file") openedPicker = this;
+      else nativeInputClick.call(this);
+    };
+    Object.defineProperty(appWindow.navigator.mediaDevices, "getUserMedia", { configurable: true,
+      value: () => new Promise(resolve => { resolveCamera = resolve; }) });
+    const finishPicker = (picker, name) => {
+      const transfer = new appWindow.DataTransfer();
+      transfer.items.add(new appWindow.File(["synthetic attachment"], name, { type: "text/plain" }));
+      picker.files = transfer.files;
+      picker.dispatchEvent(new appWindow.Event("change", { bubbles: true }));
+    };
+    show("chat");
+    el("btnAttach").click();
+    const alicePicker = openedPicker;
+    check(alicePicker && alicePicker.isConnected, "Alice's native chooser did not open");
+    el("btnChatCamera").click();
+    check(resolveCamera && el("sarahCameraDialog").open, "Alice's camera permission did not start");
     await select("bob");
     check(el("geminiKey").value === "", "Bob received Alice's key");
     check(!el("aiConvs").textContent.includes("Alice private history"), "Bob can see Alice's history");
+    show("chat");
+    el("btnAttach").click();
+    const bobPicker = openedPicker, writesBeforeSelection = fixture().writes.length;
+    check(!alicePicker.isConnected && bobPicker !== alicePicker && bobPicker.isConnected,
+      "The chooser was not bound to its original account");
+    check(!el("sarahCameraDialog").open, "Alice's camera dialog stayed open in Bob's account");
+    resolveCamera({ getTracks: () => [{ stop() { stoppedTracks++; } }] });
+    finishPicker(alicePicker, "alice-private.txt");
+    await until(() => stoppedTracks === 1, "The delayed camera permission did not release its stale stream");
+    check(fixture().writes.length === writesBeforeSelection, "Alice's delayed chooser sent a file into Bob's chat");
+    finishPicker(bobPicker, "bob-current.txt");
+    await until(() => fixture().writes.slice(writesBeforeSelection).some(write =>
+      write.path.startsWith(`families/family-${ids.bob}/chats/family/messages/`) && write.uid === ids.bob),
+    "Bob's current chooser did not send to his own chat");
+    appWindow.HTMLInputElement.prototype.click = nativeInputClick;
+    delete appWindow.navigator.mediaDevices.getUserMedia;
+    show("money");
+    check(gst("amount").value === gst("amount").defaultValue && gst("rate").value === gst("rate").defaultValue &&
+      !gst("result").textContent.includes("12,345.67"), "Bob received Alice's GST inputs or estimate");
+    show("health");
+    check(interval("work").value === interval("work").defaultValue && interval("rounds").value === interval("rounds").defaultValue &&
+      interval("status").textContent === "Ready to train", "Bob received Alice's custom interval");
     await setKey("bob", "fixture-bob-key");
     const stored = await vaultRecord(ids.alice);
     check(stored.version === 2 && stored.key.extractable === false && stored.ciphertext instanceof ArrayBuffer && stored.iv.length === 12, "Expected native versioned non-exportable AES-GCM credential storage");

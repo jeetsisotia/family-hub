@@ -150,9 +150,9 @@ try {
   assert.equal(await page.locator("#sideNav .nav[data-tab='money'] svg.sarah-glyph").count(), 1);
   // Every data view uses one unified product interface. No old competing hero is visible.
   assert.equal(await page.locator("body.sarah-v2 #s2GlobalNav").count(), 1);
-  assert.equal(await page.locator(".s2-launcher-item").count(), 23,
-    "All 23 existing views must be reachable from the new launcher");
-  assert.equal(await page.locator(".s2-category-hero").count(), 21,
+  assert.equal(await page.locator(".s2-launcher-item").count(), 25,
+    "All 25 existing and newly implemented views must be reachable from the new launcher");
+  assert.equal(await page.locator(".s2-category-hero").count(), 23,
     "All content views except Home and Chat must have a product scene");
   assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').isVisible(), false);
   assert.equal(await page.locator(".sarah-cinema").count(), 0, "Old stock-photo banners must be removed");
@@ -252,7 +252,17 @@ try {
   for (const id of ["greet", "title", "space", "family"]) assert.equal(await page.locator("#" + id).isVisible(), true);
   findings.push({ check: "Greeting, Money title and both selectors remain fixed on scroll", passed: true });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open("money"); await noOverflow("Desktop Money"); await screenshot("desktop-money");
+  await open("money"); await noOverflow("Desktop Money");
+  assert.equal(await page.locator("[data-gst-calculator]").isVisible(), true, "offline GST must appear on Money");
+  await page.locator("[data-gst-amount]").fill("1000.00");
+  await page.locator("[data-gst-rate]").fill("18");
+  await page.locator("[data-gst-form] button[type=submit]").click();
+  assert.ok((await page.locator("[data-gst-result]").textContent()).includes("1,180.00"), "GST total should be INR 1,180.00");
+  await page.locator("[data-gst-amount]").fill("1180");
+  await page.locator("[data-gst-mode]").selectOption("inclusive");
+  await page.locator("[data-gst-form] button[type=submit]").click();
+  assert.ok((await page.locator("[data-gst-result]").textContent()).includes("180.00"), "GST-inclusive should extract tax");
+  await screenshot("desktop-money");
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
   assert.equal(await page.locator("#appDirectory").evaluate(n =>
@@ -280,7 +290,50 @@ try {
   await page.locator('#recDialog button[value="cancel"]').click();
   await page.locator("#recDialog").waitFor({ state: "hidden" });
   await open("apps"); await screenshot("desktop-app-hub");
-  await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
+  await open("health"); await noOverflow("Desktop Health");
+  const interval = page.locator("[data-interval-timer]");
+  assert.equal(await interval.isVisible(), true, "HIIT timer must render on Health");
+  await page.locator("[data-interval-preset]").selectOption("1");
+  assert.equal(await page.locator("[data-interval-work]").inputValue(), "20");
+  assert.equal(await page.locator("[data-interval-rest]").inputValue(), "10");
+  assert.equal(await page.locator("[data-interval-rounds]").inputValue(), "8");
+  await page.locator("[data-interval-form] button[type=submit]").click();
+  await page.waitForFunction(() => document.querySelector("[data-interval-status]")?.textContent?.includes("Work · round 1 of 8"));
+  await page.evaluate(() => { location.hash = "#money"; });
+  await waitForRoute("money");
+  assert.match(await page.locator("[data-interval-status]").textContent(), /paused/, "Leaving Health must pause its timer");
+  await page.evaluate(() => { location.hash = "#health"; });
+  await waitForRoute("health");
+  assert.equal(await page.locator("[data-interval-resume]").isEnabled(), true);
+  await page.locator("[data-interval-reset]").click();
+  assert.equal(await page.locator("[data-interval-status]").textContent(), "Ready to train");
+  await noOverflow("Desktop Health");
+  await screenshot("desktop-health");
+  await open("studio"); await noOverflow("Desktop Photo Studio");
+  assert.equal(await page.locator("#studioFile").isVisible(), true);
+  const photoInput = page.locator("#studioFile");
+  const photoExport = page.locator("#studioExport");
+  assert.equal(await photoExport.isDisabled(), true);
+  await page.evaluate(() => {
+    window.pendingPhotoExports = [];
+    HTMLCanvasElement.prototype.toBlob = function (complete) {
+      window.pendingPhotoExports.push(() => complete(new Blob(["fixture PNG"], { type: "image/png" })));
+    };
+  });
+  await photoInput.setInputFiles(path.join(root, "favicon-48.png"));
+  await photoExport.click();
+  await page.locator("#studioClear").click();
+  await photoInput.setInputFiles(path.join(root, "favicon-48.png"));
+  await photoExport.click();
+  await page.evaluate(() => window.pendingPhotoExports[0]());
+  assert.equal(await photoExport.isDisabled(), true, "An obsolete PNG callback must not unlock the new export");
+  const photoDownload = page.waitForEvent("download");
+  await page.evaluate(() => window.pendingPhotoExports[1]());
+  assert.equal((await photoDownload).suggestedFilename(), "sarah-photo-edited.png");
+  assert.equal(await photoExport.isEnabled(), true);
+  await open("outdoor"); await noOverflow("Desktop Outdoor Activity");
+  assert.equal(await page.locator("#trackStart").isVisible(), true);
+  assert.equal(await page.locator("#trackExport").isDisabled(), true);
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
   await open("settings");
@@ -363,6 +416,34 @@ try {
   assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
     "Contacts should be previewed in composer before explicit send");
   await page.locator("#chatText").fill("");
+  // The previous user's device permission response must not fill a new chat session.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition(ok) { window.__pendingShareLocation = ok; } }
+    });
+  });
+  await page.locator(".sarah-more-button").click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator('[data-share="location"]').click();
+  await page.waitForFunction(() => typeof window.__pendingShareLocation === "function");
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+    window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } });
+  });
+  assert.equal(await page.locator("#chatText").inputValue(), "",
+    "Stale account/family location must not be shared");
+  await page.locator(".sarah-more-button").click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator('[data-share="location"]').click();
+  await page.locator(".s2-brand").click();
+  await waitForRoute("home");
+  await page.locator(".s2-global-more").click();
+  await page.locator('.s2-launcher-item[data-sarah-route="chat"]').click();
+  await waitForRoute("chat");
+  await page.evaluate(() => window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } }));
+  assert.equal(await page.locator("#chatText").inputValue(), "",
+    "A location request from before ordinary route navigation must not fill the composer");
   await noOverflow("Mobile chat enhancements");
 
 
@@ -397,6 +478,8 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
+  await open("studio"); await noOverflow("Narrow 320px Photo Studio");
+  await open("outdoor"); await noOverflow("Narrow 320px Outdoor Activity");
   await open("home"); await noOverflow("Narrow 320px Home and preview");
   assert.equal(await page.locator("#s2HomeHero").count(),1,"New cinematic home hero must survive 320px layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
@@ -408,9 +491,13 @@ try {
   }
   const composerRect=await page.locator("#chatText").boundingBox();
   assert.ok(composerRect.width>=40&&composerRect.x+composerRect.width<=320,"320px chat composer clipped");
-  // Full real-Chromium UI audit of all 23 pages at desktop and mobile widths.
+  // Audit every existing and newly integrated route at desktop and mobile widths.
   const routes=await page.locator("#main .view[data-view]").evaluateAll(nodes=>nodes.map(n=>n.dataset.view));
-  assert.equal(routes.length,23,"All existing web view IDs must remain present");
+  assert.deepEqual([...routes].sort(), [
+    "ai", "apps", "chat", "decisions", "docs", "family", "health", "home", "inbox",
+    "insights", "learning", "memories", "money", "notes", "outdoor", "plan", "products",
+    "records", "search", "settings", "studio", "tasks", "today", "tools", "trips"
+  ], "All existing and newly integrated web routes must remain present");
   const pageAudit=[],pageErrors=[];
   for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:640}]){
     await page.setViewportSize(viewport);
@@ -447,13 +534,13 @@ try {
   }
   await writeFile(path.join(artifacts,"all-pages-audit.json"),JSON.stringify(pageAudit,null,2));
   assert.deepEqual(pageErrors,[],JSON.stringify(pageErrors,null,2));
-  findings.push({check:"All 23 real application pages audited in Chromium at 1440px, 390px and 320px, with 46 screenshots",passed:true});
+  findings.push({check:`All ${routes.length} real application pages audited in Chromium at 1440px, 390px and 320px, with ${2 * routes.length} screenshots`,passed:true});
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
   assert.deepEqual(errors, [], "Browser runtime errors");
   findings.push({ check: "37 discoverable modules, responsive dialogs and no horizontal overflow at 320px/390px/1440px", passed: true });
   await writeFile(path.join(artifacts, "results.json"), JSON.stringify({ findings, errors, productionWrites: writes }, null, 2));
-  console.log("ALL PASSED: cinematic product UI, 23 category routes, sticky controls, editors, mobile chat and demo isolation.");
+  console.log(`ALL PASSED: cinematic product UI, ${routes.length} routes, sticky controls, editors, mobile chat and demo isolation.`);
 } finally {
   await writeFile(path.join(artifacts, "browser-errors.json"), JSON.stringify(errors, null, 2));
   await browser.close(); await new Promise(resolve => server.close(resolve));
