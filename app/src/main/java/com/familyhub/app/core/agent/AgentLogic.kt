@@ -85,6 +85,22 @@ object AgentLogic {
         return t.copy(steps = t.steps.toMutableList().also { it[i] = s.copy(state = StepState.RUNNING) }, state = TaskState.RUNNING, updatedAt = now)
     }
 
+    enum class ApprovalDecision { APPROVE, SKIP }
+    fun resolveApproval(current: Task?, expected: Task, decision: ApprovalDecision, mode: Mode, now: Long): Task? {
+        if (current == null || current != expected || current.state != TaskState.NEEDS_YOU) return null
+        val step = current.currentStep ?: return null
+        if (step.state != StepState.NEEDS_APPROVAL) return null
+        return when (decision) {
+            ApprovalDecision.APPROVE -> approve(current, now)
+            ApprovalDecision.SKIP -> {
+                val steps = current.steps.toMutableList().also {
+                    it[current.current] = step.copy(state = StepState.SKIPPED, note = "Skipped by you")
+                }
+                advance(current.copy(steps = steps, state = TaskState.RUNNING), mode, now)
+            }
+        }
+    }
+
     /** The current step finished. A confirmation step only finishes with the person's own words about the service. */
     fun complete(t: Task, note: String = "", now: Long = 0L): Task {
         if (t.state != TaskState.RUNNING) return t
