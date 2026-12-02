@@ -83,6 +83,28 @@ def validate(manifest, root=ROOT):
             elif path.get("status") == "verified_zero" and by_id[dep].get("status") != "verified_zero":
                 blockers.append(f"{path_id}: cost dependency {dep} is not verified zero.")
 
+    # Circular dependencies conceal transitive billable paths and must fail closed.
+    visiting = set()
+    visited = set()
+
+    def visit(node):
+        if node in visiting:
+            errors.append(f"{node}: circular cost dependency.")
+            return
+        if node in visited:
+            return
+        visiting.add(node)
+        deps = by_id[node].get("depends_on", [])
+        if isinstance(deps, list):
+            for dep in deps:
+                if isinstance(dep, str) and dep in by_id:
+                    visit(dep)
+        visiting.remove(node)
+        visited.add(node)
+
+    for node in by_id:
+        visit(node)
+
     roadmap = manifest.get("roadmap", [])
     expected = {f"HK-{n:02}" for n in range(1, 46)}
     ids = [entry.get("id") for entry in roadmap]
