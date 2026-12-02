@@ -47,9 +47,9 @@ The APK build does not use the `GEMINI_API_KEY` repository secret. That secret i
 
 Gemini requests leave Search grounding disabled. The in-app browser and its existing workflows still use their ordinary web search and navigation.
 
-## 4a. Live check
+## 4a. Verify AI provider routing
 
-Run **AI live check** from GitHub Actions using a Gemini key from a project with billing disabled. It tests a general question, a follow-up, and the invalid-key response using the same Flash model routes as the app.
+Run **Offline AI provider checks** in GitHub Actions, or run `bash tools/ai-test/run-free-tier.sh` locally with the Kotlin compiler installed. The suite exercises the Android provider implementation with synthetic credentials and local HTTP fixtures. Provider billing and quota verification are tracked separately in issue #91.
 
 ## 5. Gmail, Google Drive and Google Calendar (optional, read-only)
 
