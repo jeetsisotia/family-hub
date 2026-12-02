@@ -249,3 +249,120 @@ Stages may be parallelized on isolated feature branches only after shared contra
 ## Definition of done
 
 A feature is complete only with actual functional user flow, documented access/permission model, failure behavior, automated regression coverage, Android and Web acceptance where relevant, and exact-head CI results. Hardware-specific behavior requires real supported-device evidence. Merge/release/deploy remains owner-approved only.
+
+
+## Owner-approved Personal Life OS expansion — Journal, Vehicle and practical tools
+
+**Amendment date:** 2026-12-03 (IST). **Status:** approved backlog scope, not implemented or release-ready by virtue of this document. The owner asked to add every prior suggestion, explicitly including Vehicle Hub and the 20-item Journal Hub. Retain the full original v9 and HK-01–HK-45/HP-00–HP-09 scope above. Expand the existing modules in place, not duplicate data models, and do not delay the already-staged R2 release to deliver this expansion. Priority labels below refer to the earlier dependency-ordered P0/P1/P2 engineering gates and the P0–P9 execution grouping (P4 Office/Academy, P5 creative, P7 lifestyle). Apply the strict zero-cost contract and definition of done to each item.
+
+### Journal Hub — JRN-01 through JRN-20 (P7; P0 privacy foundation)
+
+| ID | Capability | Implementation and acceptance scope |
+| --- | --- | --- |
+| JRN-01 | Personal daily journal | Dated entries, drafts, edit/delete, optional title and tags. |
+| JRN-02 | AI-guided journal | Opt-in writing prompts and local reflection; remote AI only for explicitly selected content and audited free provider. |
+| JRN-03 | Gratitude journal | Gratitude templates and optional daily practice. |
+| JRN-04 | Mood and emotion tracking | User-entered mood, trends and non-diagnostic context. |
+| JRN-05 | Dream journal | Private dream entries and optional tags. |
+| JRN-06 | Travel journal | Link entries to existing trips and memories. |
+| JRN-07 | Health and fitness journal | Optional private reflections; no AI diagnosis or automatic disclosure of health data. |
+| JRN-08 | Work and learning journal | Link selected entries to projects, lessons and learning goals. |
+| JRN-09 | Voice-to-text journal | Local dictation where supported; consent and clear unsupported state. |
+| JRN-10 | Photo, video and audio attachments | Local media or separately audited permitted sync; size limits and deletion. |
+| JRN-11 | Daily reflection prompts | Custom or built-in offline prompts. |
+| JRN-12 | AI summaries and personal insights | Opt-in summaries with selected scope and uncertainty; no hidden profiling. |
+| JRN-13 | Calendar, timeline and search | Date filters, local text index and tags, respecting entry permissions. |
+| JRN-14 | Journaling reminders | Opt-in local recurrence, snooze and quiet hours; generic notification text. |
+| JRN-15 | Password and biometric protection | Supported local device authentication and reviewed encryption/key recovery; no false web biometric or E2EE promise. |
+| JRN-16 | Private and shared journal options | Private by default, explicit per-entry sharing, preview, role checks and revoke. |
+| JRN-17 | PDF and document export | Real local PDF/DOCX export with selected scope and redaction options. |
+| JRN-18 | Offline journaling | Local create/edit/search, clear sync state and conflict recovery. |
+| JRN-19 | Android and PWA synchronization | Only after account-scoped storage, retention, encryption and audited free quota are verified. |
+| JRN-20 | Backup and recovery | Versioned export/import, restore integrity, owner-only recovery and deletion. |
+
+**Journal acceptance:** create/edit/delete a private entry offline, switch accounts/families (including stale callbacks and local search caches), export/restore only the selected owner's entries, and verify reminder privacy, shared-entry consent/revocation, attachment quotas and sync conflict behavior. If secure no-cost sync or AI cannot be verified, retain local/manual functionality and show Limited/Unavailable. Never send journal/health/mood data to a remote model by default.
+
+### Vehicle Hub — VEH-01 through VEH-20 (P7; P0 privacy and cost foundation)
+
+The existing native vehicle record module and Web portable vehicle editor are the starting point, not a new parallel garage database. Reuse the existing home, documents, reminders, Money and trips data contracts.
+
+| ID | Capability | Implementation and acceptance scope |
+| --- | --- | --- |
+| VEH-01 | Multi-vehicle garage | Reuse existing VehiclesModule/vehicle record catalog for personal or explicitly shared family cars, bikes and other vehicles. |
+| VEH-02 | Vehicle documents | RC/registration, insurance, PUC/emissions, driving licence reference, fitness/permit where relevant; expiry dates and private local copies. |
+| VEH-03 | Fuel and charging logs | Fuel litres, price, odometer and EV kWh/charging cost; manual entry, receipt optional. |
+| VEH-04 | Mileage and efficiency | Full-to-full fuel economy, km/l, consumption per distance and EV km/kWh; label incomplete records. |
+| VEH-05 | Odometer history | Dated readings, anomaly warnings and correction history. |
+| VEH-06 | Service schedules | Time or distance-based reminders with manufacturer/user-entered intervals. |
+| VEH-07 | Maintenance and repair history | Workshop details, parts, invoices, notes and next service. |
+| VEH-08 | Tyre and battery tracking | Condition, replacement dates, rotation and maintenance reminders; no unsafe diagnosis. |
+| VEH-09 | Insurance and renewal reminders | Policy dates, premium records, coverage notes and official/provider link. |
+| VEH-10 | PUC, licence and permit alerts | User-entered dates, jurisdiction-specific rules only when verified; no invented legal deadlines. |
+| VEH-11 | Warranty and roadside assistance | Vehicle/parts warranty, coverage and user-saved support contacts. |
+| VEH-12 | Vehicle expense dashboard | Link expense categories to existing Money Hub without double counting fuel, parking, tolls, service and insurance. |
+| VEH-13 | Trip and route log | Link trips and user-initiated foreground GPS; manual route option and consent, stop/delete/export. |
+| VEH-14 | Toll and FASTag log | Manual toll/FASTag balance and transaction records; authorized import only if available free. |
+| VEH-15 | Challan and compliance checklist | Manual records and official portal handoff for applicable vehicle checks; no scraping, auto-fine payment or implied government integration. |
+| VEH-16 | Parking location and timer | Explicit saved location or manual note, local timer and optional photo; no continuous background tracking. |
+| VEH-17 | Roadside emergency kit | Offline checklist, stored support contacts, user-approved call/location handoff. |
+| VEH-18 | Ownership and total-cost planner | Deterministic cost-per-km, running cost, EV vs ICE comparison, depreciation estimates and loan references with assumptions. |
+| VEH-19 | Vehicle reports and exports | Mileage, expenses, documents due, service and trip history as selected CSV/PDF. |
+| VEH-20 | Vehicle privacy, sync and recovery | Owner scope, per-vehicle family permissions, export, deletion, offline access and free-quota conflict tests. |
+
+**Vehicle acceptance:** multiple vehicles, personal/family isolation, date and unit math, odometer/fuel validation, expense reconciliation, local exports, due reminders, offline edits, permission-controlled GPS teardown and no network-dependent feature reported as successful without evidence. No paid maps, automated bank/FASTag/challan payments, OBD hardware requirement, government API access or live vehicle telemetry promise. Fuel, insurance, parking, repairs and other actual expenses remain payable to their respective providers; SARAH's tracking tools must be free.
+
+### Personal Life OS enhancements
+
+| ID | Capability | Priority | Scope |
+| --- | --- | --- | --- |
+| LIFE-01 | Life Timeline | P7 | Unified chronological view of selected journal entries, achievements, events and memories; permission-filtered links, not duplicate storage. |
+| LIFE-02 | Life Goals | P7 | Short/long-term goals, milestones, habits, progress and reminders; reuse Planner and Goals. |
+| LIFE-03 | Second Brain | P2 | Connect notes, ideas, documents, projects, memories and opted-in journal entries; local search/backlinks, delete propagation. |
+| LIFE-04 | Scam Detector | P0/P1 | Local suspicious-link/message/QR heuristics, explicit analysis consent, clear uncertainty; never automatically open a suspicious URL or claim a guarantee. |
+| LIFE-05 | Emergency Offline Kit | P0/P1 | Local essential contacts, medical/emergency card, checklists, offline export; no automatic sensitive sharing. |
+| LIFE-06 | Digital Legacy | P7 | Private instructions and encrypted user-controlled export for designated trusted family; no automatic disclosure on inactivity/death or legal validity claim. |
+| LIFE-07 | Personal Time Audit | P7 | Manual timers, activity categories and project time summaries; OS data only with supported explicit opt-in. |
+| LIFE-08 | Decision Assistant | P2/P7 | Compare choices, weighted pros/cons, costs, risks, assumptions and sources; retain user control, not auto-decide. |
+| LIFE-09 | Smart Document Scanner | P1/P4 | Local capture, crop/edge detection, rotation, OCR where supported, searchable PDF and preview/export; link Document Vault. |
+| LIFE-10 | Digital Declutter | P7 | Find duplicates in user-selected files, review suggested organization, dry-run and confirm deletion; no unrestricted scanning. |
+| LIFE-11 | Warranty Manager | P7 | Reuse home/vehicle and receipt records; purchase dates, warranty proof, expiry alerts, claim checklist and export. |
+| LIFE-12 | Pantry Manager | P7 | Food stock, quantities, expiry alerts, shopping list links and ingredient-based recipe suggestions; no unverified allergy/safety claims. |
+| LIFE-13 | Personal Relationship Hub | P7 | User-entered important dates, promises and follow-ups; no automatic contact profiling or disclosure. |
+| LIFE-14 | Life Review | P7 | User-selected weekly/monthly/annual summaries of progress, achievements, habits, goals and lessons; private by default. |
+| LIFE-15 | Personal Life Dashboard | P1/P7 | Customizable account-scoped overview of Health, Wealth, Learning, Journal, Relationships, Career, Goals, Time, Family and Personal growth; show only authorized sources, link to real tools and support offline/empty states. No universal life score or mandatory sensitive data collection. |
+
+### Advanced AI enhancements
+
+| ID | Capability | Priority | Scope |
+| --- | --- | --- | --- |
+| INT-01 | AI Personal Advisor | P2 | Decision support across work, learning, money and goals with uncertainty and human approval. |
+| INT-02 | AI Knowledge Graph | P2 | Local graph of selected notes, journals, projects and documents, source references, permission-filtered indexing and delete propagation. |
+| INT-03 | AI Expert Team | P2 | Specialized research, coding, finance, learning, planning and creative roles; bounded parallel orchestration, same cost and permission limits. |
+| INT-04 | Smart Capture | P1/P4 | Preview user-selected screenshot, receipt, voice note or document extraction; confirm before creating categorized records; local OCR/parsers first. |
+| INT-05 | AI Self-Verification | P0/P2 | Independent deterministic calculations, citations/source checks, generated artifact reopen tests, tool receipts and honest uncertainty; no self-certification of factual correctness. |
+| INT-06 | Offline Intelligence | P1/P2 | Local calculations, rules, search, reminders and supported small local models with device performance checks. |
+
+### Additional utility apps
+
+| ID | Capability group | Priority | Scope |
+| --- | --- | --- | --- |
+| UTIL-01 | Security tools | P0/P1 | Local password generator, QR payload inspection, phishing and scam warning indicators. |
+| UTIL-02 | Document tools | P4 | QR generator, barcode scanner, electronic signature annotation (not guaranteed qualified digital signature). |
+| UTIL-03 | Productivity tools | P1/P7 | Pomodoro, countdown timer, mind maps and Kanban boards. |
+| UTIL-04 | Education tools | P4 | Exam simulator, vocabulary builder and typing tutor. |
+| UTIL-05 | Home tools | P7 | Electricity consumption estimator and grocery budget planner. |
+| UTIL-06 | Travel tools | P7 | Fuel efficiency (Vehicle Hub), offline travel checklist and packing assistant. |
+| UTIL-07 | Accessibility tools | P1 | Magnifier, large-text mode, screen reader compatibility and supported voice navigation. |
+| UTIL-08 | Environment tools | P7 | Water/electricity consumption, savings estimates and waste tracking. |
+| UTIL-09 | Creativity tools | P5 | Story builder, poetry assistant and storyboard creator. |
+| UTIL-10 | Entertainment tools | P7 | Locally playable Sudoku, chess, puzzles and offline games; free licensed assets. |
+
+### Expansion delivery sequence and guardrails
+
+1. **Foundation:** scam/QR warnings, permission contracts, local secret generation, safe exports and AI self-verification; security and cost audit first.
+2. **Local-first tools:** scanner/capture, timer, accessibility, converters, local Journal and Vehicle Hub extensions using existing records, no forced provider setup.
+3. **Integrated Life OS:** dashboard, goals, timeline, pantry, warranties, time audit, relationship reminders and Life Review; data access and reminder tests.
+4. **Intelligence:** Second Brain, scoped graph, expert team and selected summaries on verified local or strictly free infrastructure. No unapproved external actions or model uploads.
+5. **Release gate:** per-feature cost manifest and fallback, platform-specific functional and negative access tests, exact-head CI, real-device acceptance where applicable, export/restore, performance and owner approval. Keep unavailable functions explicit. No new subscriptions, billing, paid API/SDK/cloud dependency or automatic charges.
+
+**Traceability:** 71 new tracked expansion entries: 20 JRN + 20 VEH + 15 LIFE + 6 INT + 10 UTIL. Related earlier scope is extended rather than counted as new shipped functionality. Existing release train #68, security #70, AI Core #86, Hark parity #88 and cost gate #91 remain authoritative. Do not merge, deploy, publish, migrate production data or spend money without the owner's explicit authorization.
