@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths: ["web/**", "tools/web-test/**", ".github/workflows/web-preview-checks.yml"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
