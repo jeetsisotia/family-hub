@@ -27,7 +27,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   menu.id="sarahChatMore";
   menu.setAttribute("role","group");menu.setAttribute("aria-label","Share to family chat");
   const actions=[
-    ["📷","Photo / video","media"],["📄","File / document","document"],
+    ["📸","Open camera","camera"],["🖼️","Gallery / video","media"],["📄","File / document","document"],
     ["📍","Current location","location"],["👤","Contact","contact"],
     ["🎞","GIF","gif"],["😊","Search emojis","emoji"]
   ];
@@ -138,7 +138,7 @@ if(chat&&form&&input&&attach&&sticker&&picker){
     modal.close();
   });
   // Restore the broad file chooser when the original paperclip is used.
-  attach.addEventListener("click",()=>{picker.accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt,.gif"},true);
+  attach.addEventListener("click",()=>{picker.removeAttribute("capture");picker.accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt,.gif"},true);
   auxiliary.addEventListener("click",toggleMenu);
   sticker.addEventListener("click",()=>{document.getElementById("stickerPanel")?.classList.add("hidden");showEmoji();});
   // Existing native sticker panel is still available via the Stickers tab.
@@ -165,8 +165,9 @@ if(chat&&form&&input&&attach&&sticker&&picker){
   menu.addEventListener("click",async e=>{
     const a=e.target.closest("[data-share]")?.dataset.share;if(!a)return;
     close();
-    if(a==="media"){picker.accept="image/*,video/*";picker.click()}
-    if(a==="document"){picker.accept="application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.txt,.zip";picker.click()}
+    if(a==="camera")document.dispatchEvent(new Event("sarah:camera"));
+    if(a==="media"){picker.removeAttribute("capture");picker.accept="image/*,video/*";picker.click()}
+    if(a==="document"){picker.removeAttribute("capture");picker.accept="application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.txt,.zip";picker.click()}
     if(a==="location")shareLocation();
     if(a==="contact"){
       if(navigator.contacts?.select){
