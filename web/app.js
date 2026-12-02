@@ -151,7 +151,7 @@ function show(tab) {
   const route = recordType && tab === "records" ? requested : tab;
   if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
   if (tab === "records") recordsPanel?.show(recordType || recordsPanel.type);
-  if (tab === "chat") setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30);
+  if (tab === "chat") { renderCallHistory(); setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30); }
   if (tab === "search") $("q").focus();
   if (tab === "insights") setTimeout(prefillDebts, 0);
   window.scrollTo?.({ top: 0, behavior: "instant" });
@@ -351,6 +351,7 @@ function closeFamilyUi() {
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
   $("callPeople").innerHTML = ""; $("gcPeople").innerHTML = "";
+  $("callHistoryList")?.replaceChildren(); $("callHistoryCount").textContent = "";
   $("chatText").value = "";
   resetTripEditor();
   $("tripNew").classList.add("hidden");
@@ -2788,7 +2789,66 @@ async function startCall(peerUid, peerName, video) {
     CALL.timer = setTimeout(() => { if (isCallCurrent(scope) && !pc.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
   } catch (err) { if (isCallCurrent(scope)) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); } }
 }
+// The existing account/family-filtered call listeners also drive a readable call log.
+// Text nodes only: never interpret participant names or history data as HTML.
+function renderCallHistory(){
+  const list=document.getElementById("callHistoryList");
+  const count=document.getElementById("callHistoryCount");
+  if(!list||!count)return;
+  const uid=S.user?.uid;
+  const stateLabel={
+    ringing:"Ringing",accepted:"Connected",declined:"Declined",busy:"Busy",
+    missed:"Missed",cancelled:"Cancelled",ended:"Ended",open:"Active",closed:"Ended"
+  };
+  const entries=[];
+  if(uid){
+    for(const call of S.calls||[]){
+      if(call.callerUid!==uid&&call.calleeUid!==uid)continue;
+      const outgoing=call.callerUid===uid;
+      entries.push({
+        kind:call.type==="video"?"Video call":"Voice call",
+        direction:outgoing?"Outgoing":"Incoming",
+        peer:String((outgoing?call.calleeName:call.callerName)||"Family member").slice(0,90),
+        state:stateLabel[call.state]||"Updated",
+        timestamp:Number(call.clientAt)||0
+      });
+    }
+    for(const call of S.gcalls||[]){
+      if(!(call.memberUids||[]).includes(uid))continue;
+      entries.push({
+        kind:call.type==="video"?"Group video":"Group voice",
+        direction:call.hostUid===uid?"Started":"Invited",
+        peer:String(call.hostName||"Family group").slice(0,90),
+        state:stateLabel[call.state]||"Updated",
+        timestamp:Number(call.clientAt)||0
+      });
+    }
+  }
+  entries.sort((a,b)=>b.timestamp-a.timestamp);
+  const recent=entries.slice(0,20);
+  count.textContent=recent.length?"("+recent.length+(entries.length>20?"+":"")+")":"";
+  list.replaceChildren();
+  if(!recent.length){
+    const empty=document.createElement("li");empty.className="small muted";
+    empty.textContent="No recent calls for this family and account.";
+    list.append(empty);return;
+  }
+  for(const entry of recent){
+    const li=document.createElement("li");li.className="sarah-call-history-row";
+    const content=document.createElement("div");content.className="sarah-call-history-copy";
+    const title=document.createElement("strong");title.textContent=entry.peer;
+    const detail=document.createElement("span");detail.className="small muted";
+    const when=entry.timestamp>0&&Number.isFinite(entry.timestamp)
+      ?new Date(entry.timestamp).toLocaleString(undefined,{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})
+      :"Time unavailable";
+    detail.textContent=entry.direction+" · "+entry.kind+" · "+when;
+    const status=document.createElement("span");status.className="tag";
+    status.textContent=entry.state;
+    content.append(title,detail);li.append(content,status);list.append(li);
+  }
+}
 function callsChanged() {
+  renderCallHistory();
   const uid = S.user?.uid; if (!uid) return; const now = Date.now();
   const mine = CALL.id && S.calls.find((c) => c.id === CALL.id);
   if (mine && ["declined", "busy", "missed", "cancelled", "ended"].includes(mine.state)) {
@@ -2901,6 +2961,7 @@ async function startGroup(video) {
   } catch (err) { if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
 }
 function gcChanged() {
+  renderCallHistory();
   const uid = S.user?.uid; if (!uid) return; const now = Date.now();
   if (GC.id) { const c = S.gcalls.find((x) => x.id === GC.id); if (c) { if (c.state === "ended") { endGroupLocal("The call has ended."); return; } GC.names = { ...GC.names, ...(c.names || {}) }; syncPeers(c.joined || []); } return; }
   const ring = S.gcalls.find((c) => c.hostUid !== uid && (c.memberUids || []).includes(uid) && !(c.joined || []).includes(uid) && c.state === "open" && now - num(c.clientAt) >= 0 && now - num(c.clientAt) < 60000 && !GC.dismissed.has(c.id));
