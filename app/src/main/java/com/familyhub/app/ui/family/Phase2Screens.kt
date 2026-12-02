@@ -36,6 +36,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.family.CalendarMath
+import com.familyhub.app.family.OccasionProjection
 import com.familyhub.app.family.Maintenance
 import com.familyhub.app.family.ShoppingLists
 import com.familyhub.app.family.Subscriptions
@@ -243,10 +244,7 @@ fun CalendarOverview(env: AppEnv) {
     }
     val events = env.data["events"].orEmpty()
     val birthdays = remember(env.data) {
-        env.data["items"].orEmpty().filter { it["type"] == "birthday" }.mapNotNull { b ->
-            val d = b.l("dateMillis") ?: b.l("dobMillis") ?: return@mapNotNull null
-            mapOf("title" to b.s("title").ifBlank { b.s("name") }, "startTimeMillis" to d, "recurrence" to "YEARLY", "category" to "Birthday", "ownerName" to b.s("title"))
-        }
+        OccasionProjection.fromItems(env.data["items"].orEmpty())
     }
     val occ = remember(events, birthdays, from, to) { CalendarMath.occurrences(events + birthdays, from, to) }
     val shown = occ.filter { o ->
