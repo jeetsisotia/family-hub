@@ -175,7 +175,38 @@ async function run() {
     check(await loadGeminiKey(ids.alice) === "fixture-alice-key" && await loadGeminiKey(ids.bob) === "fixture-bob-key", "Encrypted owner keys did not round-trip");
     pass("Real IndexedDB/WebCrypto stores separate encrypted credentials for Alice and Bob");
 
+    const maker = appDoc().querySelector('dialog[aria-label="Create a GIF"]');
+    const caption = maker.querySelector("textarea");
+    const preview = maker.querySelector("img");
+    const sendGif = maker.querySelector("[data-send]");
+    const generateCaption = text => {
+      show("chat");
+      appDoc().querySelector(".sarah-more-button").click();
+      appDoc().querySelector('[data-share="gif"]').click();
+      const create = [...el("sarahChatShareDialog").querySelectorAll("button")].find(button =>
+        button.textContent === "Create a GIF");
+      create.click();
+      caption.value = text;
+      change(caption, "input");
+      maker.querySelector("[data-local]").click();
+      check(maker.open && !sendGif.disabled && preview.src.startsWith("blob:"), "Expected a local GIF preview");
+    };
+    const requestsBeforeGif = fixture().requests.length;
+    generateCaption("Bob's route-private caption");
+    show("home");
+    check(!maker.open && !caption.value && sendGif.disabled && !preview.hasAttribute("src"),
+      "Leaving chat retained a private GIF draft");
+    generateCaption("Bob sends this GIF");
+    const writesBeforeGif = fixture().writes.length;
+    sendGif.click();
+    await until(() => fixture().writes.slice(writesBeforeGif).some(write =>
+      write.path.startsWith(`families/family-${ids.bob}/chats/family/messages/`) && write.uid === ids.bob),
+    "A generated GIF did not reach the initiating family's chat");
+    generateCaption("Bob's account-private caption");
     await select("alice");
+    check(!maker.open && !caption.value && sendGif.disabled && !preview.hasAttribute("src"),
+      "An account switch retained the previous GIF draft");
+    check(fixture().requests.length === requestsBeforeGif, "Creating a GIF used a provider credential");
     check(el("geminiKey").value === "••••••••", "Alice's key was not restored");
     check(!el("aiConvs").textContent.includes("Bob private history"), "Account round-trip leaked Bob's history");
     ask("Please tell a short fixture story about a lighthouse"); await answered();

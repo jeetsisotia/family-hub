@@ -1,4 +1,5 @@
 import { createShareScope } from "./chat-share-scope.mjs";
+import { mountGifMaker } from "./gif-maker.mjs";
 import { reactions, gifPreview } from "./chat-gifs.mjs";
 // SARAH AI family chat enhancements.
 // Compatibility: all new shares use the existing text composer and current family
@@ -118,7 +119,9 @@ if(chat&&form&&input&&attach&&sticker){
   }
   first.addEventListener("input",()=>{if(mode==="gif" && selectedGif)selectGif("")});
   gifTerm.addEventListener("input",filterGifs);
-  gifSearch.append(gifTerm,gifBrowse,choices);
+  const makeGif=dom("button","btn","Create a GIF");makeGif.type="button";
+  mountGifMaker(makeGif, modal);
+  gifSearch.append(makeGif,gifTerm,gifBrowse,choices);
   const submit=dom("button","btn primary","Add to message");submit.type="submit";
   const cancel=dom("button","btn","Cancel");cancel.type="button";cancel.addEventListener("click",()=>modal.close());
   const options=dom("div","sarah-share-actions");options.append(cancel,submit);

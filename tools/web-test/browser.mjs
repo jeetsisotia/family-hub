@@ -453,6 +453,18 @@ try {
   await page.locator(".sarah-more-button").click();
   await page.locator('[data-share="gif"]').click();
   const gifDialog = page.locator("#sarahChatShareDialog");
+  assert.equal(await gifDialog.locator("[data-gif]").count(),12);
+  await gifDialog.getByRole("button",{name:"Create a GIF",exact:true}).click();
+  const maker=page.getByRole("dialog",{name:"Create a GIF",exact:true});
+  await maker.getByRole("textbox").fill("Happy birthday!");
+  await maker.getByRole("button",{name:"Create caption GIF"}).click();
+  await page.waitForFunction(()=>document.querySelector(".gif-maker-preview")?.naturalWidth === 200);
+  assert.equal(await maker.getByRole("button",{name:"Send GIF"}).isEnabled(),true);
+  await maker.getByRole("textbox").fill("Changed");
+  assert.equal(await maker.getByRole("button",{name:"Send GIF"}).isEnabled(),false);
+  await maker.getByRole("button",{name:"Cancel"}).click();
+  await page.locator(".sarah-more-button").click();
+  await page.locator('[data-share="gif"]').click();
   await gifDialog.locator('input[type="search"]').fill("grateful");
   await gifDialog.getByRole("button", {name:"Thank you",exact:true}).click();
   await gifDialog.getByRole("button", {name:"Send GIF",exact:true}).click();

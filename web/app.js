@@ -2742,9 +2742,11 @@ function pickChatAttachment({ accept, capture } = {}) {
 }
 $("btnAttach").addEventListener("click", () => pickChatAttachment());
 document.addEventListener("sarah:chat-attachment-picker", event => pickChatAttachment(event.detail));
-document.addEventListener("sarah:chat-camera-photo", event => {
+function sendCreatedChatFile(event) {
   if (location.hash === "#chat") void sendChatFile(event.detail, captureMediaSession());
-});
+}
+document.addEventListener("sarah:chat-camera-photo", sendCreatedChatFile);
+document.addEventListener("sarah:chat-created-gif", sendCreatedChatFile);
 document.addEventListener("sarah:chat-scope-reset", clearChatAttachmentPicker);
 // Voice messages: tap 🎤 to record, tap again to send, ✕ to cancel (3 minutes at most).
 let rec = null;
