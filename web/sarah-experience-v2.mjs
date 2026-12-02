@@ -98,6 +98,10 @@ function makeNav(){
   brand.append(logo,name,monogram,pageIcon);
   brand.addEventListener("click",()=>navigate("home"));
   const links=make("div","s2-global-links");allButtons(links,"s2-global-link",navItems);
+  for(const button of links.children){
+    button.title=button.textContent;
+    button.prepend(icon(button.dataset.sarahRoute));
+  }
   const controls=make("div","s2-global-controls");
   const search=make("button","s2-global-icon","⌕");search.type="button";
   search.setAttribute("aria-label","Search SARAH AI");search.title="Search (Ctrl+K)";
@@ -183,15 +187,15 @@ function makeArtwork(variant,key,compact=false){
 function homeHero(){
   const section=make("section","s2-home-hero");section.id="s2HomeHero";
   const copy=make("div","s2-hero-copy");
-  copy.append(make("h2","s2-home-headline","Your family space"),
-    make("p","s2-home-description","See what’s due, catch up in chat, or open a family app."));
+  copy.append(make("h2","s2-home-headline","How can Sarah help?"),
+    make("p","s2-home-description","Ask about your plans, spending, or family updates."));
   const ctas=make("div","s2-hero-actions");
-  const start=make("button","s2-button s2-button-gold","Browse apps");start.type="button";
-  start.addEventListener("click",()=>navigate("apps"));
+  const start=make("button","s2-button s2-button-gold","Ask Sarah");start.type="button";
+  start.addEventListener("click",()=>navigate("ai"));
   const day=make("button","s2-button s2-button-outline","Today’s overview");day.type="button";
   day.addEventListener("click",()=>document.getElementById("homeToday")?.scrollIntoView({behavior:motion.matches?"instant":"smooth",block:"start"}));
   ctas.append(start,day);copy.append(ctas);
-  section.append(copy,makeArtwork("intelligence","home"));home.prepend(section);
+  section.append(copy);home.prepend(section);
 }
 function story(){
   const wrap=make("section","s2-story");wrap.id="s2Story";wrap.setAttribute("aria-label","Discover your SARAH AI experience");
