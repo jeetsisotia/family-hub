@@ -155,3 +155,40 @@ body.sarah-v2 .sarah-call-history-row>.tag{flex:none;font-size:10px}
   body.sarah-v2.sarah-chat-view .sarah-call-history>summary{min-height:31px;padding:6px 0;font-size:11px}
   body.sarah-v2.sarah-chat-view #callHistoryList{max-height:135px}
 }
+
+/* Mobile Insights: never let an editable financial table widen the page. */
+body.sarah-v2 .view[data-view="insights"] .grid.two{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+body.sarah-v2 .view[data-view="insights"] .grid.two>.card,
+body.sarah-v2 .view[data-view="insights"]>.card{
+  min-width:0;max-width:100%;
+}
+body.sarah-v2 .view[data-view="insights"] .sarah-table-scroll{
+  display:block;width:100%;max-width:100%;min-width:0;
+  overflow-x:auto;overscroll-behavior-inline:contain;
+  scrollbar-width:thin;-webkit-overflow-scrolling:touch;
+  border-radius:12px;
+}
+body.sarah-v2 .sarah-table-scroll table.dt{
+  min-width:440px;width:100%;table-layout:auto;
+}
+body.sarah-v2 .sarah-table-scroll #debtTable{min-width:585px}
+body.sarah-v2 .sarah-table-scroll:focus-visible{
+  outline:2px solid var(--accent);outline-offset:3px
+}
+@media(max-width:800px){
+  body.sarah-v2 .view[data-view="insights"] .grid.two{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  body.sarah-v2 .view[data-view="insights"] .grid.two>.card{
+    overflow:visible;min-width:0;
+  }
+  body.sarah-v2 .view[data-view="insights"] .sarah-table-scroll{
+    width:100%;max-width:100%;
+  }
+  body.sarah-v2 #insKpis{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+  body.sarah-v2 .view[data-view="insights"] :is(.row,.row.wrap)>input[type="number"]{
+    flex:1 1 140px;min-width:0;max-width:100%;
+  }
+}
