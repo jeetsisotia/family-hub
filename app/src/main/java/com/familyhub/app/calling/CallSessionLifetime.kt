@@ -1,0 +1,182 @@
+package com.familyhub.app.calling
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Process-owned call identity. Activity recreation and PiP do not end a call; an actual auth,
+ * selected-family or access transition does. Tokens are objects, so an A-B-A round trip is stale.
+ */
+object CallSessions {
+    class Account internal constructor(val uid: String, internal val identity: Any)
+    class FamilyObservation internal constructor(internal val account: Account, val familyId: String)
+
+    class Lease internal constructor(internal val account: Account, val familyId: String) {
+        val uid: String get() = account.uid
+        fun isCurrent(): Boolean = synchronized(lock) { current === this && accountToken === account && liveAccount(account) }
+        fun requireCurrent() {
+            if (!isCurrent()) throw CancellationException("The call account or family session changed.")
+        }
+    }
+
+    class FamilyChange internal constructor(
+        internal val account: Account,
+        internal val familyId: String
+    ) {
+        fun requireCurrent() = synchronized(lock) {
+            if (pendingChange !== this || accountToken !== account || !liveAccount(account)) {
+                throw CancellationException("The family selection changed.")
+            }
+        }
+    }
+
+    class DeferredAction internal constructor(private val lease: Lease, private val action: (Lease) -> Unit) {
+        private var consumed = false
+        fun runIfCurrent(): Boolean = synchronized(lock) {
+            if (consumed) return@synchronized false
+            consumed = true
+            if (!lease.isCurrent()) return@synchronized false
+            action(lease)
+            true
+        }
+    }
+
+    private val lock = Any()
+    private val _leases = MutableStateFlow<Lease?>(null)
+    val leases: StateFlow<Lease?> = _leases.asStateFlow()
+    private var accountToken: Account? = null
+    private var familyId = ""
+    private var current: Lease? = null
+        set(value) { field = value; _leases.value = value }
+    private var familyObservation: FamilyObservation? = null
+    private var pendingChange: FamilyChange? = null
+    private var blockedAccount: Account? = null
+    private var accessAllowed: Boolean? = null
+    private var authIdentityProvider: (() -> Pair<String?, Any?>)? = null
+
+    /** Installed by AuthRepository; absent or failing auth authority always fails closed. */
+    fun installAuthIdentityProvider(provider: () -> Pair<String?, Any?>) = synchronized(lock) {
+        authIdentityProvider = provider
+    }
+
+    private fun liveIdentity(): Pair<String?, Any?>? = try { authIdentityProvider?.invoke() } catch (_: Exception) { null }
+    private fun liveAccount(account: Account): Boolean {
+        val live = liveIdentity() ?: return false
+        return live.first == account.uid && live.second === account.identity
+    }
+
+    private fun resetManagers() {
+        CallManager.resetSession()
+        GroupCallManager.resetSession()
+    }
+
+    fun observeAccount(uid: String?, identity: Any?): Account? = synchronized(lock) {
+        val validUid = uid?.takeIf { it.isNotBlank() }
+        val live = liveIdentity() ?: return@synchronized null
+        if (live.first?.takeIf { it.isNotBlank() } != validUid || live.second !== identity) return@synchronized null
+        if (validUid == null || identity == null) {
+            blockedAccount = null
+            accountToken = null
+            familyId = ""
+            familyObservation = null
+            current = null
+            pendingChange = null
+            accessAllowed = null
+            resetManagers()
+        } else if (blockedAccount?.uid == validUid && blockedAccount?.identity === identity) {
+            return@synchronized null
+        } else if (accountToken?.uid != validUid || accountToken?.identity !== identity) {
+            blockedAccount = null
+            current = null
+            pendingChange = null
+            familyId = ""
+            familyObservation = null
+            accessAllowed = null
+            accountToken = Account(validUid, identity)
+            resetManagers()
+        }
+        accountToken
+    }
+
+    fun currentAccount(): Account? = synchronized(lock) { accountToken?.takeIf(::liveAccount) }
+    fun isCurrentAccount(account: Account?): Boolean = synchronized(lock) {
+        account != null && accountToken === account && liveAccount(account)
+    }
+
+    fun invalidateAccount() = synchronized(lock) {
+        blockedAccount = accountToken ?: blockedAccount
+        accountToken = null
+        familyId = ""
+        familyObservation = null
+        current = null
+        pendingChange = null
+        accessAllowed = null
+        resetManagers()
+    }
+
+    fun observeFamily(account: Account, nextFamilyId: String): FamilyObservation? = synchronized(lock) {
+        if (accountToken !== account || !liveAccount(account)) return@synchronized null
+        // A repeated old profile while a selection is pending is not permission to reopen it.
+        if (pendingChange?.familyId == nextFamilyId) return@synchronized familyObservation
+        if (familyId != nextFamilyId || familyObservation == null) {
+            current = null
+            pendingChange = null
+            familyId = nextFamilyId
+            accessAllowed = null
+            familyObservation = if (nextFamilyId.isBlank()) null else FamilyObservation(account, nextFamilyId)
+            resetManagers()
+        }
+        familyObservation
+    }
+
+    fun captureFamily(account: Account?, observedFamilyId: String): FamilyObservation? = synchronized(lock) {
+        familyObservation?.takeIf { pendingChange == null && account != null && accountToken === account && it.account === account && it.familyId == observedFamilyId && liveAccount(account) }
+    }
+
+    fun capture(account: Account?, observedFamilyId: String): Lease? = synchronized(lock) {
+        current?.takeIf { accountToken === account && it.account === account && it.familyId == observedFamilyId && it.isCurrent() }
+    }
+
+    fun captureCurrent(): Lease? = synchronized(lock) { current?.takeIf { it.isCurrent() } }
+
+    fun defer(action: (Lease) -> Unit): DeferredAction? = synchronized(lock) {
+        current?.takeIf { it.isCurrent() }?.let { DeferredAction(it, action) }
+    }
+
+    fun defer(expectedLease: Lease?, action: (Lease) -> Unit): DeferredAction? = synchronized(lock) {
+        expectedLease?.takeIf { it.isCurrent() }?.let { DeferredAction(it, action) }
+    }
+
+    /** Only real access observations belong here; a recreated screen's synthetic LOADING is ignored by its caller. */
+    fun observeAccess(observation: FamilyObservation, active: Boolean) = synchronized(lock) {
+        val account = observation.account
+        if (familyObservation !== observation || accountToken !== account || !liveAccount(account)) return@synchronized
+        if (!active) {
+            accessAllowed = false
+            current = null
+            resetManagers()
+        } else {
+            accessAllowed = true
+            if (current == null && pendingChange == null && familyId.isNotBlank()) current = Lease(account, familyId)
+        }
+    }
+
+    fun invalidateFamily(account: Account): FamilyChange? = synchronized(lock) {
+        if (accountToken !== account || !liveAccount(account)) return@synchronized null
+        val change = FamilyChange(account, familyId)
+        current = null
+        pendingChange = change
+        resetManagers()
+        change
+    }
+
+    /** Only the failed selection that still owns the pause may restore a fresh family lifetime. */
+    fun restoreFamily(change: FamilyChange) = synchronized(lock) {
+        if (accountToken === change.account && liveAccount(change.account) && pendingChange === change && current == null && familyId == change.familyId) {
+            pendingChange = null
+            current = if (familyId.isBlank() || accessAllowed != true) null else Lease(change.account, familyId)
+        }
+    }
+}

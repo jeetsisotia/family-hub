@@ -8,6 +8,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import org.webrtc.PeerConnection
 import org.webrtc.VideoTrack
@@ -39,7 +40,6 @@ data class GroupUi(
  * [CallManager]; a phone in one kind of call does not ring for the other.
  */
 object GroupCallManager {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val repo = GroupCallRepository()
     private val _ui = MutableStateFlow(GroupUi())
     val ui: StateFlow<GroupUi> = _ui.asStateFlow()
@@ -48,266 +48,419 @@ object GroupCallManager {
     private val _history = MutableStateFlow<List<GroupCall>>(emptyList())
     val history: StateFlow<List<GroupCall>> = _history.asStateFlow()
 
+    private class Owner(val context: Context, val lease: CallSessions.Lease, var name: String) {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Main)
+    }
+    private class Call(val owner: Owner, val id: String) {
+        val name = owner.name
+        val job = SupervisorJob(owner.job)
+        val scope = CoroutineScope(job + Dispatchers.Main)
+        val peers = mutableMapOf<String, Peer>()
+        val retries = mutableMapOf<String, Int>()
+        var joining = false
+    }
+    private class Peer(val call: Call, val uid: String) {
+        var job: Job? = null
+        var nonce = ""
+        var answered = ""
+    }
+
     var engine: GroupCallEngine? = null
         private set
-    private var appContext: Context? = null
-    private var familyId = ""
-    private var myUid = ""
-    private var myName = ""
+    private var owner: Owner? = null
+    private var call: Call? = null
     private var listJob: Job? = null
-    private var callJob: Job? = null
-    private val peerJobs = mutableMapOf<String, Job>()
-    private val myNonce = mutableMapOf<String, String>()
-    private val answered = mutableMapOf<String, String>()
-    private val retries = mutableMapOf<String, Int>()
+    private var endedMarker: Any? = null
     private val dismissed = mutableSetOf<String>()
-    private var ringJob: Job? = null
 
-    fun attach(context: Context, fid: String, uid: String, name: String) {
-        if (fid == familyId && uid == myUid && listJob?.isActive == true) return
-        appContext = context.applicationContext; familyId = fid; myUid = uid; myName = name
-        listJob?.cancel()
-        listJob = scope.launch {
-            runCatching { repo.observeMine(fid, uid).collect { onCalls(it) } }
+    private fun current(o: Owner) = owner === o && o.lease.isCurrent()
+    private fun current(c: Call) = call === c && current(c.owner)
+    private fun current(p: Peer) = current(p.call) && p.call.peers[p.uid] === p
+    private fun requireOwner(o: Owner) { if (!current(o)) throw CancellationException("The group call account or family changed.") }
+    private fun requireCall(c: Call) { if (!current(c)) throw CancellationException("The group call ended or changed.") }
+    private suspend fun checkpoint(o: Owner) { currentCoroutineContext().ensureActive(); requireOwner(o) }
+    private suspend fun checkpoint(c: Call) { currentCoroutineContext().ensureActive(); requireCall(c) }
+    private suspend fun checkpoint(p: Peer) {
+        currentCoroutineContext().ensureActive()
+        if (!current(p)) throw CancellationException("The group call peer changed.")
+    }
+    private fun selected(lease: CallSessions.Lease?): Owner? = owner?.takeIf { it.lease === lease && current(it) }
+    fun hasLiveCall(): Boolean = call?.let(::current) == true
+
+    fun attach(context: Context, fid: String, uid: String, name: String, lease: CallSessions.Lease) {
+        if (!lease.isCurrent() || lease.familyId != fid || lease.uid != uid) return
+        val existing = owner
+        if (existing != null && existing.lease === lease && current(existing)) {
+            existing.name = name
+            if (listJob?.isActive != true) watch(existing)
+            return
         }
-        if (ringJob == null) ringJob = scope.launch {
+        resetSession()
+        if (!lease.isCurrent()) return
+        MissedCalls.clearLegacyNotifications(context.applicationContext)
+        val o = Owner(context.applicationContext, lease, name)
+        owner = o
+        watch(o)
+        o.scope.launch {
             var ringingId = ""
             _ui.collect { u ->
-                val ctx = appContext ?: return@collect
+                checkpoint(o)
                 if (u.phase == GroupPhase.RINGING && u.callId != ringingId) {
                     ringingId = u.callId
-                    com.familyhub.app.work.Notifier.ringing(ctx, "${u.hostName.ifBlank { "A family member" }} started a group call", if (u.video) "Video · open SARAH AI to join" else "Voice · open SARAH AI to join", slot = 1)
+                    com.familyhub.app.work.Notifier.ringing(o.context,
+                        u.hostName.ifBlank { "A family member" } + " started a group call",
+                        if (u.video) "Video · open SARAH AI to join" else "Voice · open SARAH AI to join", slot = 1)
                 } else if (u.phase != GroupPhase.RINGING && ringingId.isNotEmpty()) {
                     ringingId = ""
-                    com.familyhub.app.work.Notifier.stopRinging(ctx, slot = 1)
+                    com.familyhub.app.work.Notifier.stopRinging(o.context, slot = 1)
                 }
             }
         }
     }
 
-    private fun onCalls(list: List<GroupCall>) {
+    private fun watch(o: Owner) {
+        listJob?.cancel()
+        listJob = o.scope.launch {
+            repo.observeMine(o.lease.familyId, o.lease.uid).collect { list -> checkpoint(o); onCalls(o, list) }
+        }
+    }
+
+    fun detach() = resetSession()
+
+    internal fun resetSession() {
+        val old = owner
+        owner = null
+        call = null
+        endedMarker = null
+        old?.job?.cancel()
+        listJob = null
+        val oldEngine = engine
+        engine = null
+        oldEngine?.listener = null
+        oldEngine?.close()
+        _videos.value = emptyMap()
+        _history.value = emptyList()
+        _ui.value = GroupUi()
+        dismissed.clear()
+        old?.let {
+            com.familyhub.app.work.Notifier.stopRinging(it.context, slot = 1)
+            CallService.stop(it.context)
+            MissedCalls.clearNotifications(it.context, it.lease)
+        }
+    }
+
+    private fun onCalls(o: Owner, list: List<GroupCall>) {
+        requireOwner(o)
         _history.value = list
-        val ctx = appContext ?: return
         val now = System.currentTimeMillis()
         val cur = _ui.value
-        if (cur.phase == GroupPhase.IDLE || cur.phase == GroupPhase.ENDED) {
-            val busy1to1 = CallManager.ui.value.phase.let { it != CallPhase.IDLE && it != CallPhase.ENDED }
-            val ring = list.firstOrNull { GroupCallMath.rings(myUid, it.hostUid, it.memberUids, it.joined, it.state, it.clientAt, now, dismissed, it.id) }
-            if (ring != null && !busy1to1) {
+        if (call == null && (cur.phase == GroupPhase.IDLE || cur.phase == GroupPhase.ENDED)) {
+            val busy = CallManager.hasLiveCall()
+            val ring = list.firstOrNull { GroupCallMath.rings(o.lease.uid, it.hostUid, it.memberUids, it.joined, it.state, it.clientAt, now, dismissed, it.id) }
+            if (ring != null && !busy) {
+                call = Call(o, ring.id)
+                endedMarker = null
                 _ui.value = GroupUi(GroupPhase.RINGING, ring.id, ring.hostUid, ring.hostName, ring.video, ring.names, ring.memberUids, ring.joined)
             }
         }
         if (cur.phase == GroupPhase.RINGING) {
-            val c = list.firstOrNull { it.id == cur.callId }
-            if (c == null || c.state != "open" || now - c.clientAt > GroupCallMath.RING_MS) {
-                _ui.value = GroupUi()
-                if (c != null && myUid !in c.joined) MissedCalls.notify(ctx, c.id, c.hostName, group = true)
+            val record = list.firstOrNull { it.id == cur.callId }
+            if (record == null || record.state != "open" || now - record.clientAt > GroupCallMath.RING_MS) {
+                call?.takeIf { current(it) && it.id == cur.callId }?.let { finish(it, "", silent = true) }
+                if (record != null && o.lease.uid !in record.joined) MissedCalls.notify(o.context, o.lease, record.id, record.hostName, group = true)
             }
         }
-        // Calls that rang while the app was closed or that I did not answer.
-        list.filter { it.hostUid != myUid && myUid in it.memberUids && myUid !in it.joined && (it.state == "ended" || now - it.clientAt > GroupCallMath.RING_MS) && now - it.clientAt < 86_400_000L }
-            .forEach { MissedCalls.notify(ctx, it.id, it.hostName, group = true) }
+        list.filter { it.hostUid != o.lease.uid && o.lease.uid in it.memberUids && o.lease.uid !in it.joined && (it.state == "ended" || now - it.clientAt > GroupCallMath.RING_MS) && now - it.clientAt < 86_400_000L }
+            .forEach { MissedCalls.notify(o.context, o.lease, it.id, it.hostName, group = true) }
     }
 
-    /** Starts a group call with [invited] (uid to name), at most 3 others. */
-    fun start(invited: Map<String, String>, video: Boolean): String? {
-        GroupCallMath.canStart(myUid, invited.keys.toList())?.let { return it }
-        if (_ui.value.phase == GroupPhase.IN_CALL) return "You are already in a group call."
-        val id = CallRepository().newCallId()
-        scope.launch {
+    fun start(invited: Map<String, String>, video: Boolean, expectedLease: CallSessions.Lease? = CallSessions.captureCurrent()): String? {
+        val o = selected(expectedLease) ?: return "The account or family changed. Review the call again."
+        val invitees = invited.toMap()
+        GroupCallMath.canStart(o.lease.uid, invitees.keys.toList())?.let { return it }
+        if (call != null || _ui.value.phase == GroupPhase.IN_CALL) return "You are already in a group call."
+        if (CallManager.hasLiveCall()) return "You are already in a call."
+        val c = Call(o, CallRepository().newCallId())
+        call = c
+        endedMarker = null
+        c.joining = true
+        c.scope.launch {
             try {
-                repo.start(familyId, id, myUid, myName, invited, video)
-                enter(id, video, myUid, myName, invited + (myUid to myName), listOf(myUid) + invited.keys)
-                // Nobody answered in a minute: the call ends.
-                launch {
-                    delay(GroupCallMath.RING_MS)
+                checkpoint(c)
+                repo.start(o.lease.familyId, c.id, o.lease.uid, c.name, invitees, video)
+                checkpoint(c)
+                enter(c, video, o.lease.uid, c.name, invitees + (o.lease.uid to c.name), listOf(o.lease.uid) + invitees.keys)
+                c.scope.launch {
+                    delay(GroupCallMath.RING_MS); checkpoint(c)
                     val u = _ui.value
-                    if (u.callId == id && u.phase == GroupPhase.IN_CALL && u.joined.none { it != myUid }) {
-                        runCatching { repo.end(familyId, id) }
-                        finish("No one answered.")
+                    if (u.phase == GroupPhase.IN_CALL && u.joined.none { it != o.lease.uid }) {
+                        try { repo.end(o.lease.familyId, c.id) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { }
+                        checkpoint(c)
+                        finish(c, "No one answered.")
                     }
                 }
-            } catch (e: Exception) {
-                finish("Could not start the group call. Check your internet and try again.")
-            }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (current(c)) finish(c, "Could not start the group call. Check your internet and try again.") }
         }
         return null
     }
 
-    fun accept() {
+    fun accept(expectedCallId: String = _ui.value.callId, expectedLease: CallSessions.Lease? = CallSessions.captureCurrent()) {
+        val o = selected(expectedLease) ?: return
+        val c = call?.takeIf { current(it) && it.id == expectedCallId && it.owner === o } ?: return
         val u = _ui.value
-        if (u.phase != GroupPhase.RINGING) return
-        scope.launch {
+        if (u.phase != GroupPhase.RINGING || c.joining || CallManager.hasLiveCall()) return
+        c.joining = true
+        c.scope.launch {
             try {
-                repo.join(familyId, u.callId, myUid)
-                enter(u.callId, u.video, u.hostUid, u.hostName, u.names, u.invited)
-            } catch (e: Exception) { finish("Could not join the call.") }
+                checkpoint(c)
+                repo.join(o.lease.familyId, c.id, o.lease.uid)
+                checkpoint(c)
+                enter(c, u.video, u.hostUid, u.hostName, u.names.toMap(), u.invited.toList())
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (current(c)) finish(c, "Could not join the call.") }
         }
     }
 
     fun decline() {
-        dismissed += _ui.value.callId
-        _ui.value = GroupUi()
+        val c = call?.takeIf { current(it) } ?: return
+        if (_ui.value.phase != GroupPhase.RINGING) return
+        finish(c, "", silent = true)
     }
 
-    private fun enter(id: String, video: Boolean, hostUid: String, hostName: String, names: Map<String, String>, invited: List<String>) {
-        val ctx = appContext ?: return
-        val e = GroupCallEngine(ctx)
-        e.listener = object : GroupCallEngine.Listener {
-            override fun onPeerState(uid: String, state: PeerConnection.PeerConnectionState) { scope.launch { onPeerState(uid, state) } }
-            override fun onRemoteVideo(uid: String, track: VideoTrack?) {
-                scope.launch { _videos.update { if (track == null) it - uid else it + (uid to track) } }
-            }
-        }
-        try { e.prepare(video) } catch (ex: Exception) { e.close(); finish("Could not use the microphone or camera."); return }
+    private fun enter(c: Call, video: Boolean, hostUid: String, hostName: String, names: Map<String, String>, invited: List<String>) {
+        requireCall(c)
+        val o = c.owner
+        val e = GroupCallEngine(o.context)
         engine = e
-        MissedCalls.markSeen(ctx, id)
-        CallService.start(ctx, "Group call")
-        _ui.value = GroupUi(
-            GroupPhase.IN_CALL, id, hostUid, hostName, video, names, invited, listOf(myUid),
-            cameraOn = video, speaker = video, startedAt = System.currentTimeMillis()
-        )
-        callJob?.cancel()
-        callJob = scope.launch {
-            launch { statsLoop() }
-            repo.observe(familyId, id).collect { c ->
-                if (c == null) return@collect
-                if (c.state == "ended") { finish("The call has ended."); return@collect }
-                onJoined(c.joined)
-                _ui.update { it.copy(joined = c.joined, names = it.names + c.names) }
+        e.listener = object : GroupCallEngine.Listener {
+            override fun onPeerState(uid: String, state: PeerConnection.PeerConnectionState) {
+                c.scope.launch { checkpoint(c); onPeerState(c, uid, state) }
+            }
+            override fun onRemoteVideo(uid: String, track: VideoTrack?) {
+                c.scope.launch { checkpoint(c); _videos.update { if (track == null) it - uid else it + (uid to track) } }
+            }
+        }
+        try { e.prepare(video); requireCall(c) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { if (current(c)) finish(c, "Could not use the microphone or camera."); return }
+        MissedCalls.markSeen(o.context, o.lease, c.id)
+        CallService.start(o.context, "Group call")
+        c.joining = false
+        _ui.value = GroupUi(GroupPhase.IN_CALL, c.id, hostUid, hostName, video, names, invited, listOf(o.lease.uid),
+            cameraOn = video, speaker = video, startedAt = System.currentTimeMillis())
+        c.scope.launch { statsLoop(c, e) }
+        c.scope.launch {
+            repo.observe(o.lease.familyId, c.id).collect { record ->
+                checkpoint(c)
+                if (record == null) return@collect
+                if (record.state == "ended") { finish(c, "The call has ended."); return@collect }
+                onJoined(c, e, record.joined)
+                _ui.update { it.copy(joined = record.joined, names = it.names + record.names) }
             }
         }
     }
 
-    private fun onJoined(joined: List<String>) {
-        val e = engine ?: return
-        val u = _ui.value
-        // People who left.
-        val known = peerJobs.keys.toList()
-        GroupCallMath.gone(joined, known).forEach { p -> dropPeer(p) }
-        // People I connect to (I start the connection) and people who start it with me (I answer).
-        joined.filter { it != myUid && it !in peerJobs }.forEach { p ->
-            _ui.update { it.copy(peerStates = it.peerStates + (p to "connecting")) }
-            peerJobs[p] = scope.launch {
-                if (GroupCallMath.isOfferer(myUid, p)) {
-                    val sdp = e.offerTo(p) ?: run { markFailed(p); return@launch }
-                    val nonce = java.util.UUID.randomUUID().toString().take(8)
-                    myNonce[p] = nonce
-                    runCatching { repo.sendSignal(familyId, u.callId, myUid, p, "offer", sdp, nonce) }
-                    repo.observeSignal(familyId, u.callId, p, myUid, "answer").collect { a ->
-                        if (a != null && a.nonce == myNonce[p]) {
-                            myNonce[p] = ""   // applied once
-                            if (!e.applyAnswer(p, a.sdp)) markFailed(p)
+    private fun onJoined(c: Call, e: GroupCallEngine, joined: List<String>) {
+        requireCall(c)
+        GroupCallMath.gone(joined, c.peers.keys.toList()).forEach { dropPeer(c, e, it) }
+        joined.filter { it != c.owner.lease.uid && it !in c.peers }.forEach { uid ->
+            val p = Peer(c, uid)
+            c.peers[uid] = p
+            _ui.update { it.copy(peerStates = it.peerStates + (uid to "connecting")) }
+            p.job = c.scope.launch {
+                try {
+                    checkpoint(p)
+                    val lease = c.owner.lease
+                    if (GroupCallMath.isOfferer(lease.uid, uid)) {
+                        val sdp = e.offerTo(uid)
+                        checkpoint(p)
+                        if (sdp == null) { markFailed(p); return@launch }
+                        p.nonce = java.util.UUID.randomUUID().toString().take(8)
+                        try { repo.sendSignal(lease.familyId, c.id, lease.uid, uid, "offer", sdp, p.nonce) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { }
+                        checkpoint(p)
+                        repo.observeSignal(lease.familyId, c.id, uid, lease.uid, "answer").collect { answer ->
+                            checkpoint(p)
+                            if (answer != null && answer.nonce == p.nonce) {
+                                p.nonce = ""
+                                val applied = e.applyAnswer(uid, answer.sdp)
+                                checkpoint(p)
+                                if (!applied) markFailed(p)
+                            }
+                        }
+                    } else {
+                        repo.observeSignal(lease.familyId, c.id, uid, lease.uid, "offer").collect { offer ->
+                            checkpoint(p)
+                            if (offer != null && offer.nonce != p.answered) {
+                                p.answered = offer.nonce
+                                val answer = e.answer(uid, offer.sdp)
+                                checkpoint(p)
+                                if (answer == null) markFailed(p) else {
+                                    try { repo.sendSignal(lease.familyId, c.id, lease.uid, uid, "answer", answer, offer.nonce) }
+                                    catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { }
+                                    checkpoint(p)
+                                }
+                            }
                         }
                     }
-                } else {
-                    repo.observeSignal(familyId, u.callId, p, myUid, "offer").collect { o ->
-                        if (o != null && o.nonce != answered[p]) {
-                            answered[p] = o.nonce
-                            val ans = e.answer(p, o.sdp)
-                            if (ans == null) markFailed(p) else runCatching { repo.sendSignal(familyId, u.callId, myUid, p, "answer", ans, o.nonce) }
-                        }
-                    }
-                }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { if (current(p)) markFailed(p) }
             }
         }
     }
 
-    private fun dropPeer(p: String) {
-        peerJobs.remove(p)?.cancel()
-        engine?.closePeer(p)
-        myNonce.remove(p); answered.remove(p); retries.remove(p)
-        _ui.update { it.copy(peerStates = it.peerStates - p, quality = it.quality - p) }
+    private fun dropPeer(c: Call, e: GroupCallEngine, uid: String) {
+        requireCall(c)
+        c.peers.remove(uid)?.job?.cancel()
+        c.retries.remove(uid)
+        e.closePeer(uid)
+        _ui.update { it.copy(peerStates = it.peerStates - uid, quality = it.quality - uid) }
     }
 
-    private fun markFailed(p: String) { _ui.update { it.copy(peerStates = it.peerStates + (p to "failed")) } }
+    private fun markFailed(p: Peer) {
+        if (current(p)) _ui.update { it.copy(peerStates = it.peerStates + (p.uid to "failed")) }
+    }
 
-    private fun onPeerState(p: String, s: PeerConnection.PeerConnectionState) {
-        val label = when (s) {
+    private fun onPeerState(c: Call, uid: String, state: PeerConnection.PeerConnectionState) {
+        requireCall(c)
+        val p = c.peers[uid] ?: return
+        val label = when (state) {
             PeerConnection.PeerConnectionState.CONNECTED -> "connected"
             PeerConnection.PeerConnectionState.DISCONNECTED -> "reconnecting"
             PeerConnection.PeerConnectionState.FAILED -> "failed"
             PeerConnection.PeerConnectionState.CLOSED -> return
             else -> "connecting"
         }
-        _ui.update { it.copy(peerStates = it.peerStates + (p to label)) }
-        if (s == PeerConnection.PeerConnectionState.FAILED && GroupCallMath.isOfferer(myUid, p)) {
-            // Try again twice: the network may have changed (Wi-Fi to mobile data).
-            val n = (retries[p] ?: 0) + 1
-            retries[p] = n
-            if (n <= 2) scope.launch {
-                delay(3_000)
-                peerJobs.remove(p)?.cancel()
-                retries[p] = n
-                onJoined(_ui.value.joined)
+        _ui.update { it.copy(peerStates = it.peerStates + (uid to label)) }
+        if (state == PeerConnection.PeerConnectionState.FAILED && GroupCallMath.isOfferer(c.owner.lease.uid, uid)) {
+            val n = (c.retries[uid] ?: 0) + 1
+            c.retries[uid] = n
+            if (n <= 2) c.scope.launch {
+                delay(3_000); checkpoint(p)
+                val e = engine ?: return@launch
+                c.peers.remove(uid)?.job?.cancel()
+                onJoined(c, e, _ui.value.joined)
             }
         }
     }
 
-    private suspend fun statsLoop() {
-        while (_ui.value.phase == GroupPhase.IN_CALL) {
-            delay(2_000)
-            val st = runCatching { engine?.stats() }.getOrNull() ?: continue
-            _ui.update { u ->
-                u.copy(
-                    quality = st.mapValues { GroupCallMath.quality(it.value.rttMs, it.value.loss) },
-                    speaking = GroupCallMath.activeSpeaker(st.mapValues { it.value.audioLevel })
-                )
-            }
+    private suspend fun statsLoop(c: Call, e: GroupCallEngine) {
+        while (current(c) && _ui.value.phase == GroupPhase.IN_CALL) {
+            delay(2_000); checkpoint(c)
+            val stats = try { e.stats() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { checkpoint(c); continue }
+            checkpoint(c)
+            _ui.update { it.copy(quality = stats.mapValues { v -> GroupCallMath.quality(v.value.rttMs, v.value.loss) },
+                speaking = GroupCallMath.activeSpeaker(stats.mapValues { v -> v.value.audioLevel })) }
         }
     }
 
-    /** Emulator check screens only (DemoActivity): shows a made-up call state, with no connection. */
+    /** Emulator check screens only: inert sample state, with no connection. */
     fun showForDemo(u: GroupUi) { _ui.value = u }
 
-    fun toggleMute() { val m = !_ui.value.muted; engine?.setMuted(m); _ui.update { it.copy(muted = m) } }
-    fun toggleCamera() { val on = !_ui.value.cameraOn; engine?.setCameraOn(on); _ui.update { it.copy(cameraOn = on) } }
-    fun switchCamera() { engine?.switchCamera() }
-    fun toggleSpeaker() { val on = !_ui.value.speaker; engine?.setSpeaker(on); _ui.update { it.copy(speaker = on) } }
+    fun toggleMute() { if (call?.let(::current) != true) return; val m = !_ui.value.muted; engine?.setMuted(m); _ui.update { it.copy(muted = m) } }
+    fun toggleCamera() { if (call?.let(::current) != true) return; val on = !_ui.value.cameraOn; engine?.setCameraOn(on); _ui.update { it.copy(cameraOn = on) } }
+    fun switchCamera() { if (call?.let(::current) == true) engine?.switchCamera() }
+    fun toggleSpeaker() { if (call?.let(::current) != true) return; val on = !_ui.value.speaker; engine?.setSpeaker(on); _ui.update { it.copy(speaker = on) } }
 
-    /** Leaves the call; the call ends for everyone when the last person leaves. [endForAll] is for the host. */
     fun leave(endForAll: Boolean = false) {
+        val c = call?.takeIf { current(it) } ?: return
+        val o = c.owner
         val u = _ui.value
         if (u.phase != GroupPhase.IN_CALL) return
-        val others = u.joined.filter { it != myUid }
-        scope.launch {
-            runCatching { repo.leave(familyId, u.callId, myUid) }
-            if (endForAll || others.isEmpty()) runCatching { repo.end(familyId, u.callId) }
-            runCatching { repo.cleanUp(familyId, u.callId, myUid, u.invited) }
+        val others = u.joined.filter { it != o.lease.uid }
+        o.scope.launch {
+            try {
+                checkpoint(o)
+                try { repo.leave(o.lease.familyId, c.id, o.lease.uid) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { }
+                checkpoint(o)
+                if ((endForAll && u.hostUid == o.lease.uid) || others.isEmpty()) {
+                    try { repo.end(o.lease.familyId, c.id) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { }
+                    checkpoint(o)
+                }
+                repo.cleanUp(o.lease.familyId, c.id, o.lease.uid, u.invited.toList()) { requireOwner(o) }
+                checkpoint(o)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { }
         }
-        finish("You left the call.")
+        finish(c, "You left the call.")
     }
 
-    private fun finish(message: String) {
-        callJob?.cancel(); callJob = null
-        peerJobs.values.forEach { it.cancel() }; peerJobs.clear()
-        myNonce.clear(); answered.clear(); retries.clear()
-        engine?.close(); engine = null
+    private fun finish(c: Call, message: String, silent: Boolean = false) {
+        if (!current(c)) return
+        call = null
+        c.job.cancel()
+        val oldEngine = engine
+        engine = null
+        oldEngine?.listener = null
+        oldEngine?.close()
         _videos.value = emptyMap()
-        appContext?.let { CallService.stop(it) }
-        dismissed += _ui.value.callId
-        _ui.value = GroupUi(phase = GroupPhase.ENDED, message = message)
-        scope.launch { delay(2_500); if (_ui.value.phase == GroupPhase.ENDED) _ui.value = GroupUi() }
+        com.familyhub.app.work.Notifier.stopRinging(c.owner.context, slot = 1)
+        CallService.stop(c.owner.context)
+        dismissed += c.id
+        val marker = Any()
+        endedMarker = marker
+        _ui.value = if (silent) GroupUi() else GroupUi(phase = GroupPhase.ENDED, message = message)
+        c.owner.scope.launch {
+            delay(2_500); checkpoint(c.owner)
+            if (endedMarker === marker && call == null && _ui.value.phase == GroupPhase.ENDED) _ui.value = GroupUi()
+        }
     }
 }
 
-/** "Missed call" notifications, each call once (kept on the phone). */
+/** Account/family-scoped de-duplication; legacy unowned IDs are preserved but never assigned to a user. */
 object MissedCalls {
     private const val PREFS = "missed_calls"
+    private const val LEGACY_CLEARED = "legacy_notifications_cleared_v2"
+    private fun key(lease: CallSessions.Lease) = "ids:" + lease.uid.length + ":" + lease.uid + ":" + lease.familyId
+    private fun notificationId(lease: CallSessions.Lease, callId: String) = (key(lease) + ":" + callId).hashCode()
 
-    /** A call this person took part in: never reported as missed. */
-    fun markSeen(ctx: Context, callId: String) {
-        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val seen = p.getStringSet("ids", emptySet()).orEmpty()
-        if (callId !in seen) p.edit().putStringSet("ids", (seen + callId).toList().takeLast(200).toSet()).apply()
+    /** Retire only known pre-isolation notification IDs once, before any scoped notification is posted. */
+    @Synchronized
+    fun clearLegacyNotifications(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(LEGACY_CLEARED, false)) return
+        for (id in prefs.getStringSet("ids", emptySet()).orEmpty()) runCatching {
+            androidx.core.app.NotificationManagerCompat.from(ctx).cancel(4400 + (id.hashCode() and 0x3FF))
+        }
+        // Preserve the unowned IDs; do not assign them to the next user or repeat cancellation later.
+        prefs.edit().putBoolean(LEGACY_CLEARED, true).apply()
     }
 
-    fun notify(ctx: Context, callId: String, fromName: String, group: Boolean) {
-        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val seen = p.getStringSet("ids", emptySet()).orEmpty()
-        if (callId in seen) return
-        p.edit().putStringSet("ids", (seen + callId).toList().takeLast(200).toSet()).apply()
+    fun markSeen(ctx: Context, lease: CallSessions.Lease, callId: String) {
+        lease.requireCurrent()
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val seen = prefs.getStringSet(key(lease), emptySet()).orEmpty()
+        if (callId !in seen) prefs.edit().putStringSet(key(lease), (seen + callId).toList().takeLast(200).toSet()).apply()
+    }
+
+    fun notify(ctx: Context, lease: CallSessions.Lease, callId: String, fromName: String, group: Boolean) {
+        lease.requireCurrent()
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (callId in prefs.getStringSet(key(lease), emptySet()).orEmpty()) return
+        markSeen(ctx, lease, callId)
+        lease.requireCurrent()
         val who = fromName.ifBlank { "A family member" }
-        com.familyhub.app.work.Notifier.missedCall(ctx, callId.hashCode(), if (group) "Missed group call" else "Missed call", if (group) "$who started a group call" else "$who called you")
+        com.familyhub.app.work.Notifier.missedCall(ctx, notificationId(lease, callId),
+            if (group) "Missed group call" else "Missed call", if (group) who + " started a group call" else who + " called you")
+    }
+
+    fun clearNotifications(ctx: Context, lease: CallSessions.Lease) {
+        val seen = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(key(lease), emptySet()).orEmpty()
+        for (id in seen) runCatching {
+            // Notifier.missedCall uses this reserved ID range; do not cancel unrelated notifications.
+            androidx.core.app.NotificationManagerCompat.from(ctx).cancel(4400 + (notificationId(lease, id) and 0x3FF))
+        }
     }
 }

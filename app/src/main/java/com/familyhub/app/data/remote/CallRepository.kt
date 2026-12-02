@@ -3,7 +3,10 @@ package com.familyhub.app.data.remote
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -123,11 +126,18 @@ class CallRepository {
     }
 
     /** Removes the connection details once the call is over (best effort). */
-    suspend fun cleanUp(familyId: String, callId: String) {
-        try {
-            val s = calls(familyId).document(callId).collection("signal")
-            s.document("offer").delete().await()
-            s.document("answer").delete().await()
-        } catch (_: Exception) { }
+    suspend fun cleanUp(familyId: String, callId: String, assertSession: () -> Unit) {
+        val signals = calls(familyId).document(callId).collection("signal")
+        for (kind in listOf("offer", "answer")) {
+            // A previous delete can suspend across an account or family change.
+            // Do not send its next request with the replacement authentication.
+            currentCoroutineContext().ensureActive()
+            assertSession()
+            try {
+                signals.document(kind).delete().await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { }
+        }
     }
 }
