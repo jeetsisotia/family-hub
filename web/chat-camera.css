@@ -192,3 +192,30 @@ body.sarah-v2 .sarah-table-scroll:focus-visible{
     flex:1 1 140px;min-width:0;max-width:100%;
   }
 }
+
+/* AI page: fix intrinsic input min-width that clips on 320px phones. */
+body.sarah-v2 .view[data-view="ai"] .ai-wrap{
+  min-width:0;max-width:100%;grid-template-columns:260px minmax(0,1fr)
+}
+body.sarah-v2 .view[data-view="ai"] .ai-wrap>.card{
+  min-width:0;max-width:100%
+}
+body.sarah-v2 .view[data-view="ai"] .ai-head,
+body.sarah-v2 .view[data-view="ai"] #aiForm{
+  min-width:0;max-width:100%
+}
+body.sarah-v2 .view[data-view="ai"] #aiText{
+  flex:1 1 0;min-width:0;max-width:100%;width:100%
+}
+body.sarah-v2 .view[data-view="ai"] #aiForm .btn.primary{flex:0 0 auto;min-width:43px;padding-inline:12px}
+body.sarah-v2 .view[data-view="ai"] #aiFind{width:100%;min-width:0;max-width:100%}
+@media(max-width:800px){
+  body.sarah-v2 .view[data-view="ai"] .ai-wrap{
+    grid-template-columns:minmax(0,1fr)!important
+  }
+}
+@media(max-width:370px){
+  body.sarah-v2 .view[data-view="ai"] .ai-wrap>.card{padding:14px!important}
+  body.sarah-v2 .view[data-view="ai"] #aiForm{gap:5px}
+  body.sarah-v2 .view[data-view="ai"] #aiText{font-size:12px}
+}
