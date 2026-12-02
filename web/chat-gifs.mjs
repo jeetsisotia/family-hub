@@ -3,6 +3,14 @@ export const reactions = [
   ["thanks", "Thank you", "thanks grateful"],
   ["cheers", "Cheers", "celebrate congratulations party"],
   ["love", "Love", "heart affection"],
+  ["birthday", "Happy birthday", "cake party"],
+  ["morning", "Good morning", "sunrise hello"],
+  ["night", "Good night", "sleep moon"],
+  ["coffee", "Coffee time", "chai tea break"],
+  ["well-done", "Well done", "proud congratulations"],
+  ["hugs", "Big hugs", "support comfort"],
+  ["yes", "Yes!", "approve agree"],
+  ["wow", "Wow!", "surprise amazing"],
 ];
 
 export function gifPreview(value) {
