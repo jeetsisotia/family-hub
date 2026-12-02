@@ -5,7 +5,8 @@ import {RECORD_GROUPS, RECORD_SPECS} from "../../web/record-catalog.mjs";
 
 const webApp = readFileSync("web/app.js", "utf8");
 const android = readFileSync("app/src/main/java/com/familyhub/app/ui/hub/Hubs.kt", "utf8");
-const webNav = webApp.match(/const APP_DIRECTORY = \[([\s\S]*?)\n\];/)?.[1];
+const directory = readFileSync("web/app-sections.mjs", "utf8");
+const webNav = directory.match(/const APP_DIRECTORY = \[([\s\S]*?)\n\];/)?.[1];
 const androidSections = android.split("private val AppHubSections = listOf(")[1]?.split("\n/** A hub's own screen")[0];
 
 test("web app directory categorizes every existing destination once", () => {
@@ -24,6 +25,8 @@ test("web app directory categorizes every existing destination once", () => {
 
 test("Android hub groups are unique and retain original working routes", () => {
   assert.ok(androidSections, "Android grouped App Hub exists");
+  const androidGroups = [...androidSections.matchAll(/"([^"]+)" to listOf\(/g)].map(m=>m[1]);
+  assert.deepEqual([...webNav.matchAll(/\["([^"]+)", \[/g)].map(m=>m[1]),androidGroups);
   const routes = [...androidSections.matchAll(/HubItem\("([^"]+)"/g)].map(m => m[1]);
   assert.equal(routes.length, new Set(routes).size, "no duplicate direct routes");
   for (const required of [
