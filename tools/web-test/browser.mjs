@@ -302,8 +302,30 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
   await open("chat"); await noOverflow("Mobile family chat");
-  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),6,
-    "Chat share menu must contain media, document, location, contact, GIF and emoji");
+  for(const id of ["btnCallVoice","btnCallVideo","btnGroupCall","btnChatCamera"]){
+    assert.equal(await page.locator("#"+id).isVisible(),true,id+" must be visible on a 390px phone");
+    const rect=await page.locator("#"+id).boundingBox();
+    assert.ok(rect.x>=0&&rect.x+rect.width<=390,id+" outside 390px viewport");
+  }
+  await page.locator("#btnChatCamera").click();
+  await page.locator("#sarahCameraDialog").waitFor({state:"visible"});
+  assert.equal(await page.locator("#sarahCameraDialog video").count(),1);
+  await viewportScreenshot("mobile-camera-preview");
+  await page.locator("#sarahCameraDialog .sarah-camera-close").click();
+  await page.locator("#sarahCameraDialog").waitFor({state:"hidden"});
+  for (const id of ["btnCallVoice","btnCallVideo","btnGroupCall"]){
+    await page.locator("#"+id).click();
+    await page.waitForFunction(()=>document.querySelector("#toast")?.textContent?.includes("calls need sign-in"));
+  }
+  findings.push({check:"Visible voice/video/group calling, permission-gated camera UI and safe demo call handling",passed:true});
+  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),7,
+    "Chat share menu includes dedicated camera, gallery, document, location, contact, GIF and emoji");
+  await page.locator(".sarah-more-button").click();
+  assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
+  await page.locator('[data-share="camera"]').click();
+  await page.locator("#sarahCameraDialog").waitFor({state:"visible"});
+  await page.locator("#sarahCameraDialog .sarah-camera-close").click();
+  await page.locator("#sarahCameraDialog").waitFor({state:"hidden"});
   await page.locator(".sarah-more-button").click();
   assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
   await page.locator('[data-share="emoji"]').click();
@@ -360,6 +382,46 @@ try {
   assert.equal(await page.locator("#s2HomeHero").count(),1,"New cinematic home hero must survive 320px layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
   assert.equal(await page.locator("#chatText").isVisible(),true);
+  for(const id of ["btnChatCamera","btnCallVoice","btnCallVideo","btnGroupCall"]){
+    assert.equal(await page.locator("#"+id).isVisible(),true,id+" must remain visible at 320px");
+    const rect=await page.locator("#"+id).boundingBox();
+    assert.ok(rect.x>=0&&rect.x+rect.width<=320,id+" overflows 320px");
+  }
+  const composerRect=await page.locator("#chatText").boundingBox();
+  assert.ok(composerRect.width>=40&&composerRect.x+composerRect.width<=320,"320px chat composer clipped");
+  // Full real-Chromium UI audit of all 23 pages at desktop and mobile widths.
+  const routes=await page.locator("#main .view[data-view]").evaluateAll(nodes=>nodes.map(n=>n.dataset.view));
+  assert.equal(routes.length,23,"All existing web view IDs must remain present");
+  const pageAudit=[];
+  for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:640}]){
+    await page.setViewportSize(viewport);
+    for(const route of routes){
+      await open(route);
+      await noOverflow(viewport.width+"px "+route);
+      for(const id of ["title","family","space"]) {
+        assert.equal(await page.locator("#"+id).isVisible(),true,route+" missing global context "+id);
+      }
+      assert.equal(await page.locator('.view[data-view="'+route+'"]').isVisible(),true,route+" hidden");
+      if(route==="health"){
+        assert.equal(await page.locator('[data-health-tab="steps"]').isVisible(),true);
+        await page.locator('[data-health-tab="steps"]').click();
+        assert.equal(await page.locator('[data-health-view="steps"]').isVisible(),true,
+          "Steps & activity tab is unavailable");
+        const reading=await page.locator('[data-h="stepTodayDetail"]').textContent();
+        assert.ok(reading.includes("—")||reading.includes("steps"),"Step status inaccurate");
+      }
+      if(route==="chat"){
+        for(const id of ["btnCallVoice","btnCallVideo","btnGroupCall","btnChatCamera"]){
+          assert.equal(await page.locator("#"+id).isVisible(),true,route+" missing "+id);
+        }
+        assert.equal(await page.locator("#chatText").isVisible(),true);
+      }
+      if(viewport.width!==320)await viewportScreenshot("audit-"+viewport.width+"-"+route);
+      pageAudit.push({route,width:viewport.width,passed:true});
+    }
+  }
+  await writeFile(path.join(artifacts,"all-pages-audit.json"),JSON.stringify(pageAudit,null,2));
+  findings.push({check:"All 23 real application pages audited in Chromium at 1440px, 390px and 320px, with 46 screenshots",passed:true});
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
   assert.deepEqual(errors, [], "Browser runtime errors");
