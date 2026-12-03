@@ -34,44 +34,12 @@ import com.familyhub.app.ui.common.ScreenTopBar
 fun AppDesignScreen(env: AppEnv) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("App design", env.onBack)
+        ScreenTopBar("Accessibility & feedback", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
-                // Live preview: a card, a row of app icons and a button in the current design.
-                GlassCard {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Preview", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            listOf(Icons.Outlined.AccountBalanceWallet, Icons.Outlined.FavoriteBorder, Icons.Outlined.CalendarMonth, Icons.Outlined.Groups, Icons.Outlined.AutoAwesome)
-                                .forEachIndexed { i, ic ->
-                                    Box(Modifier.size(46.dp).clip(RoundedCornerShape((14f * DesignPrefs.corner.floatValue).dp)).background(tileBrush(i)),
-                                        contentAlignment = Alignment.Center) { Icon(ic, null, tint = Color.White) }
-                                }
-                        }
-                        Button(onClick = { Haptics.success(ctx) }, modifier = Modifier.padding(top = 12.dp)) { Text("Tap to feel it") }
-                    }
-                }
-            }
-            item {
-                Section("Look", "Glass lets the softly coloured background show through. Solid is plainer and easier to read.") {
-                    SegmentedControl(listOf("Glass", "Solid"), if (GlassPrefs.reduceTransparency.value) "Solid" else "Glass",
-                        { GlassPrefs.setReduceTransparency(ctx, it == "Solid") })
-                    SwitchLine("Moving background", "The soft light behind every screen drifts slowly", DesignPrefs.motion.value) { DesignPrefs.setMotion(ctx, it) }
-                }
-            }
-            item {
-                val styles = listOf(DesignPrefs.ICONS_THEME to "Theme colours", DesignPrefs.ICONS_COLOUR to "Colourful", DesignPrefs.ICONS_MONO to "One colour")
-                Section("App icons", "Theme colours blend each icon with your theme. Colourful keeps them bright, like iPhone. One colour uses only the theme colour.") {
-                    SegmentedControl(styles.map { it.second }, styles.firstOrNull { it.first == DesignPrefs.iconStyle.value }?.second ?: styles[0].second,
-                        { p -> DesignPrefs.setIconStyle(ctx, styles.first { it.second == p }.first) })
-                }
-            }
-            item {
-                val corners = listOf(0.55f to "Sharp", 1f to "Rounded", 1.35f to "Extra round")
-                Section("Corners", "How round cards, buttons and icons are.") {
-                    SegmentedControl(corners.map { it.second }, corners.minByOrNull { kotlin.math.abs(it.first - DesignPrefs.corner.floatValue) }!!.second,
-                        { p -> DesignPrefs.setCorner(ctx, corners.first { it.second == p }.first) })
-                }
+                Text("Page colours, icons, surfaces and corners are applied automatically to match SARAH AI on the web.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
                 val sizes = listOf(1f to "Standard", 1.15f to "Large", 1.3f to "Extra large")
@@ -98,8 +66,7 @@ fun AppDesignScreen(env: AppEnv) {
                 }
             }
             item {
-                TextButton(onClick = { env.navigate("themes") }) { Text("Colours and themes: Themes ›") }
-                TextButton(onClick = { DesignPrefs.reset(ctx); GlassPrefs.setReduceTransparency(ctx, false); Palettes.setTextScale(ctx, 1f) }) { Text("Reset app design") }
+                TextButton(onClick = { DesignPrefs.reset(ctx); GlassPrefs.setReduceTransparency(ctx, false); Palettes.setTextScale(ctx, 1f) }) { Text("Reset accessibility and feedback preferences") }
             }
         }
     }
