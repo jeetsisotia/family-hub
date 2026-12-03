@@ -117,19 +117,11 @@ function panelState() {
   return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { uid: S.user.uid, displayName: S.user.displayName || "", email: S.user.email || "", photoURL: S.user.photoURL || "", name: S.profile?.displayName || S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
 }
 
-// ---------- theme ----------
-function applyTheme(v) {
-  const dark = v === "dark" || (v === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#070B1A" : "#f4f6fb";
-}
-const savedTheme = localStorage.getItem("fh_theme") || "auto";
-applyTheme(savedTheme);
-document.querySelectorAll('input[name="theme"]').forEach((r) => {
-  r.checked = r.value === savedTheme;
-  r.addEventListener("change", () => { localStorage.setItem("fh_theme", r.value); applyTheme(r.value); });
-});
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
+// ---------- fixed visual system ----------
+// Page-specific accents and artwork are applied by sarah-experience-v2.mjs.
+// Legacy browser theme preferences intentionally cannot override the product design.
+document.documentElement.dataset.theme = "dark";
+document.querySelector('meta[name="theme-color"]').content = "#090a0d";
 
 // ---------- navigation ----------
 const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
