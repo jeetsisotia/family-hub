@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { privateChatId, availablePrivateChats, memberForPrivateChat } from "../../web/chat-conversations.mjs";
+const members=[{uid:"alice",name:"Alice",status:"ACTIVE"},{uid:"bob",name:"Bob",status:"ACTIVE"},{uid:"pending",name:"Pending",status:"PENDING"}];
+assert.equal(privateChatId("bob","alice"),privateChatId("alice","bob"));
+assert.equal(privateChatId("bob","alice"),"dm_alice_bob");
+assert.deepEqual(availablePrivateChats("alice",members).map(m=>m.uid),["bob"]);
+assert.equal(memberForPrivateChat("alice","dm_alice_bob",members).uid,"bob");
+assert.equal(memberForPrivateChat("alice","dm_alice_pending",members),null);
+assert.equal(memberForPrivateChat("outsider","dm_alice_bob",members),null);
+assert.throws(()=>privateChatId("alice","alice"));
+assert.throws(()=>privateChatId("alice","../other"));
+console.log("ALL PASSED: family group/direct IDs are deterministic and private picker includes only active members");

@@ -10,6 +10,7 @@ import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
 import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
+import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
@@ -344,10 +345,83 @@ const demoGuard = (e) => { if (!DEMO) return false; e.preventDefault(); e.stopIm
 $("remList").addEventListener("change", (e) => { if (DEMO) { e.stopImmediatePropagation(); toast("Demo: nothing is saved"); } }, true);
 if (DEMO) setTimeout(startDemo, 0);
 
+
+// A private conversation never shares listeners or attachment URLs with the family group.
+let activeChatId = "family", chatListenerStops = [], chatListenerSerial = 0, demoFamilyMessages = null;
+function stopChatListeners() {
+  chatListenerSerial++;
+  for (const stop of chatListenerStops) { try { stop(); } catch {} }
+  sharedUnsub = sharedUnsub.filter(stop => !chatListenerStops.includes(stop));
+  chatListenerStops = [];
+}
+function activeMemberForChat(chatId = activeChatId) {
+  return chatId === "family" ? null : memberForPrivateChat(S.user?.uid, chatId, S.members);
+}
+function activeChatIsAllowed(chatId = activeChatId) {
+  return canSeeSection("chat") && (chatId === "family" || !!activeMemberForChat(chatId));
+}
+function renderChatSelector() {
+  const select = $("chatConversation");
+  if (!select) return;
+  const allowed = availablePrivateChats(S.user?.uid, S.members);
+  if (activeChatId !== "family" && !allowed.some(m => m.id === activeChatId)) {
+    selectChatConversation("family");
+  }
+  const options = [{id:"family",name:"👪 Family group · everyone"},...allowed.map(m=>({id:m.id,name:"🔒 "+m.name+" · private"}))];
+  const signature = JSON.stringify(options);
+  if (select.dataset.optionsSignature !== signature) {
+    select.replaceChildren(...options.map(o => { const opt=document.createElement("option"); opt.value=o.id;opt.textContent=o.name;return opt; }));
+    select.dataset.optionsSignature = signature;
+  }
+  select.value = activeChatId;
+  const person = activeMemberForChat();
+  $("chatConversationTitle").textContent = person ? "Chat with "+person.name : "Family chat";
+  $("chatConversationPrivacy").textContent = person ? "Only you and "+person.name+" can read this chat; family admins cannot" : "Visible to approved family members";
+  $("chatText").placeholder = person ? "Message "+person.name+" privately" : "Message the family";
+}
+function startSelectedChatListeners(familyId, uid) {
+  stopChatListeners();
+  if (!activeChatIsAllowed() || !accountSession.isCurrent(accountSession.capture()) ||
+      familyId !== S.familyId || uid !== S.user?.uid) return;
+  const chosen = activeChatId, serial = chatListenerSerial;
+  const base = ["families",familyId,"chats",chosen];
+  const current = () => serial === chatListenerSerial && chosen === activeChatId &&
+    familyId === S.familyId && uid === S.user?.uid && activeChatIsAllowed(chosen);
+  chatListenerStops.push(watch(query(collection(db,...base,"messages"),orderBy("clientAt","desc"),limit(150)),
+    rows => { if(current()) { S.messages=rows.reverse();chatNotify(); } }, "chat messages", {shared:true}));
+  chatListenerStops.push(watch(collection(db,...base,"typing"),
+    rows => {if(current()){S.typing=rows;renderTyping();}}, "chat typing", {shared:true}));
+  chatListenerStops.push(watch(collection(db,...base,"reads"),
+    rows => {if(current())S.reads=rows;}, "chat reads", {shared:true}));
+}
+function selectChatConversation(chatId) {
+  if (chatId !== "family" && !activeMemberForChat(chatId)) return;
+  if (chatId === activeChatId) return;
+  if (DEMO && activeChatId === "family") demoFamilyMessages = [...S.messages];
+  stopChatListeners();
+  clearMediaCache();
+  document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+  document.dispatchEvent(new Event("sarah:chat-reset"));
+  stopRec(false);
+  S.replyTo=null;S.editing=null;
+  $("replyBar").classList.add("hidden");
+  $("msgMenu").classList.add("hidden");
+  $("chatText").value="";
+  S.messages=[];S.typing=[];S.reads=[];S.readMarked=0;chatSeenAt=Date.now();
+  activeChatId=chatId;
+  if(DEMO){if(chatId==="family")S.messages=demoFamilyMessages||[];}
+  else if(hasVerifiedFamilyAccess()&&canSeeSection("chat")) startSelectedChatListeners(S.familyId,S.user.uid);
+  renderChatSelector();renderTyping();renderChat();
+}
+$("chatConversation").addEventListener("change", e => selectChatConversation(e.target.value));
+
 let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  stopChatListeners();
+  activeChatId="family";demoFamilyMessages=null;
+  $("chatConversation").dataset.optionsSignature="";
   // Invalidate pending opt-in contact/GPS responses before any family/account switch.
   document.dispatchEvent(new Event("sarah:chat-scope-reset"));
   document.dispatchEvent(new Event("sarah:chat-reset"));
@@ -710,15 +784,15 @@ function listen() {
     }
     if (canSeeSection("memories")) watch(query(collection(db, "families", f, "items"), where("type", "==", "memory")),
       (rows) => { S.shared.memories = rows; }, "family memories", { shared: true });
-    watch(collection(db, "families", f, "members"), (rows) => (S.members = rows.map((row) => ({ ...row, uid: row.uid || row.id }))), "members",
+    watch(collection(db, "families", f, "members"), (rows) => {
+      S.members = rows.map(row=>({...row, uid:row.uid||row.id}));
+      renderChatSelector();
+    }, "members",
       { shared: true, onError: (error) => { if (error.code === "permission-denied") { memberReady = false; applyAccess(); } } });
     if (canSeeSection("chat")) {
       watch(query(collection(db, "families", f, "calls"), where("memberUids", "array-contains", uid), limit(30)), (rows) => { S.calls = rows; callsChanged(); }, "calls", { shared: true });
       watch(query(collection(db, "families", f, "groupcalls"), where("memberUids", "array-contains", uid), limit(20)), (rows) => { S.gcalls = rows; gcChanged(); }, "group calls", { shared: true });
-      watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
-        (rows) => { S.messages = rows.reverse(); chatNotify(); }, "chat", { shared: true });
-      watch(collection(db, "families", f, "chats", "family", "typing"), (rows) => { S.typing = rows; renderTyping(); }, "typing", { shared: true });
-      watch(collection(db, "families", f, "chats", "family", "reads"), (rows) => (S.reads = rows), "reads", { shared: true });
+      startSelectedChatListeners(f, uid);
     }
     render();
   }
@@ -785,7 +859,7 @@ function doRender() {
   }
 
   if (tab === "money") renderMoney(ex);
-  if (tab === "chat") renderChat();
+  if (tab === "chat") {renderChatSelector();renderChat();}
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
   if (tab === "notes") renderPrivateNotes();
@@ -962,7 +1036,7 @@ function renderChat() {
     const reHtml = Object.keys(re).length ? `<div class="reacts">${Object.entries(re).map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
     const seen = mine && m === lastMine && othersReadAfter(num(m.clientAt)) ? `<div class="seen">Seen</div>` : "";
     return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div class="chat-message-body">${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
-  }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
+  }).join("") || `<p class="muted center-text">${activeChatId === "family" ? "Say hello to your family." : "A private chat between you and this member. Say hello."}</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
   loadPhotos();
 }
@@ -984,20 +1058,26 @@ $("chatForm").addEventListener("submit", async (e) => {
   const reply = S.replyTo, editingMessage = S.editing;
   const replyFields = reply ? { replyToId: reply.id, replyToText: String(reply.text || "").slice(0, 160), replyToName: reply.senderName || "" } : {};
   const editingId = editingMessage?.id;
-  const chatRef = doc(db, "families", f, "chats", "family");
+  const selected = activeChatId, peer = activeMemberForChat(selected);
+  if (!activeChatIsAllowed(selected)) return;
+  const chatRef = doc(db, "families", f, "chats", selected);
+  const current = () => isMutationScopeCurrent(scope) && selected === activeChatId && activeChatIsAllowed(selected);
   try {
     const c = await getDocFromServer(chatRef);
-    assertMutationScope(scope);
+    if (!current()) return;
     if (!c.exists()) {
-      await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
-      assertMutationScope(scope);
+      const create = selected === "family"
+        ? {type:"group",title:"Family",createdByUid:uid,lastAt:serverTimestamp()}
+        : {type:"direct",memberUids:[uid,peer.uid].sort(),createdByUid:uid,lastAt:serverTimestamp()};
+      await setDoc(chatRef, create);
+      if (!current()) return;
     }
     const id = newId();
     const b = writeBatch(db);
     const msg = { senderUid: uid, senderName, text, at: serverTimestamp(), clientAt: Date.now(), ...replyFields };
     if (editingId) {
       await updateDoc(doc(chatRef, "messages", editingId), { text, editedAt: serverTimestamp() });
-      assertMutationScope(scope);
+      if (!current()) return;
       if (S.editing === editingMessage) S.editing = null;
       if (S.replyTo === reply) setReply(null);
       return;
@@ -1007,9 +1087,10 @@ $("chatForm").addEventListener("submit", async (e) => {
     b.set(doc(chatRef, "messages", id), msg);
     b.set(chatRef, { lastText: text.slice(0, 160), lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
     b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
+    if (!current()) return;
     await b.commit();
   } catch (err) {
-    if (!isMutationScopeCurrent(scope)) return;
+    if (!current()) return;
     toast("Not sent: " + (err.code || err.message));
     if (!$("chatText").value) $("chatText").value = text;
   }
@@ -2588,10 +2669,11 @@ function clearMediaCache() {
   mediaCache.clear();
   document.querySelectorAll("#msgs audio, #msgs video").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
 }
-function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, generation: mediaGeneration }; }
-function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.generation === mediaGeneration; }
-function cachedMedia(a) { return mediaCache.get(mediaCacheKey(S.user?.uid, S.familyId, a.id)); }
-const chatRef = () => doc(db, "families", S.familyId, "chats", "family");
+function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, chatId: activeChatId, generation: mediaGeneration }; }
+function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.chatId === activeChatId && activeChatIsAllowed(scope.chatId) && scope.generation === mediaGeneration; }
+function mediaChatCacheKey(uid,familyId,chatId,fileId) { return mediaCacheKey(uid,JSON.stringify([familyId,chatId]),fileId); }
+function cachedMedia(a) { return mediaCache.get(mediaChatCacheKey(S.user?.uid, S.familyId,activeChatId,a.id)); }
+const chatRef = (familyId=S.familyId, chatId=activeChatId) => doc(db, "families",familyId,"chats",chatId);
 const dur = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 const sizeText = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : b + " B";
 function attLabel(kind, name, ms) { return kind === "photo" ? "📷 Photo" : kind === "voice" ? `🎤 Voice message (${dur(ms)})` : "📄 " + (name || "File").slice(0, 120); }
@@ -2609,7 +2691,7 @@ async function attUrl(m) {
   const a = m.attachment, mime = attachmentMime(a), count = attachmentPartCount(a, MAX_PARTS);
   const scope = captureMediaSession();
   if (!isMediaSessionCurrent(scope)) throw new Error("Sign in to view this attachment");
-  const cacheKey = mediaCacheKey(scope.session.uid, scope.familyId, a.id);
+  const cacheKey = mediaChatCacheKey(scope.session.uid, scope.familyId, scope.chatId, a.id);
   if (mediaCache.has(cacheKey)) return mediaCache.get(cacheKey);
   if (DEMO) throw new Error("Demo: no files");
   const parts = [], cref = chatRef();
@@ -2625,6 +2707,7 @@ async function attUrl(m) {
     if (size > MAX_BYTES) throw new Error("Attachment is too large");
     parts.push(bytes);
   }
+  if (!isMediaSessionCurrent(scope)) throw new Error("Conversation changed");
   const url = URL.createObjectURL(new Blob(parts, { type: safeChatVideoMime(a) || mime }));
   mediaCache.set(cacheKey, url); return url;
 }
@@ -2662,10 +2745,17 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   if (!isMediaSessionCurrent(scope)) return;
   if (!S.familyId) return toast("Join a family first");
   if (bytes.length > MAX_BYTES) return toast(`Too big to send in chat (largest ${sizeText(MAX_BYTES)})`);
-  const uid = scope.session.uid, cref = chatRef(), senderName = S.profile.name || S.user.displayName || "";
+  const uid = scope.session.uid, cref = chatRef(scope.familyId, scope.chatId), senderName = S.profile.name || S.user.displayName || "";
   const c = await getDocFromServer(cref);
   if (!isMediaSessionCurrent(scope)) return;
-  if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+  if (!c.exists()) {
+    const peer = activeMemberForChat(scope.chatId);
+    if (scope.chatId !== "family" && !peer) return;
+    const create = scope.chatId==="family"
+      ? {type:"group",title:"Family",createdByUid:uid,lastAt:serverTimestamp()}
+      : {type:"direct",memberUids:[uid,peer.uid].sort(),createdByUid:uid,lastAt:serverTimestamp()};
+    await setDoc(cref,create);
+  }
   if (!isMediaSessionCurrent(scope)) return;
   const id = newId(), fileId = id.replace(/-/g, "").slice(0, 24);
   const pieces = []; for (let i = 0; i < bytes.length; i += PART_BYTES) pieces.push(b64(bytes.subarray(i, i + PART_BYTES)));
@@ -2676,7 +2766,7 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   b.set(doc(cref, "messages", id), { senderUid: uid, senderName, text: label, at: serverTimestamp(), clientAt: Date.now(), attachment: att });
   b.set(cref, { lastText: label, lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
   b.set(doc(cref, "reads", uid), { at: serverTimestamp() });
-  mediaCache.set(mediaCacheKey(uid, scope.familyId, fileId), URL.createObjectURL(new Blob([bytes], { type: attachmentMime(att) })));
+  mediaCache.set(mediaChatCacheKey(uid, scope.familyId, scope.chatId, fileId), URL.createObjectURL(new Blob([bytes], { type: attachmentMime(att) })));
   toast("Sending…");
   try { await b.commit(); toast("Sent"); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
 }
@@ -3367,7 +3457,7 @@ $("msgs").addEventListener("click", (e) => {
 document.addEventListener("click", (e) => { if (!e.target.closest("#msgMenu")) $("msgMenu").classList.add("hidden"); });
 $("msgMenu").addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b || !menuFor) return; $("msgMenu").classList.add("hidden");
-  const m = menuFor, ref = doc(db, "families", S.familyId, "chats", "family", "messages", m.id), uid = S.user.uid;
+  const m = menuFor, ref = doc(db, "families", S.familyId, "chats", activeChatId, "messages", m.id), uid = S.user.uid;
   if (DEMO) return toast("Demo: nothing is saved");
   try {
     if (b.dataset.e) { const cur = (m.reactions || {})[uid]; await updateDoc(ref, { ["reactions." + uid]: cur === b.dataset.e ? deleteField() : b.dataset.e }); }
@@ -3380,9 +3470,9 @@ $("msgMenu").addEventListener("click", async (e) => {
 let typingSent = 0;
 $("chatText").addEventListener("input", () => {
   if (DEMO || !S.familyId || !$("chatText").value.trim()) return; const now = Date.now(); if (now - typingSent < 4000) return; typingSent = now;
-  setDoc(doc(db, "families", S.familyId, "chats", "family", "typing", S.user.uid), { at: serverTimestamp() }).catch(() => {});
+  setDoc(doc(db, "families", S.familyId, "chats", activeChatId, "typing", S.user.uid), { at: serverTimestamp() }).catch(() => {});
 });
-$("chatText").addEventListener("blur", () => { if (!DEMO && S.familyId && typingSent) { typingSent = 0; deleteDoc(doc(db, "families", S.familyId, "chats", "family", "typing", S.user.uid)).catch(() => {}); } });
+$("chatText").addEventListener("blur", () => { if (!DEMO && S.familyId && typingSent) { typingSent = 0; deleteDoc(doc(db, "families", S.familyId, "chats", activeChatId, "typing", S.user.uid)).catch(() => {}); } });
 function renderTyping() {
   const now = Date.now(); const names = (S.typing || []).filter((t) => t.id !== S.user?.uid && now - tsMs(t.at) < 8000)
     .map((t) => (S.members.find((m) => m.uid === t.id)?.name || "Someone").split(" ")[0]);
@@ -3399,7 +3489,7 @@ function chatNotify() {
 }
 // Mark the chat read when it is open and visible (others then see "Seen").
 setInterval(() => { if (!DEMO && S.familyId && S.user && !document.hidden && (location.hash || "") === "#chat" && S.messages.length) {
-  const last = num(S.messages[S.messages.length - 1].clientAt); if (last > (S.readMarked || 0)) { S.readMarked = last; setDoc(doc(db, "families", S.familyId, "chats", "family", "reads", S.user.uid), { at: serverTimestamp() }).catch(() => {}); } } }, 4000);
+  const last = num(S.messages[S.messages.length - 1].clientAt); if (last > (S.readMarked || 0)) { S.readMarked = last; setDoc(doc(db, "families", S.familyId, "chats", activeChatId, "reads", S.user.uid), { at: serverTimestamp() }).catch(() => {}); } } }, 4000);
 
 // ---------- portable modules and transaction adapters ----------
 // Financial totals and other derived actions start from server data, including
