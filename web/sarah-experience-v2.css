@@ -906,26 +906,26 @@ body.sarah-v2 .view :is(h3,h4){scroll-margin-top:calc(var(--s2-nav-height) + var
 /* Page accents follow the visible workspace, including nested record routes. */
 body[data-sarah-page="home"]{--page-accent:#bd924a;--logo-hue:-3deg;--logo-chroma:2.1}
 body[data-sarah-page="today"]{--page-accent:#c7842c;--logo-hue:-13deg;--logo-chroma:2.1}
-body[data-sarah-page="inbox"]{--page-accent:#9d5889;--logo-hue:275deg;--logo-chroma:2.1}
+body[data-sarah-page="inbox"]{--page-accent:#ae6e9b;--logo-hue:275deg;--logo-chroma:2.1}
 body[data-sarah-page="apps"]{--page-accent:#399399;--logo-hue:140deg;--logo-chroma:2.1}
 body[data-sarah-page="money"]{--page-accent:#c6a152;--logo-hue:-2deg;--logo-chroma:2.1}
 body[data-sarah-page="insights"]{--page-accent:#429b86;--logo-hue:117deg;--logo-chroma:2.1}
 body[data-sarah-page="records"]{--page-accent:#8396a8;--logo-hue:164deg;--logo-chroma:0.4}
 body[data-sarah-page="docs"]{--page-accent:#ab794d;--logo-hue:-18deg;--logo-chroma:2.1}
-body[data-sarah-page="family"]{--page-accent:#aa5468;--logo-hue:301deg;--logo-chroma:2.1}
+body[data-sarah-page="family"]{--page-accent:#b76d7e;--logo-hue:301deg;--logo-chroma:2.1}
 body[data-sarah-page="chat"]{--page-accent:#32958f;--logo-hue:132deg;--logo-chroma:2.1}
 body[data-sarah-page="decisions"]{--page-accent:#ad832d;--logo-hue:-4deg;--logo-chroma:2.1}
-body[data-sarah-page="memories"]{--page-accent:#b16a86;--logo-hue:289deg;--logo-chroma:2.1}
-body[data-sarah-page="plan"]{--page-accent:#9471b3;--logo-hue:233deg;--logo-chroma:2.1}
+body[data-sarah-page="memories"]{--page-accent:#b36d88;--logo-hue:289deg;--logo-chroma:2.1}
+body[data-sarah-page="plan"]{--page-accent:#9674b4;--logo-hue:233deg;--logo-chroma:2.1}
 body[data-sarah-page="tasks"]{--page-accent:#7d8945;--logo-hue:25deg;--logo-chroma:2.1}
 body[data-sarah-page="trips"]{--page-accent:#498ec7;--logo-hue:162deg;--logo-chroma:2.1}
 body[data-sarah-page="products"]{--page-accent:#b77653;--logo-hue:-22deg;--logo-chroma:2.1}
-body[data-sarah-page="health"]{--page-accent:#448b66;--logo-hue:104deg;--logo-chroma:2.1}
-body[data-sarah-page="learning"]{--page-accent:#607db7;--logo-hue:175deg;--logo-chroma:2.1}
-body[data-sarah-page="notes"]{--page-accent:#936987;--logo-hue:272deg;--logo-chroma:2.1}
+body[data-sarah-page="health"]{--page-accent:#46906a;--logo-hue:104deg;--logo-chroma:2.1}
+body[data-sarah-page="learning"]{--page-accent:#6682ba;--logo-hue:175deg;--logo-chroma:2.1}
+body[data-sarah-page="notes"]{--page-accent:#9e7793;--logo-hue:272deg;--logo-chroma:2.1}
 body[data-sarah-page="tools"]{--page-accent:#818b97;--logo-hue:167deg;--logo-chroma:0.4}
 body[data-sarah-page="ai"]{--page-accent:#329ead;--logo-hue:142deg;--logo-chroma:2.1}
-body[data-sarah-page="search"]{--page-accent:#527bc2;--logo-hue:173deg;--logo-chroma:2.1}
+body[data-sarah-page="search"]{--page-accent:#5b82c5;--logo-hue:173deg;--logo-chroma:2.1}
 body[data-sarah-page="settings"]{--page-accent:#9299a3;--logo-hue:172deg;--logo-chroma:0.4}
 
 body.sarah-v2 #s2GlobalNav{

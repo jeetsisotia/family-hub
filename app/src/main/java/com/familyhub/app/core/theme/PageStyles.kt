@@ -16,16 +16,16 @@ object PageStyles {
 
     private val accents: Map<String, Long> = mapOf(
         "home" to 0xFFBD924A, "today" to 0xFFC7842C,
-        "inbox" to 0xFF9D5889, "apps" to 0xFF399399,
+        "inbox" to 0xFFAE6E9B, "apps" to 0xFF399399,
         "money" to 0xFFC6A152, "insights" to 0xFF429B86,
         "records" to 0xFF8396A8, "docs" to 0xFFAB794D,
-        "family" to 0xFFAA5468, "chat" to 0xFF32958F,
-        "decisions" to 0xFFAD832D, "memories" to 0xFFB16A86,
-        "plan" to 0xFF9471B3, "tasks" to 0xFF7D8945,
+        "family" to 0xFFB76D7E, "chat" to 0xFF32958F,
+        "decisions" to 0xFFAD832D, "memories" to 0xFFB36D88,
+        "plan" to 0xFF9674B4, "tasks" to 0xFF7D8945,
         "trips" to 0xFF498EC7, "products" to 0xFFB77653,
-        "health" to 0xFF448B66, "learning" to 0xFF607DB7,
-        "notes" to 0xFF936987, "tools" to 0xFF818B97,
-        "ai" to 0xFF329EAD, "search" to 0xFF527BC2,
+        "health" to 0xFF46906A, "learning" to 0xFF6682BA,
+        "notes" to 0xFF9E7793, "tools" to 0xFF818B97,
+        "ai" to 0xFF329EAD, "search" to 0xFF5B82C5,
         "settings" to 0xFF9299A3
     )
 
