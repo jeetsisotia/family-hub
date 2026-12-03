@@ -205,7 +205,7 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
     fun chatLocalKey(id: String) = ChatPrefs.scopedChat(env.familyId, id)
     var showArchived by remember { mutableStateOf(false) }
     var newChat by remember { mutableStateOf(false) }
-    var menuFor by remember(env.uid, env.familyId, chatId) { mutableStateOf<Chat?>(null) }
+    var menuFor by remember(env.uid, env.familyId) { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
 
     // Messages seen here are not notified again later.
