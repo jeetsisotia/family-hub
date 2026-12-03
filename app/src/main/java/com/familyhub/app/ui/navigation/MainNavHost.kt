@@ -73,7 +73,7 @@ val MoreDestinations: List<SecondaryDestination> =
             }
             .map { SecondaryDestination(it.route, it.title, it.icon) } +
         listOf(
-            SecondaryDestination("settings", "Settings", Icons.Outlined.Settings, "Themes, app design, layout, data and privacy")
+            SecondaryDestination("settings", "Settings", Icons.Outlined.Settings, "Accessibility, layout, data and privacy")
         )
 
 /** Which group each More row belongs to. */
