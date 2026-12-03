@@ -618,9 +618,9 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 // Consent is requested before location access; the user still taps Send.
                 val latitude = String.format(Locale.US, "%.4f", position.latitude)
                 val longitude = String.format(Locale.US, "%.4f", position.longitude)
-                val locationText = "📍 Shared location\\nhttps://www.openstreetmap.org/?mlat=$latitude&mlon=$longitude#map=16/$latitude/$longitude"
+                val locationText = "📍 Shared location\nhttps://www.openstreetmap.org/?mlat=$latitude&mlon=$longitude#map=16/$latitude/$longitude"
                 if (text.length + locationText.length <= ChatRepository.MAX_TEXT) {
-                    text = if (text.isBlank()) locationText else text + "\\n" + locationText
+                    text = if (text.isBlank()) locationText else text + "\n" + locationText
                     Toast.makeText(context, "Location added. Tap Send to share.", Toast.LENGTH_SHORT).show()
                 }
             }
