@@ -13,6 +13,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
 import android.graphics.Bitmap
 import android.location.LocationManager
 import android.os.Build
@@ -457,8 +460,14 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var showAttach by remember { mutableStateOf(false) }
     var showLocationConsent by remember { mutableStateOf(false) }
     val activeShare = remember(chatId, env.uid, env.familyId) { AtomicBoolean(true) }
+    var capturedVideo by remember(chatId, env.uid, env.familyId) { mutableStateOf<Pair<Uri, File>?>(null) }
     var locationSignal by remember(chatId, env.uid, env.familyId) { mutableStateOf<CancellationSignal?>(null) }
-    DisposableEffect(activeShare) { onDispose { activeShare.set(false); locationSignal?.cancel() } }
+    DisposableEffect(activeShare) { onDispose {
+        activeShare.set(false)
+        locationSignal?.cancel()
+        capturedVideo?.second?.delete()
+        capturedVideo = null
+    } }
     var sendingFile by remember { mutableStateOf(false) }
     val recorder = remember { VoiceRecorder(context) }
     var recording by remember { mutableStateOf(false) }
@@ -599,6 +608,41 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" })
+    }
+    val videoRecorder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CaptureVideo()
+    ) { success ->
+        val captured = capturedVideo
+        capturedVideo = null
+        if (success && captured != null && activeShare.get()) {
+            pickAndSend({
+                try {
+                    ChatPick.file(context, captured.first)
+                } finally {
+                    captured.second.delete()
+                }
+            }, { "file" })
+        } else captured?.second?.delete()
+    }
+    fun launchVideoRecorder() {
+        if (!activeShare.get()) return
+        try {
+            val local = File(context.cacheDir, "sarah-chat-clip-${UUID.randomUUID()}.mp4")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", local)
+            capturedVideo?.second?.delete()
+            capturedVideo = uri to local
+            videoRecorder.launch(uri)
+        } catch (e: Exception) {
+            capturedVideo?.second?.delete()
+            capturedVideo = null
+            Toast.makeText(context, "Cannot open video camera: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    val videoCameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeShare.get()) launchVideoRecorder()
+        else if (!granted) Toast.makeText(context, "Camera permission denied. You can choose an existing video instead.", Toast.LENGTH_LONG).show()
     }
     val gifPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -909,6 +953,11 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             },
             com.familyhub.app.core.theme.GlassAction("Video", icon = Icons.Outlined.Videocam) {
                 videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly))
+            },
+            com.familyhub.app.core.theme.GlassAction("Record short video", icon = Icons.Outlined.Videocam) {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) launchVideoRecorder()
+                else videoCameraPermission.launch(android.Manifest.permission.CAMERA)
             },
             com.familyhub.app.core.theme.GlassAction("GIF", icon = Icons.Outlined.GifBox) { gifPicker.launch(arrayOf("image/gif")) },
             com.familyhub.app.core.theme.GlassAction("Location (one time)", icon = Icons.Outlined.LocationOn) { showLocationConsent = true },
