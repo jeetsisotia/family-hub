@@ -88,22 +88,24 @@
     },
     {
       "id": "gemini-live-ci",
-      "name": "Manually dispatched Gemini live check",
+      "name": "Former live Gemini CI and standalone diagnostic",
       "surfaces": [
         "ci"
       ],
-      "status": "unverified",
+      "status": "disabled",
       "billing_required": null,
       "payment_method_required": null,
       "free_limits": null,
       "expected_usage": null,
       "hard_stop": null,
-      "fallback": "Offline synthetic tests",
+      "fallback": "Offline provider eligibility and account-isolation fixtures",
       "evidence": [
         ".github/workflows/ai-live-check.yml",
-        "tools/ai-live/check.py"
+        "tools/ai-live/check.py",
+        "tools/ai-test/run-free-tier.sh"
       ],
-      "remaining_verification": "Verify the project behind the CI secret has billing disabled or disable the live workflow. Keep offline tests as the required verification path."
+      "remaining_verification": "",
+      "scope": "The workflow and compatibility command run local provider fixtures. The hosted runner is reviewed under distribution."
     },
     {
       "id": "firebase-firestore",

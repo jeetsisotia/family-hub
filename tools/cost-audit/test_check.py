@@ -47,8 +47,22 @@ class CostInventoryTests(unittest.TestCase):
             hard_stop="Release gate blocks unverified overages",
             fallback="Hold publication",
         )
-        self.manifest["paths"] = [distribution]
+        # Synthetic reviewed fixture. Keep real dependency references and IDs.
+        for path in self.manifest["paths"]:
+            if path["status"] != "disabled":
+                for field, value in distribution.items():
+                    if field not in {"id", "name", "surfaces", "evidence", "depends_on"}:
+                        path[field] = value
+        for entry in self.manifest["roadmap"]:
+            entry.update(cost_review="reviewed", cost_path_ids=["distribution"])
         self.assertEqual(validate(self.manifest), ([], []))
+
+        # Removing every non-distribution entry used to produce the same pass.
+        self.manifest["paths"] = [distribution]
+        errors, blockers = validate(self.manifest)
+        self.assertEqual(errors, [])
+        self.assertIn("firebase-firestore: known cost path is missing from the complete inventory.", blockers)
+        self.assertIn("gemini: known cost path is missing from the complete inventory.", blockers)
 
     def test_absent_gif_provider_is_an_inventory_error(self):
         self.manifest["paths"] = [p for p in self.manifest["paths"] if p["id"] != "gemini"]
