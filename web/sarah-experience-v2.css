@@ -1001,7 +1001,9 @@ body.sarah-v2 #s2HomeHero::after,body.sarah-v2 .s2-category-hero::before{
  background:var(--ai-art) center/cover no-repeat;
  mask-image:linear-gradient(90deg,transparent,#000 28%);
 }
-body.sarah-v2 #s2HomeHero{min-height:270px;padding-block:36px}
+/* Keep the desktop home compact so actual app shortcuts are reachable on first view. */
+body.sarah-v2 #s2HomeHero{height:clamp(370px,40vw,560px);max-height:600px;min-height:0;padding-block:28px}
+body.sarah-v2 #s2HomeHero>.s2-scene{min-height:0;max-height:320px;height:min(29vw,320px)}
 body.sarah-v2 #s2HomeHero .s2-home-description{color:var(--fg)}
 body.sarah-v2 #s2HomeHero .s2-home-headline,body.sarah-v2 #s2HomeHero .s2-home-headline::first-line,
 body.sarah-v2 .s2-category-copy h2{color:var(--ink);font:500 clamp(2rem,4vw,4.5rem)/1.06 Georgia,serif;letter-spacing:-.045em}
@@ -1021,7 +1023,7 @@ body.sarah-v2 .chat-head{background:linear-gradient(90deg,var(--card) 40%,transp
  .s2-global-link.s2-active{background:color-mix(in srgb,var(--page-accent) 18%,var(--card));color:var(--brand-ink)}
 }
 @media(max-width:760px){
- body.sarah-v2 #s2HomeHero{min-height:210px;padding:24px 16px;grid-template-columns:1fr}
+ body.sarah-v2 #s2HomeHero{height:auto;max-height:none;min-height:210px;padding:24px 16px;grid-template-columns:1fr}
  body.sarah-v2 #s2HomeHero::after{width:38%;opacity:.52}
  body.sarah-v2 .s2-hero-copy{max-width:83%}
  body.sarah-v2 .s2-category-hero{min-height:104px;padding:12px;grid-template-columns:auto minmax(0,1fr) 15%;gap:5px 8px}
