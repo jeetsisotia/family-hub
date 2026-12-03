@@ -79,6 +79,8 @@ jobs:
           run "Native scoped chat local settings (chat-test)" $W/chatlocal.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatLocationLink.kt LocationLinkTest.kt -include-runtime -d $W/chatlocation.jar)
           run "Native validated shared location links (chat-test)" $W/chatlocation.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatGifCatalog.kt GifCatalogTest.kt -include-runtime -d $W/chatgif.jar)
+          run "Native offline GIF catalog search (chat-test)" $W/chatgif.jar
 
           (cd tools/ai-test && python3 extract.py && kotlinc Regexes.kt AiTest.kt -include-runtime -d $W/ai.jar 2>&1 | grep -v warning || true)
           run "Assistant questions (ai-test)" $W/ai.jar

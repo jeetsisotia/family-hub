@@ -17,6 +17,10 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
@@ -458,6 +462,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<ChatRepository.Attachment?>(null) }
     var showGallery by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
+    var showGifLibrary by remember { mutableStateOf(false) }
     var showLocationConsent by remember { mutableStateOf(false) }
     val activeShare = remember(chatId, env.uid, env.familyId) { AtomicBoolean(true) }
     var capturedVideo by remember(chatId, env.uid, env.familyId) { mutableStateOf<Pair<Uri, File>?>(null) }
@@ -959,6 +964,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     android.content.pm.PackageManager.PERMISSION_GRANTED) launchVideoRecorder()
                 else videoCameraPermission.launch(android.Manifest.permission.CAMERA)
             },
+            com.familyhub.app.core.theme.GlassAction("Search GIFs", icon = Icons.Outlined.GifBox) { showGifLibrary = true },
             com.familyhub.app.core.theme.GlassAction("GIF", icon = Icons.Outlined.GifBox) { gifPicker.launch(arrayOf("image/gif")) },
             com.familyhub.app.core.theme.GlassAction("Location (one time)", icon = Icons.Outlined.LocationOn) { showLocationConsent = true },
             com.familyhub.app.core.theme.GlassAction("Document or file", icon = Icons.Outlined.AttachFile) { filePicker.launch(arrayOf("*/*")) },
@@ -966,6 +972,12 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         ),
         onDismiss = { showAttach = false }
     )
+    if (showGifLibrary) GlassBottomSheet(onDismissRequest = { showGifLibrary = false }) {
+        LocalGifLibrary(onSend = { id ->
+            showGifLibrary = false
+            if (activeShare.get()) pickAndSend({ ChatPick.bundledGif(context, id) }, { "photo" })
+        })
+    }
     if (showLocationConsent) AlertDialog(
         onDismissRequest = { showLocationConsent = false },
         title = { Text("Share your location once?") },
@@ -1234,6 +1246,42 @@ fun StickerView(st: com.familyhub.app.core.chat.Stickers.Sticker, size: androidx
         contentAlignment = Alignment.Center
     ) {
         Text(st.emoji, fontSize = (size.value * 0.5f).sp, lineHeight = (size.value * 0.6f).sp)
+    }
+}
+
+/** Small offline reaction GIF library; previews are static, sent files remain animated. */
+@Composable
+private fun LocalGifLibrary(onSend: (String) -> Unit) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    val gifs = remember(query) { ChatGifCatalog.search(query) }
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text("Search GIF reactions", style = MaterialTheme.typography.titleMedium)
+        Text("Bundled with the app. No online GIF search or tracking.", style = MaterialTheme.typography.labelSmall)
+        OutlinedTextField(query, onValueChange = { query = it.take(60) },
+            singleLine = true, label = { Text("Search GIFs") }, modifier = Modifier.fillMaxWidth())
+        if (gifs.isEmpty()) Text("No matching GIFs", Modifier.padding(12.dp))
+        else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(112.dp),
+            modifier = Modifier.heightIn(max = 330.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(gifs.size) { index ->
+                val gif = gifs[index]
+                val bitmap = remember(gif.id) {
+                    runCatching {
+                        context.assets.open("chat-gifs/${gif.id}.gif").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+                    }.getOrNull()
+                }
+                Column(Modifier.clip(RoundedCornerShape(12.dp))
+                    .clickable { onSend(gif.id) }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (bitmap != null) Image(bitmap, gif.label, Modifier.height(68.dp).fillMaxWidth(), contentScale = ContentScale.Fit)
+                    else Text("🎞", fontSize = 32.sp)
+                    Text(gif.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        }
     }
 }
 

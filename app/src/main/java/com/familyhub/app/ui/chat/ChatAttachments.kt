@@ -136,6 +136,14 @@ object ChatPick {
         return Picked(out.toByteArray(), "photo.jpg", "image/jpeg", bmp.width, bmp.height)
     }
 
+    /** Send one bundled reaction GIF without network, storage or gallery permission. */
+    fun bundledGif(ctx: Context, id: String): Picked {
+        require(ChatGifCatalog.contains(id)) { "Unknown GIF reaction" }
+        val bytes = ctx.assets.open("chat-gifs/$id.gif").use { it.readBytes() }
+        require(bytes.isNotEmpty() && bytes.size <= ChatMedia.MAX_BYTES) { "Bundled GIF exceeds chat limit" }
+        return Picked(bytes, "$id.gif", "image/gif")
+    }
+
     /** A document as it is; refused if larger than chat allows. */
     fun file(ctx: Context, uri: Uri): Picked {
         val (name, size) = nameAndSize(ctx, uri)
