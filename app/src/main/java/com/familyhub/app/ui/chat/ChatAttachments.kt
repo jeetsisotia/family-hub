@@ -122,7 +122,20 @@ object ChatPick {
     fun file(ctx: Context, uri: Uri): Picked {
         val (name, size) = nameAndSize(ctx, uri)
         if (size > ChatMedia.MAX_BYTES) error("This file is ${ChatMedia.sizeText(size)}. Chat can send files up to ${ChatMedia.sizeText(ChatMedia.MAX_BYTES.toLong())}.")
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read this file")
+        // Providers may omit SIZE; stream with a strict bound to prevent unbounded allocations.
+        val bytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val block = ByteArray(32_768)
+            while (true) {
+                val count = input.read(block)
+                if (count < 0) break
+                if (count > 0) {
+                    if (output.size() + count > ChatMedia.MAX_BYTES) error("File exceeds the chat size limit")
+                    output.write(block, 0, count)
+                }
+            }
+            output.toByteArray()
+        } ?: error("Could not read this file")
         if (bytes.size > ChatMedia.MAX_BYTES) error("This file is ${ChatMedia.sizeText(bytes.size.toLong())}. Chat can send files up to ${ChatMedia.sizeText(ChatMedia.MAX_BYTES.toLong())}.")
         return Picked(bytes, name.ifBlank { "file" }, ctx.contentResolver.getType(uri) ?: "application/octet-stream")
     }

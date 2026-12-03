@@ -11,6 +11,12 @@ import com.familyhub.app.core.theme.GlassInputField
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.location.LocationManager
+import android.os.Build
+import android.os.CancellationSignal
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -442,6 +448,10 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<ChatRepository.Attachment?>(null) }
     var showGallery by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
+    var showLocationConsent by remember { mutableStateOf(false) }
+    val activeShare = remember(chatId, env.uid, env.familyId) { AtomicBoolean(true) }
+    var locationSignal by remember(chatId, env.uid, env.familyId) { mutableStateOf<CancellationSignal?>(null) }
+    DisposableEffect(activeShare) { onDispose { activeShare.set(false); locationSignal?.cancel() } }
     var sendingFile by remember { mutableStateOf(false) }
     val recorder = remember { VoiceRecorder(context) }
     var recording by remember { mutableStateOf(false) }
@@ -559,6 +569,70 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             if (mime.startsWith("image/") && !mime.contains("gif")) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
             else pickAndSend({ ChatPick.file(context, uri) }, { "file" })
         }
+    }
+    val cameraPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()
+    ) { image ->
+        if (image != null && activeShare.get()) {
+            val output = ByteArrayOutputStream()
+            image.compress(Bitmap.CompressFormat.JPEG, 85, output)
+            sendPicked(ChatPick.Picked(output.toByteArray(), "camera-photo.jpg", "image/jpeg", image.width, image.height), "photo")
+        }
+    }
+    val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" })
+    }
+    val gifPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" })
+    }
+    fun requestOneTimeLocation() {
+        if (!activeShare.get()) return
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(context, "Current location sharing needs Android 11 or later.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val provider = when {
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            else -> null
+        }
+        if (provider == null) {
+            Toast.makeText(context, "Turn on device location to share a position.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val signal = CancellationSignal()
+        locationSignal?.cancel()
+        locationSignal = signal
+        try {
+            locationManager.getCurrentLocation(provider, signal, context.mainExecutor) { position ->
+                if (!activeShare.get() || signal.isCanceled) return@getCurrentLocation
+                if (position == null) {
+                    Toast.makeText(context, "Could not get a current location.", Toast.LENGTH_LONG).show()
+                    return@getCurrentLocation
+                }
+                // Consent is requested before location access; the user still taps Send.
+                val latitude = String.format(Locale.US, "%.4f", position.latitude)
+                val longitude = String.format(Locale.US, "%.4f", position.longitude)
+                val locationText = "📍 Shared location\\nhttps://www.openstreetmap.org/?mlat=$latitude&mlon=$longitude#map=16/$latitude/$longitude"
+                if (text.length + locationText.length <= ChatRepository.MAX_TEXT) {
+                    text = if (text.isBlank()) locationText else text + "\\n" + locationText
+                    Toast.makeText(context, "Location added. Tap Send to share.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(context, "Location permission is not granted.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val locationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeShare.get()) requestOneTimeLocation()
+        else if (!granted) Toast.makeText(context, "Location was not shared.", Toast.LENGTH_SHORT).show()
     }
     fun startRecording() {
         try { recorder.start(); recording = true; recordMs = 0 }
@@ -809,13 +883,31 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     if (showAttach) com.familyhub.app.core.theme.GlassActionSheet(
         title = "Send",
         actions = listOf(
+            com.familyhub.app.core.theme.GlassAction("Camera photo", icon = Icons.Outlined.PhotoCamera) { cameraPicker.launch(null) },
             com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Outlined.Image) {
                 photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
+            com.familyhub.app.core.theme.GlassAction("Video", icon = Icons.Outlined.Videocam) {
+                videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly))
+            },
+            com.familyhub.app.core.theme.GlassAction("GIF", icon = Icons.Outlined.GifBox) { gifPicker.launch(arrayOf("image/gif")) },
+            com.familyhub.app.core.theme.GlassAction("Location (one time)", icon = Icons.Outlined.LocationOn) { showLocationConsent = true },
             com.familyhub.app.core.theme.GlassAction("Document or file", icon = Icons.Outlined.AttachFile) { filePicker.launch(arrayOf("*/*")) },
             com.familyhub.app.core.theme.GlassAction("Poll", icon = Icons.Outlined.Poll) { showPoll = true }
         ),
         onDismiss = { showAttach = false }
+    )
+    if (showLocationConsent) AlertDialog(
+        onDismissRequest = { showLocationConsent = false },
+        title = { Text("Share your location once?") },
+        text = { Text("Only the position you choose will be added to the chat composer. It is not live tracking, and nothing is sent until you tap Send.") },
+        confirmButton = { TextButton(onClick = {
+            showLocationConsent = false
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) requestOneTimeLocation()
+            else locationPermission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        }) { Text("Add location") } },
+        dismissButton = { TextButton(onClick = { showLocationConsent = false }) { Text("Cancel") } }
     )
     if (showGallery) GlassBottomSheet(onDismissRequest = { showGallery = false }) {
         MediaGallery(env.familyId, chatId, shown) { viewing = it }
@@ -1070,6 +1162,7 @@ private fun EmojiPanel(onPick: (String) -> Unit, onSticker: ((com.familyhub.app.
     val context = LocalContext.current
     val recent = remember { ChatPrefs.recentEmojis(context) }
     var stickers by remember { mutableStateOf(false) }
+    var emojiQuery by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().height(300.dp)) {
         // Reactions are emojis only; the Stickers tab is for sending.
         if (onSticker != null) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1086,6 +1179,29 @@ private fun EmojiPanel(onPick: (String) -> Unit, onSticker: ((com.familyhub.app.
                 items(com.familyhub.app.core.chat.Stickers.ALL.size) { i ->
                     val st = com.familyhub.app.core.chat.Stickers.ALL[i]
                     Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker?.invoke(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
+                }
+            }
+            return@Column
+        }
+        OutlinedTextField(
+            value = emojiQuery, onValueChange = { emojiQuery = it.take(48) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            singleLine = true, label = { Text("Search emoji") },
+            placeholder = { Text("smile, love, birthday, diwali…") }
+        )
+        if (emojiQuery.isNotBlank()) {
+            val matches = remember(emojiQuery) { ChatEmojiLookup.search(emojiQuery) }
+            if (matches.isEmpty()) Text("No matching emoji", Modifier.padding(12.dp))
+            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(48.dp),
+                modifier = Modifier.fillMaxSize().padding(8.dp)
+            ) {
+                items(matches.size) { index ->
+                    val symbol = matches[index]
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                        .clickable { onPick(symbol) }, contentAlignment = Alignment.Center) {
+                        Text(symbol, fontSize = 26.sp)
+                    }
                 }
             }
             return@Column
