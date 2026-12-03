@@ -9,6 +9,15 @@ from check import MANIFEST, validate
 class CostInventoryTests(unittest.TestCase):
     def setUp(self):
         self.manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        # The tests exercise the validator, not the current review state: start Gemini (the first path)
+        # and distribution as unverified, whatever the real manifest records today.
+        for path in self.manifest["paths"]:
+            if path["id"] in ("gemini", "distribution"):
+                for field in ("scope", "source_sdk", "license_or_terms", "last_reviewed"):
+                    path.pop(field, None)
+                path.update(status="unverified", billing_required=None, payment_method_required=None,
+                            free_limits=None, expected_usage=None, hard_stop=None,
+                            remaining_verification="Fixture: account-level verification pending.")
 
     def test_incomplete_inventory_blocks_release(self):
         errors, blockers = validate(self.manifest)

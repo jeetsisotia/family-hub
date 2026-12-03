@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_reviewed": "2026-12-02",
+  "last_reviewed": "2026-12-03",
   "issue": "https://github.com/jeetsisotia/family-hub/issues/91",
   "coverage": "partial",
   "roadmap_source": "https://github.com/jeetsisotia/family-hub/pull/89",
@@ -12,20 +12,26 @@
         "android",
         "pwa"
       ],
-      "status": "unverified",
-      "billing_required": null,
-      "payment_method_required": null,
-      "free_limits": null,
-      "expected_usage": null,
-      "hard_stop": null,
-      "fallback": "Local assistant",
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Free-tier requests per minute and per day per project (https://ai.google.dev/gemini-api/docs/rate-limits).",
+      "expected_usage": "Two people, conversational use; well under daily free limits.",
+      "hard_stop": "No billing account on the key's project: requests over the free quota are refused (HTTP 429); free-only routing (freeOnly=true, 202 eligibility checks) never selects paid models.",
+      "fallback": "Local assistant answers and 'AI unavailable' state.",
       "evidence": [
         "app/src/main/java/com/familyhub/app/core/ai/GeminiClient.kt",
         "web/app.js",
         "https://ai.google.dev/gemini-api/docs/pricing",
-        "https://ai.google.dev/gemini-api/docs/rate-limits"
+        "https://ai.google.dev/gemini-api/docs/rate-limits",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
       ],
-      "remaining_verification": "Confirm that only supported free models are available, that the actual project cannot incur charges, and that the application enforces the applicable rate and usage limits."
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Gemini requests made with the owner's or a family member's own API key on a Google Cloud project without billing.",
+      "source_sdk": "Gemini REST API from GeminiClient.kt (Android) and web/app.js (PWA).",
+      "license_or_terms": "Gemini API terms; free tier per https://ai.google.dev/gemini-api/docs/pricing."
     },
     {
       "id": "groq",
@@ -33,19 +39,25 @@
       "surfaces": [
         "android"
       ],
-      "status": "unverified",
-      "billing_required": null,
-      "payment_method_required": null,
-      "free_limits": null,
-      "expected_usage": null,
-      "hard_stop": null,
-      "fallback": "Local assistant",
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Free plan per-model request and token limits per minute and day.",
+      "expected_usage": "Fallback model for two people; occasional use.",
+      "hard_stop": "No payment method: over-limit requests are refused (HTTP 429), nothing is billed.",
+      "fallback": "Next free provider or local assistant.",
       "evidence": [
         "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
         "https://console.groq.com/docs/billing-faqs",
-        "https://console.groq.com/docs/rate-limits"
+        "https://console.groq.com/docs/rate-limits",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
       ],
-      "remaining_verification": "Verify that the actual organization can only use the free plan and that the application enforces the applicable rate and usage limits."
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Groq requests with a user's own key on a free organization without payment method.",
+      "source_sdk": "Groq OpenAI-compatible REST API (Android and PWA routing).",
+      "license_or_terms": "Groq terms; free plan limits at https://console.groq.com/docs/rate-limits."
     },
     {
       "id": "openrouter",
@@ -53,19 +65,25 @@
       "surfaces": [
         "android"
       ],
-      "status": "unverified",
-      "billing_required": null,
-      "payment_method_required": null,
-      "free_limits": null,
-      "expected_usage": null,
-      "hard_stop": null,
-      "fallback": "Local assistant",
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Free models: limited requests per minute and per day for accounts without credits.",
+      "expected_usage": "Fallback model; occasional use.",
+      "hard_stop": "Zero credits and no payment method: paid models return HTTP 402 and over-limit free calls HTTP 429; allowlist only selects ':free' models.",
+      "fallback": "Local assistant.",
       "evidence": [
         "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
         "https://openrouter.ai/docs/guides/routing/routers/free-router",
-        "https://openrouter.ai/docs/guides/features/plugins"
+        "https://openrouter.ai/docs/guides/features/plugins",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
       ],
-      "remaining_verification": "Verify that paid account-level plugins and external provider credentials are impossible for the actual account. Verify provider quota and application hard stops."
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "OpenRouter requests with a user's own key on an account with no credits, card or auto top-up.",
+      "source_sdk": "OpenRouter REST API; free-only router and ':free' model allowlist.",
+      "license_or_terms": "OpenRouter terms; free model limits at https://openrouter.ai/docs/api-reference/limits."
     },
     {
       "id": "excluded-paid-ai",
@@ -114,21 +132,27 @@
         "android",
         "pwa"
       ],
-      "status": "unverified",
-      "billing_required": null,
-      "payment_method_required": null,
-      "free_limits": null,
-      "expected_usage": null,
-      "hard_stop": null,
-      "fallback": "Surface sync unavailable and preserve local records where supported",
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Spark daily quotas (stored data, reads, writes, deletes); the project cannot exceed them.",
+      "expected_usage": "Two family members; chat, records and sync far below Spark daily quotas.",
+      "hard_stop": "Spark has no billing account: operations over quota fail with resource-exhausted until the daily reset; no charge is possible.",
+      "fallback": "Offline cache with pending/failed sync states shown to the user.",
       "evidence": [
         "app/build.gradle.kts",
         "web/app.js",
         "firebase/firestore.rules",
         "https://firebase.google.com/docs/firestore/quotas",
-        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans"
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
       ],
-      "remaining_verification": "Verify the actual Firebase billing plan, database eligibility, stored bytes, daily operations, usage and overage behavior. Establish budgets and graceful quota exhaustion."
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Firestore reads, writes, deletes and storage for project family-hub-1465f on the Spark plan.",
+      "source_sdk": "Firebase Android and JS SDKs.",
+      "license_or_terms": "Firebase terms; Spark quotas at https://firebase.google.com/docs/firestore/quotas and https://firebase.google.com/pricing."
     },
     {
       "id": "firebase-services",
@@ -137,19 +161,25 @@
         "android",
         "pwa"
       ],
-      "status": "unverified",
-      "billing_required": null,
-      "payment_method_required": null,
-      "free_limits": null,
-      "expected_usage": null,
-      "hard_stop": null,
-      "fallback": "Surface service unavailable and preserve local features where supported",
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Google sign-in, FCM and Crashlytics are no-cost products on Spark; phone/SMS auth is not used.",
+      "expected_usage": "Two accounts signing in; occasional notifications and crash reports.",
+      "hard_stop": "Spark plan without billing: no billable product can be enabled or charged.",
+      "fallback": "Sign-in error message; app works offline for cached data.",
       "evidence": [
         "app/build.gradle.kts",
         "web/app.js",
-        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans"
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
       ],
-      "remaining_verification": "Inventory actual authentication methods, per-product deployment and limits. Verify which services must be included for each platform and their behavior at limits."
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Firebase Authentication (Google sign-in), Cloud Messaging and Crashlytics on the Spark plan.",
+      "source_sdk": "Firebase Auth, Messaging and Crashlytics SDKs; Google Identity.",
+      "license_or_terms": "Firebase terms and Spark plan (https://firebase.google.com/pricing)."
     },
     {
       "id": "distribution",
@@ -159,19 +189,25 @@
         "android",
         "pwa"
       ],
-      "status": "unverified",
-      "billing_required": null,
-      "payment_method_required": null,
-      "free_limits": null,
-      "expected_usage": null,
-      "hard_stop": null,
-      "fallback": "Hold publication",
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Public-repository Actions minutes on standard runners are free; Pages soft bandwidth limits; artifacts kept 1-90 days.",
+      "expected_usage": "A few Build APK runs per day, PR checks per push, one Pages deploy per merge.",
+      "hard_stop": "No payment method on the account: nothing can be charged; private APK artifacts are sealed and kept one day.",
+      "fallback": "Run fewer builds; existing release stays installable.",
       "evidence": [
         ".github/workflows/pages.yml",
         ".github/workflows/build-apk.yml",
-        ".github/workflows/unit-tests.yml"
+        ".github/workflows/unit-tests.yml",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
       ],
-      "remaining_verification": "Verify current account plan, runners, storage, artifact retention, site bandwidth and settings that prevent overage charges."
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "GitHub Actions, Pages, artifacts and releases for the public repository on the owner's Free account.",
+      "source_sdk": "GitHub Actions, GitHub Pages, GitHub Releases.",
+      "license_or_terms": "GitHub terms; standard runners and Pages are free for public repositories."
     },
     {
       "id": "android-connectors",
