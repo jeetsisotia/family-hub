@@ -394,6 +394,29 @@ function startSelectedChatListeners(familyId, uid) {
   chatListenerStops.push(watch(collection(db,...base,"reads"),
     rows => {if(current())S.reads=rows;}, "chat reads", {shared:true}));
 }
+async function activateSelectedChat(familyId, uid) {
+  if (activeChatId === "family") { startSelectedChatListeners(familyId, uid); return; }
+  const selected = activeChatId, peer = activeMemberForChat(selected);
+  if (!peer || !activeChatIsAllowed(selected)) return;
+  const generation = chatListenerSerial, account = accountSession.capture();
+  const current = () => chatListenerSerial === generation && activeChatId === selected &&
+    S.familyId === familyId && S.user?.uid === uid && accountSession.isCurrent(account) &&
+    activeChatIsAllowed(selected);
+  try {
+    const target = doc(db, "families", familyId, "chats", selected);
+    const existing = await getDocFromServer(target);
+    if (!current()) return;
+    if (!existing.exists()) {
+      await setDoc(target, {
+        type:"direct", memberUids:[uid, peer.uid].sort(),
+        createdByUid:uid, lastAt:serverTimestamp()
+      });
+    }
+    if (current()) startSelectedChatListeners(familyId, uid);
+  } catch (err) {
+    if (current()) { S.messages=[]; renderChat(); toast("Private chat unavailable: " + (err.code||err.message)); }
+  }
+}
 function selectChatConversation(chatId) {
   if (chatId !== "family" && !activeMemberForChat(chatId)) return;
   if (chatId === activeChatId) return;
@@ -414,7 +437,7 @@ function selectChatConversation(chatId) {
   S.messages=[];S.typing=[];S.reads=[];S.readMarked=0;chatSeenAt=Date.now();
   activeChatId=chatId;
   if(DEMO){if(chatId==="family")S.messages=demoFamilyMessages||[];}
-  else if(hasVerifiedFamilyAccess()&&canSeeSection("chat")) startSelectedChatListeners(S.familyId,S.user.uid);
+  else if(hasVerifiedFamilyAccess()&&canSeeSection("chat")) void activateSelectedChat(S.familyId,S.user.uid);
   renderChatSelector();renderTyping();renderChat();
 }
 $("chatConversation").addEventListener("change", e => selectChatConversation(e.target.value));
