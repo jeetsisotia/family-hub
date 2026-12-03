@@ -1354,6 +1354,118 @@ test("current group signaling uses the captured owner path and ignores stale lis
   assert.equal(h.run("GC.id"), "group-b");
 });
 
+// AR-01 (group): a group call belongs to the account and family that joined it, not to the selected chat
+// or the media cache. Changing conversation must neither orphan its media nor skip its leave writes.
+async function liveGroupCall(h, { joined = ["alice", "peer"], members = ["alice", "peer"] } = {}) {
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }, { id: "family-b" }];');
+  grantTestFamily(h);
+  h.run(`S.members = ${JSON.stringify(members.map(uid => ({ uid, status: "ACTIVE" })))};`);
+  h.run(`S.gcalls = [{ id: "group-a", type: "audio", hostUid: "alice", state: "open", memberUids: ["alice", "peer"], joined: ${JSON.stringify(joined)}, names: {} }];`);
+  const stream = mediaStream();
+  h.state.media = async () => stream;
+  await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
+  await tick();
+  return stream;
+}
+// JSON round trip: objects built inside the app context have that context's prototypes.
+const groupUpdates = (h) => JSON.parse(JSON.stringify(h.updates.filter(u => u.path.join("/").startsWith("families/family-a/groupcalls/group-a")).map(u => u.data)));
+
+test("a group call survives a conversation change and the automatic DM fallback", async () => {
+  const h = appHarness();
+  const stream = await liveGroupCall(h);
+  assert.equal(h.peers.length, 1, "connects to the other participant");
+  // A private chat is selected, then the app falls back to the family chat (as when a DM peer is removed).
+  h.run('activeChatId = "dm_alice_peer"; selectChatConversation("family");');
+  assert.equal(h.run("GC.id"), "group-a", "the call is still the current group call");
+  assert.equal(h.run("isGroupCurrent(GC.scope)"), true);
+  assert.equal(stream.track.stops, 0, "the microphone keeps running for the live call");
+  assert.equal(h.peers[0].closed, undefined, "the peer connection stays open");
+  await h.node("gcLeave").handlers.get("click")();
+  await tick();
+  assert.equal(stream.track.stops, 1, "Leave stops the microphone");
+  assert.equal(h.peers[0].closed, true, "Leave closes the peer connection");
+  assert.deepEqual(groupUpdates(h), [{ joined: { remove: "alice" } }], "Leave is written for the call");
+  assert.ok(h.deletes.some(p => p.join("/") === "families/family-a/groupcalls/group-a/signal/alice__peer__offer"), "own signals are removed");
+});
+
+test("the last participant leaving after a conversation change ends the group call for everyone", async () => {
+  const h = appHarness();
+  const stream = await liveGroupCall(h, { joined: ["alice"] });
+  h.run('clearMediaCache();');
+  await h.node("gcLeave").handlers.get("click")();
+  await tick();
+  assert.equal(stream.track.stops, 1);
+  const data = groupUpdates(h);
+  assert.deepEqual(data[0], { joined: { remove: "alice" } });
+  assert.equal(data[1]?.state, "ended", "no one is left, so the call is ended");
+});
+
+test("switching family leaves the old family's group call completely", async () => {
+  for (const joined of [["alice", "peer"], ["alice"]]) {
+    const h = appHarness();
+    const stream = await liveGroupCall(h, { joined });
+    h.run('switchFamily("family-b", false)');
+    await tick(); await tick();
+    assert.equal(h.run("S.familyId"), "family-b");
+    assert.equal(h.run("GC.id"), null);
+    assert.equal(stream.track.stops, 1, "media stops on the family switch");
+    assert.equal(h.peers.length, joined.length - 1);
+    assert.ok(h.peers.every(pc => pc.closed), "every peer connection closes");
+    const data = groupUpdates(h);
+    assert.deepEqual(data[0], { joined: { remove: "alice" } }, "the leave is written to the call's own family");
+    assert.equal(data.some(d => d.state === "ended"), joined.length === 1, "the call ends only if no one else is in it");
+    assert.ok(!h.updates.some(u => u.path.join("/").startsWith("families/family-b")), "nothing is written into the new family");
+    assert.ok(h.deletes.some(p => p.join("/") === "families/family-a/groupcalls/group-a/signal/alice__peer__offer"));
+  }
+});
+
+test("an account change during a group leave stops further writes", async () => {
+  const h = appHarness(), leaving = deferred();
+  const stream = await liveGroupCall(h, { joined: ["alice"] });
+  h.state.update = () => leaving.promise;
+  const leave = h.node("gcLeave").handlers.get("click")();
+  assert.equal(stream.track.stops, 1, "media stops before any write is awaited");
+  await h.state.authCallback(user("bob"));
+  leaving.resolve();
+  await leave; await tick();
+  assert.deepEqual(groupUpdates(h), [{ joined: { remove: "alice" } }], "no end write after the account changed");
+  assert.equal(h.deletes.length, 0, "no signal deletes after the account changed");
+});
+
+test("a removed or deactivated member's group connection closes; an unloaded member list keeps it", async () => {
+  const h = appHarness();
+  await liveGroupCall(h, { joined: ["alice", "peer", "third"], members: ["alice", "peer", "third"] });
+  assert.equal(h.peers.length, 2);
+  const third = h.peers.find(pc => !pc.closed && pc !== h.peers[0]);
+  h.run('S.members = [];');
+  h.run('syncPeers(["alice", "peer", "third"])');
+  assert.equal(h.peers.filter(pc => pc.closed).length, 0, "while membership is unknown no connection is dropped");
+  h.run('S.members = [{ uid: "alice", status: "ACTIVE" }, { uid: "peer", status: "ACTIVE" }, { uid: "third", status: "REMOVED" }];');
+  h.run('syncPeers(["alice", "peer", "third"])');
+  assert.equal(third.closed, true, "the deactivated member no longer receives media");
+  assert.equal(h.peers[0].closed, undefined, "active members stay connected");
+  assert.equal(h.peers.length, 2, "no new connection is offered to the removed member");
+});
+
+test("the live member list closes group media to a member the admin removes", async () => {
+  const { h } = await familyHarness();
+  const members = liveListener(h, "families/family/members");
+  assert.ok(members, "the family member list is being watched");
+  emitRows(members, [{ id: "alice", status: "ACTIVE" }, { id: "peer", status: "ACTIVE" }]);
+  h.run('S.gcalls = [{ id: "group-f", type: "audio", hostUid: "alice", state: "open", memberUids: ["alice", "peer"], joined: ["alice", "peer"], names: {} }];');
+  const stream = mediaStream();
+  h.state.media = async () => stream;
+  await h.run('enterGroup("group-f", false, "alice", { alice: "Alice", peer: "Peer" })');
+  await tick();
+  assert.equal(h.peers.length, 1);
+  assert.equal(h.peers[0].closed, undefined);
+  emitRows(members, [{ id: "alice", status: "ACTIVE" }, { id: "peer", status: "REMOVED" }]);
+  assert.equal(h.peers[0].closed, true, "the removed member's connection closes");
+  assert.equal(h.run("GC.id"), "group-f", "the call itself continues for the remaining members");
+  assert.equal(stream.track.stops, 0);
+});
+
 test("attachment preview rejects active documents and cleans up media on logout", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));

@@ -807,6 +807,8 @@ function listen() {
     watch(collection(db, "families", f, "members"), (rows) => {
       S.members = rows.map(row=>({...row, uid:row.uid||row.id}));
       if (CALL.id && CALL.peerUid && !S.members.some(m => m.uid === CALL.peerUid && (m.status || "ACTIVE") === "ACTIVE")) void endCall(true, true);
+      // A removed or deactivated member stops receiving this device's group-call media.
+      if (GC.id && GC.f === f) { const c = S.gcalls.find((x) => x.id === GC.id); if (c) syncPeers(c.joined || []); }
       renderChatSelector();
     }, "members",
       { shared: true, onError: (error) => { if (error.code === "permission-denied") { memberReady = false; applyAccess(); } } });
@@ -3108,7 +3110,17 @@ function ringTone(on) {
 // families/{f}/groupcalls/{id} {hostUid, memberUids, names, joined, state}; signal/{from}__{to}__offer|answer with a nonce.
 // In each pair the person whose id sorts first sends the offer.
 const GC = { id: null, scope: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
-const isGroupCurrent = (scope) => !!scope && GC.scope === scope && isMediaSessionCurrent(scope);
+// Like a 1:1 call, a group call belongs to the account and family that started or joined it, not to the
+// selected chat or the media cache (AR-01). Changing conversation, or the automatic fallback from a private
+// chat to the family chat, must neither orphan its microphone and peers nor skip its leave and end writes.
+const isGroupCurrent = (scope) => !!scope && GC.scope === scope && isCallSessionCurrent(scope);
+// Media goes only to active members. While the member list has not loaded (it does not contain me yet),
+// nobody is dropped, so a listener restart cannot tear down every connection.
+function groupPeerAllowed(uid, me) {
+  const members = S.members || [];
+  if (!members.some((m) => m.uid === me)) return true;
+  return members.some((m) => m.uid === uid && (m.status || "ACTIVE") === "ACTIVE");
+}
 S.gcalls = [];
 $("btnGroupCall").addEventListener("click", () => {
   if (DEMO) return toast("Demo: calls need sign-in");
@@ -3120,8 +3132,8 @@ $("gcClose").addEventListener("click", () => $("gcPick").classList.add("hidden")
 $("gcPeople").addEventListener("change", () => { const on = $("gcPeople").querySelectorAll("input:checked"); if (on.length > 3) { on[on.length - 1].checked = false; toast("Up to 3 people (4 with you)"); } });
 $("gcVoice").addEventListener("click", () => startGroup(false)); $("gcVideo").addEventListener("click", () => startGroup(true));
 async function startGroup(video) {
-  const scope = captureMediaSession();
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const scope = captureCallSession();
+  if (!isCallSessionCurrent(scope) || !scope.familyId || !canSeeSection("chat")) return;
   const picked = [...$("gcPeople").querySelectorAll("input:checked")].map((i) => [i.value, i.dataset.name]);
   if (!picked.length) return toast("Choose at least one person");
   if (GC.id || CALL.id) return toast("Already in a call");
@@ -3150,8 +3162,8 @@ function gcChanged() {
   }
 }
 $("gcJoin").addEventListener("click", async () => {
-  const scope = captureMediaSession();
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const scope = captureCallSession();
+  if (!isCallSessionCurrent(scope) || !scope.familyId || !canSeeSection("chat")) return;
   const c = S.gcalls.find((x) => x.id === GC.ringing); if (!c) return; ringTone(false); $("gcJoin").classList.add("hidden");
   Object.assign(GC, { id: c.id, scope, f: scope.familyId, video: c.type === "video", host: c.hostUid, names: { ...(c.names || {}) }, ringing: null });
   try {
@@ -3160,8 +3172,8 @@ $("gcJoin").addEventListener("click", async () => {
   }
   catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); } }
 });
-async function enterGroup(id, video, host, names, scope = captureMediaSession()) {
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+async function enterGroup(id, video, host, names, scope = captureCallSession()) {
+  if (!isCallSessionCurrent(scope) || !scope.familyId) return;
   Object.assign(GC, { id, scope, f: scope.familyId, video, host, names: { ...names } }); GC.ringing = null;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
   if (!isGroupCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -3192,8 +3204,9 @@ function syncPeers(joined) {
   if (!isGroupCurrent(scope) || !GC.id || !GC.stream) return;
   const me = scope.session.uid, familyId = GC.f, groupId = GC.id, stream = GC.stream;
   const sig = (from, to, k) => doc(db, "families", familyId, "groupcalls", groupId, "signal", `${from}__${to}__${k}`);
-  for (const [p, peer] of GC.peers) if (!joined.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
-  for (const p of joined) {
+  const allowed = joined.filter((p) => p !== me && groupPeerAllowed(p, me));
+  for (const [p, peer] of GC.peers) if (!allowed.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
+  for (const p of allowed) {
     if (p === me || GC.peers.has(p)) continue;
     const pc = new RTCPeerConnection({ iceServers: STUN }); const peer = { pc, unsub: [], close() { this.unsub.forEach((u) => u()); try { pc.close(); } catch (e) {} } };
     GC.peers.set(p, peer); stream.getTracks().forEach((t) => pc.addTrack(t, stream));
@@ -3235,13 +3248,18 @@ $("gcLeave").addEventListener("click", () => { if (GC.ringing && !GC.id) { GC.di
 async function leaveGroup(endForAll, message = "You left the call.") {
   const id = GC.id, f = GC.f, scope = GC.scope, me = scope?.session.uid; if (!id) { endGroupLocal(message); return; }
   const c = S.gcalls.find((x) => x.id === id); const others = (c?.joined || []).filter((u) => u !== me);
+  // Decide now, before anything awaits: switchFamily changes S.familyId as soon as this call returns.
+  const mayWrite = !!scope && isCallSessionCurrent(scope);
   // Stop local camera/microphone and peer connections immediately; Firestore writes can queue offline.
   endGroupLocal(message);
-  if (!scope || !isMediaSessionCurrent(scope)) return;
+  if (!mayWrite) return;
+  // The leave belongs to the call's own family (f). Finish it while the same account is signed in, even if
+  // the selected family or chat changes meanwhile; never write after sign-out or an account change.
+  const sameAccount = () => accountSession.isCurrent(scope.session);
   try { await updateDoc(doc(db, "families", f, "groupcalls", id), { joined: arrayRemove(me) }); } catch (e) {}
-  if (!isMediaSessionCurrent(scope)) return;
+  if (!sameAccount()) return;
   if (endForAll || !others.length) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
-  if (!isMediaSessionCurrent(scope)) return;
+  if (!sameAccount()) return;
   // Remove the connection details I wrote.
   (c?.memberUids || []).filter((u) => u !== me).forEach((o) => ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "groupcalls", id, "signal", `${me}__${o}__${k}`)).catch(() => {})));
 }
