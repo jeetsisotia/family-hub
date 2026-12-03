@@ -121,7 +121,7 @@ body.sarah-v2 ::selection{background:color-mix(in srgb,var(--accent) 35%,transpa
 }
 .s2-brand{
   display:flex;align-items:center;gap:9px;flex:none;border:0;background:none;
-  color:var(--fg);padding:8px 0;cursor:pointer
+  color:var(--fg);padding:8px 0;cursor:pointer;min-height:48px
 }
 .s2-brand-icon{
   width:34px;height:34px;border-radius:11px;object-fit:cover;
