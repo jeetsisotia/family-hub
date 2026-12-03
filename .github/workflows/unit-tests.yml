@@ -149,7 +149,7 @@ jobs:
           run "Mobile and web water synchronization" "$W/water.jar"
 
           for suite in tools/web-test/*.mjs; do
-            case "$suite" in */browser.mjs|*/browser-fixture-*.mjs) continue ;; esac
+            case "$suite" in */browser.mjs|*/browser-*.mjs) continue ;; esac
             if node "$suite"; then echo "PASS $suite"; else fails=$((fails+1)); fi
           done
           if python3 tools/security-test/test_repository_guard.py; then echo "PASS Repository guard diagnostic redaction"; else fails=$((fails+1)); fi

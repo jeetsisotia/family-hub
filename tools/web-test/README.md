@@ -6,7 +6,7 @@ From the repository root:
 
 ```bash
 for suite in tools/web-test/*.mjs; do
-  case "$suite" in */browser.mjs|*/browser-fixture-*.mjs) continue ;; esac
+  case "$suite" in */browser.mjs|*/browser-*.mjs) continue ;; esac
   node "$suite" || exit 1
 done
 ```
@@ -17,8 +17,10 @@ history, shared-cache boundaries, account/family round trips, call cleanup and
 free-model routing. These tests do not establish browser or Android behavior.
 The other Node suites cover record editors, finance, health, family authority,
 backup/restore, and offline shell assets. `browser.mjs` runs the separate hosted
-layout check; `browser-fixture-*.mjs` are browser modules served by the fixture
-below and must not be executed as Node test suites.
+layout check, `browser-phone-chat-home.mjs` is the hosted 320/390 px chat Home and
+composer check, and `browser-fixture-*.mjs` are browser modules served by the fixture
+below. Every `browser-*.mjs` file needs Chromium and must not be executed as a Node
+test suite.
 
 ## Hosted browser gates
 
@@ -39,7 +41,7 @@ The `web-account-isolation-results` artifact contains
 named `account-isolation.png` on success or failure after a page opens. These
 files use the existing `.artifacts/web-ui` directory. The driver closes its
 browser and fixture server after either outcome. The browser driver remains
-excluded from Node-suite discovery by the `browser-fixture-*.mjs` pattern.
+excluded from Node-suite discovery by the `browser-*.mjs` pattern.
 
 ## Local browser fixture
 

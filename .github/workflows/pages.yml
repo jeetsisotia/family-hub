@@ -38,7 +38,7 @@ jobs:
           node --check web/sw.js
           for module in web/*.mjs; do node --check "$module"; done
           for suite in tools/web-test/*.mjs; do
-            case "$suite" in */browser.mjs|*/browser-fixture-*.mjs) continue ;; esac
+            case "$suite" in */browser.mjs|*/browser-*.mjs) continue ;; esac
             node "$suite"
           done
           python3 -c "import json; json.load(open('web/manifest.webmanifest'))"
