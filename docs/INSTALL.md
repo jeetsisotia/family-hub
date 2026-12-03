@@ -1,6 +1,8 @@
 # Installing and setting up SARAH AI
 
-## 1. Get the APK
+For the family-only candidate, the owner should follow [private APK validation and manual delivery](FAMILY_APK_VALIDATION.md). The public workflow and artifact instructions below apply to historical public builds only.
+
+## 1. Get the previously published APK
 
 APK builds are started manually in GitHub Actions. A push or merge does not publish an Android update. For the published app, use [GitHub Releases](https://github.com/jeetsisotia/family-hub/releases/latest); development builds are available as workflow artifacts:
 
