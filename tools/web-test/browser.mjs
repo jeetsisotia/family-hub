@@ -390,8 +390,8 @@ try {
   await noOverflow("Mobile scroll-linked product story");
   await viewportScreenshot("mobile-scroll-story");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.equal(await page.locator("#s2HomeHero .s2-crystal").evaluate(n => getComputedStyle(n).animationName), "none",
-    "Reduce Motion must disable visual motion");
+  assert.equal(await page.locator("#s2Story .s2-story-device").evaluate(n => getComputedStyle(n).transitionDuration), "0s",
+    "Reduce Motion must disable story transitions");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   assert.ok((await page.locator("#s2Story .s2-story-device").boundingBox()).width <= 240,
     "The product showcase must fit the phone viewport");
