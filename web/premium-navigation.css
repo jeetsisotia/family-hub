@@ -10,3 +10,7 @@ body.sarah-chat-view .sarah-return-top{display:none}
 @media(max-width:760px){.sarah-return-top{bottom:calc(84px + env(safe-area-inset-bottom))}.sarah-reading-progress{height:2px}}
 @media(prefers-reduced-motion:reduce){.sarah-return-top{transition:none;transform:none}}
 @media print{.sarah-reading-progress,.sarah-return-top,.sarah-skip-link{display:none!important}}
+
+/* Phone chat threads hide the bottom bar; keep a persistent Home control in the thread header (handover Phase 1, item 2). */
+.sarah-chat-home{display:none}
+@media(max-width:760px){body.sarah-chat-view .sarah-chat-home{display:inline-flex;align-items:center;min-height:48px;min-width:48px;padding:0 12px;flex:0 0 auto}}

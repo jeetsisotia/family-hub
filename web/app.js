@@ -433,6 +433,7 @@ function selectChatConversation(chatId) {
   renderChatSelector();renderTyping();renderChat();
 }
 $("chatConversation").addEventListener("change", e => selectChatConversation(e.target.value));
+$("chatHomeBtn")?.addEventListener("click", () => document.querySelector('button.nav[data-tab="home"]')?.click());
 
 let profileUnsub = null, lastActive = null, aiSynced = false;
 
