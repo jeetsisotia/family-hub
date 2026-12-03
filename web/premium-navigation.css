@@ -10,3 +10,30 @@ body.sarah-chat-view .sarah-return-top{display:none}
 @media(max-width:760px){.sarah-return-top{bottom:calc(84px + env(safe-area-inset-bottom))}.sarah-reading-progress{height:2px}}
 @media(prefers-reduced-motion:reduce){.sarah-return-top{transition:none;transform:none}}
 @media print{.sarah-reading-progress,.sarah-return-top,.sarah-skip-link{display:none!important}}
+
+/* Phone chat threads hide the bottom bar; keep a persistent Home control in the thread header (handover Phase 1, item 2). */
+.sarah-chat-home{display:none}
+@media(max-width:760px){body.sarah-chat-view .sarah-chat-home{display:inline-flex!important;align-items:center;justify-content:center;box-sizing:border-box;min-height:48px!important;min-width:48px!important;width:auto!important;max-width:none!important;padding:0 12px!important;flex:0 0 auto!important}}
+
+/* Phone chat composer: one row, touch-size controls, Send always reachable (handover Phase 1, item 2).
+   The paperclip duplicates ＋ → Photos / videos and File / document; the smiley duplicates ＋ → Search emojis. */
+@media(max-width:760px){
+  html body.sarah-chat-view form#chatForm{display:flex!important;flex-wrap:nowrap!important;align-items:center!important;gap:4px!important;box-sizing:border-box;width:100%;flex:0 0 auto;padding:8px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))!important}
+  html body.sarah-chat-view form#chatForm>.btn,html body.sarah-chat-view form#chatForm>.sarah-more-button{flex:0 0 44px!important;box-sizing:border-box;width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;padding:0!important;display:inline-grid!important;place-items:center}
+  html body.sarah-chat-view form#chatForm>.btn.primary{flex:0 0 auto!important;width:auto!important;min-width:56px!important;height:48px!important;min-height:48px!important;padding:0 12px!important}
+  html body.sarah-chat-view form#chatForm>#chatText{flex:1 1 auto!important;box-sizing:border-box;width:auto!important;min-width:0!important;min-height:44px!important}
+  html body.sarah-chat-view form#chatForm>#btnAttach{display:none!important}
+  html body.sarah-chat-view form#chatForm>.rec:not(.hidden){flex:0 0 auto;display:inline-flex;align-items:center;gap:4px}
+}
+@media(max-width:370px){html body.sarah-chat-view form#chatForm>#btnStickers{display:none!important}}
+/* Keyboard open, or a short screen: the thread header collapses to Home and the title, so the messages and
+   the composer stay inside the visible area. sarah-next.mjs sets sarah-chat-compact from the visual viewport. */
+@media(max-width:760px){
+  html body.sarah-chat-view.sarah-chat-compact .s2-global-nav,
+  html body.sarah-chat-view.sarah-chat-compact #main>header.top,
+  html body.sarah-chat-view.sarah-chat-compact #callHistoryPanel,
+  html body.sarah-chat-view.sarah-chat-compact .chat-head .sarah-chat-target-label,
+  html body.sarah-chat-view.sarah-chat-compact .chat-head .sarah-chat-call-controls{display:none!important}
+  html body.sarah-chat-view.sarah-chat-compact .chat-head{flex-wrap:nowrap!important;align-items:center!important;padding:4px 9px!important;min-height:0!important}
+  html body.sarah-chat-view.sarah-chat-compact #msgs{padding-top:8px!important;padding-bottom:10px!important}
+}

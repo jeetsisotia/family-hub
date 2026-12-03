@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const root = path.resolve("web"), artifacts = path.resolve(process.env.WEB_UI_ARTIFACTS || ".artifacts/web-ui");
 await mkdir(artifacts, { recursive: true });
-const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const server = createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -32,9 +32,15 @@ const stub = `
 `;
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 850 }, reducedMotion: "reduce", colorScheme: "light", serviceWorkers: "block" });
+const gifFixtureUrl = "https://media.tenor.com/example/reaction.gif";
+let gifPreviewRequests = 0;
 await context.route("**/*", async route => {
   const url = route.request().url();
   if (url.startsWith("https://www.gstatic.com/firebasejs/")) await route.fulfill({ status: 200, contentType: "text/javascript", body: stub });
+  else if (url === gifFixtureUrl) {
+    gifPreviewRequests++;
+    await route.fulfill({ path: path.join(root, "gifs/hello.gif"), contentType: "image/gif" });
+  }
   else if (url.startsWith(origin)) await route.continue();
   else await route.abort();
 });
@@ -74,16 +80,16 @@ async function noOverflow(label) {
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
 async function viewportScreenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: false }); }
-async function expectAppearance(finish, theme, preference) {
-  await page.waitForFunction(({ finish, theme, preference }) =>
-    document.documentElement.dataset.luxury === finish &&
-    document.documentElement.dataset.theme === theme &&
-    document.querySelector('input[name="theme"]:checked')?.value === preference,
-  { finish, theme, preference });
+async function expectFixedAppearance(pageName) {
+  await page.waitForFunction((pageName) =>
+    document.documentElement.dataset.luxury === "black-gold" &&
+    document.documentElement.dataset.theme === "dark" &&
+    document.body.dataset.sarahPage === pageName &&
+    !document.querySelector("[data-luxury-choice], input[name=theme], .luxury-menu"),
+  pageName);
 }
 async function systemAppearance(colorScheme) {
   await page.emulateMedia({ colorScheme });
-  // Flush the media-change listeners and paint before checking an unchanged manual finish.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 try {
@@ -101,43 +107,18 @@ try {
   await waitForRoute("settings","Settings");
   assert.equal(await page.locator("#syncCenter").isVisible(),true,
     "Clicking header sync status must open its details");
-  await expectAppearance("black-gold", "dark", "auto");
-  await systemAppearance("light"); await expectAppearance("pearl", "light", "auto");
-  await page.locator('input[name="theme"][value="auto"]').check();
-  await expectAppearance("pearl", "light", "auto");
-  await systemAppearance("dark"); await expectAppearance("black-gold", "dark", "auto");
-  for (const [finish, theme, opposite, fallback] of [
-    ["sapphire", "dark", "light", "pearl"],
-    ["champagne", "light", "dark", "black-gold"]
-  ]) {
-    await page.locator(`.luxury-setting-choices [data-luxury-choice="${finish}"]`).click();
-    await expectAppearance(finish, theme, theme);
-    await systemAppearance(theme); await expectAppearance(finish, theme, theme);
-    await systemAppearance(opposite); await expectAppearance(finish, theme, theme);
-    await open("settings"); await expectAppearance(finish, theme, theme);
-    await page.locator('input[name="theme"][value="auto"]').check();
-    await expectAppearance(fallback, opposite, "auto");
-    await systemAppearance(theme); await expectAppearance(finish, theme, "auto");
-    await systemAppearance(opposite); await expectAppearance(fallback, opposite, "auto");
-    // Automatic must retain the explicit finish across both OS changes and reloads.
-    await open("settings"); await expectAppearance(fallback, opposite, "auto");
-    await systemAppearance(theme); await expectAppearance(finish, theme, "auto");
-  }
-  // The original Light/Dark radios remain manual choices too.
-  await page.locator('input[name="theme"][value="dark"]').check();
-  await expectAppearance("black-gold", "dark", "dark");
-  await systemAppearance("dark"); await systemAppearance("light");
-  await expectAppearance("black-gold", "dark", "dark");
-  await page.locator('input[name="theme"][value="light"]').check();
-  await expectAppearance("pearl", "light", "light");
-  await systemAppearance("dark"); await expectAppearance("pearl", "light", "light");
+  await expectFixedAppearance("settings");
   await systemAppearance("light");
-  await page.locator('input[name="theme"][value="auto"]').check();
-  await expectAppearance("pearl", "light", "auto");
-  findings.push({ check: "Black & Gold default, explicit finishes, automatic OS appearance and stored theme preferences", passed: true });
+  await expectFixedAppearance("settings");
+  await systemAppearance("dark");
+  await expectFixedAppearance("settings");
+  await page.reload();
+  await waitForRoute("settings", "Settings");
+  await expectFixedAppearance("settings");
+  findings.push({ check: "Fixed visual identity: no appearance picker, OS or saved preference overrides", passed: true });
   await open("today");
   assert.equal(await page.locator("#todayCards .today-item").count(), 4);
-  assert.equal(await page.locator('html').getAttribute("data-luxury"), "pearl");
+  await expectFixedAppearance("today");
   await noOverflow("Today desktop");
   await screenshot("desktop-today");
   await open("inbox");
@@ -150,19 +131,14 @@ try {
   assert.equal(await page.locator("#sideNav .nav[data-tab='money'] svg.sarah-glyph").count(), 1);
   // Every data view uses one unified product interface. No old competing hero is visible.
   assert.equal(await page.locator("body.sarah-v2 #s2GlobalNav").count(), 1);
-  assert.equal(await page.locator(".s2-launcher-item").count(), 23,
-    "All 23 existing views must be reachable from the new launcher");
-  assert.equal(await page.locator(".s2-category-hero").count(), 21,
+  assert.equal(await page.locator(".s2-launcher-item").count(), 25,
+    "All 25 existing and newly implemented views must be reachable from the new launcher");
+  assert.equal(await page.locator(".s2-category-hero").count(), 23,
     "All content views except Home and Chat must have a product scene");
   assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').isVisible(), false);
   assert.equal(await page.locator(".sarah-cinema").count(), 0, "Old stock-photo banners must be removed");
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="champagne"]').click();
-  assert.equal(await page.locator("html").getAttribute("data-luxury"), "champagne");
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="sapphire"]').click();
-  assert.equal(await page.locator("html").getAttribute("data-luxury"), "sapphire");
-  await noOverflow("Sapphire signature shell");
+  await expectFixedAppearance("home");
+  await noOverflow("Fixed signature shell");
   await page.keyboard.press("Control+k");
   await page.locator("#suiteCommandInput").waitFor({ state: "visible" });
   await page.locator("#suiteCommandInput").fill("health");
@@ -180,24 +156,16 @@ try {
   assert.ok((await page.locator('.view[data-view="money"] .s2-category-hero').boundingBox()).height < 200,
     "Money controls should follow a compact header");
   await open("home");
-  findings.push({ check: "All categories styled; theme switching, launcher, quick dock and Ctrl+K navigation work", passed: true });
+  findings.push({ check: "All categories styled; fixed page identity, launcher, quick dock and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
   assert.equal(await page.locator("#family").isVisible(), true);
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
-  await expectAppearance("black-gold","dark","dark");
-  const iconColors = {};
-  iconColors.gold = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
-  const goldBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="pearl"]').click();
-  iconColors.pearl = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
-  const pearlBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
-  assert.notEqual(goldBrand,pearlBrand,"SARAH AI brand icon should adapt to selected theme");
-  assert.notEqual(iconColors.gold,iconColors.pearl,"Money icon must switch color when luxury theme changes");
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
-  await expectAppearance("black-gold","dark","dark");
+  await expectFixedAppearance("home");
+  const homeLogo = await page.locator(".s2-brand-icon").evaluate(n => getComputedStyle(n).filter);
+  await open("health");
+  await expectFixedAppearance("health");
+  const healthLogo = await page.locator(".s2-brand-icon").evaluate(n => getComputedStyle(n).filter);
+  assert.notEqual(homeLogo, healthLogo, "Original circuit-S should adopt each page accent");
+  await open("home");
   assert.equal(await page.locator(".product-app[data-app]").count(),8);
   assert.equal(await page.locator("#s2Story .s2-story-chapter").count(),3);
   assert.equal(await page.locator("#sarahUniverse").count(),0,"Retired orbit scene must not load");
@@ -252,7 +220,17 @@ try {
   for (const id of ["greet", "title", "space", "family"]) assert.equal(await page.locator("#" + id).isVisible(), true);
   findings.push({ check: "Greeting, Money title and both selectors remain fixed on scroll", passed: true });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open("money"); await noOverflow("Desktop Money"); await screenshot("desktop-money");
+  await open("money"); await noOverflow("Desktop Money");
+  assert.equal(await page.locator("[data-gst-calculator]").isVisible(), true, "offline GST must appear on Money");
+  await page.locator("[data-gst-amount]").fill("1000.00");
+  await page.locator("[data-gst-rate]").fill("18");
+  await page.locator("[data-gst-form] button[type=submit]").click();
+  assert.ok((await page.locator("[data-gst-result]").textContent()).includes("1,180.00"), "GST total should be INR 1,180.00");
+  await page.locator("[data-gst-amount]").fill("1180");
+  await page.locator("[data-gst-mode]").selectOption("inclusive");
+  await page.locator("[data-gst-form] button[type=submit]").click();
+  assert.ok((await page.locator("[data-gst-result]").textContent()).includes("180.00"), "GST-inclusive should extract tax");
+  await screenshot("desktop-money");
   await open("apps");
   assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
   assert.equal(await page.locator("#appDirectory").evaluate(n =>
@@ -312,7 +290,50 @@ try {
   await page.locator('#recDialog button[value="cancel"]').click();
   await page.locator("#recDialog").waitFor({ state: "hidden" });
   await open("apps"); await screenshot("desktop-app-hub");
-  await open("health"); await noOverflow("Desktop Health"); await screenshot("desktop-health");
+  await open("health"); await noOverflow("Desktop Health");
+  const interval = page.locator("[data-interval-timer]");
+  assert.equal(await interval.isVisible(), true, "HIIT timer must render on Health");
+  await page.locator("[data-interval-preset]").selectOption("1");
+  assert.equal(await page.locator("[data-interval-work]").inputValue(), "20");
+  assert.equal(await page.locator("[data-interval-rest]").inputValue(), "10");
+  assert.equal(await page.locator("[data-interval-rounds]").inputValue(), "8");
+  await page.locator("[data-interval-form] button[type=submit]").click();
+  await page.waitForFunction(() => document.querySelector("[data-interval-status]")?.textContent?.includes("Work · round 1 of 8"));
+  await page.evaluate(() => { location.hash = "#money"; });
+  await waitForRoute("money");
+  assert.match(await page.locator("[data-interval-status]").textContent(), /paused/, "Leaving Health must pause its timer");
+  await page.evaluate(() => { location.hash = "#health"; });
+  await waitForRoute("health");
+  assert.equal(await page.locator("[data-interval-resume]").isEnabled(), true);
+  await page.locator("[data-interval-reset]").click();
+  assert.equal(await page.locator("[data-interval-status]").textContent(), "Ready to train");
+  await noOverflow("Desktop Health");
+  await screenshot("desktop-health");
+  await open("studio"); await noOverflow("Desktop Photo Studio");
+  assert.equal(await page.locator("#studioFile").isVisible(), true);
+  const photoInput = page.locator("#studioFile");
+  const photoExport = page.locator("#studioExport");
+  assert.equal(await photoExport.isDisabled(), true);
+  await page.evaluate(() => {
+    window.pendingPhotoExports = [];
+    HTMLCanvasElement.prototype.toBlob = function (complete) {
+      window.pendingPhotoExports.push(() => complete(new Blob(["fixture PNG"], { type: "image/png" })));
+    };
+  });
+  await photoInput.setInputFiles(path.join(root, "favicon-48.png"));
+  await photoExport.click();
+  await page.locator("#studioClear").click();
+  await photoInput.setInputFiles(path.join(root, "favicon-48.png"));
+  await photoExport.click();
+  await page.evaluate(() => window.pendingPhotoExports[0]());
+  assert.equal(await photoExport.isDisabled(), true, "An obsolete PNG callback must not unlock the new export");
+  const photoDownload = page.waitForEvent("download");
+  await page.evaluate(() => window.pendingPhotoExports[1]());
+  assert.equal((await photoDownload).suggestedFilename(), "sarah-photo-edited.png");
+  assert.equal(await photoExport.isEnabled(), true);
+  await open("outdoor"); await noOverflow("Desktop Outdoor Activity");
+  assert.equal(await page.locator("#trackStart").isVisible(), true);
+  assert.equal(await page.locator("#trackExport").isDisabled(), true);
   await open("settings"); await noOverflow("Desktop Settings"); await screenshot("desktop-settings");
   await page.setViewportSize({ width: 390, height: 844 });
   await open("settings");
@@ -331,8 +352,9 @@ try {
   await noOverflow("Mobile scroll-linked product story");
   await viewportScreenshot("mobile-scroll-story");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.equal(await page.locator("#s2HomeHero .s2-crystal").evaluate(n => getComputedStyle(n).animationName), "none",
-    "Reduce Motion must disable visual motion");
+  // The compact home hero has no crystal artwork; verify the active product-story motion instead.
+  assert.equal(await page.locator("#s2Story .s2-story-device").evaluate(n => getComputedStyle(n).transitionDuration), "0s",
+    "Reduce Motion must disable product-story transitions");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   assert.ok((await page.locator("#s2Story .s2-story-device").boundingBox()).width <= 240,
     "The product showcase must fit the phone viewport");
@@ -347,6 +369,16 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
   await open("chat"); await noOverflow("Mobile family chat");
+  const chatChooser=page.locator("#chatConversation");
+  assert.equal(await chatChooser.locator("option").count(),3,"Demo chat selector has family group and two private members");
+  assert.ok((await page.locator("#chatConversationPrivacy").textContent()).includes("approved family members"));
+  await chatChooser.selectOption("dm_demo_priya");
+  assert.ok((await page.locator("#chatConversationPrivacy").textContent()).includes("Only you and"),"Private recipient is clearly labeled");
+  assert.ok((await page.locator("#chatText").getAttribute("placeholder")).includes("privately"),"Composer targets the selected private member");
+  assert.ok((await page.locator("#msgs").textContent()).includes("private chat"),"Private view does not reuse group messages");
+  await chatChooser.selectOption("family");
+  assert.ok((await page.locator("#msgs").textContent()).includes("Groceries done"),"Family group messages return after private chat switch");
+  assert.ok(!(await page.locator("#chatConversationPrivacy").textContent()).includes("Only you and"),"Group privacy label returns");
   assert.equal(await page.locator("#callHistoryPanel").isVisible(),true,"Recent calls panel must be available");
   await page.locator("#callHistoryPanel summary").click();
   assert.equal(await page.locator("#callHistoryList").isVisible(),true);
@@ -369,8 +401,10 @@ try {
     await page.waitForFunction(()=>document.querySelector("#toast")?.textContent?.includes("calls need sign-in"));
   }
   findings.push({check:"Visible voice/video/group calling, permission-gated camera UI and safe demo call handling",passed:true});
-  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),7,
-    "Chat share menu includes dedicated camera, gallery, document, location, contact, GIF and emoji");
+  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),8,
+    "Chat share menu includes photo camera, video capture, gallery, document, location, contact, GIF and emoji");
+  assert.equal(await page.locator('#sarahChatMore [data-share="video"]').count(),1,
+    "Mobile chat must expose an explicit video capture option");
   await page.locator(".sarah-more-button").click();
   assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
   await page.locator('[data-share="camera"]').click();
@@ -381,6 +415,8 @@ try {
   assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
   await page.locator('[data-share="emoji"]').click();
   assert.equal(await page.locator("#sarahEmojiPanel").isVisible(),true);
+  await page.locator(".sarah-emoji-search").fill("diwali light");
+  assert.ok(await page.locator(".sarah-emoji-choice").count()>0,"Emoji search supports multiple terms and Indian festivals");
   await page.locator(".sarah-emoji-search").fill("love");
   assert.ok(await page.locator(".sarah-emoji-choice").count()>0,"Emoji search should find entries");
   await page.locator(".sarah-emoji-choice").first().click();
@@ -395,6 +431,34 @@ try {
   assert.ok((await page.locator("#chatText").inputValue()).includes("Contact: Asha"),
     "Contacts should be previewed in composer before explicit send");
   await page.locator("#chatText").fill("");
+  // The previous user's device permission response must not fill a new chat session.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition(ok) { window.__pendingShareLocation = ok; } }
+    });
+  });
+  await page.locator(".sarah-more-button").click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator('[data-share="location"]').click();
+  await page.waitForFunction(() => typeof window.__pendingShareLocation === "function");
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+    window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } });
+  });
+  assert.equal(await page.locator("#chatText").inputValue(), "",
+    "Stale account/family location must not be shared");
+  await page.locator(".sarah-more-button").click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator('[data-share="location"]').click();
+  await page.locator(".s2-brand").click();
+  await waitForRoute("home");
+  await page.locator(".s2-global-more").click();
+  await page.locator('.s2-launcher-item[data-sarah-route="chat"]').click();
+  await waitForRoute("chat");
+  await page.evaluate(() => window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } }));
+  assert.equal(await page.locator("#chatText").inputValue(), "",
+    "A location request from before ordinary route navigation must not fill the composer");
   await page.locator(".sarah-more-button").click();
   await page.locator('[data-share="gif"]').click();
   const gifDialog = page.locator("#sarahChatShareDialog");
@@ -414,18 +478,22 @@ try {
   await gifDialog.getByRole("button", {name:"Thank you",exact:true}).click();
   await gifDialog.getByRole("button", {name:"Send GIF",exact:true}).click();
   await gifDialog.waitFor({state:"hidden"});
-  // Fulfill this specific preview locally so its error handler cannot race the assertion.
-  const fixtureGifUrl="https://media.tenor.com/example/reaction.gif";
-  await page.route(fixtureGifUrl, route=>route.fulfill({contentType:"image/gif",path:path.join(root,"gifs","hello.gif")}));
-  await page.locator("#msgs").evaluate(node => {
+  await page.locator("#msgs").evaluate((node, url) => {
     const bubble = document.createElement("div");
     bubble.className = "msg"; bubble.dataset.mid = "gif-fixture";
-    bubble.innerHTML = '<div class="chat-message-body">https://media.tenor.com/example/reaction.gif</div><div class="when">10:30</div>';
+    const body = document.createElement("div");
+    body.className = "chat-message-body";
+    body.textContent = url;
+    bubble.append(body);
     node.append(bubble);
-  });
-  await page.locator('[data-mid="gif-fixture"]').getByRole("button",{name:"Preview GIF"}).click();
-  assert.equal(await page.locator('[data-mid="gif-fixture"] .sarah-gif-image').getAttribute("src"),"https://media.tenor.com/example/reaction.gif");
-  await page.unroute(fixtureGifUrl);
+  }, gifFixtureUrl);
+  const gifPreview = page.locator('[data-mid="gif-fixture"]').getByRole("button", { name: "Preview GIF" });
+  await gifPreview.waitFor({ state: "visible" });
+  assert.equal(gifPreviewRequests, 0, "A family message must not load its external GIF before preview consent");
+  const previewResponse = page.waitForResponse(gifFixtureUrl);
+  await gifPreview.click();
+  assert.equal((await previewResponse).ok(), true);
+  assert.equal(await page.locator('[data-mid="gif-fixture"] .sarah-gif-image').getAttribute("src"), gifFixtureUrl);
   await noOverflow("Mobile chat enhancements");
 
 
@@ -460,6 +528,8 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await open("home"); await noOverflow("Narrow 320px Home");
   await open("health"); await noOverflow("Narrow 320px Health");
+  await open("studio"); await noOverflow("Narrow 320px Photo Studio");
+  await open("outdoor"); await noOverflow("Narrow 320px Outdoor Activity");
   await open("home"); await noOverflow("Narrow 320px Home and preview");
   assert.equal(await page.locator("#s2HomeHero").count(),1,"New cinematic home hero must survive 320px layouts");
   await open("chat"); await noOverflow("Narrow 320px Chat");
@@ -471,9 +541,13 @@ try {
   }
   const composerRect=await page.locator("#chatText").boundingBox();
   assert.ok(composerRect.width>=40&&composerRect.x+composerRect.width<=320,"320px chat composer clipped");
-  // Full real-Chromium UI audit of all 23 pages at desktop and mobile widths.
+  // Audit every existing and newly integrated route at desktop and mobile widths.
   const routes=await page.locator("#main .view[data-view]").evaluateAll(nodes=>nodes.map(n=>n.dataset.view));
-  assert.equal(routes.length,23,"All existing web view IDs must remain present");
+  assert.deepEqual([...routes].sort(), [
+    "ai", "apps", "chat", "decisions", "docs", "family", "health", "home", "inbox",
+    "insights", "learning", "memories", "money", "notes", "outdoor", "plan", "products",
+    "records", "search", "settings", "studio", "tasks", "today", "tools", "trips"
+  ], "All existing and newly integrated web routes must remain present");
   const pageAudit=[],pageErrors=[];
   for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:640}]){
     await page.setViewportSize(viewport);
@@ -510,13 +584,13 @@ try {
   }
   await writeFile(path.join(artifacts,"all-pages-audit.json"),JSON.stringify(pageAudit,null,2));
   assert.deepEqual(pageErrors,[],JSON.stringify(pageErrors,null,2));
-  findings.push({check:"All 23 real application pages audited in Chromium at 1440px, 390px and 320px, with 46 screenshots",passed:true});
+  findings.push({check:`All ${routes.length} real application pages audited in Chromium at 1440px, 390px and 320px, with ${2 * routes.length} screenshots`,passed:true});
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
   assert.deepEqual(errors, [], "Browser runtime errors");
   findings.push({ check: "37 discoverable modules, responsive dialogs and no horizontal overflow at 320px/390px/1440px", passed: true });
   await writeFile(path.join(artifacts, "results.json"), JSON.stringify({ findings, errors, productionWrites: writes }, null, 2));
-  console.log("ALL PASSED: cinematic product UI, 23 category routes, sticky controls, editors, mobile chat and demo isolation.");
+  console.log(`ALL PASSED: cinematic product UI, ${routes.length} routes, sticky controls, editors, mobile chat and demo isolation.`);
 } finally {
   await writeFile(path.join(artifacts, "browser-errors.json"), JSON.stringify(errors, null, 2));
   await browser.close(); await new Promise(resolve => server.close(resolve));

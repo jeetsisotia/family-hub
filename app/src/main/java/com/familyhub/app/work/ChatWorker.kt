@@ -14,6 +14,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.familyhub.app.data.remote.ChatRepository
+import com.familyhub.app.ui.chat.ChatLocalKeys
+import com.familyhub.app.ui.chat.ChatLocalPreferences
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -32,8 +34,7 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
 
     companion object {
         const val CHANNEL = "family_chat"
-        private const val PREFS = "family_hub_chat"
-        private const val KEY_SEEN = "notifiedUpTo"
+        private fun seenKey(familyId: String) = "notifiedUpTo_" + ChatLocalKeys.conversation(familyId, "notifications")
 
         fun schedule(ctx: Context) {
             val req = PeriodicWorkRequestBuilder<ChatWorker>(15, TimeUnit.MINUTES)
@@ -43,9 +44,11 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         }
 
         /** Called when the chats are open, so messages already seen are not notified later. */
-        fun markSeen(ctx: Context) {
-            ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putLong(KEY_SEEN, System.currentTimeMillis()).apply()
+        fun markSeen(ctx: Context, familyId: String) {
+            val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+            if (uid.isBlank() || familyId.isBlank()) return
+            ChatLocalPreferences.forUid(ctx, uid).edit()
+                .putLong(seenKey(familyId), System.currentTimeMillis()).apply()
         }
 
         private fun ensureChannel(ctx: Context) {
@@ -60,15 +63,16 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         val ctx = applicationContext
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
         if (!Notifier.canPost(ctx)) return Result.success()
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val since = prefs.getLong(KEY_SEEN, System.currentTimeMillis())
-        if (!prefs.contains(KEY_SEEN)) { prefs.edit().putLong(KEY_SEEN, since).apply(); return Result.success() }
         return try {
             val db = FirebaseFirestore.getInstance()
             val me = db.collection("users").document(uid).get().await()
             val familyId = me.getString("activeFamilyId").orEmpty()
             val myName = me.getString("name").orEmpty()
-            if (familyId.isBlank()) return Result.success()
+            if (familyId.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid) return Result.success()
+            val prefs = ChatLocalPreferences.forUid(ctx, uid)
+            val marker = seenKey(familyId)
+            val since = prefs.getLong(marker, System.currentTimeMillis())
+            if (!prefs.contains(marker)) { prefs.edit().putLong(marker, since).apply(); return Result.success() }
             val muted = prefs.getStringSet("muted", emptySet()).orEmpty()
             val chats = db.collection("families").document(familyId).collection("chats")
             val docs = chats.whereArrayContains("memberUids", uid).get().await().documents +
@@ -79,7 +83,9 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                 val at = (d.get("lastAt") as? Timestamp)?.toDate()?.time ?: 0L
                 // An @mention of me notifies even in a muted chat.
                 val mentioned = myName.isNotBlank() && com.familyhub.app.ui.chat.Mentions.mentions(d.getString("lastText").orEmpty(), myName)
-                if (at <= since || d.getString("lastSenderUid") == uid || (d.id in muted && !mentioned)) continue
+                if (FirebaseAuth.getInstance().currentUser?.uid != uid) return Result.success()
+                if (at <= since || d.getString("lastSenderUid") == uid ||
+                    (ChatLocalKeys.conversation(familyId, d.id) in muted && !mentioned)) continue
                 newest = maxOf(newest, at)
                 val title = when {
                     mentioned -> "You were mentioned"
@@ -95,7 +101,7 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                     .build()
                 try { NotificationManagerCompat.from(ctx).notify("chat", d.id.hashCode(), n) } catch (e: SecurityException) { }
             }
-            prefs.edit().putLong(KEY_SEEN, maxOf(newest, since)).apply()
+            if (FirebaseAuth.getInstance().currentUser?.uid == uid) prefs.edit().putLong(marker, maxOf(newest, since)).apply()
             Result.success()
         } catch (e: Exception) {
             Result.retry()

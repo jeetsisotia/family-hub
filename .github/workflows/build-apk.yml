@@ -30,6 +30,10 @@ jobs:
         with:
           persist-credentials: true
           fetch-depth: 0
+      # Run before creating any release tag: incomplete cost reviews must not publish.
+      - name: Enforce zero-cost release gate before tag reservation
+        run: python3 tools/cost-audit/check.py
+
       - name: Reserve release tag on the current main commit
         env:
           N: ${{ github.run_number }}
@@ -156,26 +160,28 @@ jobs:
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
           $BT/apksigner verify --print-certs "$APK" | grep -E "SHA-256|SHA-1|DN" | tee cert-new.txt
-          echo "== Same signer as the published FamilyHub 2.1.116 (so it updates without uninstalling)?"
-          if gh release download build-116 --repo "$GITHUB_REPOSITORY" --pattern "*.apk" --dir old 2>/dev/null; then
+          echo "== Same signer as the published SARAH AI 2.1.214 (so it updates without uninstalling)?"
+          if gh release download build-214 --repo "$GITHUB_REPOSITORY" --pattern "SARAH-AI-2.1.214.apk" --dir old 2>/dev/null; then
             $BT/apksigner verify --print-certs old/*.apk | grep -E "SHA-256" | tee cert-old.txt
             [ "$(grep -m1 SHA-256 cert-new.txt | awk '{print $NF}')" = "$(grep -m1 SHA-256 cert-old.txt | awk '{print $NF}')" ] \
-              && echo "CHECK same signing certificate as 2.1.116: PASS" || { echo "CHECK same signing certificate as 2.1.116: FAIL"; exit 1; }
-          else echo "Could not download build-116 to compare (skipped)"; fi
+              && echo "CHECK same signing certificate as 2.1.214: PASS" || { echo "CHECK same signing certificate as 2.1.214: FAIL"; exit 1; }
+          else echo "Could not download build-214 to compare (skipped)"; fi
 
 
-      - name: Upload APK Artifact
+      # AR-03: workflow artifacts on this public repository can be downloaded by any signed-in GitHub user.
+      # The signed APKs therefore leave this job only sealed with a per-run key that just this workflow's
+      # jobs can derive (tools/family-apk/seal.sh), and the sealed copy is kept for one day.
+      - name: Seal APKs for the test jobs
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/smsDebug/app-smsDebug.apk
+
+      - name: Upload sealed APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: sarah-ai-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-      - name: Upload SMS edition APK
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sarah-ai-apk-sms
-          path: app/build/outputs/apk/smsDebug/app-smsDebug.apk
+          name: sarah-ai-apk-sealed
+          path: sealed
+          retention-days: 1
           if-no-files-found: error
 
       - name: Remove temporary signing material
@@ -192,11 +198,22 @@ jobs:
     # Leave room for that navigation and emulator variance without relaxing any assertion.
     timeout-minutes: 65
     steps:
-      - name: Download APK
+      - name: Check out the APK helper scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/family-apk
+
+      - name: Download sealed APKs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: sarah-ai-apk
-          path: apk
+          name: sarah-ai-apk-sealed
+          path: sealed
+
+      - name: Unseal APK
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
 
       - name: Enable KVM
         run: |
@@ -624,9 +641,11 @@ jobs:
           if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
              timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
             sleep 8
-            # Browser precedes AI tasks in the final section; walk downward in that order.
-            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+            # In the six-category App Hub, AI tasks is in the FIRST section;
+            # Browser appears in the LAST section. Walk forward through the
+            # actual UI order so this asserts visibility, not reverse scrolling.
             hub_seen 'AI tasks' sa_hub_ai_tasks "apps: hub lists AI tasks"
+            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
           else
             echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
             echo "CHECK apps: hub lists AI tasks: FAIL" | tee -a shots/checks.txt
@@ -677,7 +696,7 @@ jobs:
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'MONEY' az_you "you: app library by category"; seen 'Find anything in' az_you "you: library search"
-          srch themes none az_themes; seen 'Titanium' az_themes "themes: ten themes to choose"; seen 'Automatic' az_themes "themes: appearance switch"
+          srch themes none az_themes; notseen 'Titanium' az_themes "themes: no theme picker (fixed page themes, #113)"; notseen 'Automatic' az_themes "themes: no appearance switch (#113)"
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
           srch pal:peacock:you none th_peacock_you; seen 'MONEY' th_peacock_you "theme: Peacock on You"
@@ -829,11 +848,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Download APK
+      - name: Check out the APK helper scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/family-apk
+
+      - name: Download sealed APKs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: sarah-ai-apk
-          path: apk
+          name: sarah-ai-apk-sealed
+          path: sealed
+
+      - name: Unseal APK
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -975,12 +1005,89 @@ jobs:
           name: android9-results
           path: a9
 
+  # In-place update over the published build 214 on fresh API 34 and API 28 emulators (AR-03, FR-01):
+  # same package and signer, higher versionCode, installed with `adb install -r`, app-private data kept,
+  # no crash. Real sign-in, family membership and records are checked on the owner's phone, not here.
+  upgrade-check:
+    needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 28]
+    steps:
+      - name: Check out the APK helper scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/family-apk
+
+      - name: Download sealed APKs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sarah-ai-apk-sealed
+          path: sealed
+
+      - name: Unseal APK
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
+
+      - name: Download the published build 214
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download build-214 --repo "$GITHUB_REPOSITORY" --pattern "SARAH-AI-2.1.214.apk" --dir baseline
+
+      - name: Compare package, version and signer with build 214
+        # Explicit bash runs with pipefail, so a failed check cannot pass through tee.
+        shell: bash
+        run: bash tools/family-apk/check-identity.sh baseline/SARAH-AI-2.1.214.apk apk/app-debug.apk | tee identity.txt
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install over build 214 on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/family-apk/ci-upgrade.sh baseline/SARAH-AI-2.1.214.apk apk/app-debug.apk upgrade
+
+      - name: Check the upgrade results
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
+          cat identity.txt upgrade/checks.txt
+          # 3 identity checks (package, version, signer) and 11 on the emulator.
+          expected=14
+          pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
+          echo "Upgrade checks on API ${{ matrix.api }}: $pass passed, $fail failed"
+          [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }
+
+      - name: Upload upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: upgrade-check-api${{ matrix.api }}
+          path: |
+            identity.txt
+            upgrade
+
   # After the emulator run finds no crash, publish the APK as a GitHub Release ("build-<number>").
   # The app's update checker reads the latest release; the person downloads and installs it themselves.
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
-    needs: [smoke-test, android9-check]
-    if: ${{ !cancelled() && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' }}
+    needs: [smoke-test, android9-check, upgrade-check]
+    if: ${{ !cancelled() && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' && needs.upgrade-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -990,16 +1097,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 20
-      - name: Download APK
+      - name: Download sealed APKs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: sarah-ai-apk
-          path: apk
-      - name: Download SMS edition APK
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: sarah-ai-apk-sms
-          path: apk-sms
+          name: sarah-ai-apk-sealed
+          path: sealed
+      - name: Unseal both editions
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
+          bash tools/family-apk/seal.sh unseal sealed apk-sms app-smsDebug.apk
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -137,11 +137,7 @@ object ThemeChoice {
 @Composable
 fun themeIsDark(): Boolean {
     ThemeChoice.load(androidx.compose.ui.platform.LocalContext.current)
-    return when (ThemeChoice.mode.value) {
-        ThemeChoice.LIGHT -> false
-        ThemeChoice.DARK -> true
-        else -> isSystemInDarkTheme()
-    }
+    return PageStyles.isDark(PageStyles.active.value)
 }
 
 // Reduce transparency: the same colours with solid surfaces.
@@ -164,7 +160,7 @@ fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -
     val solid = solidGlassChosen()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.remember { Palettes.load(ctx); DesignPrefs.load(ctx); 0 }
-    val pal = if (darkTheme) Palettes.dark.value else Palettes.light.value
+    val pal = PageStyles.palette(PageStyles.active.value)
     androidx.compose.runtime.SideEffect { Palettes.current.value = pal; Palettes.currentDark.value = darkTheme }
     val d = androidx.compose.ui.platform.LocalDensity.current
     val scaled = androidx.compose.ui.unit.Density(d.density, d.fontScale * Palettes.textScale.value)

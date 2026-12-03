@@ -4,7 +4,10 @@ import com.familyhub.app.calling.GroupCallMath
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -112,10 +115,20 @@ class GroupCallRepository {
     }
 
     /** Removes the connection details I wrote (when I leave). */
-    suspend fun cleanUp(fid: String, id: String, me: String, others: Collection<String>) {
+    suspend fun cleanUp(fid: String, id: String, me: String, others: Collection<String>, assertSession: () -> Unit) {
         val s = calls(fid).document(id).collection("signal")
-        others.forEach { o ->
-            listOf("offer", "answer").forEach { k -> runCatching { s.document(GroupCallMath.signalId(me, o, k)).delete().await() } }
+        for (other in others.filter { it != me }.distinct()) {
+            for (kind in listOf("offer", "answer")) {
+                // Missing signals are best-effort deletes, but a stale or cancelled
+                // session must stop the entire sequence before another write.
+                currentCoroutineContext().ensureActive()
+                assertSession()
+                try {
+                    s.document(GroupCallMath.signalId(me, other, kind)).delete().await()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { }
+            }
         }
     }
 }

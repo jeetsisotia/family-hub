@@ -3,6 +3,9 @@ package com.familyhub.app.calling
 import android.content.Context
 import com.familyhub.app.data.remote.CallRecord
 import com.familyhub.app.data.remote.CallRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.webrtc.PeerConnection
@@ -39,271 +43,340 @@ data class CallUi(
  * a relay server some networks cannot connect (the call then ends with a clear message).
  */
 object CallManager {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val repo = CallRepository()
     private val _ui = MutableStateFlow(CallUi())
     val ui: StateFlow<CallUi> = _ui.asStateFlow()
-
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
     val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
-
     private val _history = MutableStateFlow<List<CallRecord>>(emptyList())
     val history: StateFlow<List<CallRecord>> = _history.asStateFlow()
 
+    private class Owner(val context: Context, val lease: CallSessions.Lease, var name: String) {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Main)
+    }
+    private class Call(val owner: Owner, val id: String) {
+        val name = owner.name
+        val job = SupervisorJob(owner.job)
+        val scope = CoroutineScope(job + Dispatchers.Main)
+        var timeout: Job? = null
+        var disconnected: Job? = null
+        var connectTimeout: Job? = null
+    }
+
     var engine: CallEngine? = null
         private set
-
-    private var appContext: Context? = null
-    private var familyId = ""
-    private var myUid = ""
-    private var myName = ""
+    private var owner: Owner? = null
+    private var call: Call? = null
     private var watchJob: Job? = null
-    private var callJob: Job? = null
-    private var timeoutJob: Job? = null
-    private var disconnectJob: Job? = null
     private val dismissed = mutableSetOf<String>()
-    private var ringJob: kotlinx.coroutines.Job? = null
 
-    /** Starts watching this person's calls. Called when the app has a signed-in person in a family. */
-    fun attach(context: Context, familyId: String, uid: String, name: String) {
-        appContext = context.applicationContext
-        if (this.familyId == familyId && myUid == uid && watchJob?.isActive == true) { myName = name; return }
-        this.familyId = familyId; myUid = uid; myName = name
-        watchJob?.cancel()
-        watchJob = scope.launch {
-            repo.observeMyCalls(familyId, uid).collect { list ->
-                _history.value = list
-                onRecords(list)
-            }
+    private fun current(o: Owner) = owner === o && o.lease.isCurrent()
+    private fun current(c: Call) = call === c && current(c.owner)
+    private fun requireOwner(o: Owner) {
+        if (!current(o)) throw CancellationException("The call account or family changed.")
+    }
+    private fun requireCall(c: Call) {
+        if (!current(c)) throw CancellationException("The call ended or changed.")
+    }
+    private suspend fun checkpoint(o: Owner) { currentCoroutineContext().ensureActive(); requireOwner(o) }
+    private suspend fun checkpoint(c: Call) { currentCoroutineContext().ensureActive(); requireCall(c) }
+    private fun selected(lease: CallSessions.Lease?): Owner? = owner?.takeIf { it.lease === lease && current(it) }
+    fun hasLiveCall(): Boolean = call?.let(::current) == true
+
+    /** Reattaching the same process-owned lease preserves an ongoing background/PiP call. */
+    fun attach(context: Context, familyId: String, uid: String, name: String, lease: CallSessions.Lease) {
+        if (!lease.isCurrent() || lease.familyId != familyId || lease.uid != uid) return
+        val existing = owner
+        if (existing != null && existing.lease === lease && current(existing)) {
+            existing.name = name
+            if (watchJob?.isActive != true) watch(existing)
+            return
         }
-        // "Asha is calling" notification while it rings (heads-up, or full screen when the phone is locked).
-        if (ringJob == null) ringJob = scope.launch {
+        resetSession()
+        if (!lease.isCurrent()) return
+        MissedCalls.clearLegacyNotifications(context.applicationContext)
+        val o = Owner(context.applicationContext, lease, name)
+        owner = o
+        watch(o)
+        o.scope.launch {
             var ringingId = ""
             _ui.collect { u ->
-                val ctx = appContext ?: return@collect
+                checkpoint(o)
                 if (u.phase == CallPhase.INCOMING && u.callId != ringingId) {
                     ringingId = u.callId
-                    com.familyhub.app.work.Notifier.ringing(ctx, "${u.peerName.ifBlank { "A family member" }} is calling", if (u.video) "Video call · open SARAH AI to answer" else "Voice call · open SARAH AI to answer")
+                    com.familyhub.app.work.Notifier.ringing(o.context,
+                        u.peerName.ifBlank { "A family member" } + " is calling",
+                        if (u.video) "Video call · open SARAH AI to answer" else "Voice call · open SARAH AI to answer")
                 } else if (u.phase != CallPhase.INCOMING && ringingId.isNotEmpty()) {
                     ringingId = ""
-                    com.familyhub.app.work.Notifier.stopRinging(ctx)
+                    com.familyhub.app.work.Notifier.stopRinging(o.context)
                 }
             }
         }
     }
 
-    fun detach() {
-        watchJob?.cancel(); watchJob = null
-        familyId = ""; myUid = ""
+    private fun watch(o: Owner) {
+        watchJob?.cancel()
+        watchJob = o.scope.launch {
+            repo.observeMyCalls(o.lease.familyId, o.lease.uid).collect { list ->
+                checkpoint(o)
+                _history.value = list
+                onRecords(o, list)
+            }
+        }
     }
 
-    private fun onRecords(list: List<CallRecord>) {
-        val cur = _ui.value
-        appContext?.let { ctx ->
-            // Missed calls (rang while away or unanswered): one notification each.
-            val now = System.currentTimeMillis()
-            list.filter { it.calleeUid == myUid && it.state in setOf("missed", "cancelled", "busy") && now - it.clientAt < 86_400_000L }
-                .forEach { MissedCalls.notify(ctx, it.id, it.callerName, group = false) }
+    /** Account/family/access teardown only; ordinary UI disposal must not call this. */
+    fun detach() = resetSession()
+
+    internal fun resetSession() {
+        val old = owner
+        owner = null
+        call = null
+        old?.job?.cancel()
+        watchJob = null
+        val oldEngine = engine
+        engine = null
+        oldEngine?.listener = null
+        oldEngine?.close()
+        _remoteVideo.value = null
+        _history.value = emptyList()
+        _ui.value = CallUi()
+        dismissed.clear()
+        old?.let {
+            com.familyhub.app.work.Notifier.stopRinging(it.context)
+            CallService.stop(it.context)
+            MissedCalls.clearNotifications(it.context, it.lease)
         }
-        val inGroup = GroupCallManager.ui.value.phase == GroupPhase.IN_CALL
-        // A call that rings for me and I am free.
+    }
+
+    private fun onRecords(o: Owner, list: List<CallRecord>) {
+        requireOwner(o)
+        val cur = _ui.value
+        val now = System.currentTimeMillis()
+        list.filter { it.calleeUid == o.lease.uid && it.state in setOf("missed", "cancelled", "busy") && now - it.clientAt < 86_400_000L }
+            .forEach { MissedCalls.notify(o.context, o.lease, it.id, it.callerName, group = false) }
+        val inGroup = GroupCallManager.hasLiveCall()
         if ((cur.phase == CallPhase.IDLE || cur.phase == CallPhase.ENDED) && !inGroup) {
-            val now = System.currentTimeMillis()
             val ring = list.firstOrNull {
-                it.calleeUid == myUid && it.state == "ringing" && it.id !in dismissed && now - it.clientAt < 60_000
+                it.calleeUid == o.lease.uid && it.state == "ringing" && it.id !in dismissed && now - it.clientAt < 60_000
             }
             if (ring != null) {
-                _ui.value = CallUi(
-                    phase = CallPhase.INCOMING, callId = ring.id, peerUid = ring.callerUid, peerName = ring.callerName,
-                    video = ring.video, outgoing = false, cameraOn = ring.video
-                )
+                call = Call(o, ring.id)
+                _ui.value = CallUi(CallPhase.INCOMING, ring.id, ring.callerUid, ring.callerName,
+                    ring.video, outgoing = false, cameraOn = ring.video)
                 return
             }
         }
-        // Someone else is calling while I am busy (in this kind of call or a group call).
         if ((cur.phase != CallPhase.IDLE && cur.phase != CallPhase.ENDED) || inGroup) {
-            val now = System.currentTimeMillis()
-            list.firstOrNull { it.calleeUid == myUid && it.state == "ringing" && it.id != cur.callId && it.id !in dismissed && now - it.clientAt < 60_000 }
-                ?.let { dismissed += it.id; scope.launch { try { repo.setState(familyId, it.id, "busy") } catch (_: Exception) { } } }
+            list.firstOrNull { it.calleeUid == o.lease.uid && it.state == "ringing" && it.id != cur.callId && it.id !in dismissed && now - it.clientAt < 60_000 }
+                ?.let { other ->
+                    dismissed += other.id
+                    write(o) { repo.setState(o.lease.familyId, other.id, "busy") }
+                }
         }
-        val mine = list.firstOrNull { it.id == cur.callId } ?: return
+        val c = call?.takeIf { current(it) } ?: return
+        val mine = list.firstOrNull { it.id == c.id } ?: return
         when {
-            cur.phase == CallPhase.INCOMING && mine.state != "ringing" -> finish("The call ended before you answered.", cleanup = false)
-            cur.outgoing && cur.phase == CallPhase.CALLING && mine.state == "declined" -> finish("${cur.peerName.ifBlank { "They" }} declined the call.")
-            cur.outgoing && cur.phase == CallPhase.CALLING && mine.state == "busy" -> finish("${cur.peerName.ifBlank { "They" }} is on another call.")
-            (cur.phase == CallPhase.CONNECTING || cur.phase == CallPhase.ACTIVE) && mine.state == "ended" -> finish("Call ended.")
+            cur.phase == CallPhase.INCOMING && mine.state != "ringing" -> finish(c, "The call ended before you answered.", cleanup = false)
+            cur.outgoing && cur.phase == CallPhase.CALLING && mine.state == "declined" -> finish(c, cur.peerName.ifBlank { "They" } + " declined the call.")
+            cur.outgoing && cur.phase == CallPhase.CALLING && mine.state == "busy" -> finish(c, cur.peerName.ifBlank { "They" } + " is on another call.")
+            (cur.phase == CallPhase.CONNECTING || cur.phase == CallPhase.ACTIVE) && mine.state == "ended" -> finish(c, "Call ended.")
         }
     }
 
-    /** Caller: begins ringing the other person. Microphone (and camera) permission must already be granted. */
-    fun startCall(calleeUid: String, calleeName: String, video: Boolean) {
-        val ctx = appContext ?: return
+    fun startCall(calleeUid: String, calleeName: String, video: Boolean, expectedLease: CallSessions.Lease? = CallSessions.captureCurrent()) {
+        val o = selected(expectedLease) ?: return
+        if (calleeUid.isBlank() || calleeUid == o.lease.uid) return
         if (_ui.value.phase != CallPhase.IDLE && _ui.value.phase != CallPhase.ENDED) return
-        val id = repo.newCallId()
-        _ui.value = CallUi(
-            phase = CallPhase.CALLING, callId = id, peerUid = calleeUid, peerName = calleeName,
-            video = video, outgoing = true, cameraOn = video, speaker = video
-        )
-        CallService.start(ctx, calleeName)
-        callJob?.cancel()
-        callJob = scope.launch {
+        if (GroupCallManager.hasLiveCall()) return
+        val c = Call(o, repo.newCallId())
+        call = c
+        _ui.value = CallUi(CallPhase.CALLING, c.id, calleeUid, calleeName, video,
+            outgoing = true, cameraOn = video, speaker = video)
+        CallService.start(o.context, calleeName)
+        c.scope.launch {
             try {
-                val e = newEngine(ctx, video)
+                checkpoint(c)
+                val e = newEngine(c, video)
                 val offer = e.makeOffer()
-                if (offer == null) { finish("Could not start the call on this phone.", cleanup = false); return@launch }
-                repo.start(familyId, id, myUid, myName, calleeUid, calleeName, video, offer)
-                timeoutJob?.cancel()
-                timeoutJob = scope.launch {
+                checkpoint(c)
+                if (offer == null) { finish(c, "Could not start the call on this phone.", cleanup = false); return@launch }
+                repo.start(o.lease.familyId, c.id, o.lease.uid, c.name, calleeUid, calleeName, video, offer)
+                checkpoint(c)
+                c.timeout = c.scope.launch {
                     delay(45_000)
-                    if (_ui.value.callId == id && _ui.value.phase == CallPhase.CALLING) {
-                        try { repo.setState(familyId, id, "missed") } catch (_: Exception) { }
-                        finish("No answer.")
+                    checkpoint(c)
+                    if (_ui.value.phase == CallPhase.CALLING) {
+                        try { repo.setState(o.lease.familyId, c.id, "missed") }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { }
+                        checkpoint(c)
+                        finish(c, "No answer.")
                     }
                 }
-                repo.observeAnswer(familyId, id).collect { sdp ->
-                    if (sdp != null && _ui.value.callId == id && _ui.value.phase == CallPhase.CALLING) {
+                repo.observeAnswer(o.lease.familyId, c.id).collect { sdp ->
+                    checkpoint(c)
+                    if (sdp != null && _ui.value.phase == CallPhase.CALLING) {
                         _ui.update { it.copy(phase = CallPhase.CONNECTING) }
-                        timeoutJob?.cancel()
-                        if (!e.applyAnswer(sdp)) finish("The connection could not be set up.")
-                        armConnectTimeout(id)
+                        c.timeout?.cancel()
+                        val applied = e.applyAnswer(sdp)
+                        checkpoint(c)
+                        if (!applied) finish(c, "The connection could not be set up.") else armConnectTimeout(c)
                     }
                 }
-            } catch (ex: Exception) {
-                finish("Could not start the call. Check your internet and try again.", cleanup = false)
-            }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (current(c)) finish(c, "Could not start the call. Check your internet and try again.", cleanup = false) }
         }
     }
 
-    /** Callee: accepts the ringing call. */
-    fun accept() {
-        val ctx = appContext ?: return
+    fun accept(expectedCallId: String = _ui.value.callId, expectedLease: CallSessions.Lease? = CallSessions.captureCurrent()) {
+        val o = selected(expectedLease) ?: return
+        val c = call?.takeIf { current(it) && it.id == expectedCallId && it.owner === o } ?: return
         val cur = _ui.value
-        if (cur.phase != CallPhase.INCOMING) return
+        if (cur.phase != CallPhase.INCOMING || GroupCallManager.hasLiveCall()) return
         _ui.update { it.copy(phase = CallPhase.CONNECTING) }
-        CallService.start(ctx, cur.peerName)
-        callJob?.cancel()
-        callJob = scope.launch {
+        CallService.start(o.context, cur.peerName)
+        c.scope.launch {
             try {
-                val offer = repo.readSignal(familyId, cur.callId, "offer")
-                if (offer == null) { finish("The call is no longer available."); return@launch }
-                val e = newEngine(ctx, cur.video)
+                checkpoint(c)
+                val offer = repo.readSignal(o.lease.familyId, c.id, "offer")
+                checkpoint(c)
+                if (offer == null) { finish(c, "The call is no longer available."); return@launch }
+                val e = newEngine(c, cur.video)
                 val answer = e.makeAnswer(offer)
-                if (answer == null) { finish("The connection could not be set up."); return@launch }
-                repo.accept(familyId, cur.callId, myUid, answer)
-                armConnectTimeout(cur.callId)
-            } catch (ex: Exception) {
-                finish("Could not answer the call. Check your internet and try again.")
-            }
+                checkpoint(c)
+                if (answer == null) { finish(c, "The connection could not be set up."); return@launch }
+                repo.accept(o.lease.familyId, c.id, o.lease.uid, answer)
+                checkpoint(c)
+                armConnectTimeout(c)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (current(c)) finish(c, "Could not answer the call. Check your internet and try again.") }
+        }
+    }
+
+    private fun write(o: Owner, block: suspend () -> Unit) {
+        o.scope.launch {
+            try { checkpoint(o); block(); checkpoint(o) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { }
         }
     }
 
     fun decline() {
-        val cur = _ui.value
-        if (cur.phase != CallPhase.INCOMING) return
-        dismissed += cur.callId
-        scope.launch { try { repo.setState(familyId, cur.callId, "declined") } catch (_: Exception) { } }
-        _ui.value = CallUi()
+        val c = call?.takeIf { current(it) } ?: return
+        if (_ui.value.phase != CallPhase.INCOMING) return
+        write(c.owner) { repo.setState(c.owner.lease.familyId, c.id, "declined") }
+        finish(c, "", cleanup = false, silent = true)
     }
 
-    /** Ends or cancels the current call, whoever is on it. */
     fun hangUp() {
-        val cur = _ui.value
-        when (cur.phase) {
-            CallPhase.CALLING -> scope.launch { try { repo.setState(familyId, cur.callId, "cancelled") } catch (_: Exception) { } }
-            CallPhase.CONNECTING, CallPhase.ACTIVE -> scope.launch { try { repo.setState(familyId, cur.callId, "ended") } catch (_: Exception) { } }
-            else -> {}
+        val c = call?.takeIf { current(it) } ?: return
+        val state = when (_ui.value.phase) {
+            CallPhase.CALLING -> "cancelled"
+            CallPhase.CONNECTING, CallPhase.ACTIVE -> "ended"
+            else -> null
         }
-        finish("", cleanup = true, silent = true)
+        if (state != null) write(c.owner) { repo.setState(c.owner.lease.familyId, c.id, state) }
+        finish(c, "", silent = true)
     }
 
-    fun clearEnded() { if (_ui.value.phase == CallPhase.ENDED) _ui.value = CallUi() }
+    fun clearEnded() { if (_ui.value.phase == CallPhase.ENDED && owner?.let(::current) == true) _ui.value = CallUi() }
 
-    private fun newEngine(ctx: Context, video: Boolean): CallEngine {
-        engine?.close()
-        val e = CallEngine(ctx)
+    private fun newEngine(c: Call, video: Boolean): CallEngine {
+        requireCall(c)
+        val e = CallEngine(c.owner.context)
+        engine = e
         e.listener = object : CallEngine.Listener {
             override fun onConnectionState(state: PeerConnection.PeerConnectionState) {
-                scope.launch { onConnection(state) }
+                c.scope.launch { checkpoint(c); onConnection(c, state) }
             }
-            override fun onRemoteVideo(track: VideoTrack?) { scope.launch { _remoteVideo.value = track } }
+            override fun onRemoteVideo(track: VideoTrack?) {
+                c.scope.launch { checkpoint(c); _remoteVideo.value = track }
+            }
         }
         e.startAudioMode()
+        requireCall(c)
         e.prepare(video)
+        requireCall(c)
         e.setSpeaker(video)
-        engine = e
         return e
     }
 
-    private fun onConnection(state: PeerConnection.PeerConnectionState) {
+    private fun onConnection(c: Call, state: PeerConnection.PeerConnectionState) {
+        requireCall(c)
         when (state) {
             PeerConnection.PeerConnectionState.CONNECTED -> {
-                disconnectJob?.cancel()
-                connectTimeout?.cancel()
-                _ui.update {
-                    it.copy(
-                        phase = CallPhase.ACTIVE, reconnecting = false,
-                        connectedAt = if (it.connectedAt == 0L) System.currentTimeMillis() else it.connectedAt
-                    )
-                }
+                c.disconnected?.cancel(); c.connectTimeout?.cancel()
+                _ui.update { it.copy(phase = CallPhase.ACTIVE, reconnecting = false,
+                    connectedAt = if (it.connectedAt == 0L) System.currentTimeMillis() else it.connectedAt) }
             }
             PeerConnection.PeerConnectionState.DISCONNECTED -> {
                 _ui.update { it.copy(reconnecting = true) }
-                disconnectJob?.cancel()
-                disconnectJob = scope.launch {
-                    delay(15_000)
-                    if (_ui.value.reconnecting) endWithFailure()
+                c.disconnected?.cancel()
+                c.disconnected = c.scope.launch {
+                    delay(15_000); checkpoint(c)
+                    if (_ui.value.reconnecting) endWithFailure(c)
                 }
             }
-            PeerConnection.PeerConnectionState.FAILED -> endWithFailure()
+            PeerConnection.PeerConnectionState.FAILED -> endWithFailure(c)
             else -> {}
         }
     }
 
-    private var connectTimeout: Job? = null
-    private fun armConnectTimeout(id: String) {
-        connectTimeout?.cancel()
-        connectTimeout = scope.launch {
-            delay(25_000)
-            val cur = _ui.value
-            if (cur.callId == id && cur.phase == CallPhase.CONNECTING) endWithFailure()
+    private fun armConnectTimeout(c: Call) {
+        requireCall(c)
+        c.connectTimeout?.cancel()
+        c.connectTimeout = c.scope.launch {
+            delay(25_000); checkpoint(c)
+            if (_ui.value.phase == CallPhase.CONNECTING) endWithFailure(c)
         }
     }
 
-    private fun endWithFailure() {
-        val cur = _ui.value
-        scope.launch { try { repo.setState(familyId, cur.callId, "ended") } catch (_: Exception) { } }
-        finish("The call could not connect. Calls without a relay server do not work on every network, especially mobile data. Try both phones on the same Wi-Fi.")
+    private fun endWithFailure(c: Call) {
+        if (!current(c)) return
+        write(c.owner) { repo.setState(c.owner.lease.familyId, c.id, "ended") }
+        finish(c, "The call could not connect. Calls without a relay server do not work on every network, especially mobile data. Try both phones on the same Wi-Fi.")
     }
 
-    // Controls
-    fun toggleMute() { val m = !_ui.value.muted; engine?.setMuted(m); _ui.update { it.copy(muted = m) } }
-    fun toggleCamera() { val on = !_ui.value.cameraOn; engine?.setCameraOn(on); _ui.update { it.copy(cameraOn = on) } }
-    fun switchCamera() { engine?.switchCamera() }
+    fun toggleMute() { if (call?.let(::current) != true) return; val m = !_ui.value.muted; engine?.setMuted(m); _ui.update { it.copy(muted = m) } }
+    fun toggleCamera() { if (call?.let(::current) != true) return; val on = !_ui.value.cameraOn; engine?.setCameraOn(on); _ui.update { it.copy(cameraOn = on) } }
+    fun switchCamera() { if (call?.let(::current) == true) engine?.switchCamera() }
     fun toggleSpeaker() {
+        if (call?.let(::current) != true) return
         val s = !_ui.value.speaker
         engine?.setBluetooth(false); engine?.setSpeaker(s)
         _ui.update { it.copy(speaker = s, bluetooth = false) }
     }
     fun toggleBluetooth() {
+        if (call?.let(::current) != true) return
         val e = engine ?: return
         val b = !_ui.value.bluetooth
         if (b) e.setSpeaker(false)
         e.setBluetooth(b)
         _ui.update { it.copy(bluetooth = b, speaker = false) }
     }
-    fun hasBluetooth(): Boolean = engine?.hasBluetoothHeadset() ?: false
+    fun hasBluetooth(): Boolean = if (call?.let(::current) == true) engine?.hasBluetoothHeadset() ?: false else false
 
-    private fun finish(message: String, cleanup: Boolean = true, silent: Boolean = false) {
+    private fun finish(c: Call, message: String, cleanup: Boolean = true, silent: Boolean = false) {
+        if (!current(c)) return
         val cur = _ui.value
-        timeoutJob?.cancel(); connectTimeout?.cancel(); disconnectJob?.cancel(); callJob?.cancel()
-        engine?.close(); engine = null
+        call = null
+        c.job.cancel()
+        val oldEngine = engine
+        engine = null
+        oldEngine?.listener = null
+        oldEngine?.close()
         _remoteVideo.value = null
-        appContext?.let { CallService.stop(it) }
-        if (cur.callId.isNotEmpty()) dismissed += cur.callId
-        if (cleanup && cur.callId.isNotEmpty() && familyId.isNotEmpty()) {
-            val fid = familyId
-            scope.launch { delay(2000); repo.cleanUp(fid, cur.callId) }
-        }
+        com.familyhub.app.work.Notifier.stopRinging(c.owner.context)
+        CallService.stop(c.owner.context)
+        dismissed += c.id
         _ui.value = if (silent || message.isBlank()) CallUi() else CallUi(phase = CallPhase.ENDED, peerName = cur.peerName, message = message)
+        if (cleanup) write(c.owner) {
+            delay(2000)
+            checkpoint(c.owner)
+            repo.cleanUp(c.owner.lease.familyId, c.id) { requireOwner(c.owner) }
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.familyhub.app.data.remote
 
 import com.familyhub.app.data.model.*
+import com.familyhub.app.calling.CallSessions
 import android.util.Log
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
@@ -8,6 +9,9 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -34,6 +38,28 @@ class FamilyRepository @Inject constructor(
     private val firestore: FirebaseFirestore
 ) {
     private fun familyRef(familyId: String) = firestore.collection("families").document(familyId)
+
+    private fun currentCallAccount(uid: String): CallSessions.Account =
+        CallSessions.currentAccount()?.takeIf { it.uid == uid }
+            ?: throw CancellationException("The family selection account changed.")
+
+    private suspend fun <T> changingCallFamily(uid: String, change: suspend (CallSessions.FamilyChange) -> T): T {
+        currentCoroutineContext().ensureActive()
+        val account = currentCallAccount(uid)
+        val pending = CallSessions.invalidateFamily(account)
+            ?: throw CancellationException("The family selection account changed.")
+        try {
+            pending.requireCurrent()
+            val result = change(pending)
+            currentCoroutineContext().ensureActive()
+            if (!CallSessions.isCurrentAccount(account)) throw CancellationException("The family selection account changed.")
+            return result
+        } catch (error: Throwable) {
+            // A failed selection gets a fresh lifetime only if no later account/family action replaced it.
+            CallSessions.restoreFamily(pending)
+            throw error
+        }
+    }
 
     private fun logListenerError(name: String, e: Exception) {
         Log.w("FamilyRepository", "$name listener failed: ${e.message}", e)
@@ -74,43 +100,47 @@ class FamilyRepository @Inject constructor(
     }
 
     suspend fun createFamilyGroup(user: UserProfile, familyName: String): Result<FamilyGroup> = runCatching {
-        val familyId = firestore.collection("families").document().id
-        val inviteCode = "FH-" + UUID.randomUUID().toString().take(6).uppercase()
-        val family = FamilyGroup(
-            id = familyId,
-            name = familyName.trim(),
-            ownerUid = user.uid,
-            inviteCode = inviteCode
-        )
-        val ownerMember = FamilyMember(
-            uid = user.uid,
-            familyId = familyId,
-            name = user.name,
-            email = user.email,
-            photoUrl = user.photoUrl,
-            relation = "Owner",
-            role = FamilyRole.OWNER,
-            status = "ACTIVE",
-            canEditFinance = true,
-            canViewPrivateDocs = true,
-            canViewHealth = true
-        )
-
-        firestore.runBatch { batch ->
-            batch.set(familyRef(familyId), family)
-            batch.set(familyRef(familyId).collection("members").document(user.uid), ownerMember)
-            // The code points to the family, so someone with the code can ask to join without seeing other families.
-            batch.set(inviteRef(inviteCode), inviteDoc(familyId, family.name, user.uid))
-            batch.set(
-                firestore.collection("users").document(user.uid),
-                mapOf(
-                    "activeFamilyId" to familyId,
-                    "familyIds" to (user.familyIds + familyId).distinct()
-                ),
-                SetOptions.merge()
+        changingCallFamily(user.uid) { pending ->
+            val familyId = firestore.collection("families").document().id
+            val inviteCode = "FH-" + UUID.randomUUID().toString().take(6).uppercase()
+            val family = FamilyGroup(
+                id = familyId,
+                name = familyName.trim(),
+                ownerUid = user.uid,
+                inviteCode = inviteCode
             )
-        }.await()
-        family
+            val ownerMember = FamilyMember(
+                uid = user.uid,
+                familyId = familyId,
+                name = user.name,
+                email = user.email,
+                photoUrl = user.photoUrl,
+                relation = "Owner",
+                role = FamilyRole.OWNER,
+                status = "ACTIVE",
+                canEditFinance = true,
+                canViewPrivateDocs = true,
+                canViewHealth = true
+            )
+
+            currentCoroutineContext().ensureActive()
+            pending.requireCurrent()
+            firestore.runBatch { batch ->
+                batch.set(familyRef(familyId), family)
+                batch.set(familyRef(familyId).collection("members").document(user.uid), ownerMember)
+                // The code points to the family, so someone with the code can ask to join without seeing other families.
+                batch.set(inviteRef(inviteCode), inviteDoc(familyId, family.name, user.uid))
+                batch.set(
+                    firestore.collection("users").document(user.uid),
+                    mapOf(
+                        "activeFamilyId" to familyId,
+                        "familyIds" to (user.familyIds + familyId).distinct()
+                    ),
+                    SetOptions.merge()
+                )
+            }.await()
+            family
+        }
     }
 
     private fun inviteRef(code: String) = firestore.collection("invites").document(code.trim().uppercase())
@@ -141,40 +171,52 @@ class FamilyRepository @Inject constructor(
     suspend fun joinFamilyByCode(user: UserProfile, inviteCode: String, relation: String): Result<String> = runCatching {
         val code = inviteCode.trim().uppercase()
         if (!Regex("[A-Z0-9-]{4,32}").matches(code)) throw IllegalArgumentException("That invite code doesn't look right.")
-        // Look the code up directly; families cannot be listed or searched.
-        val invite = try { inviteRef(code).get().await() } catch (e: Exception) { null }
-        val familyId = invite?.getString("familyId")?.takeIf { invite.exists() && it.isNotBlank() }
-            ?: throw IllegalArgumentException("Invite code not found. Check it, or ask your family admin to open SARAH AI once (it activates the code).")
+        changingCallFamily(user.uid) { pending ->
+            // Look the code up directly; families cannot be listed or searched.
+            val invite = try { inviteRef(code).get().await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            currentCoroutineContext().ensureActive()
+            pending.requireCurrent()
+            val familyId = invite?.getString("familyId")?.takeIf { invite.exists() && it.isNotBlank() }
+                ?: throw IllegalArgumentException("Invite code not found. Check it, or ask your family admin to open SARAH AI once (it activates the code).")
 
-        val pendingMember = FamilyMember(
-            uid = user.uid,
-            familyId = familyId,
-            name = user.name,
-            email = user.email,
-            photoUrl = user.photoUrl,
-            relation = relation.ifBlank { "Member" },
-            role = FamilyRole.ADULT,
-            status = "PENDING_APPROVAL",
-            canEditFinance = false,
-            canViewPrivateDocs = false
-        )
-
-        firestore.runBatch { batch ->
-            batch.set(familyRef(familyId).collection("members").document(user.uid), pendingMember)
-            batch.set(
-                firestore.collection("users").document(user.uid),
-                mapOf(
-                    "activeFamilyId" to familyId,
-                    "familyIds" to (user.familyIds + familyId).distinct()
-                ),
-                SetOptions.merge()
+            val pendingMember = FamilyMember(
+                uid = user.uid,
+                familyId = familyId,
+                name = user.name,
+                email = user.email,
+                photoUrl = user.photoUrl,
+                relation = relation.ifBlank { "Member" },
+                role = FamilyRole.ADULT,
+                status = "PENDING_APPROVAL",
+                canEditFinance = false,
+                canViewPrivateDocs = false
             )
-        }.await()
-        familyId
+
+            currentCoroutineContext().ensureActive()
+            pending.requireCurrent()
+            firestore.runBatch { batch ->
+                batch.set(familyRef(familyId).collection("members").document(user.uid), pendingMember)
+                batch.set(
+                    firestore.collection("users").document(user.uid),
+                    mapOf(
+                        "activeFamilyId" to familyId,
+                        "familyIds" to (user.familyIds + familyId).distinct()
+                    ),
+                    SetOptions.merge()
+                )
+            }.await()
+            familyId
+        }
     }
 
     suspend fun switchActiveFamily(uid: String, familyId: String) {
-        firestore.collection("users").document(uid).set(mapOf("activeFamilyId" to familyId), SetOptions.merge()).await()
+        val account = currentCallAccount(uid)
+        if (CallSessions.captureFamily(account, familyId) != null) return
+        changingCallFamily(uid) { pending ->
+            currentCoroutineContext().ensureActive()
+            pending.requireCurrent()
+            firestore.collection("users").document(uid).set(mapOf("activeFamilyId" to familyId), SetOptions.merge()).await()
+        }
     }
 
     fun observeMembers(familyId: String): Flow<List<FamilyMember>> = callbackFlow {

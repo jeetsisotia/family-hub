@@ -351,8 +351,8 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                 mapOf("type" to "category", "title" to a.title, "parent" to a.value.ifBlank { "None" }, "kind" to "Spending",
                     "isDeleted" to false, "createdByUid" to env.uid, "createdAt" to now), false)
         }
-        "theme" -> com.familyhub.app.core.theme.ThemeChoice.set(context, a.value)
-        "palette" -> com.familyhub.app.core.theme.Palettes.set(context, a.value)
+        "theme" -> throw IllegalStateException("SARAH AI uses a fixed design for each page.")
+        "palette" -> throw IllegalStateException("SARAH AI uses a fixed design for each page.")
         // Same path as Finance → Transactions; confirmed by a fresh read from the server before it counts as done.
         FinanceActions.KIND -> a.undoAt = FinanceActions.apply(env, context, a)
         "budget" -> {

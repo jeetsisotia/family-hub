@@ -9,6 +9,8 @@ const SECTION_DESIGNS = Object.freeze({
   decisions: ["Family decisions", "Better decisions, together.", "Organize the important choices with your family.", "◇", [["Family","family"],["App Hub","apps"]]],
   learning: ["Learning", "Keep growing.", "Make room for learning, goals and progress.", "✧", [["App Hub","apps"],["Tasks","tasks"]]],
   tools: ["Utilities", "Small tools. Big difference.", "Thoughtfully useful helpers for the things you do every day.", "◈", [["App Hub","apps"],["Tasks","tasks"]]],
+  studio: ["Photo studio", "Your photos. Your creativity.", "Edit and export images privately, without uploading them.", "◌", [["Memories","memories"],["App Hub","apps"]]],
+  outdoor: ["Outdoor activity", "Your route is yours.", "Record a personal GPS route only with permission and export it locally.", "✧", [["Travel","trips"],["App Hub","apps"]]],
   notes: ["Private notes", "Your thoughts. Beautifully kept.", "A quiet space for notes and ideas that matter.", "✎", [["Documents","docs"],["Search","search"]]],
   products: ["Wishlist", "Save what inspires you.", "Keep favorite products together in your private collection.", "♡", [["Money","money"],["App Hub","apps"]]],
   memories: ["Memories", "Keep the beautiful moments.", "Your family's moments, collected with care.", "◌", [["Family","family"],["Documents","docs"]]],
