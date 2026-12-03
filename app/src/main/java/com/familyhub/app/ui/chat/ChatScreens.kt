@@ -557,14 +557,14 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         scope.launch {
             val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { read() } }
             sendingFile = false
-            r.onSuccess { sendPicked(it, kind()) }.onFailure { Toast.makeText(context, it.message ?: "Could not read it", Toast.LENGTH_LONG).show() }
+            if (activeShare.get()) r.onSuccess { sendPicked(it, kind()) }.onFailure { Toast.makeText(context, it.message ?: "Could not read it", Toast.LENGTH_LONG).show() }
         }
     }
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
     }
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+        if (uri != null && activeShare.get()) {
             val mime = context.contentResolver.getType(uri).orEmpty()
             if (mime.startsWith("image/") && !mime.contains("gif")) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
             else pickAndSend({ ChatPick.file(context, uri) }, { "file" })
