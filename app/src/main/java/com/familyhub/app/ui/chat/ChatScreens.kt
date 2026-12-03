@@ -223,8 +223,8 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
             list == null -> com.familyhub.app.core.theme.LoadingState(rows = 3)
             else -> {
                 val visible = list.filter { query.isBlank() || chatTitle(it, env).contains(query, true) || it.lastText.contains(query, true) }
-                val active = visible.filter { it.id !in archived }.sortedWith(compareByDescending<Chat> { it.id in pinned }.thenByDescending { it.lastAt })
-                val old = visible.filter { it.id in archived }
+                val active = visible.filter { chatLocalKey(it.id) !in archived }.sortedWith(compareByDescending<Chat> { chatLocalKey(it.id) in pinned }.thenByDescending { it.lastAt })
+                val old = visible.filter { chatLocalKey(it.id) in archived }
                 LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (active.isEmpty()) item {
                         if (query.isBlank()) {
