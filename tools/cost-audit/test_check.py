@@ -47,7 +47,14 @@ class CostInventoryTests(unittest.TestCase):
             hard_stop="Release gate blocks unverified overages",
             fallback="Hold publication",
         )
-        self.manifest["paths"] = [distribution]
+        # Synthetic fixture only: exercise the passing branch without claiming
+        # that the actual manifest's services or reviews have been verified.
+        self.manifest["paths"] = [
+            dict(distribution, id=path["id"], name=path["name"], depends_on=[])
+            for path in self.manifest["paths"]
+        ]
+        for entry in self.manifest["roadmap"]:
+            entry.update(cost_review="reviewed", cost_path_ids=["distribution"])
         self.assertEqual(validate(self.manifest), ([], []))
 
     def test_absent_gif_provider_is_an_inventory_error(self):

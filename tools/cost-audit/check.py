@@ -10,6 +10,17 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs/sarah-cost-manifest.json"
 
+# Keep the audited baseline visible even when a path is disabled. Removing a
+# service from the manifest must not silently convert an incomplete review into
+# a complete one. New runtime paths must extend this baseline as they are added.
+REQUIRED_PATHS = frozenset({
+    "gemini", "groq", "openrouter", "excluded-paid-ai", "gemini-live-ci",
+    "firebase-firestore", "firebase-services", "distribution", "android-connectors",
+    "android-public-data", "media-and-maps", "hiit-local", "gst-local",
+    "photo-studio-local", "gps-track-local", "gif-caption-local", "gif-ai-plan",
+    "gif-chat-delivery", "gif-external-preview",
+})
+
 
 def has_text(value):
     return isinstance(value, str) and bool(value.strip())
@@ -126,6 +137,8 @@ def validate(manifest, root=ROOT):
         visit(node)
 
     if coverage == "complete":
+        for missing in sorted(REQUIRED_PATHS - by_id.keys()):
+            blockers.append(f"{missing}: required baseline cost path is absent.")
         distribution = by_id.get("distribution")
         if distribution is None:
             blockers.append("distribution: no audited release and hosting path is recorded.")
@@ -143,8 +156,28 @@ def validate(manifest, root=ROOT):
     for entry in roadmap:
         if not isinstance(entry, dict):
             errors.append("Malformed roadmap cost review entry.")
-        elif not has_text(entry.get("name")) or entry.get("cost_review") not in {"pending", "reviewed", "excluded"}:
+        elif not has_text(entry.get("name")) or entry.get("cost_review") not in ("pending", "reviewed", "excluded"):
             errors.append(f"{entry.get('id')}: invalid roadmap cost review entry.")
+        else:
+            review_id = entry.get("id")
+            review = entry["cost_review"]
+            if review == "pending":
+                blockers.append(f"{review_id}: roadmap cost review is pending.")
+                continue
+            refs = entry.get("cost_path_ids")
+            if not isinstance(refs, list) or not refs or not all(has_text(ref) for ref in refs):
+                blockers.append(f"{review_id}: review must identify audited cost paths.")
+                continue
+            if len(refs) != len(set(refs)):
+                errors.append(f"{review_id}: duplicate reviewed cost path.")
+            required_status = "verified_zero" if review == "reviewed" else "disabled"
+            for ref in refs:
+                if ref not in by_id:
+                    blockers.append(f"{review_id}: reviewed cost path {ref} is missing.")
+                elif by_id[ref].get("status") != required_status:
+                    blockers.append(f"{review_id}: cost path {ref} must be {required_status}.")
+            if review == "excluded" and not has_text(entry.get("exclusion_reason")):
+                blockers.append(f"{review_id}: exclusion reason is missing.")
     return errors, blockers
 
 
