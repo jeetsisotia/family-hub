@@ -1028,3 +1028,19 @@ body.sarah-v2 .chat-head{background:linear-gradient(90deg,var(--card) 40%,transp
  body.sarah-v2 .s2-category-hero::before{width:24%;opacity:.35}
  body.sarah-v2 .section-actions{grid-column:2/4}
 }
+
+/* The illustrated landing has only one content column. Keep quick actions on
+   screen at desktop/tablet widths; visual artwork remains a pseudo-element. */
+@media (min-width: 761px) {
+  body.sarah-v2 #s2HomeHero {
+    display: flex;
+    align-items: center;
+    min-height: 340px;
+    max-height: 560px;
+    padding-block: 36px;
+  }
+  body.sarah-v2 #s2HomeHero .s2-hero-copy {
+    width: min(100%, 760px);
+    min-width: 0;
+  }
+}
