@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
+import com.google.firebase.auth.FirebaseAuth
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,17 +63,29 @@ import java.io.File
 
 /** Received attachments are kept in the app's cache (cleared by Android when space runs low). */
 object ChatFileCache {
-    fun file(ctx: Context, a: Attachment): File =
-        File(File(ctx.cacheDir, "chat").apply { mkdirs() }, a.id + "_" + ChatMedia.safeName(a.name, a.kind, a.mime))
+    private fun file(ctx: Context, uid: String, familyId: String, chatId: String, a: Attachment): File {
+        val namespace = ChatCacheNamespace.folder(uid, familyId, chatId)
+        val parent = File(File(ctx.cacheDir, "chat"), namespace).apply { mkdirs() }
+        return File(parent, a.id + "_" + ChatMedia.safeName(a.name, a.kind, a.mime))
+    }
 
-    /** The file on this phone, fetched from the chat once (Firestore also keeps the parts for offline use). */
+    /** Never reuse cached bytes across accounts, families, or chat threads. */
     suspend fun get(ctx: Context, familyId: String, chatId: String, a: Attachment): File = withContext(Dispatchers.IO) {
-        val f = file(ctx, a)
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Sign in to view chat media")
+        val f = file(ctx, uid, familyId, chatId, a)
         if (!f.exists() || f.length() == 0L) {
             val bytes = ChatRepository.loadAttachment(familyId, chatId, a)
+            if (FirebaseAuth.getInstance().currentUser?.uid != uid) error("Account changed during media download")
             val tmp = File(f.parentFile, f.name + ".part")
-            tmp.writeBytes(bytes); tmp.renameTo(f)
+            try {
+                tmp.writeBytes(bytes)
+                if (FirebaseAuth.getInstance().currentUser?.uid != uid) error("Account changed during media download")
+                if (!tmp.renameTo(f)) error("Could not cache the chat attachment")
+            } finally {
+                tmp.delete()
+            }
         }
+        if (FirebaseAuth.getInstance().currentUser?.uid != uid) error("Account changed while opening media")
         f
     }
 
@@ -191,7 +204,8 @@ class VoiceRecorder(private val ctx: Context) {
 @Composable
 private fun rememberAttachmentFile(familyId: String, chatId: String, a: Attachment): State<Result<File>?> {
     val ctx = LocalContext.current
-    return produceState<Result<File>?>(initialValue = null, a.id) {
+    val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    return produceState<Result<File>?>(initialValue = null, uid, familyId, chatId, a.id) {
         value = runCatching { ChatFileCache.get(ctx, familyId, chatId, a) }
     }
 }
