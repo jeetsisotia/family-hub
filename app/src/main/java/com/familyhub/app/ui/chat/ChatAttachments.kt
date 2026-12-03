@@ -12,6 +12,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import com.google.firebase.auth.FirebaseAuth
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -351,25 +356,61 @@ private fun VoicePlayer(familyId: String, chatId: String, a: Attachment, fg: Col
 @Composable
 private fun FileCard(familyId: String, chatId: String, a: Attachment, fg: Color) {
     val ctx = LocalContext.current
-    var opening by remember { mutableStateOf(false) }
-    var asked by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val accountUid = FirebaseAuth.getInstance().currentUser?.uid
+    val active = remember(accountUid, familyId, chatId, a.id) { AtomicBoolean(true) }
+    DisposableEffect(active) { onDispose { active.set(false) } }
+    var opening by remember(accountUid, familyId, chatId, a.id) { mutableStateOf(false) }
+    var asked by remember(accountUid, familyId, chatId, a.id) { mutableStateOf(false) }
+    var exporting by remember(accountUid, familyId, chatId, a.id) { mutableStateOf(false) }
     val file by if (asked) rememberAttachmentFile(familyId, chatId, a) else remember { mutableStateOf<Result<File>?>(null) }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(a.mime.ifBlank { "application/octet-stream" })) { destination ->
+        if (destination == null || !active.get() || accountUid == null || FirebaseAuth.getInstance().currentUser?.uid != accountUid) return@rememberLauncherForActivityResult
+        scope.launch {
+            exporting = true
+            try {
+                val source = ChatFileCache.get(ctx, familyId, chatId, a)
+                if (!active.get() || FirebaseAuth.getInstance().currentUser?.uid != accountUid) return@launch
+                withContext(Dispatchers.IO) {
+                    // This document is created only after the person chooses a destination in the Android system picker.
+                    val output = ctx.contentResolver.openOutputStream(destination, "w") ?: error("Cannot write to selected storage")
+                    output.use { sink ->
+                        source.inputStream().use { input -> input.copyTo(sink, 32_768) }
+                    }
+                }
+                if (active.get() && FirebaseAuth.getInstance().currentUser?.uid == accountUid)
+                    Toast.makeText(ctx, "Saved to the selected folder", Toast.LENGTH_SHORT).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (active.get()) Toast.makeText(ctx, "Save failed: ${error.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                if (active.get()) exporting = false
+            }
+        }
+    }
     LaunchedEffect(file) {
         val f = file ?: return@LaunchedEffect
         opening = false
+        if (!active.get() || FirebaseAuth.getInstance().currentUser?.uid != accountUid) return@LaunchedEffect
         f.onSuccess { open(ctx, it, a) }.onFailure { Toast.makeText(ctx, "Could not open: ${it.message}", Toast.LENGTH_LONG).show(); asked = false }
     }
-    Row(
-        Modifier.widthIn(min = 200.dp, max = 260.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = 0.12f))
-            .clickable { if (file?.isSuccess == true) open(ctx, file!!.getOrThrow(), a) else { opening = true; asked = true } }.padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(if (a.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = fg, modifier = Modifier.size(30.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.name.ifBlank { "File" }, color = fg, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(ChatMedia.sizeText(a.size) + if (opening) " · opening…" else " · tap to open", color = fg.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+    Column(Modifier.widthIn(min = 200.dp, max = 280.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = 0.12f)).padding(10.dp)) {
+        Row(Modifier.clickable { if (file?.isSuccess == true) open(ctx, file!!.getOrThrow(), a) else { opening = true; asked = true } },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(if (a.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = fg, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.name.ifBlank { "File" }, color = fg, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(ChatMedia.sizeText(a.size) + if (opening) " · opening…" else " · tap to open", color = fg.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+            }
         }
+        TextButton(
+            onClick = { if (active.get() && accountUid != null) exportPicker.launch(ChatMedia.safeName(a.name, a.kind, a.mime)) },
+            enabled = !exporting && accountUid != null,
+            modifier = Modifier.align(Alignment.End)
+        ) { Text(if (exporting) "Saving…" else "Save to phone") }
     }
 }
 
