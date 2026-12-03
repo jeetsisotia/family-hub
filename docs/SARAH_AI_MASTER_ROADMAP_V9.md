@@ -5,7 +5,7 @@
 **Repository:** `jeetsisotia/family-hub`  
 **Non-negotiables:** Keep Kotlin/Jetpack Compose Android, existing Web/PWA, Firebase project/configuration/rules and user records, app ID `com.familyhub.app`, signing compatibility and current branding/user preferences. **Strict zero-cost only for both app users and development/operation: no paid providers, fees, subscriptions, charges, paid fallbacks, credit-card-backed infrastructure, or automatic upgrades; if a feature cannot be implemented and operated for $0 within verified limits, do not enable it.** Do not merge `main`, publish APK/PWA, deploy rules, or invoke production writes without owner approval.
 
-## Product promise
+**Private-family launch readiness addendum:** [Family & Relatives Gap Register](SARAH_FAMILY_READINESS_GAP_REGISTER.md) records verified missing acceptance paths, prioritized P0/P1/P2 delivery and zero-cost fallback policy. It is additive to this master roadmap; it does not imply those capabilities are implemented and must not delay the first verified messenger APK.\n\n## Product promise
 
 One conversational SARAH assistant for practical needs across home, work, study, creative media and digital life. The assistant accepts text, supported audio, photos and documents; selects a declared capability; validates inputs and permissions; previews results; requests confirmation for sensitive actions; and reports actual outcomes. Unsupported operations report *unavailable* rather than simulating success.
 
