@@ -805,6 +805,7 @@ function listen() {
       (rows) => { S.shared.memories = rows; }, "family memories", { shared: true });
     watch(collection(db, "families", f, "members"), (rows) => {
       S.members = rows.map(row=>({...row, uid:row.uid||row.id}));
+      if (CALL.id && CALL.peerUid && !S.members.some(m => m.uid === CALL.peerUid && (m.status || "ACTIVE") === "ACTIVE")) void endCall(true, true);
       renderChatSelector();
     }, "members",
       { shared: true, onError: (error) => { if (error.code === "permission-denied") { memberReady = false; applyAccess(); } } });
@@ -2689,6 +2690,9 @@ function clearMediaCache() {
   document.querySelectorAll("#msgs audio, #msgs video").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
 }
 function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, chatId: activeChatId, generation: mediaGeneration }; }
+function captureCallSession() { return { session: accountSession.capture(), familyId: S.familyId }; }
+// A 1:1 call lives with the account and family that started it, not with the selected chat or media cache (AR-01).
+function isCallSessionCurrent(scope) { return !!scope && accountSession.isCurrent(scope.session) && scope.familyId === S.familyId; }
 function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.chatId === activeChatId && activeChatIsAllowed(scope.chatId) && scope.generation === mediaGeneration; }
 function mediaChatCacheKey(uid,familyId,chatId,fileId) { return mediaCacheKey(uid,JSON.stringify([familyId,chatId]),fileId); }
 function cachedMedia(a) { return mediaCache.get(mediaChatCacheKey(S.user?.uid, S.familyId,activeChatId,a.id)); }
@@ -2895,7 +2899,7 @@ function stopRec(send) { if (!rec) return; rec.send = send; try { rec.mr.stop();
 // Like the phone, calls connect on most networks; some strict networks need a relay (TURN) server, which is not free.
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
 const CALL = { id: null, scope: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
-const isCallCurrent = (scope) => !!scope && CALL.scope === scope && isMediaSessionCurrent(scope);
+const isCallCurrent = (scope) => !!scope && CALL.scope === scope && isCallSessionCurrent(scope);
 function newCallId() { const inv = String(9999999999999 - Date.now()).padStart(13, "0"); return inv + "_" + Math.random().toString(36).slice(2, 6); }
 function callUi(state, name) {
   $("callView").classList.remove("hidden"); if (name != null) $("callName").textContent = name; $("callState").textContent = state;
@@ -2931,11 +2935,11 @@ $("callPickClose").addEventListener("click", () => $("callPick").classList.add("
 $("callPeople").addEventListener("click", (e) => { const li = e.target.closest("li[data-uid]"); if (!li) return; $("callPick").classList.add("hidden"); startCall(li.dataset.uid, li.dataset.name, !!$("callPick").dataset.video); });
 async function startCall(peerUid, peerName, video) {
   if (CALL.id) return toast("Already in a call");
-  const scope = captureMediaSession();
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const scope = captureCallSession();
+  if (!isCallSessionCurrent(scope) || !scope.familyId) return;
   const f = scope.familyId, uid = scope.session.uid, id = newCallId();
   const callerName = (S.profile.name || S.user.displayName || "").slice(0, 80);
-  Object.assign(CALL, { id, scope, video, role: "caller", peer: peerName, f });
+  Object.assign(CALL, { id, scope, video, role: "caller", peer: peerName, peerUid, f });
   callUi("Starting…", peerName); $("callAccept").classList.add("hidden");
   try {
     const pc = await makePc(video, scope);
@@ -3030,7 +3034,7 @@ function callsChanged() {
   const ring = S.calls.find((c) => c.calleeUid === uid && c.state === "ringing" && now - num(c.clientAt) < 60000 && !CALL.dismissed.has(c.id));
   if (ring && CALL.id && ring.id !== CALL.id) { CALL.dismissed.add(ring.id); updateDoc(doc(db, "families", S.familyId, "calls", ring.id), { state: "busy" }).catch(() => {}); return; }
   if (ring && !CALL.id) {
-    Object.assign(CALL, { id: ring.id, scope: captureMediaSession(), video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
+    Object.assign(CALL, { id: ring.id, scope: captureCallSession(), video: ring.type === "video", role: "callee", peer: ring.callerName, peerUid: ring.callerUid, f: S.familyId });
     callUi((ring.type === "video" ? "Video" : "Voice") + " call…", ring.callerName || "Family member"); $("callAccept").classList.remove("hidden");
     ringTone(true);
     try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open SARAH AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
@@ -3074,7 +3078,7 @@ async function endCall(write, silent = false) {
   // Stop the local microphone, camera and peer connection immediately. A Firestore write may wait
   // for connectivity, but it must never keep local media active after hang-up or account/family exit.
   finishCall(silent || next === "declined" ? "" : "Call ended");
-  if (write && next && scope && isMediaSessionCurrent(scope)) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
+  if (write && next && scope && isCallSessionCurrent(scope)) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
 }
 function finishCall(msg) {
   const id = CALL.id, f = CALL.f, scope = CALL.scope; if (!id) return;
@@ -3083,10 +3087,10 @@ function finishCall(msg) {
   try { CALL.pc?.close(); } catch (e) {}
   CALL.stream?.getTracks().forEach((t) => t.stop());
   ["remoteVideo", "localVideo", "remoteAudio"].forEach((v) => ($(v).srcObject = null));
-  Object.assign(CALL, { id: null, scope: null, pc: null, stream: null, role: null, peer: "", f: null, video: false, unsub: [], timer: null });
+  Object.assign(CALL, { id: null, scope: null, pc: null, stream: null, role: null, peer: "", peerUid: null, f: null, video: false, unsub: [], timer: null });
   $("callView").classList.add("hidden"); if (msg) toast(msg);
   // The connection details are removed once the call is over (allowed only then).
-  setTimeout(() => { if (scope && isMediaSessionCurrent(scope)) ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
+  setTimeout(() => { if (scope && isCallSessionCurrent(scope)) ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
 }
 function ringTone(on) {
   if (!on) { if (CALL.ring) { clearInterval(CALL.ring.t); CALL.ring.ac.close().catch(() => {}); CALL.ring = null; } return; }
