@@ -18,7 +18,7 @@ test("web app directory categorizes every existing destination once", () => {
   assert.equal(sections.length, 9);
   assert.equal(routes.length, new Set(routes).size, "no duplicate app destinations");
   for (const route of routes) assert.ok(validTabs.has(route), `unknown web route: ${route}`);
-  for (const required of ["ai", "chat", "family", "money", "health", "learning", "docs", "trips", "settings"]) {
+  for (const required of ["ai", "chat", "family", "money", "health", "learning", "docs", "trips", "studio", "outdoor", "settings"]) {
     assert.ok(routes.includes(required), `missing core web destination: ${required}`);
   }
 });

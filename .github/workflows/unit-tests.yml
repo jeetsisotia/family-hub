@@ -26,6 +26,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate the cost inventory
+        run: |
+          python3 -m unittest discover -s tools/cost-audit -q
+          python3 tools/cost-audit/check.py --inventory-only
+
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -66,6 +71,16 @@ jobs:
 
           (cd tools/chat-test && kotlinc $A/ui/chat/Mentions.kt $A/data/remote/ChatMedia.kt $A/core/chat/Stickers.kt ChatTest.kt ChatMediaTest.kt StickersTest.kt -include-runtime -d $W/chat.jar 2>&1 | grep -v warning || true)
           run "Chat mentions and attachments (chat-test)" $W/chat.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatEmojiLookup.kt EmojiSearchTest.kt -include-runtime -d $W/emojis.jar)
+          run "Native emoji keyword search (chat-test)" $W/emojis.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatCacheNamespace.kt CacheNamespaceTest.kt -include-runtime -d $W/chatcache.jar)
+          run "Native chat media account isolation (chat-test)" $W/chatcache.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatLocalKeys.kt LocalKeysTest.kt -include-runtime -d $W/chatlocal.jar)
+          run "Native scoped chat local settings (chat-test)" $W/chatlocal.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatLocationLink.kt LocationLinkTest.kt -include-runtime -d $W/chatlocation.jar)
+          run "Native validated shared location links (chat-test)" $W/chatlocation.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatGifCatalog.kt GifCatalogTest.kt -include-runtime -d $W/chatgif.jar)
+          run "Native offline GIF catalog search (chat-test)" $W/chatgif.jar
 
           (cd tools/ai-test && python3 extract.py && kotlinc Regexes.kt AiTest.kt -include-runtime -d $W/ai.jar 2>&1 | grep -v warning || true)
           run "Assistant questions (ai-test)" $W/ai.jar
@@ -83,6 +98,21 @@ jobs:
           run "Universal search (search-test)" $W/search.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
+          if bash tools/call-test/run-session-isolation.sh; then
+            echo "PASS Native call account and family lifetime"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/call-test/run-auth-isolation.sh; then
+            echo "PASS Native call authentication and membership callbacks"
+          else
+            fails=$((fails+1))
+          fi
+          if bash tools/call-test/run-cleanup-isolation.sh; then
+            echo "PASS Native call repository cleanup account isolation"
+          else
+            fails=$((fails+1))
+          fi
           (cd tools/perms-test && kotlinc $A/family/Permissions.kt PermsTest.kt -include-runtime -d $W/perms.jar 2>&1 | grep -v warning || true)
           run "Section access (perms-test)" $W/perms.jar $PWD/firebase/firestore.rules
           (cd tools/update-test && kotlinc $A/update/UpdateMath.kt UpdateTest.kt -include-runtime -d $W/upd.jar 2>&1 | grep -v warning || true)

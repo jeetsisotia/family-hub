@@ -30,6 +30,10 @@ jobs:
         with:
           persist-credentials: true
           fetch-depth: 0
+      # Run before creating any release tag: incomplete cost reviews must not publish.
+      - name: Enforce zero-cost release gate before tag reservation
+        run: python3 tools/cost-audit/check.py
+
       - name: Reserve release tag on the current main commit
         env:
           N: ${{ github.run_number }}
@@ -624,9 +628,11 @@ jobs:
           if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
              timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
             sleep 8
-            # Browser precedes AI tasks in the final section; walk downward in that order.
-            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+            # In the six-category App Hub, AI tasks is in the FIRST section;
+            # Browser appears in the LAST section. Walk forward through the
+            # actual UI order so this asserts visibility, not reverse scrolling.
             hub_seen 'AI tasks' sa_hub_ai_tasks "apps: hub lists AI tasks"
+            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
           else
             echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
             echo "CHECK apps: hub lists AI tasks: FAIL" | tee -a shots/checks.txt

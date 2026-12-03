@@ -89,6 +89,16 @@ fun main() {
     check("100 C = 212 F", near(ToolMath.convert("Temperature", 100.0, "°C", "°F"), 212.0))
     check("1 pound = 0.4536 kg", near(ToolMath.convert("Weight", 1.0, "pound", "kg"), 0.45359237))
     check("1 GB = 1024 MB", near(ToolMath.convert("Data", 1.0, "GB", "MB"), 1024.0))
+    check("1 kWh = 1000 Wh", ToolMath.convert("Energy", 1.0, "kWh", "Wh") == 1000.0)
+    check("1.5 kWh = 5.4 MJ", near(ToolMath.convert("Energy", 1.5, "kWh", "MJ"), 5.4))
+    check("0.5 Wh = 1800 J", ToolMath.convert("Energy", 0.5, "Wh", "J") == 1800.0)
+    check("3600 kJ = 1 kWh", near(ToolMath.convert("Energy", 3600.0, "kJ", "kWh"), 1.0))
+    check("0.25 MW = 250 kW", ToolMath.convert("Power", 0.25, "MW", "kW") == 250.0)
+    check("500 mW = 0.5 W", ToolMath.convert("Power", 500.0, "mW", "W") == 0.5)
+    check("large equal units retain their finite value",
+        ToolMath.convert("Energy", Double.MAX_VALUE, "kWh", "kWh") == Double.MAX_VALUE)
+    check("a finite scale-down avoids intermediate overflow",
+        near(ToolMath.convert("Power", 1e308, "kW", "MW"), 1e305))
     // Fitness
     check("1RM 100x10 = 133.3", near(ToolMath.oneRepMax(100.0, 10), 133.3333, 1e-3))
     check("volume", ToolMath.volume(listOf(60.0 to 10, 70.0 to 8)) == 1160.0)

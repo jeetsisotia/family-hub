@@ -6,12 +6,21 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.drawable.Animatable
+import android.widget.ImageView
+import androidx.compose.ui.viewinterop.AndroidView
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import com.google.firebase.auth.FirebaseAuth
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,17 +71,41 @@ import java.io.File
 
 /** Received attachments are kept in the app's cache (cleared by Android when space runs low). */
 object ChatFileCache {
-    fun file(ctx: Context, a: Attachment): File =
-        File(File(ctx.cacheDir, "chat").apply { mkdirs() }, a.id + "_" + ChatMedia.safeName(a.name, a.kind, a.mime))
+    private fun file(ctx: Context, uid: String, familyId: String, chatId: String, a: Attachment): File {
+        val namespace = ChatCacheNamespace.folder(uid, familyId, chatId)
+        val parent = File(File(ctx.cacheDir, "chat"), namespace).apply { mkdirs() }
+        return File(parent, a.id + "_" + ChatMedia.safeName(a.name, a.kind, a.mime))
+    }
 
-    /** The file on this phone, fetched from the chat once (Firestore also keeps the parts for offline use). */
+    /** Never reuse cached bytes across accounts, families, or chat threads. */
     suspend fun get(ctx: Context, familyId: String, chatId: String, a: Attachment): File = withContext(Dispatchers.IO) {
-        val f = file(ctx, a)
+        // The emulator's synthetic DemoActivity has no Firebase account. Its photo
+        // bytes are generated locally, never read from Firestore, and must never
+        // populate a real user's account-scoped media cache.
+        if (com.familyhub.app.data.remote.DemoChats.active(familyId)) {
+            val bytes = com.familyhub.app.data.remote.DemoChats.files[a.id]
+                ?: error("Demo attachment is unavailable")
+            require(bytes.isNotEmpty() && bytes.size <= ChatMedia.MAX_BYTES) { "Invalid demo attachment" }
+            val parent = File(ctx.cacheDir, "demo-chat-fixtures").apply { mkdirs() }
+            val f = File(parent, a.id + "_" + ChatMedia.safeName(a.name, a.kind, a.mime))
+            if (!f.exists() || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
+            return@withContext f
+        }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Sign in to view chat media")
+        val f = file(ctx, uid, familyId, chatId, a)
         if (!f.exists() || f.length() == 0L) {
             val bytes = ChatRepository.loadAttachment(familyId, chatId, a)
+            if (FirebaseAuth.getInstance().currentUser?.uid != uid) error("Account changed during media download")
             val tmp = File(f.parentFile, f.name + ".part")
-            tmp.writeBytes(bytes); tmp.renameTo(f)
+            try {
+                tmp.writeBytes(bytes)
+                if (FirebaseAuth.getInstance().currentUser?.uid != uid) error("Account changed during media download")
+                if (!tmp.renameTo(f)) error("Could not cache the chat attachment")
+            } finally {
+                tmp.delete()
+            }
         }
+        if (FirebaseAuth.getInstance().currentUser?.uid != uid) error("Account changed while opening media")
         f
     }
 
@@ -118,11 +151,32 @@ object ChatPick {
         return Picked(out.toByteArray(), "photo.jpg", "image/jpeg", bmp.width, bmp.height)
     }
 
+    /** Send one bundled reaction GIF without network, storage or gallery permission. */
+    fun bundledGif(ctx: Context, id: String): Picked {
+        require(ChatGifCatalog.contains(id)) { "Unknown GIF reaction" }
+        val bytes = ctx.assets.open("chat-gifs/$id.gif").use { it.readBytes() }
+        require(bytes.isNotEmpty() && bytes.size <= ChatMedia.MAX_BYTES) { "Bundled GIF exceeds chat limit" }
+        return Picked(bytes, "$id.gif", "image/gif")
+    }
+
     /** A document as it is; refused if larger than chat allows. */
     fun file(ctx: Context, uri: Uri): Picked {
         val (name, size) = nameAndSize(ctx, uri)
         if (size > ChatMedia.MAX_BYTES) error("This file is ${ChatMedia.sizeText(size)}. Chat can send files up to ${ChatMedia.sizeText(ChatMedia.MAX_BYTES.toLong())}.")
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read this file")
+        // Providers may omit SIZE; stream with a strict bound to prevent unbounded allocations.
+        val bytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val block = ByteArray(32_768)
+            while (true) {
+                val count = input.read(block)
+                if (count < 0) break
+                if (count > 0) {
+                    if (output.size() + count > ChatMedia.MAX_BYTES) error("File exceeds the chat size limit")
+                    output.write(block, 0, count)
+                }
+            }
+            output.toByteArray()
+        } ?: error("Could not read this file")
         if (bytes.size > ChatMedia.MAX_BYTES) error("This file is ${ChatMedia.sizeText(bytes.size.toLong())}. Chat can send files up to ${ChatMedia.sizeText(ChatMedia.MAX_BYTES.toLong())}.")
         return Picked(bytes, name.ifBlank { "file" }, ctx.contentResolver.getType(uri) ?: "application/octet-stream")
     }
@@ -178,7 +232,8 @@ class VoiceRecorder(private val ctx: Context) {
 @Composable
 private fun rememberAttachmentFile(familyId: String, chatId: String, a: Attachment): State<Result<File>?> {
     val ctx = LocalContext.current
-    return produceState<Result<File>?>(initialValue = null, a.id) {
+    val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    return produceState<Result<File>?>(initialValue = null, uid, familyId, chatId, a.id) {
         value = runCatching { ChatFileCache.get(ctx, familyId, chatId, a) }
     }
 }
@@ -205,13 +260,27 @@ fun AttachmentView(familyId: String, chatId: String, a: Attachment, fg: Color, o
 private fun PhotoView(familyId: String, chatId: String, a: Attachment, onOpen: (Attachment) -> Unit) {
     val file by rememberAttachmentFile(familyId, chatId, a)
     val img = remember(file) { file?.getOrNull()?.let { thumbnail(it, 720) } }
+    val animated = remember(file, a.mime) {
+        if (a.mime == "image/gif" && Build.VERSION.SDK_INT >= 28) file?.getOrNull()?.let { path ->
+            runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(path)) }.getOrNull()
+        } else null
+    }
+    DisposableEffect(animated) {
+        (animated as? Animatable)?.start()
+        onDispose { (animated as? Animatable)?.stop() }
+    }
     val ratio = if (a.w > 0 && a.h > 0) (a.w.toFloat() / a.h).coerceIn(0.5f, 2f) else 4f / 3f
     Box(
         Modifier.width(230.dp).aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.08f))
-            .clickable(enabled = img != null) { onOpen(a) },
+            .clickable(enabled = img != null || animated != null) { onOpen(a) },
         contentAlignment = Alignment.Center
     ) {
         when {
+            animated != null -> AndroidView(
+                factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
+                update = { view -> view.setImageDrawable(animated) },
+                modifier = Modifier.fillMaxSize()
+            )
             img != null -> Image(img, contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             file?.isFailure == true -> Text("Photo not available", style = MaterialTheme.typography.labelMedium)
             else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -324,25 +393,61 @@ private fun VoicePlayer(familyId: String, chatId: String, a: Attachment, fg: Col
 @Composable
 private fun FileCard(familyId: String, chatId: String, a: Attachment, fg: Color) {
     val ctx = LocalContext.current
-    var opening by remember { mutableStateOf(false) }
-    var asked by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val accountUid = FirebaseAuth.getInstance().currentUser?.uid
+    val active = remember(accountUid, familyId, chatId, a.id) { AtomicBoolean(true) }
+    DisposableEffect(active) { onDispose { active.set(false) } }
+    var opening by remember(accountUid, familyId, chatId, a.id) { mutableStateOf(false) }
+    var asked by remember(accountUid, familyId, chatId, a.id) { mutableStateOf(false) }
+    var exporting by remember(accountUid, familyId, chatId, a.id) { mutableStateOf(false) }
     val file by if (asked) rememberAttachmentFile(familyId, chatId, a) else remember { mutableStateOf<Result<File>?>(null) }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(a.mime.ifBlank { "application/octet-stream" })) { destination ->
+        if (destination == null || !active.get() || accountUid == null || FirebaseAuth.getInstance().currentUser?.uid != accountUid) return@rememberLauncherForActivityResult
+        scope.launch {
+            exporting = true
+            try {
+                val source = ChatFileCache.get(ctx, familyId, chatId, a)
+                if (!active.get() || FirebaseAuth.getInstance().currentUser?.uid != accountUid) return@launch
+                withContext(Dispatchers.IO) {
+                    // This document is created only after the person chooses a destination in the Android system picker.
+                    val output = ctx.contentResolver.openOutputStream(destination, "w") ?: error("Cannot write to selected storage")
+                    output.use { sink ->
+                        source.inputStream().use { input -> input.copyTo(sink, 32_768) }
+                    }
+                }
+                if (active.get() && FirebaseAuth.getInstance().currentUser?.uid == accountUid)
+                    Toast.makeText(ctx, "Saved to the selected folder", Toast.LENGTH_SHORT).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (active.get()) Toast.makeText(ctx, "Save failed: ${error.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                if (active.get()) exporting = false
+            }
+        }
+    }
     LaunchedEffect(file) {
         val f = file ?: return@LaunchedEffect
         opening = false
+        if (!active.get() || FirebaseAuth.getInstance().currentUser?.uid != accountUid) return@LaunchedEffect
         f.onSuccess { open(ctx, it, a) }.onFailure { Toast.makeText(ctx, "Could not open: ${it.message}", Toast.LENGTH_LONG).show(); asked = false }
     }
-    Row(
-        Modifier.widthIn(min = 200.dp, max = 260.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = 0.12f))
-            .clickable { if (file?.isSuccess == true) open(ctx, file!!.getOrThrow(), a) else { opening = true; asked = true } }.padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(if (a.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = fg, modifier = Modifier.size(30.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.name.ifBlank { "File" }, color = fg, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(ChatMedia.sizeText(a.size) + if (opening) " · opening…" else " · tap to open", color = fg.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+    Column(Modifier.widthIn(min = 200.dp, max = 280.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = 0.12f)).padding(10.dp)) {
+        Row(Modifier.clickable { if (file?.isSuccess == true) open(ctx, file!!.getOrThrow(), a) else { opening = true; asked = true } },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(if (a.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = fg, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.name.ifBlank { "File" }, color = fg, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(ChatMedia.sizeText(a.size) + if (opening) " · opening…" else " · tap to open", color = fg.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+            }
         }
+        TextButton(
+            onClick = { if (active.get() && accountUid != null) exportPicker.launch(ChatMedia.safeName(a.name, a.kind, a.mime)) },
+            enabled = !exporting && accountUid != null,
+            modifier = Modifier.align(Alignment.End)
+        ) { Text(if (exporting) "Saving…" else "Save to phone") }
     }
 }
 

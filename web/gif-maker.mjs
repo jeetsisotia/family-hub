@@ -1,4 +1,4 @@
-// Browser-rendered reaction cards. Model output is limited to drawing parameters.
+// Browser-rendered reaction cards. Rendering and preview run on the device.
 const colors = { violet:"#523689", ocean:"#185a75", rose:"#92365f", forest:"#226351", sunset:"#98532b" };
 const motions = ["bounce", "pulse", "wave", "orbit"];
 
@@ -45,55 +45,77 @@ export function renderGif(value) {
   return new Blob([new Uint8Array(bytes)],{type:"image/gif"});
 }
 
-export function mountGifMaker(openButton, shareDialog, picker) {
-  const dialog=document.createElement("dialog");
-  dialog.className="sarah-chat-dialog";dialog.setAttribute("aria-label","Create a GIF");
-  dialog.innerHTML=`<form method="dialog" class="sarah-share-form">
-    <h3>Create a GIF</h3><label>Describe your reaction
-      <textarea maxlength="300" rows="3" placeholder="A bouncing birthday cake that says Happy Birthday, Anya"></textarea></label>
-    <p class="small muted">Create with AI sends this description to Gemini using your confirmed key. Create caption GIF runs on this device.</p>
-    <div class="gif-maker-actions"><button type="button" class="btn primary" data-ai>Create with AI</button>
-    <button type="button" class="btn" data-local>Create caption GIF</button></div>
+export function mountGifMaker(openButton, shareDialog) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "sarah-chat-dialog";
+  dialog.setAttribute("aria-label", "Create a GIF");
+  dialog.innerHTML = `<form method="dialog" class="sarah-share-form">
+    <h3>Create a GIF</h3><label>Reaction caption
+      <textarea maxlength="44" rows="3" placeholder="Happy birthday, Anya!"></textarea></label>
+    <p class="small muted">Create and preview your animation on this device.</p>
+    <button type="button" class="btn primary" data-local>Create caption GIF</button>
     <p role="status"></p><img class="gif-maker-preview" alt="Your animated GIF preview" hidden>
     <div class="sarah-share-actions"><button type="submit" class="btn">Cancel</button>
     <button type="button" class="btn primary" data-send disabled>Send GIF</button></div></form>`;
   document.body.append(dialog);
-  const field=dialog.querySelector("textarea"),status=dialog.querySelector('[role="status"]');
-  const preview=dialog.querySelector("img"),send=dialog.querySelector("[data-send]");
-  let controller=null,blob=null;
-  function clear(){
-    controller?.abort();controller=null;
-    if(preview.src)URL.revokeObjectURL(preview.src);
-    preview.removeAttribute("src");preview.hidden=true;send.disabled=true;blob=null;status.textContent="";
+  const field = dialog.querySelector("textarea");
+  const status = dialog.querySelector('[role="status"]');
+  const preview = dialog.querySelector("img");
+  const send = dialog.querySelector("[data-send]");
+  let blob = null;
+
+  function clearPreview() {
+    if (preview.hasAttribute("src")) URL.revokeObjectURL(preview.src);
+    preview.removeAttribute("src");
+    preview.hidden = true;
+    send.disabled = true;
+    blob = null;
+    status.textContent = "";
   }
-  function close(){clear();field.value="";if(dialog.open)dialog.close();}
-  async function generate(ai){
-    clear();const prompt=field.value.trim();
-    if(!prompt){status.textContent="Enter a description first.";field.focus();return;}
-    const request=new AbortController();controller=request;
-    try {
-      let plan={caption:prompt,symbol:"✨",motion:"pulse",color:"ocean"};
-      if(ai){
-        status.textContent="Designing your GIF…";
-        plan=await new Promise((resolve,reject)=>document.dispatchEvent(new CustomEvent("sarah:plan-gif",{detail:{prompt,signal:request.signal,resolve,reject}})));
-      }
-      if(request.signal.aborted || !dialog.open)return;
-      blob=renderGif(plan);preview.src=URL.createObjectURL(blob);preview.hidden=false;send.disabled=false;
-      status.textContent="Preview your animation before sending.";
-    }catch(error){if(!request.signal.aborted)status.textContent=error instanceof SyntaxError?"Gemini returned an unreadable design. Try again.":error.message;}
-    finally{if(controller===request)controller=null;}
+
+  function clearDraft() {
+    clearPreview();
+    field.value = "";
   }
-  openButton.addEventListener("click",()=>{shareDialog.close();clear();field.value="";dialog.showModal();field.focus();});
-  dialog.querySelector("[data-ai]").addEventListener("click",()=>void generate(true));
-  dialog.querySelector("[data-local]").addEventListener("click",()=>void generate(false));
-  field.addEventListener("input",clear);
-  send.addEventListener("click",()=>{
-    if(!blob)return;
-    const transfer=new DataTransfer();transfer.items.add(new File([blob],"sarah-reaction.gif",{type:"image/gif"}));
-    picker.files=transfer.files;picker.dispatchEvent(new Event("change",{bubbles:true}));close();
+
+  function close() {
+    clearDraft();
+    if (dialog.open) dialog.close();
+  }
+
+  openButton.addEventListener("click", () => {
+    shareDialog.close();
+    clearDraft();
+    dialog.showModal();
+    field.focus();
   });
-  dialog.addEventListener("close",()=>{clear();field.value="";});
-  document.addEventListener("sarah:chat-reset",close);
-  document.addEventListener("sarah:cloud-paused",()=>{if(controller){clear();status.textContent="AI settings changed. Please try again.";}});
-  window.addEventListener("hashchange",close);
+  dialog.querySelector("[data-local]").addEventListener("click", () => {
+    clearPreview();
+    const caption = field.value.trim();
+    if (!caption) {
+      status.textContent = "Enter a caption first.";
+      field.focus();
+      return;
+    }
+    try {
+      blob = renderGif({caption, symbol: "✨", motion: "pulse", color: "ocean"});
+      preview.src = URL.createObjectURL(blob);
+      preview.hidden = false;
+      send.disabled = false;
+      status.textContent = "Preview your animation before sending.";
+    } catch {
+      clearPreview();
+      status.textContent = "Could not create a GIF on this device.";
+    }
+  });
+  field.addEventListener("input", clearPreview);
+  send.addEventListener("click", () => {
+    if (!dialog.open || !blob) return;
+    const file = new File([blob], "sarah-reaction.gif", {type: "image/gif"});
+    close();
+    document.dispatchEvent(new CustomEvent("sarah:chat-created-gif", {detail: file}));
+  });
+  dialog.addEventListener("close", () => { if (!dialog.open) clearDraft(); });
+  document.addEventListener("sarah:chat-scope-reset", close);
+  window.addEventListener("hashchange", close);
 }

@@ -19,7 +19,8 @@
   <link rel="stylesheet" href="scroll-experience.css?v=1">
   <link rel="stylesheet" href="app-directory.css?v=1">
   <link rel="stylesheet" href="sync-health.css?v=1">
-  <link rel="stylesheet" href="chat-rich.css?v=5">
+  <link rel="stylesheet" href="local-studio.css?v=1">
+  <link rel="stylesheet" href="chat-rich.css?v=8">
   <link rel="stylesheet" href="chat-camera.css?v=3">
   <link rel="stylesheet" href="premium-navigation.css?v=1">
   <link rel="stylesheet" href="sarah-experience-v2.css?v=5">
@@ -115,6 +116,8 @@
       <section data-view="decisions" class="view hidden"><div id="lifeWorkspace"></div></section>
       <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
       <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
+      <section data-view="studio" class="view hidden"><div id="localPhotoWorkspace"></div></section>
+      <section data-view="outdoor" class="view hidden"><div id="localOutdoorWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -198,6 +201,7 @@
       <section data-view="money" class="view hidden">
         <div class="module-shortcuts" data-record-group="money"></div>
         <div id="financeWorkspace"></div>
+        <div id="gstCalculatorWorkspace"></div>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
           <button class="btn" id="statementOpen" type="button">Import CSV</button>
@@ -235,7 +239,10 @@
       <section data-view="chat" class="view hidden">
         <div class="card chat">
           <div class="row chat-head">
-            <div class="sarah-chat-headline"><strong>Family chat</strong><span>Private family conversation</span></div>
+            <div class="sarah-chat-headline"><strong id="chatConversationTitle">Family chat</strong><span id="chatConversationPrivacy">Visible to approved family members</span></div>
+            <label class="sarah-chat-target-label" for="chatConversation">Conversation
+              <select id="chatConversation" aria-label="Choose family group or private member chat"><option value="family">👪 Family group · everyone</option></select>
+            </label>
             <div class="sarah-chat-call-controls" role="group" aria-label="Call your family">
               <button type="button" class="btn" id="btnCallVoice" title="Start voice call" aria-label="Voice call">📞 Voice call</button>
               <button type="button" class="btn" id="btnCallVideo" title="Start video call" aria-label="Video call">🎥 Video call</button>
@@ -250,7 +257,7 @@
             <button type="button" class="btn" id="btnStickers" aria-label="Stickers">☺</button>
             <button type="button" class="btn sarah-camera-quick" id="btnChatCamera" aria-label="Open camera to send a photo" title="Open camera">📸</button>
             <button type="button" class="btn" id="btnAttach" aria-label="Send a photo or file" title="Photo or file">📎</button>
-            <input type="file" id="attachFile" class="hidden" accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt">
+            <input type="file" id="attachFile" class="hidden" accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt,.gif">
             <button type="button" class="btn" id="btnMic" aria-label="Record a voice message" title="Voice message">🎤</button>
             <span id="recBar" class="rec hidden"><span class="dot"></span> <span id="recTime">0:00</span>
               <button type="button" class="btn" id="recCancel" aria-label="Cancel recording">✕</button></span>
@@ -347,6 +354,7 @@
           </form>
           <div id="fitnessPlan" aria-live="polite"></div>
         </div>
+        <div id="intervalTimerWorkspace"></div>
       </section>
 
       <!-- Family travel planner -->
@@ -608,14 +616,14 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=201"></script>
-  <script type="module" src="luxury-ui.mjs?v=5"></script>
-  <script type="module" src="signature-suite.mjs?v=2"></script>
+  <script type="module" src="app.js?v=205"></script>
+  <script type="module" src="luxury-ui.mjs?v=6"></script>
+  <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=1"></script>
   <script type="module" src="product-experience.mjs?v=2"></script>
   <script type="module" src="welcome-voice.mjs?v=1"></script>
-  <script type="module" src="chat-rich.mjs?v=5"></script>
-  <script type="module" src="chat-camera.mjs?v=1"></script>
+  <script type="module" src="chat-rich.mjs?v=8"></script>
+  <script type="module" src="chat-camera.mjs?v=2"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
   <script type="module" src="sarah-experience-v2.mjs?v=5"></script>
 </body>
