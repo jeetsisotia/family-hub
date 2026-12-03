@@ -745,7 +745,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
         Text(
             if (chatId == ChatRepository.FAMILY_CHAT) "👪 Family group · all approved members"
-            else "🔒 Private chat · only you and this member can read it",
+            else "👤 Private to the two chat members in Family Hub · not end-to-end encrypted",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)

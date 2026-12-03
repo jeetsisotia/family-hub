@@ -367,7 +367,7 @@ function renderChatSelector() {
   if (activeChatId !== "family" && !allowed.some(m => m.id === activeChatId)) {
     selectChatConversation("family");
   }
-  const options = [{id:"family",name:"👪 Family group · everyone"},...allowed.map(m=>({id:m.id,name:"🔒 "+m.name+" · private"}))];
+  const options = [{id:"family",name:"👪 Family group · everyone"},...allowed.map(m=>({id:m.id,name:"👤 "+m.name+" · private"}))];
   const signature = JSON.stringify(options);
   if (select.dataset.optionsSignature !== signature) {
     select.replaceChildren(...options.map(o => { const opt=document.createElement("option"); opt.value=o.id;opt.textContent=o.name;return opt; }));
@@ -376,7 +376,7 @@ function renderChatSelector() {
   select.value = activeChatId;
   const person = activeMemberForChat();
   $("chatConversationTitle").textContent = person ? "Chat with "+person.name : "Family chat";
-  $("chatConversationPrivacy").textContent = person ? "Only you and "+person.name+" can read this chat; family admins cannot" : "Visible to approved family members";
+  $("chatConversationPrivacy").textContent = person ? "Only you and "+person.name+" through Family Hub · not end-to-end encrypted" : "Visible to approved family members";
   $("chatText").placeholder = person ? "Message "+person.name+" privately" : "Message the family";
 }
 function startSelectedChatListeners(familyId, uid) {
