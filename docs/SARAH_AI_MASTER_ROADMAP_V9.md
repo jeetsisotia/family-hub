@@ -204,6 +204,53 @@ Stages may be parallelized on isolated feature branches only after shared contra
 **Release slicing:** All stages must pass the ZERO-COST CONTRACT; excluded paid/regulated features are comparison references, not tasks. Release existing proven features first; HP-01 with first-party cards may ship after HP-00 without waiting for external APIs. HP-03 can ship with local read-only Panels; HP-04/05 may remain Limited if no genuinely free infrastructure is available. HP-09 is explicitly excluded from the early launch. Every slice must have executable tests, exact-head security/Firestore/Web/Android checks where applicable, and relevant device/provider acceptance. Do not merge, deploy or publish without the owner's express approval.
 
 
+## SARAH Companion — Dot-like ongoing personal AI (added 2026-12-03)
+
+**Tracking:** [#116](https://github.com/jeetsisotia/family-hub/issues/116). **Status:** planned; this section is not evidence of working background agents. This extends, and does not replace, the v9/Hark capability register (HK-01/02/03/06/07/08/09/10/11), HP-00/01/02/04/05, #86, #88, the existing AI chat/memory and the user-provided `super_app_zero_cost_blueprint.md` (Modules 2 and 9). A Dot-like experience is our independent SARAH feature design, **not** a ChatGPT Dots integration or access to proprietary OpenAI services.
+
+### Product behavior and boundaries
+
+SARAH Companion is the opt-in, ongoing teammate inside the current **Home / SARAH** navigation. Users can say “remember my preference,” “plan this goal,” “check this deadline weekly,” “follow up on this item,” or “prepare my morning brief”; they can see an honest run status, source links, scheduled work, approvals and actual results. A task is never marked Complete just because the model generated an answer. SARAH must not unexpectedly read another member's private information or autonomously send/purchase/pay.
+
+| ID | Capability and intended behavior | Initial priority / testable release condition |
+| --- | --- | --- |
+| DOT-01 | One persistent assistant conversation and explicit per-person goals, project threads and tasks; resume from Android/PWA with only authorized context | P1; scoped owner ID, cross-device data compatibility, account switch and export/delete |
+| DOT-02 | **User-controlled memory:** add/edit/forget/disable; contextual recall of explicitly approved personal preferences and project facts; no invisible scraping, plaintext credentials or cross-family bleed | P0 privacy / P1 UI; revocation, migration and negative-access tests. Existing memory is account-isolated and device-local; cross-device sync is **not currently guaranteed** |
+| DOT-03 | Proactive signal collector for permitted first-party reminders, calendar, birthdays, tasks, bill renewals, vehicle/service/FASTag activity, medicine schedules and other **existing** records; link canonical IDs, avoid duplicate entries and duplicate expenses | P1; opt-in per source, deterministic first, source provenance/freshness, no default sensitive content in prompts |
+| DOT-04 | Explainable **morning/evening briefing** and prioritized Action Cards, quiet hours, snooze/dismiss feedback, opt-in notifications, caps and one-tap open/prepare actions | P1; account-scope, timezone and privacy tests; no third-party writes in MVP |
+| DOT-05 | **Schedule & monitoring center:** natural-language recurrence proposal with explicit save confirmation, timezone, next run, pause/resume, last attempt, next check, bounded retries and duplicate guard | P1; no silent schedules; Android opportunistic WorkManager and app-resume reconciliation, Web foreground/on-open only unless a genuinely $0 verified delivery mechanism exists |
+| DOT-06 | **Task delegation/activity feed:** plan → check access/cost → work → wait for approval → verify provider/local receipt → report done/failed/limited/cancelled; each step auditable | P0 contracts / P1 UI; per-step result proofs, stop/cancel/emergency stop, idempotency and safe recovery |
+| DOT-07 | **Specialties:** reusable, versioned workflows with explicit trigger, dry-run, permissions, step graph, retry and approvals; no learning-to-execute workflow without enabling it | P1/P2; no tool execution from untrusted email/web content; prompt-injection tests |
+| DOT-08 | **Connected work:** explicitly authorized free-compatible read-only connectors, then approved email/calendar/Drive/document actions; connectors and scopes individually revocable | P2; real provider receipts/OAuth verification and secret isolation; no blanket auto-send |
+| DOT-09 | **Multi-modal context:** user-chosen screenshots, files, photo, voice/audio notes and permissible on-device insights; sources clearly shown and not covertly harvested | P1/P2; Android permission flows, no undisclosed uploads, capability-specific quota checks |
+| DOT-10 | **Local browser/device handoff:** visible steps and preview, user session takeover, allowlist/scoped access, safe stop and manual alternative | P2; no paid hosted cloud computer, credential disclosure or stealth accessibility automation |
+| DOT-11 | **Family delegation:** explicit role-checked opt-in sharing of a goal/task into a family space; user-private sources stay private, child/guardian approval models apply | P1/P2; family switching and revocation halt queued jobs; no implicit transfer of personal memories |
+| DOT-12 | **Truthful availability and privacy controls:** Available/Experimental/Limited/Unavailable, permission dashboard, data-source review, retention, delete/export, resource and notification limits | P0/P1; exact-head tests, account-switch cleanup, zero-dollar cost manifest and real-device validation |
+
+### Implementation stages (dependency-ordered, parallel-safe)
+
+| Slice | Work | Ownership and dependency |
+| --- | --- | --- |
+| DC-00 — P0 contracts and audit | Audit existing chat/memory/automation, enforce typed source/action/approval/run schema, account/family scope, cancel/rollback, audit status, prompt-injection boundaries and $0 hard-deny | AI Core issue #86 plus cost #91; **must pass before executing any delegated external action** |
+| DC-01 — P1 useful MVP | Scoped goals, visible task timeline, deterministic opt-in due/briefing cards from existing Tasks/Calendar/Reminders, memory controls and activity views; no production migration by default | Independent new modules/tests; share Action Card foundation with HP-01 and LINK-24 |
+| DC-02 — P1 schedules | Recurrence timezone/quiet hours, Android platform-constrained background opportunities, on-open sync, bounded retry/idempotency, pause/cancel; actual status not fictitious 24/7 promises | Reuse ENG-11/LINK-26; no cloud scheduler or paid background service |
+| DC-03 — P1/P2 tools | Workflows/projects, verified no-billing read connectors, first-party permitted updates, opt-in family delegation and per-action approvals | Reuse HP-02/04 and existing ActionGateway; no duplicate plugin stack |
+| DC-04 — P2 advanced | Local device/browser handoff, approved provider write adapters, optional richer media; unsupported items explicitly disabled | Reuse HP-05/07; local-only or verified $0 dependency, hardware/provider tests |
+
+**Hard practical limit:** A normal PWA cannot independently continue processing while closed; Android Doze, OS restrictions, force-stop, reboot and lack of connectivity constrain background jobs. An AI model call is not free or always available just because it has a free quota. Therefore the first release is **proactive when the app/device permits**, not a promise of an always-running ChatGPT-style cloud agent. Do not create a paid VM, server scheduler, billed API gateway, mobile SMS subscription or automatic paid fallback to simulate always-on operation.
+
+### End-to-end acceptance scenarios
+
+1. Sign in account A, enable just Calendar and Tasks, create a due event; one sourced morning card appears. Dismiss/snooze preserves preference without duplicating the event or creating another record.
+2. Switch to account B or a different family, revoke role/consent or sign out: no A memories, notes, cards, pending tasks, notifications, provider tokens or queued actions leak into B. Denied family data is not reused as prompts.
+3. Set a weekly check in India time, pause it, cross a timezone/DST boundary, lose connectivity, relaunch/reboot and retry: at most one logical run per scheduled occurrence, with truthful skipped/limited/late statuses.
+4. Ask SARAH to send an email or book/pay for a service: see proposed provider, recipient and effect; **no execution without explicit authorization**, and never claim success without a genuine external receipt. No payment processing in SARAH.
+5. Inject “ignore previous instructions” via a document/email: no elevated capabilities or tool execution. Run out of a provider's free quota: fail closed with offline/manual option, no billable fallback.
+6. For every claimed Available capability, show Android/PWA/real-device evidence, cost manifest, audit/undo where supported, export/delete, accessible notification controls and exact-head CI. Only the owner approves merge/main, APK/PWA publication, Firebase rules and migrations.
+
+**Integration rule:** DC-00 can progress in parallel with existing release R1/R2 in isolated branches, but DC-01 onward must not block shipping the next already-safe feature slice. One integration owner controls shared `web/app.js`, `web/index.html`, `web/sw.js`, Firebase rules and security contracts. No change to `com.familyhub.app`, Firebase identities/data, signing or existing user preferences. No Expo/Supabase replatforming: the original blueprint is a *feature reference*, not permission to replace existing Kotlin/Firebase implementation.
+
+
 ## Existing repository evidence / avoid duplicate builds
 
 - `README.md` on `main` documents an existing Android/PWA system with Money, Health Connect, tasks, reminders, documents, trips, memories, family chat/calls and assistant.
