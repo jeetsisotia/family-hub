@@ -696,7 +696,7 @@ jobs:
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'MONEY' az_you "you: app library by category"; seen 'Find anything in' az_you "you: library search"
-          srch themes none az_themes; seen 'Titanium' az_themes "themes: ten themes to choose"; seen 'Automatic' az_themes "themes: appearance switch"
+          srch themes none az_themes; notseen 'Titanium' az_themes "themes: no theme picker (fixed page themes, #113)"; notseen 'Automatic' az_themes "themes: no appearance switch (#113)"
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
           srch pal:peacock:you none th_peacock_you; seen 'MONEY' th_peacock_you "theme: Peacock on You"
