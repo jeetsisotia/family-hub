@@ -579,6 +579,12 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             sendPicked(ChatPick.Picked(output.toByteArray(), "camera-photo.jpg", "image/jpeg", image.width, image.height), "photo")
         }
     }
+    val cameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeShare.get()) cameraPicker.launch(null)
+        else if (!granted) Toast.makeText(context, "Camera permission denied. Use the photo picker instead.", Toast.LENGTH_LONG).show()
+    }
     val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -883,7 +889,11 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     if (showAttach) com.familyhub.app.core.theme.GlassActionSheet(
         title = "Send",
         actions = listOf(
-            com.familyhub.app.core.theme.GlassAction("Camera photo", icon = Icons.Outlined.PhotoCamera) { cameraPicker.launch(null) },
+            com.familyhub.app.core.theme.GlassAction("Camera photo", icon = Icons.Outlined.PhotoCamera) {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) cameraPicker.launch(null)
+                else cameraPermission.launch(android.Manifest.permission.CAMERA)
+            },
             com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Outlined.Image) {
                 photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
