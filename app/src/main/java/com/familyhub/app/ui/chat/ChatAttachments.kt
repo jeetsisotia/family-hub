@@ -79,6 +79,18 @@ object ChatFileCache {
 
     /** Never reuse cached bytes across accounts, families, or chat threads. */
     suspend fun get(ctx: Context, familyId: String, chatId: String, a: Attachment): File = withContext(Dispatchers.IO) {
+        // The emulator's synthetic DemoActivity has no Firebase account. Its photo
+        // bytes are generated locally, never read from Firestore, and must never
+        // populate a real user's account-scoped media cache.
+        if (com.familyhub.app.data.remote.DemoChats.active(familyId)) {
+            val bytes = com.familyhub.app.data.remote.DemoChats.files[a.id]
+                ?: error("Demo attachment is unavailable")
+            require(bytes.isNotEmpty() && bytes.size <= ChatMedia.MAX_BYTES) { "Invalid demo attachment" }
+            val parent = File(ctx.cacheDir, "demo-chat-fixtures").apply { mkdirs() }
+            val f = File(parent, a.id + "_" + ChatMedia.safeName(a.name, a.kind, a.mime))
+            if (!f.exists() || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
+            return@withContext f
+        }
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Sign in to view chat media")
         val f = file(ctx, uid, familyId, chatId, a)
         if (!f.exists() || f.length() == 0L) {
