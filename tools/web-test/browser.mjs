@@ -74,16 +74,16 @@ async function noOverflow(label) {
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
 async function viewportScreenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: false }); }
-async function expectAppearance(finish, theme, preference) {
-  await page.waitForFunction(({ finish, theme, preference }) =>
-    document.documentElement.dataset.luxury === finish &&
-    document.documentElement.dataset.theme === theme &&
-    document.querySelector('input[name="theme"]:checked')?.value === preference,
-  { finish, theme, preference });
+async function expectFixedAppearance(pageName) {
+  await page.waitForFunction((pageName) =>
+    document.documentElement.dataset.luxury === "black-gold" &&
+    document.documentElement.dataset.theme === "dark" &&
+    document.body.dataset.sarahPage === pageName &&
+    !document.querySelector("[data-luxury-choice], input[name=theme], .luxury-menu"),
+  pageName);
 }
 async function systemAppearance(colorScheme) {
   await page.emulateMedia({ colorScheme });
-  // Flush the media-change listeners and paint before checking an unchanged manual finish.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 try {
@@ -101,43 +101,18 @@ try {
   await waitForRoute("settings","Settings");
   assert.equal(await page.locator("#syncCenter").isVisible(),true,
     "Clicking header sync status must open its details");
-  await expectAppearance("black-gold", "dark", "auto");
-  await systemAppearance("light"); await expectAppearance("pearl", "light", "auto");
-  await page.locator('input[name="theme"][value="auto"]').check();
-  await expectAppearance("pearl", "light", "auto");
-  await systemAppearance("dark"); await expectAppearance("black-gold", "dark", "auto");
-  for (const [finish, theme, opposite, fallback] of [
-    ["sapphire", "dark", "light", "pearl"],
-    ["champagne", "light", "dark", "black-gold"]
-  ]) {
-    await page.locator(`.luxury-setting-choices [data-luxury-choice="${finish}"]`).click();
-    await expectAppearance(finish, theme, theme);
-    await systemAppearance(theme); await expectAppearance(finish, theme, theme);
-    await systemAppearance(opposite); await expectAppearance(finish, theme, theme);
-    await open("settings"); await expectAppearance(finish, theme, theme);
-    await page.locator('input[name="theme"][value="auto"]').check();
-    await expectAppearance(fallback, opposite, "auto");
-    await systemAppearance(theme); await expectAppearance(finish, theme, "auto");
-    await systemAppearance(opposite); await expectAppearance(fallback, opposite, "auto");
-    // Automatic must retain the explicit finish across both OS changes and reloads.
-    await open("settings"); await expectAppearance(fallback, opposite, "auto");
-    await systemAppearance(theme); await expectAppearance(finish, theme, "auto");
-  }
-  // The original Light/Dark radios remain manual choices too.
-  await page.locator('input[name="theme"][value="dark"]').check();
-  await expectAppearance("black-gold", "dark", "dark");
-  await systemAppearance("dark"); await systemAppearance("light");
-  await expectAppearance("black-gold", "dark", "dark");
-  await page.locator('input[name="theme"][value="light"]').check();
-  await expectAppearance("pearl", "light", "light");
-  await systemAppearance("dark"); await expectAppearance("pearl", "light", "light");
+  await expectFixedAppearance("settings");
   await systemAppearance("light");
-  await page.locator('input[name="theme"][value="auto"]').check();
-  await expectAppearance("pearl", "light", "auto");
-  findings.push({ check: "Black & Gold default, explicit finishes, automatic OS appearance and stored theme preferences", passed: true });
+  await expectFixedAppearance("settings");
+  await systemAppearance("dark");
+  await expectFixedAppearance("settings");
+  await page.reload();
+  await waitForRoute("settings", "Settings");
+  await expectFixedAppearance("settings");
+  findings.push({ check: "Fixed visual identity: no appearance picker, OS or saved preference overrides", passed: true });
   await open("today");
   assert.equal(await page.locator("#todayCards .today-item").count(), 4);
-  assert.equal(await page.locator('html').getAttribute("data-luxury"), "pearl");
+  await expectFixedAppearance("today");
   await noOverflow("Today desktop");
   await screenshot("desktop-today");
   await open("inbox");
@@ -156,13 +131,8 @@ try {
     "All content views except Home and Chat must have a product scene");
   assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').isVisible(), false);
   assert.equal(await page.locator(".sarah-cinema").count(), 0, "Old stock-photo banners must be removed");
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="champagne"]').click();
-  assert.equal(await page.locator("html").getAttribute("data-luxury"), "champagne");
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="sapphire"]').click();
-  assert.equal(await page.locator("html").getAttribute("data-luxury"), "sapphire");
-  await noOverflow("Sapphire signature shell");
+  await expectFixedAppearance("home");
+  await noOverflow("Fixed signature shell");
   await page.keyboard.press("Control+k");
   await page.locator("#suiteCommandInput").waitFor({ state: "visible" });
   await page.locator("#suiteCommandInput").fill("health");
@@ -180,24 +150,16 @@ try {
   assert.ok((await page.locator('.view[data-view="money"] .s2-category-hero').boundingBox()).height < 200,
     "Money controls should follow a compact header");
   await open("home");
-  findings.push({ check: "All categories styled; theme switching, launcher, quick dock and Ctrl+K navigation work", passed: true });
+  findings.push({ check: "All categories styled; fixed page identity, launcher, quick dock and Ctrl+K navigation work", passed: true });
   assert.equal(await page.locator("#side .brand img").getAttribute("src"), "icon-192.png");
   assert.equal(await page.locator("#family").isVisible(), true);
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
-  await expectAppearance("black-gold","dark","dark");
-  const iconColors = {};
-  iconColors.gold = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
-  const goldBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="pearl"]').click();
-  iconColors.pearl = await page.locator('.product-app[data-app="money"] .product-icon').evaluate(n => getComputedStyle(n).color);
-  const pearlBrand = await page.locator("#side .brand img").evaluate(n => getComputedStyle(n).filter);
-  assert.notEqual(goldBrand,pearlBrand,"SARAH AI brand icon should adapt to selected theme");
-  assert.notEqual(iconColors.gold,iconColors.pearl,"Money icon must switch color when luxury theme changes");
-  await page.locator(".luxury-menu summary").click();
-  await page.locator('.luxury-menu [data-luxury-choice="black-gold"]').click();
-  await expectAppearance("black-gold","dark","dark");
+  await expectFixedAppearance("home");
+  const homeLogo = await page.locator(".s2-brand-icon").evaluate(n => getComputedStyle(n).filter);
+  await open("health");
+  await expectFixedAppearance("health");
+  const healthLogo = await page.locator(".s2-brand-icon").evaluate(n => getComputedStyle(n).filter);
+  assert.notEqual(homeLogo, healthLogo, "Original circuit-S should adopt each page accent");
+  await open("home");
   assert.equal(await page.locator(".product-app[data-app]").count(),8);
   assert.equal(await page.locator("#s2Story .s2-story-chapter").count(),3);
   assert.equal(await page.locator("#sarahUniverse").count(),0,"Retired orbit scene must not load");
