@@ -166,6 +166,12 @@ function appHarness(credentialStore = new Map()) {
   return { context, node, state, writes, deletes, updates, listeners, revoked, storage, credentials, peers, run: (source) => vm.runInContext(source, context) };
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
+// Auth/session fixtures must opt into the exact family they are exercising.
+// Production permission checks remain untouched and must fail closed on switches.
+function grantTestFamily(h) {
+  h.run("S.access = { uid: S.user.uid, familyId: S.familyId, verified: true, active: true, admin: true, perms: {} }");
+}
+
 const tick = () => new Promise((r) => setImmediate(r));
 const serverMetadata = { fromCache: false, hasPendingWrites: false };
 const liveListener = (h, path) => h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === path);
@@ -425,6 +431,7 @@ test("a successful chat send keeps the initiating sender and reply", async () =>
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"; S.profile.name = "Alice"; S.replyTo = { id: "reply", text: "Original", senderName: "Family" };');
   h.state.read = async () => ({ exists: () => true });
+  grantTestFamily(h);
   h.node("chatText").value = "Hello";
   await h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
   const message = h.writes.find((write) => write.path.includes("messages"));
@@ -1194,6 +1201,7 @@ for (const transition of ["logout", "account", "account round-trip", "family rou
       const h = appHarness(), permission = deferred(), stream = mediaStream();
       await h.state.authCallback(user("alice"));
       h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }, { id: "family-b" }];');
+      grantTestFamily(h);
       h.state.media = () => permission.promise;
       const starting = h.run(kind === "call" ? 'startCall("peer", "Peer", false)' : 'enterGroup("group-a", false, "alice", { alice: "Alice" })');
       if (transition === "family round-trip") h.run('switchFamily("family-b", true); switchFamily("family-a", true);');
@@ -1216,12 +1224,14 @@ test("a late call failure cannot terminate a new account's call", async () => {
   const h = appHarness(), offer = deferred(), oldStream = mediaStream(), newStream = mediaStream();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => oldStream;
   h.state.offer = () => offer.promise;
   const oldCall = h.run('startCall("peer-a", "Peer A", false)');
   await tick();
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   h.state.media = async () => newStream;
   h.state.offer = async () => ({ type: "offer", sdp: "new-offer" });
   await h.run('startCall("peer-b", "Peer B", false)');
@@ -1239,6 +1249,7 @@ test("incoming-call reads are session-bound and current answers keep the initiat
     const h = appHarness(), offer = deferred();
     await h.state.authCallback(user("alice"));
     h.run('S.familyId = "family-a"; Object.assign(CALL, { id: "incoming", f: "family-a", scope: captureMediaSession(), role: "callee", video: false });');
+    grantTestFamily(h);
     h.state.readServer = () => offer.promise;
     let mediaRequests = 0;
     h.state.media = async () => { mediaRequests++; return mediaStream(); };
@@ -1260,6 +1271,7 @@ test("old or cached call answers cannot configure another account's peer connect
   const h = appHarness();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => mediaStream();
   await h.run('startCall("peer-a", "Peer A", false)');
   const oldAnswer = h.listeners.findLast((args) => args[0].path?.at(-1) === "answer")[2];
@@ -1267,6 +1279,7 @@ test("old or cached call answers cannot configure another account's peer connect
   assert.equal(h.peers[0].remoteDescription, undefined);
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   await h.run('startCall("peer-b", "Peer B", false)');
   await oldAnswer({ metadata: { fromCache: false }, data: () => ({ sdp: "old-account-answer" }) });
   assert.equal(h.peers[1].remoteDescription, undefined);
@@ -1279,6 +1292,7 @@ test("group membership writes finishing after switching accounts cannot start me
   const h = appHarness(), joining = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"; S.gcalls = [{ id: "group-a", type: "audio", hostUid: "peer", names: {} }]; GC.ringing = "group-a";');
+  grantTestFamily(h);
   h.state.update = () => joining.promise;
   let mediaRequests = 0;
   h.state.media = async () => { mediaRequests++; return mediaStream(); };
@@ -1296,6 +1310,7 @@ test("a group offer waiting during an account switch cannot write into the next 
   const h = appHarness(), offer = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => mediaStream();
   await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
   h.state.offer = () => offer.promise;
@@ -1303,6 +1318,7 @@ test("a group offer waiting during an account switch cannot write into the next 
   await tick();
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   await h.run('enterGroup("group-b", false, "bob", { bob: "Bob" })');
   offer.resolve({ type: "offer", sdp: "old-offer" });
   await tick();
@@ -1314,6 +1330,7 @@ test("current group signaling uses the captured owner path and ignores stale lis
   const h = appHarness();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => mediaStream();
   await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
   h.run('syncPeers(["alice", "peer"])');
@@ -1324,6 +1341,7 @@ test("current group signaling uses the captured owner path and ignores stale lis
   const oldAnswer = h.listeners.findLast((args) => args[0].path?.at(-1) === "peer__alice__answer")[2];
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   await h.run('enterGroup("group-b", false, "bob", { bob: "Bob" })');
   await oldAnswer({ exists: () => true, metadata: { fromCache: false }, data: () => ({ nonce: write.data.nonce, sdp: "stale-answer" }) });
   assert.equal(h.peers[0].remoteDescription, undefined);
