@@ -12,6 +12,7 @@ class FamilyHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        com.familyhub.app.core.analytics.PosthogTelemetry.initialize(this)
         FirebaseApp.initializeApp(this)
         com.familyhub.app.core.security.BrowserSessions.install(this)
         val settings = FirebaseFirestoreSettings.Builder()
