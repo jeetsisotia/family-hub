@@ -509,6 +509,13 @@ class MainActivity : FragmentActivity() {
 
                     Scaffold(
                         containerColor = Color.Transparent,
+                        topBar = {
+                            com.familyhub.app.core.theme.PageBrandBar(
+                                page = pageRoute,
+                                onHome = { navigate("home") },
+                                onApps = { navigate("apps_tab") }
+                            )
+                        },
                         bottomBar = {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
