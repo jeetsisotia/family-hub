@@ -70,12 +70,8 @@ import kotlin.math.roundToInt
 /** Things kept only on this phone: pinned, muted and archived chats, starred and hidden messages, drafts. */
 object ChatPrefs {
     private const val P = "family_hub_chat"
-    private fun prefs(ctx: Context): android.content.SharedPreferences {
-        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-        // Old shared settings cannot be safely attributed to a user; do not import them.
-        val name = if (uid.isBlank()) P + "_signed_out" else P + "_" + ChatCacheNamespace.folder(uid, "chat-preferences", "v2")
-        return ctx.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
-    }
+    private fun prefs(ctx: Context): android.content.SharedPreferences =
+        ChatLocalPreferences.forUid(ctx, com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty())
     fun scopedChat(familyId: String, chatId: String): String = ChatLocalKeys.conversation(familyId, chatId)
     /** The disappearing timer last seen in each chat, so the chat list hides previews of vanished messages. */
     fun timer(ctx: Context, chatId: String): Long = prefs(ctx).getLong("dt_$chatId", 0L)
@@ -206,7 +202,7 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
 
     // Messages seen here are not notified again later.
-    LaunchedEffect(chats) { com.familyhub.app.work.ChatWorker.markSeen(context) }
+    LaunchedEffect(chats, env.familyId, env.uid) { com.familyhub.app.work.ChatWorker.markSeen(context, env.familyId) }
     // The family group chat is created the first time someone opens Chats.
     LaunchedEffect(env.familyId) {
         try { ChatRepository.ensureChat(env.familyId, ChatRepository.FAMILY_CHAT, emptyList(), env.uid) } catch (e: Exception) { }
