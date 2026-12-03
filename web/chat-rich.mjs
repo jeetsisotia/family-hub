@@ -23,6 +23,103 @@ const dom=(tag,cls,content)=>{
 };
 const emojis=[
 ["😀","grinning smile happy"],["😃","smile happy"],["😄","laugh smile"],["😁","beaming happy"],["😆","laugh"],["😅","sweat smile"],["😂","joy tears laugh"],["🤣","rofl laughing"],["😊","blush smile"],["🥰","love hearts"],["😍","heart eyes love"],["😘","kiss"],["😎","cool sunglasses"],["🥹","tears grateful"],["🥲","smiling tear"],["😢","cry sad"],["😭","sob crying"],["🥺","pleading"],["😡","angry"],["🤔","thinking"],["🫡","salute"],["🤗","hug"],["🤩","star eyes"],["😴","sleep"],["🥳","party"],["😇","angel"],["🤯","mind blown"],["🙄","eye roll"],["😌","relieved"],["😋","yum"],["🙏","thanks prayer"],["👍","thumbs up yes"],["👎","thumbs down"],["👏","clap"],["🙌","celebrate"],["👋","wave hello"],["🤝","handshake"],["💪","strong"],["🫶","heart hands"],["❤️","red heart love"],["🩷","pink heart"],["💛","yellow heart"],["💚","green heart"],["💙","blue heart"],["💜","purple heart"],["🖤","black heart"],["💔","broken heart"],["💕","hearts"],["💯","hundred"],["🔥","fire"],["✨","sparkles"],["⭐","star"],["🎉","celebration"],["🎂","birthday"],["🎁","gift"],["🌹","rose"],["🌻","sunflower"],["🌈","rainbow"],["☀️","sun"],["🌙","moon"],["☕","coffee"],["🍕","pizza"],["🍔","burger"],["🍰","cake"],["🍫","chocolate"],["🎵","music"],["🎬","movie"],["⚽","football"],["🏏","cricket"],["🚗","car"],["✈️","airplane travel"],["🏠","home"],["📍","location"],["📞","phone"],["📸","camera"],["💬","chat"],["✅","check"],["❌","cross"],["❗","alert"],["💡","idea"],["💰","money"],["👨‍👩‍👧‍👦","family"],["🐶","dog"],["🐱","cat"]
+,
+["🙂","slight smile happy pleasant"],
+["🙃","upside down silly"],
+["😉","wink playful"],
+["😏","smirk"],
+["😬","grimace awkward"],
+["😮","surprised wow"],
+["😲","astonished"],
+["😱","scared shocked"],
+["😤","frustrated"],
+["😑","expressionless"],
+["🤫","quiet secret"],
+["🤐","zip mouth"],
+["🫢","oops cover mouth"],
+["🫣","peek shy"],
+["😷","mask sick"],
+["🤒","fever sick"],
+["🤧","sneeze"],
+["🤕","injured"],
+["🥴","dizzy"],
+["😵","dizzy faint"],
+["😶‍🌫️","fog confused"],
+["🧠","brain thinking"],
+["👀","eyes look"],
+["👑","crown royal"],
+["🏆","trophy win"],
+["🥇","gold medal"],
+["🪔","diwali diya festival light"],
+["🎆","fireworks celebration"],
+["🎇","sparkler festival"],
+["🎊","confetti"],
+["🎈","balloon party"],
+["🎀","ribbon"],
+["🪷","lotus"],
+["🌸","cherry blossom flower"],
+["🌼","blossom flower"],
+["🌺","hibiscus flower"],
+["🌿","leaf herb"],
+["🌴","palm tree vacation"],
+["🌳","tree nature"],
+["🌧️","rain weather"],
+["⛈️","storm thunder"],
+["🌊","wave ocean"],
+["⛄","snowman winter"],
+["🍎","apple fruit"],
+["🍌","banana"],
+["🍉","watermelon"],
+["🍓","strawberry"],
+["🥭","mango fruit"],
+["🥑","avocado"],
+["🍟","fries food"],
+["🍜","noodles food"],
+["🍛","curry rice"],
+["🧁","cupcake"],
+["🍼","baby bottle"],
+["🛍️","shopping bags"],
+["💳","credit card money"],
+["🧾","receipt bill"],
+["🪙","coin money"],
+["🔑","key"],
+["🔒","lock privacy"],
+["📅","calendar date"],
+["⏰","alarm clock"],
+["📚","books study"],
+["✏️","pencil writing"],
+["💻","laptop work"],
+["📱","phone mobile"],
+["🔋","battery"],
+["🚀","rocket launch"],
+["🚲","bicycle cycling"],
+["🚙","suv vehicle"],
+["🛵","scooter"],
+["🚆","train travel"],
+["🛫","flight departure"],
+["🗺️","map travel location"],
+["🧭","compass navigation"],
+["🏖️","beach vacation"],
+["🏥","hospital health"],
+["💊","pill medicine"],
+["🩺","stethoscope"],
+["🧘","yoga meditation"],
+["🏋️","weightlifting fitness"],
+["🏃","run fitness"],
+["🚶","walk"],
+["🦮","dog walking"],
+["🐼","panda"],
+["🦋","butterfly"],
+["🦄","unicorn"],
+["🦁","lion"],
+["🐯","tiger"],
+["🐘","elephant"],
+["🦚","peacock"],
+["👶","baby"],
+["👨‍👩‍👧","family parents child"],
+["💍","ring wedding"],
+["💐","bouquet flowers"],
+["🪅","pinata party"]
 ];
 if(chat&&form&&input&&attach&&sticker){
   const shareScope=createShareScope();
@@ -33,7 +130,7 @@ if(chat&&form&&input&&attach&&sticker){
   menu.id="sarahChatMore";
   menu.setAttribute("role","group");menu.setAttribute("aria-label","Share to family chat");
   const actions=[
-    ["📸","Open camera","camera"],["🖼️","Gallery / video","media"],["📄","File / document","document"],
+    ["📸","Take photo","camera"],["🎥","Record video","video"],["🖼️","Photos / videos","media"],["📄","File / document","document"],
     ["📍","Current location","location"],["👤","Contact","contact"],
     ["🎞","GIF","gif"],["😊","Search emojis","emoji"]
   ];
@@ -69,7 +166,8 @@ if(chat&&form&&input&&attach&&sticker){
   function showEmoji(){close();panel.classList.remove("hidden");find.focus();renderEmoji();}
   function renderEmoji(){
     const term=find.value.trim().toLowerCase();
-    const results=emojis.filter(([symbol,words])=>!term||words.includes(term)||symbol.includes(term));
+    const terms=term.split(/\s+/).filter(Boolean);
+    const results=emojis.filter(([symbol,words])=>terms.every(word=>words.includes(word)||symbol.includes(word)));
     grid.replaceChildren();
     for(const [symbol,words] of results.slice(0,84)){
       const b=dom("button","sarah-emoji-choice",symbol);b.type="button";
@@ -194,6 +292,7 @@ if(chat&&form&&input&&attach&&sticker){
     const a=e.target.closest("[data-share]")?.dataset.share;if(!a)return;
     close();
     if(a==="camera")document.dispatchEvent(new Event("sarah:camera"));
+    if(a==="video") document.dispatchEvent(new CustomEvent("sarah:chat-attachment-picker",{detail:{accept:"video/mp4,video/webm,video/*",capture:"environment"}}));
     if(a==="media"||a==="document"){
       const accept=a==="media"?"image/*,video/*":"application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.txt,.zip";
       document.dispatchEvent(new CustomEvent("sarah:chat-attachment-picker",{detail:{accept}}));

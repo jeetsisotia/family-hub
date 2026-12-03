@@ -51,3 +51,4 @@
 .gif-choices{max-height:32vh;overflow:auto}
 .gif-maker-preview{width:min(100%,250px);height:auto;align-self:center;border-radius:12px}
 .sarah-share-form textarea{display:block;box-sizing:border-box;width:100%;margin-top:6px}
+\n/* Local video preview only appears after a user explicitly taps Play. */\n.sarah-chat-video{display:block;width:min(330px,100%);max-height:270px;margin:8px 0;border-radius:12px;background:#101014}\n.sarah-chat-video:focus-visible{outline:3px solid var(--accent);outline-offset:3px}\n

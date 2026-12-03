@@ -10,6 +10,7 @@ import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
 import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
+import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
@@ -2585,7 +2586,7 @@ function clearMediaCache() {
   mediaGeneration++;
   for (const url of mediaCache.values()) URL.revokeObjectURL(url);
   mediaCache.clear();
-  document.querySelectorAll("#msgs audio").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
+  document.querySelectorAll("#msgs audio, #msgs video").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
 }
 function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, generation: mediaGeneration }; }
 function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.generation === mediaGeneration; }
@@ -2601,6 +2602,7 @@ function attHtml(m) {
     const bars = (a.wave || []).slice(0, 40).map((v) => `<i style="height:${Math.max(3, Math.round(num(v) / 100 * 22))}px"></i>`).join("");
     return `🎤 Voice message <span class="wave">${bars}</span> ${dur(num(a.durationMs))}<div><button type="button" class="btn att-btn" data-play="${id}">▶ Play</button></div>`;
   }
+  if (safeChatVideoMime(a)) return `🎥 ${esc(a.name || "Video")} <span class="small muted">${sizeText(num(a.size))}</span><div><button type="button" class="btn att-btn" data-video="${id}">▶ Play video</button> <button type="button" class="btn att-btn" data-file="${id}">⬇ Save</button></div>`;
   return `📄 ${esc(a.name || "File")} <span class="small muted">${sizeText(num(a.size))}</span><div><button type="button" class="btn att-btn" data-file="${id}">⬇ Open / save</button></div>`;
 }
 async function attUrl(m) {
@@ -2623,7 +2625,7 @@ async function attUrl(m) {
     if (size > MAX_BYTES) throw new Error("Attachment is too large");
     parts.push(bytes);
   }
-  const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+  const url = URL.createObjectURL(new Blob(parts, { type: safeChatVideoMime(a) || mime }));
   mediaCache.set(cacheKey, url); return url;
 }
 let photoBusy = false;
@@ -2637,7 +2639,7 @@ async function loadPhotos() {
   } finally { photoBusy = false; }
 }
 $("msgs").addEventListener("click", async (e) => {
-  const t = e.target; const id = t.dataset.play || t.dataset.file || (t.matches("img.att") ? t.dataset.att : null); if (!id) return;
+  const t = e.target; const id = t.dataset.play || t.dataset.file || t.dataset.video || (t.matches("img.att") ? t.dataset.att : null); if (!id) return;
   const m = S.messages.find((x) => x.id === id); if (!m?.attachment) return;
   const scope = captureMediaSession();
   try {
@@ -2645,6 +2647,11 @@ $("msgs").addEventListener("click", async (e) => {
     const url = await attUrl(m); t.textContent = old;
     if (!isMediaSessionCurrent(scope)) return;
     if (t.dataset.play) { const au = document.createElement("audio"); au.controls = true; au.src = url; t.replaceWith(au); au.play().catch(() => {}); }
+    else if (t.dataset.video && safeChatVideoMime(m.attachment)) {
+      const video = document.createElement("video"); video.controls = true; video.playsInline = true;
+      video.preload = "none"; video.className = "sarah-chat-video"; video.src = url;
+      video.setAttribute("aria-label", "Shared family video"); t.replaceWith(video);
+    }
     else if (t.dataset.file) { const a = document.createElement("a"); a.href = url; a.download = m.attachment.name || "file"; a.click(); }
     else window.open(url, "_blank", "noopener,noreferrer");
   } catch (err) { toast(err.message); }
@@ -2689,6 +2696,8 @@ document.addEventListener("sarah:send-gif", async (event) => {
 });
 async function sendChatFile(f, scope) {
   if (!f || !isMediaSessionCurrent(scope)) return;
+  const problem = chatFileProblem(f, MAX_BYTES);
+  if (problem) { toast(problem + " (maximum " + sizeText(MAX_BYTES) + ")"); return; }
   try {
     if (f.type.startsWith("image/") && !/gif|svg/.test(f.type)) {
       const bmp = await createImageBitmap(f); const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
