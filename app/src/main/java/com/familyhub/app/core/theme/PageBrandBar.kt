@@ -13,6 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,19 +45,21 @@ fun PageBrandBar(page: String, onHome: () -> Unit, onApps: () -> Unit) {
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f)) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(52.dp)
+            modifier = Modifier.fillMaxWidth().height(56.dp)
                 .background(accent.copy(alpha = 0.06f))
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
-                modifier = Modifier.size(38.dp)
-                    .border(1.dp, accent, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onHome),
+                modifier = Modifier.size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, accent, RoundedCornerShape(12.dp))
+                    .clickable(onClickLabel = "Go to Home", role = Role.Button, onClick = onHome)
+                    .semantics { contentDescription = "SARAH AI logo, go to Home" },
                 contentAlignment = Alignment.Center
             ) {
-                SaraMark(34.dp)
+                SaraMark(38.dp)
             }
             Text(
                 Brand.NAME,
@@ -69,14 +75,14 @@ fun PageBrandBar(page: String, onHome: () -> Unit, onApps: () -> Unit) {
                 title,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge,
-                color = accent,
+                color = MaterialTheme.colorScheme.onSurface,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1
             )
-            IconButton(onClick = onHome, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onHome, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Home, contentDescription = "Go to Home", tint = accent)
             }
-            IconButton(onClick = onApps, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onApps, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Apps, contentDescription = "Open app library", tint = accent)
             }
         }
