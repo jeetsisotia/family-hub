@@ -6,6 +6,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.drawable.Animatable
+import android.widget.ImageView
+import androidx.compose.ui.viewinterop.AndroidView
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -245,13 +248,27 @@ fun AttachmentView(familyId: String, chatId: String, a: Attachment, fg: Color, o
 private fun PhotoView(familyId: String, chatId: String, a: Attachment, onOpen: (Attachment) -> Unit) {
     val file by rememberAttachmentFile(familyId, chatId, a)
     val img = remember(file) { file?.getOrNull()?.let { thumbnail(it, 720) } }
+    val animated = remember(file, a.mime) {
+        if (a.mime == "image/gif" && Build.VERSION.SDK_INT >= 28) file?.getOrNull()?.let { path ->
+            runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(path)) }.getOrNull()
+        } else null
+    }
+    DisposableEffect(animated) {
+        (animated as? Animatable)?.start()
+        onDispose { (animated as? Animatable)?.stop() }
+    }
     val ratio = if (a.w > 0 && a.h > 0) (a.w.toFloat() / a.h).coerceIn(0.5f, 2f) else 4f / 3f
     Box(
         Modifier.width(230.dp).aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.08f))
-            .clickable(enabled = img != null) { onOpen(a) },
+            .clickable(enabled = img != null || animated != null) { onOpen(a) },
         contentAlignment = Alignment.Center
     ) {
         when {
+            animated != null -> AndroidView(
+                factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
+                update = { view -> view.setImageDrawable(animated) },
+                modifier = Modifier.fillMaxSize()
+            )
             img != null -> Image(img, contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             file?.isFailure == true -> Text("Photo not available", style = MaterialTheme.typography.labelMedium)
             else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
