@@ -428,8 +428,10 @@ try {
     await page.waitForFunction(()=>document.querySelector("#toast")?.textContent?.includes("calls need sign-in"));
   }
   findings.push({check:"Visible voice/video/group calling, permission-gated camera UI and safe demo call handling",passed:true});
-  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),7,
-    "Chat share menu includes dedicated camera, gallery, document, location, contact, GIF and emoji");
+  assert.equal(await page.locator("#sarahChatMore [data-share]").count(),8,
+    "Chat share menu includes photo camera, video capture, gallery, document, location, contact, GIF and emoji");
+  assert.equal(await page.locator('#sarahChatMore [data-share="video"]').count(),1,
+    "Mobile chat must expose an explicit video capture option");
   await page.locator(".sarah-more-button").click();
   assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
   await page.locator('[data-share="camera"]').click();
@@ -440,6 +442,8 @@ try {
   assert.equal(await page.locator("#sarahChatMore").isVisible(),true);
   await page.locator('[data-share="emoji"]').click();
   assert.equal(await page.locator("#sarahEmojiPanel").isVisible(),true);
+  await page.locator(".sarah-emoji-search").fill("diwali light");
+  assert.ok(await page.locator(".sarah-emoji-choice").count()>0,"Emoji search supports multiple terms and Indian festivals");
   await page.locator(".sarah-emoji-search").fill("love");
   assert.ok(await page.locator(".sarah-emoji-choice").count()>0,"Emoji search should find entries");
   await page.locator(".sarah-emoji-choice").first().click();
