@@ -68,7 +68,13 @@ import kotlin.math.roundToInt
 /** Things kept only on this phone: pinned, muted and archived chats, starred and hidden messages, drafts. */
 object ChatPrefs {
     private const val P = "family_hub_chat"
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(P, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context): android.content.SharedPreferences {
+        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        // Old shared settings cannot be safely attributed to a user; do not import them.
+        val name = if (uid.isBlank()) P + "_signed_out" else P + "_" + ChatCacheNamespace.folder(uid, "chat-preferences", "v2")
+        return ctx.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
+    }
+    fun scopedChat(familyId: String, chatId: String): String = ChatLocalKeys.conversation(familyId, chatId)
     /** The disappearing timer last seen in each chat, so the chat list hides previews of vanished messages. */
     fun timer(ctx: Context, chatId: String): Long = prefs(ctx).getLong("dt_$chatId", 0L)
     fun setTimer(ctx: Context, chatId: String, ms: Long) = prefs(ctx).edit().putLong("dt_$chatId", ms).apply()
@@ -186,10 +192,11 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chats by remember(env.familyId, env.uid) { ChatRepository.observeChats(env.familyId, env.uid) }.collectAsState(initial = null)
-    var prefsTick by remember { mutableIntStateOf(0) }
-    val pinned = remember(prefsTick) { ChatPrefs.pinned(context) }
-    val muted = remember(prefsTick) { ChatPrefs.muted(context) }
-    val archived = remember(prefsTick) { ChatPrefs.archived(context) }
+    var prefsTick by remember(env.uid, env.familyId) { mutableIntStateOf(0) }
+    val pinned = remember(env.uid, env.familyId, prefsTick) { ChatPrefs.pinned(context) }
+    val muted = remember(env.uid, env.familyId, prefsTick) { ChatPrefs.muted(context) }
+    val archived = remember(env.uid, env.familyId, prefsTick) { ChatPrefs.archived(context) }
+    fun chatLocalKey(id: String) = ChatPrefs.scopedChat(env.familyId, id)
     var showArchived by remember { mutableStateOf(false) }
     var newChat by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Chat?>(null) }
@@ -238,12 +245,12 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                     }
                     items(active, key = { it.id }) { c ->
                         SwipeChat(
-                            pinned = c.id in pinned,
+                            pinned = chatLocalKey(c.id) in pinned,
                             archived = false,
-                            onPin = { ChatPrefs.togglePinned(context, c.id); prefsTick++ },
-                            onArchive = { ChatPrefs.toggleArchived(context, c.id); prefsTick++ }
+                            onPin = { ChatPrefs.togglePinned(context, chatLocalKey(c.id)); prefsTick++ },
+                            onArchive = { ChatPrefs.toggleArchived(context, chatLocalKey(c.id)); prefsTick++ }
                         ) {
-                            ChatRow(env, c, c.id in pinned, c.id in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
+                            ChatRow(env, c, chatLocalKey(c.id) in pinned, chatLocalKey(c.id) in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
                         }
                     }
                     if (old.isNotEmpty()) {
@@ -254,12 +261,12 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                         }
                         if (showArchived) items(old, key = { "a_" + it.id }) { c ->
                             SwipeChat(
-                                pinned = c.id in pinned,
+                                pinned = chatLocalKey(c.id) in pinned,
                                 archived = true,
-                                onPin = { ChatPrefs.togglePinned(context, c.id); prefsTick++ },
-                                onArchive = { ChatPrefs.toggleArchived(context, c.id); prefsTick++ }
+                                onPin = { ChatPrefs.togglePinned(context, chatLocalKey(c.id)); prefsTick++ },
+                                onArchive = { ChatPrefs.toggleArchived(context, chatLocalKey(c.id)); prefsTick++ }
                             ) {
-                                ChatRow(env, c, false, c.id in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
+                                ChatRow(env, c, false, chatLocalKey(c.id) in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
                             }
                         }
                     }
@@ -283,9 +290,9 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
             title = { Text(chatTitle(c, env)) },
             text = {
                 Column {
-                    TextButton(onClick = { ChatPrefs.togglePinned(context, c.id); prefsTick++; menuFor = null }) { Text(if (c.id in pinned) "Unpin" else "Pin to top") }
-                    TextButton(onClick = { ChatPrefs.toggleMuted(context, c.id); prefsTick++; menuFor = null }) { Text(if (c.id in muted) "Unmute" else "Mute notifications") }
-                    TextButton(onClick = { ChatPrefs.toggleArchived(context, c.id); prefsTick++; menuFor = null }) { Text(if (c.id in archived) "Unarchive" else "Archive") }
+                    TextButton(onClick = { ChatPrefs.togglePinned(context, chatLocalKey(c.id)); prefsTick++; menuFor = null }) { Text(if (chatLocalKey(c.id) in pinned) "Unpin" else "Pin to top") }
+                    TextButton(onClick = { ChatPrefs.toggleMuted(context, chatLocalKey(c.id)); prefsTick++; menuFor = null }) { Text(if (chatLocalKey(c.id) in muted) "Unmute" else "Mute notifications") }
+                    TextButton(onClick = { ChatPrefs.toggleArchived(context, chatLocalKey(c.id)); prefsTick++; menuFor = null }) { Text(if (chatLocalKey(c.id) in archived) "Unarchive" else "Archive") }
                 }
             },
             confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Close") } }
@@ -395,7 +402,7 @@ private fun ChatRow(env: AppEnv, c: Chat, pinned: Boolean, muted: Boolean, onCli
                 }
                 val prefix = if (c.lastSenderUid == env.uid) "You: " else ""
                 Text(
-                    (if (ChatPrefs.timer(LocalContext.current, c.id).let { t -> t > 0 && System.currentTimeMillis() - c.lastAt >= t } &&
+                    (if (ChatPrefs.timer(LocalContext.current, ChatPrefs.scopedChat(env.familyId, c.id)).let { t -> t > 0 && System.currentTimeMillis() - c.lastAt >= t } &&
                         !com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Message disappeared"
                     else if (com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Disappearing messages: " + c.lastText.removePrefix(com.familyhub.app.core.chat.Disappearing.PREFIX)
                     else (prefix + com.familyhub.app.core.chat.Stickers.preview(c.lastText)).ifBlank { "No messages yet" }), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -426,12 +433,13 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var limit by remember(chatId) { mutableLongStateOf(ChatRepository.PAGE) }
+    val chatLocalKey = remember(env.familyId, chatId) { ChatPrefs.scopedChat(env.familyId, chatId) }
+    var limit by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(ChatRepository.PAGE) }
     val messages by remember(chatId, limit) { ChatRepository.observeMessages(env.familyId, chatId, limit) }.collectAsState(initial = null)
     val reads by remember(chatId) { ChatRepository.observeReads(env.familyId, chatId) }.collectAsState(initial = emptyMap())
     val chats by remember(env.familyId, env.uid) { ChatRepository.observeChats(env.familyId, env.uid) }.collectAsState(initial = emptyList())
     val chat = chats?.firstOrNull { it.id == chatId }
-    var text by remember(chatId) { mutableStateOf(ChatPrefs.draft(context, chatId)) }
+    var text by remember(env.uid, env.familyId, chatId) { mutableStateOf(ChatPrefs.draft(context, chatLocalKey)) }
     var replyTo by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
     var menuFor by remember { mutableStateOf<Message?>(null) }
@@ -442,8 +450,8 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
-    val hidden = remember(tick) { ChatPrefs.hidden(context) }
-    val starred = remember(tick) { ChatPrefs.starred(context) }
+    val hidden = remember(env.uid, env.familyId, tick) { ChatPrefs.hidden(context) }
+    val starred = remember(env.uid, env.familyId, tick) { ChatPrefs.starred(context) }
     val failed = remember { mutableStateMapOf<String, Message>() }
     var viewing by remember { mutableStateOf<ChatRepository.Attachment?>(null) }
     var showGallery by remember { mutableStateOf(false) }
@@ -483,12 +491,15 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val newest = messages?.lastOrNull()
     LaunchedEffect(newest?.id) {
         if (newest != null) {
-            ChatPrefs.markSeen(context, chatId, newest.at)
+            ChatPrefs.markSeen(context, chatLocalKey, newest.at)
             ChatRepository.markRead(env.familyId, chatId, env.uid)
         }
     }
     // Keep the draft when leaving.
-    DisposableEffect(chatId) { onDispose { ChatPrefs.saveDraft(context, chatId, text) } }
+    DisposableEffect(env.uid, env.familyId, chatId) { onDispose {
+        if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid)
+            ChatPrefs.saveDraft(context, chatLocalKey, text)
+    } }
 
     // Disappearing messages: hidden on every phone once their time passes; my phone erases my own from the server.
     var dClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -503,9 +514,9 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
     }
     var timerSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(timer, messages != null) { if (messages != null) ChatPrefs.setTimer(context, chatId, timer) }
+    LaunchedEffect(timer, messages != null) { if (messages != null) ChatPrefs.setTimer(context, chatLocalKey, timer) }
     val shown = (messages.orEmpty() + failed.values).distinctBy { it.id }.sortedBy { it.at }
-        .filter { it.id !in hidden && it.id !in vanished && (search.isBlank() || it.text.contains(search, true)) }
+        .filter { ChatLocalKeys.message(env.familyId, chatId, it.id) !in hidden && it.id !in vanished && (search.isBlank() || it.text.contains(search, true)) }
     // Newest at the bottom: the list is reversed so it opens at the latest message.
     val reversed = shown.asReversed()
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
@@ -534,7 +545,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         text = ""; replyTo = null
-        ChatPrefs.saveDraft(context, chatId, "")
+        ChatPrefs.saveDraft(context, chatLocalKey, "")
         scope.launch { listState.animateScrollToItem(0) }
     }
 
@@ -764,7 +775,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             }
                             Bubble(
                                 m = m, mine = m.senderUid == env.uid, showName = firstOfGroup && chatId == ChatRepository.FAMILY_CHAT && m.senderUid != env.uid,
-                                tail = lastOfGroup, starred = m.id in starred, failed = m.id in failed,
+                                tail = lastOfGroup, starred = ChatLocalKeys.message(env.familyId, chatId, m.id) in starred, failed = m.id in failed,
                                 seen = if (m.senderUid == env.uid && i == reversed.indexOfFirst { it.senderUid == env.uid }) seenText(m, reads, env) else "",
                                 onLong = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuFor = m },
                                 onSwipeReply = { if (!m.deletedForAll) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); replyTo = m } },
@@ -993,13 +1004,13 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             } catch (e: Exception) { Toast.makeText(context, "Could not add: ${e.message}", Toast.LENGTH_LONG).show() }
                         }
                     }
-                    SheetItem(close, if (m.id in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (m.id in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, m.id); tick++ }
+                    SheetItem(close, if (ChatLocalKeys.message(env.familyId, chatId, m.id) in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (ChatLocalKeys.message(env.familyId, chatId, m.id) in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, ChatLocalKeys.message(env.familyId, chatId, m.id)); tick++ }
                     SheetItem(close, Icons.Outlined.PushPin, if (chat?.pinnedMessageId == m.id) "Unpin" else "Pin in this chat") {
                         scope.launch { try { ChatRepository.pin(env.familyId, chatId, if (chat?.pinnedMessageId == m.id) null else m.id) } catch (e: Exception) { } }
                     }
                     if (mine && !m.pending && m.attachment == null) SheetItem(close, Icons.Outlined.Edit, "Edit") { editing = m; replyTo = null; text = m.text }
                 }
-                SheetItem(close, Icons.Outlined.VisibilityOff, "Delete for me") { ChatPrefs.hide(context, m.id); tick++ }
+                SheetItem(close, Icons.Outlined.VisibilityOff, "Delete for me") { ChatPrefs.hide(context, ChatLocalKeys.message(env.familyId, chatId, m.id)); tick++ }
                 if (mine && !m.deletedForAll && !m.pending) SheetItem(close, Icons.Outlined.Delete, "Delete for everyone") {
                     scope.launch { try { ChatRepository.deleteForEveryone(env.familyId, chatId, m.id, m.attachment) } catch (e: Exception) { Toast.makeText(context, "Could not delete: ${e.message}", Toast.LENGTH_LONG).show() } }
                 }

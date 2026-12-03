@@ -75,6 +75,8 @@ jobs:
           run "Native emoji keyword search (chat-test)" $W/emojis.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatCacheNamespace.kt CacheNamespaceTest.kt -include-runtime -d $W/chatcache.jar)
           run "Native chat media account isolation (chat-test)" $W/chatcache.jar
+          (cd tools/chat-test && kotlinc $A/ui/chat/ChatLocalKeys.kt LocalKeysTest.kt -include-runtime -d $W/chatlocal.jar)
+          run "Native scoped chat local settings (chat-test)" $W/chatlocal.jar
 
           (cd tools/ai-test && python3 extract.py && kotlinc Regexes.kt AiTest.kt -include-runtime -d $W/ai.jar 2>&1 | grep -v warning || true)
           run "Assistant questions (ai-test)" $W/ai.jar
