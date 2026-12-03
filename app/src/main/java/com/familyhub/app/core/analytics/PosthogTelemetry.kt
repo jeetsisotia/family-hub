@@ -23,6 +23,11 @@ object PosthogTelemetry {
 
         val config = PostHogAndroidConfig(token, host = host).apply {
             optOut = true
+            captureApplicationLifecycleEvents = false
+            captureScreenViews = false
+            captureDeepLinks = false
+            capturePushNotificationOpened = false
+            capturePushNotificationSubscriptions = false
             sessionReplay = false
             preloadFeatureFlags = false
             surveys = false
