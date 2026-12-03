@@ -406,6 +406,16 @@ try {
   assert.equal(await page.locator("#family").isVisible(), true);
   await open("today"); await noOverflow("Mobile Today"); await screenshot("mobile-today");
   await open("chat"); await noOverflow("Mobile family chat");
+  const chatChooser=page.locator("#chatConversation");
+  assert.equal(await chatChooser.locator("option").count(),3,"Demo chat selector has family group and two private members");
+  assert.ok((await page.locator("#chatConversationPrivacy").textContent()).includes("approved family members"));
+  await chatChooser.selectOption("dm_demo_priya");
+  assert.ok((await page.locator("#chatConversationPrivacy").textContent()).includes("Only you and"),"Private recipient is clearly labeled");
+  assert.ok((await page.locator("#chatText").getAttribute("placeholder")).includes("privately"),"Composer targets the selected private member");
+  assert.ok((await page.locator("#msgs").textContent()).includes("private chat"),"Private view does not reuse group messages");
+  await chatChooser.selectOption("family");
+  assert.ok((await page.locator("#msgs").textContent()).includes("Groceries done"),"Family group messages return after private chat switch");
+  assert.ok(!(await page.locator("#chatConversationPrivacy").textContent()).includes("Only you and"),"Group privacy label returns");
   assert.equal(await page.locator("#callHistoryPanel").isVisible(),true,"Recent calls panel must be available");
   await page.locator("#callHistoryPanel summary").click();
   assert.equal(await page.locator("#callHistoryList").isVisible(),true);

@@ -398,6 +398,10 @@ function selectChatConversation(chatId) {
   if (chatId !== "family" && !activeMemberForChat(chatId)) return;
   if (chatId === activeChatId) return;
   if (DEMO && activeChatId === "family") demoFamilyMessages = [...S.messages];
+  if (!DEMO && typingSent && S.user && S.familyId) {
+    deleteDoc(doc(db,"families",S.familyId,"chats",activeChatId,"typing",S.user.uid)).catch(()=>{});
+    typingSent=0;
+  }
   stopChatListeners();
   clearMediaCache();
   document.dispatchEvent(new Event("sarah:chat-scope-reset"));

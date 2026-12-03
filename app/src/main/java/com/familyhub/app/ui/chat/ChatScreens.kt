@@ -205,7 +205,7 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
     fun chatLocalKey(id: String) = ChatPrefs.scopedChat(env.familyId, id)
     var showArchived by remember { mutableStateOf(false) }
     var newChat by remember { mutableStateOf(false) }
-    var menuFor by remember { mutableStateOf<Chat?>(null) }
+    var menuFor by remember(env.uid, env.familyId, chatId) { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
 
     // Messages seen here are not notified again later.
@@ -441,29 +441,29 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     val chatLocalKey = remember(env.familyId, chatId) { ChatPrefs.scopedChat(env.familyId, chatId) }
     var limit by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(ChatRepository.PAGE) }
-    val messages by remember(chatId, limit) { ChatRepository.observeMessages(env.familyId, chatId, limit) }.collectAsState(initial = null)
-    val reads by remember(chatId) { ChatRepository.observeReads(env.familyId, chatId) }.collectAsState(initial = emptyMap())
+    val messages by remember(env.uid, env.familyId, chatId, limit) { ChatRepository.observeMessages(env.familyId, chatId, limit) }.collectAsState(initial = null)
+    val reads by remember(env.uid, env.familyId, chatId) { ChatRepository.observeReads(env.familyId, chatId) }.collectAsState(initial = emptyMap())
     val chats by remember(env.familyId, env.uid) { ChatRepository.observeChats(env.familyId, env.uid) }.collectAsState(initial = emptyList())
     val chat = chats?.firstOrNull { it.id == chatId }
     var text by remember(env.uid, env.familyId, chatId) { mutableStateOf(ChatPrefs.draft(context, chatLocalKey)) }
-    var replyTo by remember { mutableStateOf<Message?>(null) }
-    var editing by remember { mutableStateOf<Message?>(null) }
+    var replyTo by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
+    var editing by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
     var menuFor by remember { mutableStateOf<Message?>(null) }
-    var forwardOf by remember { mutableStateOf<Message?>(null) }
-    var showEmoji by remember { mutableStateOf(false) }
-    var showPoll by remember { mutableStateOf(false) }
-    var reactPickerFor by remember { mutableStateOf<Message?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var search by remember { mutableStateOf("") }
-    var tick by remember { mutableIntStateOf(0) }
+    var forwardOf by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
+    var showEmoji by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showPoll by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var reactPickerFor by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
+    var searching by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var search by remember(env.uid, env.familyId, chatId) { mutableStateOf("") }
+    var tick by remember(env.uid, env.familyId, chatId) { mutableIntStateOf(0) }
     val hidden = remember(env.uid, env.familyId, tick) { ChatPrefs.hidden(context) }
     val starred = remember(env.uid, env.familyId, tick) { ChatPrefs.starred(context) }
-    val failed = remember { mutableStateMapOf<String, Message>() }
-    var viewing by remember { mutableStateOf<ChatRepository.Attachment?>(null) }
-    var showGallery by remember { mutableStateOf(false) }
-    var showAttach by remember { mutableStateOf(false) }
-    var showGifLibrary by remember { mutableStateOf(false) }
-    var showLocationConsent by remember { mutableStateOf(false) }
+    val failed = remember(env.uid, env.familyId, chatId) { mutableStateMapOf<String, Message>() }
+    var viewing by remember(env.uid, env.familyId, chatId) { mutableStateOf<ChatRepository.Attachment?>(null) }
+    var showGallery by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showAttach by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showGifLibrary by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showLocationConsent by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     val activeShare = remember(chatId, env.uid, env.familyId) { AtomicBoolean(true) }
     var capturedVideo by remember(chatId, env.uid, env.familyId) { mutableStateOf<Pair<Uri, File>?>(null) }
     var locationSignal by remember(chatId, env.uid, env.familyId) { mutableStateOf<CancellationSignal?>(null) }
@@ -473,19 +473,19 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         capturedVideo?.second?.delete()
         capturedVideo = null
     } }
-    var sendingFile by remember { mutableStateOf(false) }
+    var sendingFile by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     val recorder = remember { VoiceRecorder(context) }
-    var recording by remember { mutableStateOf(false) }
-    var recordMs by remember { mutableLongStateOf(0L) }
-    DisposableEffect(chatId) { onDispose { recorder.cancel(); ChatRepository.clearTyping(env.familyId, chatId, env.uid) } }
-    val typingTimes by remember(chatId) { ChatRepository.observeTyping(env.familyId, chatId) }.collectAsState(initial = emptyMap())
+    var recording by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var recordMs by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(0L) }
+    DisposableEffect(env.uid, env.familyId, chatId) { onDispose { recorder.cancel(); ChatRepository.clearTyping(env.familyId, chatId, env.uid) } }
+    val typingTimes by remember(env.uid, env.familyId, chatId) { ChatRepository.observeTyping(env.familyId, chatId) }.collectAsState(initial = emptyMap())
     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(typingTimes) { while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(2_000) } }
     val typingNames = typingTimes.filter { (uid, at) -> uid != env.uid && com.familyhub.app.data.remote.ChatMedia.isTyping(at, clock) }
         .keys.mapNotNull { uid -> env.members.firstOrNull { it.uid == uid }?.name?.substringBefore(' ')?.ifBlank { null } }
     // Tell the others "typing…" at most every 4 seconds, if this person allows it.
-    var typingSentAt by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(text) {
+    var typingSentAt by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(0L) }
+    LaunchedEffect(env.uid, env.familyId, chatId, text) {
         val now = System.currentTimeMillis()
         if (text.isNotBlank() && now - typingSentAt > 4_000 && ChatPrefs.shareTyping(context)) {
             typingSentAt = now
@@ -496,13 +496,18 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val myName = env.profile.name.ifBlank { "Me" }
     val title = chat?.let { chatTitle(it, env) } ?: if (chatId == ChatRepository.FAMILY_CHAT) env.family.name.ifBlank { "Family" } else "Chat"
 
-    LaunchedEffect(chatId) {
-        try { ChatRepository.ensureChat(env.familyId, chatId, chatId.removePrefix("dm_").split('_'), env.uid) } catch (e: Exception) { }
+    LaunchedEffect(env.uid, env.familyId, chatId, env.members) {
+        val allowedPeer = env.members.firstOrNull { it.uid != env.uid && it.status == "ACTIVE" &&
+            ChatRepository.directId(env.uid, it.uid) == chatId }
+        if (chatId == ChatRepository.FAMILY_CHAT || allowedPeer != null) {
+            val participants = if (allowedPeer == null) emptyList() else listOf(env.uid, allowedPeer.uid)
+            try { ChatRepository.ensureChat(env.familyId, chatId, participants, env.uid) } catch (_: Exception) { }
+        }
     }
     // Reading the chat marks it read (once per new message, not on every scroll).
     val handles = remember(env.members) { env.members.filter { it.status == "ACTIVE" }.map { Mentions.handle(it.name) } }
     val newest = messages?.lastOrNull()
-    LaunchedEffect(newest?.id) {
+    LaunchedEffect(env.uid, env.familyId, chatId, newest?.id) {
         if (newest != null) {
             ChatPrefs.markSeen(context, chatLocalKey, newest.at)
             ChatRepository.markRead(env.familyId, chatId, env.uid)
@@ -526,7 +531,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             runCatching { ChatRepository.deleteForEveryone(env.familyId, chatId, id, m.attachment) }
         }
     }
-    var timerSheet by remember { mutableStateOf(false) }
+    var timerSheet by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     LaunchedEffect(timer, messages != null) { if (messages != null) ChatPrefs.setTimer(context, chatLocalKey, timer) }
     val shown = (messages.orEmpty() + failed.values).distinctBy { it.id }.sortedBy { it.at }
         .filter { ChatLocalKeys.message(env.familyId, chatId, it.id) !in hidden && it.id !in vanished && (search.isBlank() || it.text.contains(search, true)) }
@@ -738,6 +743,13 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     tint = if (timer > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current)
             }
         }
+        Text(
+            if (chatId == ChatRepository.FAMILY_CHAT) "👪 Family group · all approved members"
+            else "🔒 Private chat · only you and this member can read it",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
         if (timerSheet) AlertDialog(onDismissRequest = { timerSheet = false }, title = { Text("Disappearing messages") },
             text = {
                 Column {
@@ -824,7 +836,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             Bubble(
                                 m = m, mine = m.senderUid == env.uid, showName = firstOfGroup && chatId == ChatRepository.FAMILY_CHAT && m.senderUid != env.uid,
                                 tail = lastOfGroup, starred = ChatLocalKeys.message(env.familyId, chatId, m.id) in starred, failed = m.id in failed,
-                                seen = if (m.senderUid == env.uid && i == reversed.indexOfFirst { it.senderUid == env.uid }) seenText(m, reads, env) else "",
+                                seen = if (m.senderUid == env.uid && i == reversed.indexOfFirst { it.senderUid == env.uid }) seenText(m, reads, env, chatId) else "",
                                 onLong = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuFor = m },
                                 onSwipeReply = { if (!m.deletedForAll) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); replyTo = m } },
                                 onRetry = {
@@ -1120,12 +1132,12 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
 }
 
 /** "Seen" under your latest message: by the other person, or how many have seen it in the family chat. */
-private fun seenText(m: Message, reads: Map<String, Long>, env: AppEnv): String {
+private fun seenText(m: Message, reads: Map<String, Long>, env: AppEnv, chatId: String): String {
     if (m.pending) return ""
     val by = reads.filter { (uid, at) -> uid != env.uid && at >= m.at }.keys
     return when {
         by.isEmpty() -> "Sent"
-        env.members.count { it.status == "ACTIVE" } <= 2 -> "Seen"
+        chatId != ChatRepository.FAMILY_CHAT || env.members.count { it.status == "ACTIVE" } <= 2 -> "Seen"
         else -> "Seen by ${by.size}"
     }
 }
