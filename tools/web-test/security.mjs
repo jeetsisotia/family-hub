@@ -396,9 +396,12 @@ test("a chat send waiting for a read cannot mix another account's sender, reply,
     const h = appHarness(), reading = deferred();
     await h.state.authCallback(user("alice"));
     h.run('S.familyId = "family-a"; S.profile.name = "Alice"; S.replyTo = { id: "alice-reply", text: "Private A" };');
-    h.state.read = ({ path }) => path[0] === "families" ? reading.promise : Promise.resolve({ exists: () => false });
+    grantTestFamily(h);
+    let reads = 0;
+    h.state.read = ({ path }) => path[0] === "families" ? (reads++, reading.promise) : Promise.resolve({ exists: () => false });
     h.node("chatText").value = "Alice's message";
     const sending = h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+    assert.equal(reads, 1, "the send must actually reach the pending family-chat read");
     await h.state.authCallback(user("bob"));
     if (returnToAlice) await h.state.authCallback(user("alice"));
     h.run('S.familyId = "family-b"; S.replyTo = { id: "new-reply", text: "New reply" }; S.editing = { id: "new-edit" };');
@@ -416,9 +419,12 @@ test("a stale failed chat send cannot restore private text into a new account's 
   const h = appHarness(), reading = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
-  h.state.read = ({ path }) => path[0] === "families" ? reading.promise : Promise.resolve({ exists: () => false });
+  grantTestFamily(h);
+  let reads = 0;
+  h.state.read = ({ path }) => path[0] === "families" ? (reads++, reading.promise) : Promise.resolve({ exists: () => false });
   h.node("chatText").value = "Private Alice draft";
   const sending = h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(reads, 1, "a late failed send must reach the awaited network read");
   await h.state.authCallback(user("bob"));
   h.node("chatText").value = "Bob draft";
   reading.reject(new Error("late network failure"));
