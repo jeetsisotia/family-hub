@@ -457,13 +457,12 @@ fun SettingsScreen(
                     // Families are on the You page (one place).
                 }
             }
-            // Each setting lives in one place: colours in Themes, the rest of the look in App design.
+            // Visual styles now follow each page automatically; keep accessibility and feedback preferences.
             item {
                 com.familyhub.app.core.theme.GroupedSection(title = "Look and feel") {
-                    com.familyhub.app.core.theme.GroupedRow("Themes", value = com.familyhub.app.core.theme.Palettes.let { p -> if (p.light.value.id == p.dark.value.id) p.light.value.name else "Light: " + p.light.value.name + "\nDark: " + p.dark.value.name },
-                        note = "Light, dark or automatic, and the colours for each", icon = Icons.Outlined.Palette, tile = 4) { onOpen?.invoke("themes") }
-                    com.familyhub.app.core.theme.GroupedRow("App design", value = if (com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value) "Solid" else "Glass",
-                        note = "Glass, icons, corners, text size and haptics", icon = Icons.Outlined.AutoAwesomeMosaic, tile = 5, divider = false) { onOpen?.invoke("app_design") }
+                    com.familyhub.app.core.theme.GroupedRow("Accessibility & feedback",
+                        note = "Text size, welcome voice, haptics and accessibility",
+                        icon = Icons.Outlined.Tune, tile = 4) { onOpen?.invoke("app_design") }
                 }
             }
             if (onOpen != null) {
