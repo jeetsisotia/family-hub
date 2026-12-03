@@ -171,6 +171,12 @@ class MainActivity : FragmentActivity() {
                 var errorMessage by remember { mutableStateOf<String?>(null) }
                 var selectedTab by remember(firebaseUser?.uid) { mutableStateOf(PrimaryTab.HOME) }
                 var subRoute by remember(firebaseUser?.uid) { mutableStateOf<String?>(null) }
+                // One fixed, page-specific theme on web and Android. Old device preferences do not override it.
+                val pageRoute = com.familyhub.app.core.theme.PageStyles.routeFor(
+                    selectedTab.name, subRoute)
+                androidx.compose.runtime.SideEffect {
+                    com.familyhub.app.core.theme.PageStyles.active.value = pageRoute
+                }
                 // Screens opened from another screen (for example Medicines from the Health hub), so Back returns there.
                 val backStack = remember(firebaseUser?.uid) { mutableStateListOf<String>() }
                 val goBack: () -> Unit = {
