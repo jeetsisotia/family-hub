@@ -22,23 +22,25 @@ fail() { echo "::error::$1"; echo "CHECK identity: $1: FAIL"; exit 1; }
 [ "$(sha256sum "$base" | cut -d' ' -f1)" = "$BASELINE_SHA256" ] || fail "baseline is not the published build 214 APK"
 
 version() { "$bt/aapt2" dump badging "$1" | sed -nE "s/^package: name='([^']+)' versionCode='([0-9]+)'.*/\1 \2/p"; }
-signer() { "$bt/apksigner" verify --print-certs "$1" | sed -nE "s/^Signer #1 certificate $2 digest: ([0-9a-f]+)$/\1/p"; }
-signers() { local certs; certs=$("$bt/apksigner" verify --print-certs "$1"); grep -c '^Signer #[0-9]* certificate DN:' <<<"$certs" || true; }
+# apksigner's labels differ between build-tools versions, so compare the distinct certificate digests it
+# prints: exactly one, and it must be the established certificate. Verification itself must succeed.
+certificates() { "$bt/apksigner" verify --print-certs "$1" 2>/dev/null; }
+digests() { grep -oE "certificate $2 digest: [0-9a-f]+" <<<"$1" | awk '{print $NF}' | sort -u || true; }
 
 read -r bpkg bver <<<"$(version "$base")"
 read -r cpkg cver <<<"$(version "$cand")"
 [ "$bpkg" = "$PACKAGE" ] && [ "$bver" = "$BASELINE_VERSION" ] || fail "baseline identity is $bpkg $bver"
 [ "$cpkg" = "$PACKAGE" ] || fail "candidate package is $cpkg, expected $PACKAGE"
 [ "$cver" -gt "$bver" ] || fail "candidate versionCode $cver is not higher than $bver"
-[ "$(signers "$cand")" = "1" ] || fail "candidate must have exactly one signer"
 for apk in "$base" "$cand"; do
-  [ "$(signer "$apk" SHA-256)" = "$SIGNER_SHA256" ] || fail "$(basename "$apk") is not signed with the established certificate"
-  [ "$(signer "$apk" SHA-1)" = "$SIGNER_SHA1" ] || fail "$(basename "$apk") SHA-1 differs from the Firebase-registered signer"
+  certs=$(certificates "$apk") || fail "$(basename "$apk") signature does not verify"
+  [ "$(digests "$certs" SHA-256)" = "$SIGNER_SHA256" ] || fail "$(basename "$apk") is not signed only with the established certificate"
+  [ "$(digests "$certs" SHA-1)" = "$SIGNER_SHA1" ] || fail "$(basename "$apk") SHA-1 differs from the Firebase-registered signer"
 done
 permissions=$("$bt/aapt2" dump permissions "$cand")
 if grep -q 'android.permission.READ_SMS' <<<"$permissions"; then fail "candidate is the SMS edition; validate the standard APK"; fi
 
 echo "CHECK identity: package $cpkg: PASS"
 echo "CHECK identity: versionCode $bver -> $cver: PASS"
-echo "CHECK identity: signer SHA-256 $SIGNER_SHA256 unchanged: PASS"
+echo "CHECK identity: one signer, SHA-256 $SIGNER_SHA256, same as build 214: PASS"
 echo "CHECK identity: candidate APK SHA-256 $(sha256sum "$cand" | cut -d' ' -f1)"

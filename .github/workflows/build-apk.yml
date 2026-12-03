@@ -1041,6 +1041,8 @@ jobs:
         run: gh release download build-214 --repo "$GITHUB_REPOSITORY" --pattern "SARAH-AI-2.1.214.apk" --dir baseline
 
       - name: Compare package, version and signer with build 214
+        # Explicit bash runs with pipefail, so a failed check cannot pass through tee.
+        shell: bash
         run: bash tools/family-apk/check-identity.sh baseline/SARAH-AI-2.1.214.apk apk/app-debug.apk | tee identity.txt
 
       - name: Enable KVM
@@ -1063,10 +1065,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          test -s upgrade/checks.txt || { echo "::error::Upgrade check report is missing."; exit 1; }
+          test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
           cat identity.txt upgrade/checks.txt
-          expected=11
-          pass=$(grep -c ': PASS$' upgrade/checks.txt || true); fail=$(grep -c ': FAIL$' upgrade/checks.txt || true)
+          # 3 identity checks (package, version, signer) and 11 on the emulator.
+          expected=14
+          pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
           echo "Upgrade checks on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }
 
