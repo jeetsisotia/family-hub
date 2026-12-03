@@ -57,3 +57,12 @@
 #chatConversation{width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line,rgba(160,160,160,.4));padding:7px;background:var(--card,#18191f);color:var(--fg,#eee)}
 #chatConversation:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(max-width:760px){.sarah-chat-target-label{max-width:100%;width:100%}.sarah-chat-headline{min-width:0}}
+
+/* On small phones the conversation selector gets a full second row. Keep
+   call controls reachable and avoid horizontal scrolling at 320–390px. */
+@media(max-width:760px){
+  body.sarah-v2.sarah-chat-view .chat-head{flex-wrap:wrap!important}
+  body.sarah-v2.sarah-chat-view .sarah-chat-target-label{
+    order:3;flex:1 1 100%;width:100%;min-width:0;max-width:100%
+  }
+}
