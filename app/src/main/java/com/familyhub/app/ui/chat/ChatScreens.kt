@@ -11,6 +11,8 @@ import com.familyhub.app.core.theme.GlassInputField
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.location.LocationManager
 import android.os.Build
@@ -1131,7 +1133,19 @@ private fun Bubble(
                     emojiOnly -> Text(m.text, fontSize = 44.sp, lineHeight = 52.sp)
                     m.pollOptions.size >= 2 -> PollBody(m, fg, myUid, onVote)
                     m.attachment != null -> AttachmentView(familyId, chatId, m.attachment, fg, onOpenPhoto)
-                    else -> Text(mentionText(m.text, handles), color = fg, style = MaterialTheme.typography.bodyLarge)
+                    else -> {
+                        Text(mentionText(m.text, handles), color = fg, style = MaterialTheme.typography.bodyLarge)
+                        ChatLocationLink.url(m.text)?.let { mapUrl ->
+                            val context = LocalContext.current
+                            TextButton(onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapUrl)))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "No map app available", Toast.LENGTH_LONG).show()
+                                }
+                            }) { Text("📍 Open shared location") }
+                        }
+                    }
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (starred) Icon(Icons.Outlined.Star, "Starred", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
