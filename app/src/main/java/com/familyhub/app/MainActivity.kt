@@ -502,8 +502,8 @@ class MainActivity : FragmentActivity() {
                         if (activeFamilyId.isBlank() || uid.isBlank() || myStatus != "ACTIVE") kotlinx.coroutines.flow.flowOf(emptyList<com.familyhub.app.data.remote.ChatRepository.Chat>())
                         else com.familyhub.app.data.remote.ChatRepository.observeChats(activeFamilyId, uid)
                     }.collectAsState(initial = emptyList())
-                    val chatBadge = remember(chatList, com.familyhub.app.ui.chat.ChatPrefs.seenTick.intValue) {
-                        com.familyhub.app.ui.chat.ChatPrefs.unreadChats(context, chatList, uid)
+                    val chatBadge = remember(activeFamilyId, uid, chatList, com.familyhub.app.ui.chat.ChatPrefs.seenTick.intValue) {
+                        com.familyhub.app.ui.chat.ChatPrefs.unreadChats(context, chatList, uid, activeFamilyId)
                     }
 
                     Scaffold(

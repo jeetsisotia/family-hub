@@ -129,14 +129,15 @@ object ChatPrefs {
     }
 
     /** How many chats (not muted or archived) have a newer message from someone else than was read on this phone. */
-    fun unreadChats(ctx: Context, chats: List<Chat>, uid: String): Int {
+    fun unreadChats(ctx: Context, chats: List<Chat>, uid: String, familyId: String): Int {
         if (chats.isEmpty() || uid.isBlank()) return 0
         val since = countSince(ctx)
         val muted = muted(ctx)
         val archived = archived(ctx)
         return chats.count { c ->
-            c.lastSenderUid.isNotBlank() && c.lastSenderUid != uid && c.id !in muted && c.id !in archived &&
-                c.lastAt > maxOf(seenAt(ctx, c.id), since)
+            val scoped = scopedChat(familyId, c.id)
+            c.lastSenderUid.isNotBlank() && c.lastSenderUid != uid && scoped !in muted && scoped !in archived &&
+                c.lastAt > maxOf(seenAt(ctx, scoped), since)
         }
     }
 }
