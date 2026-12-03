@@ -53,6 +53,8 @@ class CostInventoryTests(unittest.TestCase):
                 for field, value in distribution.items():
                     if field not in {"id", "name", "surfaces", "evidence", "depends_on"}:
                         path[field] = value
+        for entry in self.manifest["roadmap"]:
+            entry.update(cost_review="reviewed", cost_path_ids=["distribution"])
         self.assertEqual(validate(self.manifest), ([], []))
 
         # Removing every non-distribution entry used to produce the same pass.

@@ -155,8 +155,28 @@ def validate(manifest, root=ROOT):
     for entry in roadmap:
         if not isinstance(entry, dict):
             errors.append("Malformed roadmap cost review entry.")
-        elif not has_text(entry.get("name")) or entry.get("cost_review") not in {"pending", "reviewed", "excluded"}:
+        elif not has_text(entry.get("name")) or entry.get("cost_review") not in ("pending", "reviewed", "excluded"):
             errors.append(f"{entry.get('id')}: invalid roadmap cost review entry.")
+        else:
+            review_id = entry.get("id")
+            review = entry["cost_review"]
+            if review == "pending":
+                blockers.append(f"{review_id}: roadmap cost review is pending.")
+                continue
+            refs = entry.get("cost_path_ids")
+            if not isinstance(refs, list) or not refs or not all(has_text(ref) for ref in refs):
+                blockers.append(f"{review_id}: review must identify audited cost paths.")
+                continue
+            if len(refs) != len(set(refs)):
+                errors.append(f"{review_id}: duplicate reviewed cost path.")
+            required_status = "verified_zero" if review == "reviewed" else "disabled"
+            for ref in refs:
+                if ref not in by_id:
+                    blockers.append(f"{review_id}: reviewed cost path {ref} is missing.")
+                elif by_id[ref].get("status") != required_status:
+                    blockers.append(f"{review_id}: cost path {ref} must be {required_status}.")
+            if review == "excluded" and not has_text(entry.get("exclusion_reason")):
+                blockers.append(f"{review_id}: exclusion reason is missing.")
     return errors, blockers
 
 
