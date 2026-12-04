@@ -46,7 +46,8 @@ android {
         val posthogHost = project.findProperty("POSTHOG_HOST")?.toString()
             ?: System.getenv("POSTHOG_HOST")
             ?: ""
-        require(posthogToken.isBlank() || posthogToken.matches(Regex("phc_[A-Za-z0-9]+"))) {
+        // Same rule as DiagnosticsPolicy.PROJECT_TOKEN.
+        require(posthogToken.isBlank() || posthogToken.matches(Regex("phc_[A-Za-z0-9]{20,100}"))) {
             "POSTHOG_PROJECT_TOKEN must be a project token (phc_), never a personal API key"
         }
         require(posthogHost.isBlank() || posthogHost in setOf("https://eu.i.posthog.com", "https://us.i.posthog.com")) {
@@ -121,7 +122,12 @@ android {
 }
 
 dependencies {
-    // Optional, consent-gated telemetry; disabled when token/host is not supplied.\n    implementation("com.posthog:posthog-android:4.+")\n\n    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    // Optional anonymous diagnostics (PR #117, ON HOLD). Exact version only: never a dynamic `+` range.
+    // The SDK is never set up without a project token at build time AND the signed-in person's opt-in
+    // (PosthogTelemetry + DiagnosticsPolicy); no release workflow supplies a token.
+    implementation("com.posthog:posthog-android:4.2.4")
+
+    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
