@@ -311,7 +311,7 @@ function syncNav(){
     document.querySelector(".s2-brand-page-icon")?.replaceChildren(icon(active));
     // Keep installed PWA browser chrome aligned with each workspace.
     const chrome = document.querySelector('meta[name="theme-color"]');
-    if (chrome) chrome.content = ["money","records","insights","ai","settings"].includes(active) ? "#141822" : "#090a0d";
+    if (chrome) chrome.content = document.documentElement.dataset.theme === "light" ? "#f8f4ec" : (["money","records","insights","ai","settings"].includes(active) ? "#141822" : "#090a0d");
   }
   for(const panel of document.querySelectorAll(".section-jump[open]"))panel.open=false;
 }

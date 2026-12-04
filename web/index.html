@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="chat-camera.css?v=3">
   <link rel="stylesheet" href="premium-navigation.css?v=4">
   <link rel="stylesheet" href="sarah-experience-v2.css?v=7">
+  <link rel="stylesheet" href="appearance.css?v=1">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -429,6 +430,15 @@
 
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
+        <div class="card appearance-card" id="appearanceCard">
+          <h3>Appearance</h3>
+          <div class="appearance-choice" role="group" aria-label="Appearance">
+            <button type="button" data-appearance-choice="system" aria-pressed="true">Follow phone</button>
+            <button type="button" data-appearance-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-appearance-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="small muted">Each page keeps its own colour. Saved in this browser.</p>
+        </div>
         <div id="dataTools"></div>
         <div class="card sync-center" id="syncCenter" data-sync-state="connecting">
           <div class="sync-center-head"><h3>Android ↔ Web synchronization</h3><span id="syncHealthState" class="sync-center-status" role="status" aria-live="polite">Connecting…</span></div>
@@ -617,8 +627,8 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=208"></script>
-  <script type="module" src="luxury-ui.mjs?v=6"></script>
+  <script type="module" src="app.js?v=209"></script>
+  <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
   <script type="module" src="product-experience.mjs?v=2"></script>
@@ -626,6 +636,6 @@
   <script type="module" src="chat-rich.mjs?v=8"></script>
   <script type="module" src="chat-camera.mjs?v=2"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
-  <script type="module" src="sarah-experience-v2.mjs?v=5"></script>
+  <script type="module" src="sarah-experience-v2.mjs?v=6"></script>
 </body>
 </html>
