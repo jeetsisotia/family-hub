@@ -26,6 +26,7 @@ fun sharedGifsMain() {
     check("lookalike host refused", SharedGifs.parse("https://tenor.com.evil.example/view/x") == null)
     check("ordinary text", SharedGifs.preview("hello") == null && Stickers.preview("hello") == "hello")
     check("ordinary text unchanged", SharedGifs.normalize("hello <b>") == "hello <b>")
+    check("decoded once", SharedGifs.parse("""<div class="tenor-gif-embed" data-postid="9"><a href="https://tenor.com/view/x-gif-9">Tom &amp;amp; Jerry &amp;lt;3</a></div>""")?.title == "Tom &amp; Jerry &lt;3")
     check("javascript link ignored", SharedGifs.parse("""<div class="tenor-gif-embed"><a href="javascript:alert(1)">x</a></div>""") == null)
     println(if (fails == 0) "Shared GIFs: all $count checks passed" else "$fails failed")
     if (fails > 0) kotlin.system.exitProcess(1)

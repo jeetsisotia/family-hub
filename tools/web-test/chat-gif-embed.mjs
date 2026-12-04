@@ -22,3 +22,7 @@ test("links and ordinary text", () => {
     assert.equal(sharedGif(t), null, t);
   assert.equal(normalizeGifText("hello <b>"), "hello <b>");
 });
+test("titles are decoded once", () => {
+  const g = sharedGif(`<div class="tenor-gif-embed" data-postid="9"><a href="https://tenor.com/view/x-gif-9">Tom &amp;amp; Jerry &amp;lt;3</a></div>`);
+  assert.equal(g.title, "Tom &amp; Jerry &lt;3");
+});

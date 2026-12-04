@@ -33,7 +33,9 @@ export function gifPreview(value) {
 // A GIF shared as a Tenor/GIPHY link or pasted as Tenor's "Embed" HTML snippet (same rules as Android
 // SharedGifs.kt). Chat text is never rendered as HTML; the snippet is shown as a GIF and sent as its link.
 const EMBED = /class\s*=\s*["']tenor-gif-embed["']/i;
-const unescapeHtml = (s) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+// One pass, so "&amp;lt;" becomes "&lt;" and is never decoded twice.
+const ENTITIES = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">" };
+const unescapeHtml = (s) => s.replace(/&(?:amp|quot|#39|lt|gt);/g, (m) => ENTITIES[m]).replace(/\s+/g, " ").trim();
 export function sharedGif(text) {
   const t = String(text ?? "").trim();
   if (EMBED.test(t)) {

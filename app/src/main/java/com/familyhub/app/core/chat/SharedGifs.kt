@@ -38,7 +38,10 @@ object SharedGifs {
     /** Message text to save: a pasted embed snippet becomes its plain page link; everything else is unchanged. */
     fun normalize(text: String): String = if (EMBED.containsMatchIn(text)) parse(text)?.pageUrl ?: text else text
 
-    private fun plain(s: String): String = s
-        .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+    private val ENTITY = Regex("""&(?:amp|quot|#39|lt|gt);""")
+    private val ENTITIES = mapOf("&amp;" to "&", "&quot;" to "\"", "&#39;" to "'", "&lt;" to "<", "&gt;" to ">")
+
+    /** One pass, so "&amp;lt;" becomes "&lt;" and is never decoded twice. */
+    private fun plain(s: String): String = ENTITY.replace(s) { ENTITIES.getValue(it.value) }
         .replace(Regex("""\s+"""), " ").trim()
 }
