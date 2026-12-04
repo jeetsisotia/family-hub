@@ -43,9 +43,11 @@ fun PageBrandBar(page: String, onHome: () -> Unit, onApps: () -> Unit) {
         "home" -> "Home"
         else -> page.replaceFirstChar { it.uppercase() }
     }
+    // The bar's colour runs up behind the status bar, but its content starts below it, so signal, time
+    // and battery stay visible (owner, 4 Dec 2026).
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f)) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(56.dp)
+            modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp)
                 .background(accent.copy(alpha = 0.06f))
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
