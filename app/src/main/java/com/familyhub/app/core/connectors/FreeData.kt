@@ -13,9 +13,22 @@ import java.net.URLEncoder
  * Wikipedia summaries and news headlines (Google News RSS). Nothing personal is sent: only a city name or search words.
  */
 object FreeData {
+    // Wikimedia requires a User-Agent with contact details; the others accept it too.
+    private const val USER_AGENT = "SarahAI-Android (https://github.com/jeetsisotia/family-hub)"
+    // Local ceiling per service, far below each provider's free limit (Open-Meteo allows 600 a minute).
+    // Over it, the request is refused here and the card shows "unavailable", as for any network error.
+    private const val MAX_PER_MINUTE = 30
+    private val recent = HashMap<String, ArrayDeque<Long>>()
+    internal fun allow(host: String, now: Long = System.currentTimeMillis()): Boolean = synchronized(recent) {
+        val calls = recent.getOrPut(host) { ArrayDeque() }
+        while (calls.isNotEmpty() && now - calls.first() >= 60_000) calls.removeFirst()
+        if (calls.size >= MAX_PER_MINUTE) false else { calls.addLast(now); true }
+    }
     private fun get(url: String): String {
-        val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", "SarahAI-Android")
+        val u = URL(url)
+        if (!allow(u.host)) throw IllegalStateException("Service unavailable (local limit)")
+        val c = (u.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", USER_AGENT)
         }
         if (c.responseCode !in 200..299) throw IllegalStateException("Service unavailable (${c.responseCode})")
         return c.inputStream.bufferedReader().use { it.readText() }
@@ -56,8 +69,10 @@ object FreeData {
     // ---- Currency (ECB reference rates, updated on working days) ----
     suspend fun convert(amount: Double, from: String, to: String): Double = withContext(Dispatchers.IO) {
         if (from.equals(to, true)) return@withContext amount
-        val o = JSONObject(get("https://api.frankfurter.app/latest?amount=$amount&from=${from.uppercase()}&to=${to.uppercase()}"))
-        o.getJSONObject("rates").getDouble(to.uppercase())
+        val base = from.uppercase(); val quote = to.uppercase()
+        require(Regex("[A-Z]{3}").matches(base) && Regex("[A-Z]{3}").matches(quote)) { "Unknown currency" }
+        // Frankfurter v2 has no conversion endpoint: fetch the pair's rate and multiply.
+        amount * JSONObject(get("https://api.frankfurter.dev/v2/rate/$base/$quote")).getDouble("rate")
     }
 
     // ---- Wikipedia ----
