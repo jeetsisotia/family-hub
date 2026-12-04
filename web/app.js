@@ -26,6 +26,7 @@ import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
 import { meetingDocument } from "./meeting-docx.mjs";
+import * as shopping from "./shopping-tools.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -321,7 +322,9 @@ function startDemo() {
     { id: "e2", title: "Asha's birthday", category: "Birthday", startTimeMillis: birthday.getTime(), endTimeMillis: birthday.getTime() + 1440 * 60000, recurrence: "YEARLY" },
     { id: "e3", title: "Swimming class", category: "School", startTimeMillis: now - 20 * d, endTimeMillis: now - 20 * d + 3600000, recurrence: "WEEKLY" }];
   S.shared.tasks = [{ id: "t1", type: "TASK", title: "Book car service", assignedToName: "Ravi", dueDateMillis: now + d, isCompleted: false },
-    { id: "t2", type: "SHOPPING", title: "Milk", listName: "Groceries", isCompleted: false }, { id: "t3", type: "SHOPPING", title: "Atta 5 kg", isCompleted: true }];
+    { id: "t2", type: "SHOPPING", title: "Milk", qty: "2 L", listName: "Groceries", category: "Grocery", estPrice: 66, assignedToName: "Ravi", isCompleted: false },
+    { id: "t4", type: "SHOPPING", title: "LED bulbs", qty: "4", listName: "Household", category: "Household", estPrice: 120, status: "Unavailable", isCompleted: false },
+    { id: "t3", type: "SHOPPING", title: "Atta 5 kg", listName: "Groceries", isCompleted: true }];
   S.mine.tasks = [{ id: "t4", type: "TASK", title: "Renew passport", dueDateMillis: now - d, isCompleted: false }];
   S.shared.trips = [{ id: "tr1", destination: "Jaipur", startDateMillis: now + 20 * d, endDateMillis: now + 23 * d, estimatedBudgetInr: 40000, travellers: "Asha, Ravi" }];
   S.messages = [
@@ -1178,13 +1181,37 @@ function renderTasks() {
   const tasks = all.filter((t) => String(t.type || "TASK").toUpperCase() !== "SHOPPING"), shop = all.filter((t) => String(t.type).toUpperCase() === "SHOPPING");
   const lim = (l) => [...l.filter((t) => !done(t)), ...l.filter(done).slice(0, 15)];
   $("taskList").innerHTML = lim(tasks).map(taskLi).join("") || `<li class="muted small">No tasks.</li>`;
-  $("shopList").innerHTML = lim(shop).map(taskLi).join("") || `<li class="muted small">Shopping list is empty.</li>`;
+  renderShopping(shop);
+}
+// Shopping: grouped by list with what is left to buy and its estimated cost, as on the phone.
+function shopLi(t) {
+  const st = shopping.state(t), price = Number(t.estPrice) > 0 ? "≈ " + inr(Number(t.estPrice) * shopping.quantity(t)) : "";
+  const meta = [t.qty, price, t.category, t.assignedToName, st === shopping.STATES.UNAVAILABLE ? "Unavailable" : "", t._private ? "Only me" : ""].filter(Boolean);
+  return `<li data-id="${esc(t.id)}" data-p="${t._private ? 1 : 0}" class="${st === shopping.STATES.UNAVAILABLE ? "shop-unavailable" : ""}"><label class="check grow"><input type="checkbox" ${done(t) ? "checked" : ""} aria-label="Bought ${esc(t.title || "")}">
+    <span class="${done(t) ? "muted strike" : ""}">${esc(t.title || "")}${meta.length ? `<span class="small muted shop-meta"> · ${meta.map(esc).join(" · ")}</span>` : ""}</span></label>
+    <button type="button" class="btn small-btn" data-shop-edit="${esc(t.id)}" data-p="${t._private ? 1 : 0}" aria-label="Edit ${esc(t.title || "item")}">Edit</button></li>`;
+}
+function renderShopping(shop) {
+  const lists = shopping.summaries(shop);
+  $("shopListNames").innerHTML = lists.map((l) => `<option value="${esc(l.name)}"></option>`).join("");
+  $("shopMembers").innerHTML = (S.members || []).filter((m) => (m.status || "ACTIVE") === "ACTIVE").map((m) => `<option value="${esc(m.name || m.displayName || "")}"></option>`).join("");
+  const total = shopping.estimate(shop), left = shop.filter((t) => shopping.state(t) === shopping.STATES.PENDING).length;
+  $("shopSummary").textContent = shop.length ? `${left} to buy${total ? ` · about ${inr(total)}` : ""}` : "";
+  const order = (l) => [...l.filter((t) => !done(t)), ...l.filter(done).slice(0, 10)];
+  $("shopList").innerHTML = lists.map((l) => `<li class="group-h small muted">${esc(l.name)} · ${l.pending} to buy${l.unavailable ? ` · ${l.unavailable} unavailable` : ""}${l.estimate ? ` · about ${inr(l.estimate)}` : ""}</li>` + order(l.items).map(shopLi).join("")).join("")
+    || `<li class="muted small">Shopping list is empty.</li>`;
 }
 const taskRef = (id, priv) => priv ? doc(db, "users", S.user.uid, "tasks", id) : doc(db, "families", S.familyId, "tasks", id);
 ["taskList", "shopList"].forEach((id) => $(id).addEventListener("change", async (e) => {
   const li = e.target.closest("li[data-id]"); if (!li || DEMO) return;
   const on = e.target.checked;
-  try { await updateDoc(taskRef(li.dataset.id, li.dataset.p === "1"), { isCompleted: on, status: on ? "Done" : "Pending", updatedAt: Date.now() }); vibrate(); }
+  const rec = allTasks().find((t) => t.id === li.dataset.id && (t._private ? "1" : "0") === li.dataset.p);
+  const shopItem = String(rec?.type).toUpperCase() === "SHOPPING";
+  // Same fields as the phone: shopping keeps its Pending/Unavailable status; "bought" is isCompleted.
+  const fields = on ? { isCompleted: true, completedAt: Date.now(), completedByUid: S.user.uid, completedByName: S.profile.name || S.user.displayName || "", updatedAt: Date.now() }
+    : { isCompleted: false, completedAt: null, updatedAt: Date.now() };
+  if (!shopItem) fields.status = on ? "Done" : "Pending";
+  try { await updateDoc(taskRef(li.dataset.id, li.dataset.p === "1"), fields); vibrate(); }
   catch (err) { toast("Not saved: " + err.code); e.target.checked = !on; }
 }));
 $("taskForm").addEventListener("submit", async (e) => {
@@ -1194,11 +1221,68 @@ $("taskForm").addEventListener("submit", async (e) => {
   const shop = $("taskType").value === "SHOPPING";
   const data = { type: shop ? "SHOPPING" : "TASK", title, isCompleted: false, status: "Pending", createdAt: Date.now(), updatedAt: Date.now(),
     createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", assignedToName: $("taskWho").value.trim(), isDeleted: false };
-  if (shop) data.listName = "Groceries";
+  if (shop) { const list = $("taskListName").value.trim().slice(0, 60); if (list) data.listName = list; }
   if ($("taskDue").value) data.dueDateMillis = noon($("taskDue").value);
   $("taskTitle").value = "";
   try { await setDoc(taskRef(newId(), priv), data); toast(shop ? "Added to shopping" : "Task added"); } catch (err) { toast("Could not add: " + err.code); }
 });
+// Shopping item editor (fields as Android ShoppingModule). Bound to the account/family that opened it;
+// refuses to overwrite a newer change from another device.
+const SHOP = { editing: null };
+const canEditShop = (rec) => rec._private || canEditSection("tasks");
+const canDeleteShop = (rec) => rec._private || !!S.access?.admin; // Firestore rules: only admins delete shared tasks
+$("shopList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-shop-edit]"); if (!b) return;
+  const rec = allTasks().find((t) => t.id === b.dataset.shopEdit && (t._private ? "1" : "0") === b.dataset.p); if (!rec) return;
+  SHOP.editing = { id: rec.id, priv: !!rec._private, updatedAt: stampOf(rec.updatedAt), scope: captureMutationScope() };
+  $("shopTitle").value = rec.title || ""; $("shopQty").value = typeof rec.qty === "number" ? String(rec.qty) : rec.qty || "";
+  $("shopListField").value = rec.listName || ""; $("shopCat").value = shopping.CATEGORIES.includes(rec.category) ? rec.category : "";
+  $("shopPrice").value = Number(rec.estPrice) > 0 ? String(rec.estPrice) : ""; $("shopWho").value = rec.assignedToName || "";
+  $("shopStatus").value = shopping.state(rec) === shopping.STATES.UNAVAILABLE ? "Unavailable" : "Pending"; $("shopNote").value = rec.subtitle || "";
+  const editable = canEditShop(rec) && !DEMO;
+  for (const id of ["shopTitle", "shopQty", "shopListField", "shopCat", "shopPrice", "shopWho", "shopStatus", "shopNote", "shopSave"]) $(id).disabled = !editable;
+  $("shopDelete").hidden = !(canDeleteShop(rec) && !DEMO);
+  $("shopScope").textContent = (rec._private ? "Only you can see this item." : "On the family list.") + (DEMO ? " Demo: nothing is saved." : !editable ? " You can view the family list but not change it." : "");
+  $("shopStatusLine").textContent = ""; $("shopDialog").showModal(); $("shopTitle").focus();
+});
+$("shopCancel").addEventListener("click", () => $("shopDialog").close());
+$("shopDialog").addEventListener("close", () => { SHOP.editing = null; });
+const shopRecord = () => { const e = SHOP.editing; return e && allTasks().find((t) => t.id === e.id && !!t._private === e.priv); };
+async function shopStillCurrent(ref, editing) {
+  const fresh = await getDocFromServer(ref);
+  if (!fresh.exists() || fresh.data().isDeleted) return "This item was removed on another device.";
+  if (stampOf(fresh.data().updatedAt) !== editing.updatedAt) return "This item was changed on another device. Close and open it again to see the latest.";
+  return "";
+}
+$("shopForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const editing = SHOP.editing, rec = shopRecord(); if (!editing || !rec || !canEditShop(rec) || DEMO) return;
+  const parsed = shopping.shoppingFromForm({ title: $("shopTitle").value, qty: $("shopQty").value, listName: $("shopListField").value, category: $("shopCat").value,
+    estPrice: $("shopPrice").value, assignedToName: $("shopWho").value, status: $("shopStatus").value, subtitle: $("shopNote").value });
+  if (parsed.error) { $("shopStatusLine").textContent = parsed.error; return; }
+  $("shopSave").disabled = true; $("shopStatusLine").textContent = "Saving…";
+  try {
+    assertMutationScope(editing.scope);
+    const ref = editing.priv ? doc(db, "users", editing.scope.session.uid, "tasks", rec.id) : doc(db, "families", editing.scope.familyId, "tasks", rec.id);
+    const stale = await shopStillCurrent(ref, editing); if (stale) { $("shopStatusLine").textContent = stale; return; }
+    assertMutationScope(editing.scope);
+    const v = parsed.value;
+    await updateDoc(ref, { ...v, estPrice: v.estPrice ?? deleteField(), updatedAt: Date.now(), updatedByUid: editing.scope.session.uid, updatedByName: S.profile.name || S.user.displayName || "" });
+    if (SHOP.editing === editing) $("shopDialog").close(); toast("Saved");
+  } catch (err) { if (SHOP.editing === editing) $("shopStatusLine").textContent = "Not saved: " + mutationMessage(err); }
+  finally { if (SHOP.editing === editing) $("shopSave").disabled = false; }
+});
+$("shopDelete").addEventListener("click", async () => {
+  const editing = SHOP.editing, rec = shopRecord(); if (!editing || !rec || !canDeleteShop(rec) || DEMO) return;
+  if (!confirm(`Delete "${rec.title || "this item"}" from the shopping list?`)) return;
+  try {
+    assertMutationScope(editing.scope);
+    const ref = editing.priv ? doc(db, "users", editing.scope.session.uid, "tasks", rec.id) : doc(db, "families", editing.scope.familyId, "tasks", rec.id);
+    await deleteDoc(ref);
+    if (SHOP.editing === editing) $("shopDialog").close(); toast("Deleted");
+  } catch (err) { if (SHOP.editing === editing) $("shopStatusLine").textContent = "Not deleted: " + mutationMessage(err); }
+});
+
 // ---------- insights (same rules as the phone's Forecast.kt and FinHealth.kt, from transactions only) ----------
 const median = (xs) => { if (!xs.length) return 0; const s2 = [...xs].sort((a, b) => a - b); return s2.length % 2 ? s2[(s2.length - 1) / 2] : (s2[s2.length / 2 - 1] + s2[s2.length / 2]) / 2; };
 function completeMonths(ex, now = Date.now()) {

@@ -16,6 +16,7 @@ import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
 import * as calendarEvents from "../../web/calendar-events.mjs";
 import { meetingDocument } from "../../web/meeting-docx.mjs";
+import * as shoppingTools from "../../web/shopping-tools.mjs";
 import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
@@ -103,7 +104,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -1722,4 +1723,42 @@ test("Word download requires the current meeting, account, family, space and rea
   await h.state.authCallback(user("bob"));
   assert.throws(() => exportFile(true));
   assert.equal(h.run("downloads.length"), 2);
+});
+
+// Shopping (web parity, Dec 2026): edits use Android field names, stay in the opening family and never overwrite
+// a newer change; "bought" records who and when, like the phone.
+async function shoppingEdit(h, serverUpdatedAt = 5) {
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }]; S.profile.name = "Alice";');
+  grantTestFamily(h);
+  h.run('S.shared.tasks = [{ id: "s1", type: "SHOPPING", title: "Rice", listName: "Groceries", status: "Pending", isCompleted: false, updatedAt: 5 }];');
+  h.run('SHOP.editing = { id: "s1", priv: false, updatedAt: 5, scope: captureMutationScope() };');
+  const set = (id, v) => { h.node(id).value = v; };
+  set("shopTitle", "Basmati rice"); set("shopQty", "5 kg"); set("shopListField", "Groceries"); set("shopCat", "Grocery");
+  set("shopPrice", "110"); set("shopWho", "Ravi"); set("shopStatus", "Unavailable"); set("shopNote", "");
+  h.state.readServer = async () => ({ exists: () => true, data: () => ({ updatedAt: serverUpdatedAt }) });
+}
+const saveShop = (h) => h.node("shopForm").handlers.get("submit")({ preventDefault() {} });
+test("a shopping edit writes Android fields to the opening family", async () => {
+  const h = appHarness();
+  await shoppingEdit(h);
+  await saveShop(h); await tick();
+  const u = h.updates.find((x) => x.path.join("/") === "families/family-a/tasks/s1");
+  assert.ok(u);
+  assert.equal(u.data.qty, "5 kg"); assert.equal(u.data.estPrice, 110); assert.equal(u.data.status, "Unavailable");
+  assert.equal(u.data.assignedToName, "Ravi"); assert.equal(u.data.updatedByUid, "alice");
+});
+test("a shopping item changed on another device is not overwritten", async () => {
+  const h = appHarness();
+  await shoppingEdit(h, 9);
+  await saveShop(h); await tick();
+  assert.equal(h.updates.length, 0);
+  assert.match(h.node("shopStatusLine").textContent, /changed on another device/);
+});
+test("an account switch with the shopping editor open writes nothing", async () => {
+  const h = appHarness();
+  await shoppingEdit(h);
+  await h.state.authCallback(user("bob"));
+  await saveShop(h); await tick();
+  assert.equal(h.updates.length, 0);
 });
