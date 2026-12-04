@@ -64,7 +64,7 @@ object MoneyAnswers {
             val want = (m.groupValues[1].ifBlank { m.groupValues[2] }).let { if (it == "night") "dark" else if (it == "day") "light" else it }
             val label = when (want) { "dark" -> "Dark"; "light" -> "Light"; else -> "the phone's setting" }
             return AppCommands.Result(
-                "Tap Apply to switch the app to $label. You can change it back any time in Settings → Themes.",
+                "Tap Apply to switch the app to $label. You can change it back any time in Settings → Look and feel.",
                 listOf(AiAction(kind = "theme", title = if (want == "system") "Phone setting" else label, value = want))
             )
         }

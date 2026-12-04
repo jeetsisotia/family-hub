@@ -160,7 +160,7 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
                 // Luxury touch: a champagne-gold eyebrow line over a large name.
                 Text(hello.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(1.6f, androidx.compose.ui.unit.TextUnitType.Sp),
                     color = MaterialTheme.colorScheme.primary)
-                Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Text(env.profile.name.substringBefore(' ').ifBlank { "there" }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Box(Modifier.padding(top = 6.dp).width(28.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
                     .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0f)))))
             }

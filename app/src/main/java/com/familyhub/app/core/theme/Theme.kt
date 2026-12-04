@@ -137,7 +137,8 @@ object ThemeChoice {
 @Composable
 fun themeIsDark(): Boolean {
     ThemeChoice.load(androidx.compose.ui.platform.LocalContext.current)
-    return PageStyles.isDark(PageStyles.active.value)
+    val phoneDark = isSystemInDarkTheme()
+    return when (ThemeChoice.mode.value) { ThemeChoice.LIGHT -> false; ThemeChoice.DARK -> true; else -> phoneDark }
 }
 
 // Reduce transparency: the same colours with solid surfaces.
@@ -155,6 +156,9 @@ private val DarkSolidColors = DarkColors.copy(
     secondaryContainer = Color(0xFF3A2F17)
 )
 
+/** Density factor on phones; 48 dp targets become 44 dp physical, the minimum the design system allows. */
+const val COMPACT_PHONE_SCALE = 0.92f
+
 @Composable
 fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -> Unit) {
     val solid = solidGlassChosen()
@@ -163,7 +167,11 @@ fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -
     val pal = PageStyles.palette(PageStyles.active.value)
     androidx.compose.runtime.SideEffect { Palettes.current.value = pal; Palettes.currentDark.value = darkTheme }
     val d = androidx.compose.ui.platform.LocalDensity.current
-    val scaled = androidx.compose.ui.unit.Density(d.density, d.fontScale * Palettes.textScale.value)
+    // Phones (narrower than 420 dp): everything one step smaller, so Home fits without feeling oversized
+    // (owner, 4 Dec 2026). 48 dp touch targets stay at 44 dp or more. Text size in Settings still applies.
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val compact = if (widthDp in 1 until 420) COMPACT_PHONE_SCALE else 1f
+    val scaled = androidx.compose.ui.unit.Density(d.density * compact, d.fontScale * Palettes.textScale.value)
     CompositionLocalProvider(LocalGlassDark provides darkTheme, LocalSolidGlass provides solid, androidx.compose.ui.platform.LocalDensity provides scaled) {
         MaterialTheme(
             colorScheme = Palettes.apply(when {

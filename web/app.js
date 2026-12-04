@@ -123,11 +123,8 @@ function panelState() {
   return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { uid: S.user.uid, displayName: S.user.displayName || "", email: S.user.email || "", photoURL: S.user.photoURL || "", name: S.profile?.displayName || S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
 }
 
-// ---------- fixed visual system ----------
-// Page-specific accents and artwork are applied by sarah-experience-v2.mjs.
-// Legacy browser theme preferences intentionally cannot override the product design.
-document.documentElement.dataset.theme = "dark";
-document.querySelector('meta[name="theme-color"]').content = "#090a0d";
+// ---------- visual system ----------
+// Page accents and artwork: sarah-experience-v2.mjs. Light, dark or Follow phone: luxury-ui.mjs.
 
 // ---------- navigation ----------
 const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };

@@ -80,15 +80,19 @@ async function noOverflow(label) {
 }
 async function screenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: true }); }
 async function viewportScreenshot(name) { await page.screenshot({ path: path.join(artifacts, name + ".png"), fullPage: false }); }
+// Appearance follows the phone or browser unless Settings → Appearance fixes Light or Dark (4 Dec 2026).
+// The old palette picker (luxury finishes) must not come back.
+let expectedScheme = "dark";
 async function expectFixedAppearance(pageName) {
-  await page.waitForFunction((pageName) =>
-    document.documentElement.dataset.luxury === "black-gold" &&
-    document.documentElement.dataset.theme === "dark" &&
+  await page.waitForFunction(([pageName, scheme]) =>
+    document.documentElement.dataset.luxury === (scheme === "dark" ? "black-gold" : "champagne") &&
+    document.documentElement.dataset.theme === scheme &&
     document.body.dataset.sarahPage === pageName &&
     !document.querySelector("[data-luxury-choice], input[name=theme], .luxury-menu"),
-  pageName);
+  [pageName, expectedScheme]);
 }
 async function systemAppearance(colorScheme) {
+  expectedScheme = colorScheme;
   await page.emulateMedia({ colorScheme });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
