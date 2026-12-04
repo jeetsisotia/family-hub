@@ -1294,22 +1294,39 @@ test("old or cached call answers cannot configure another account's peer connect
   assert.equal(h.peers[1].remoteDescription.sdp, "current-answer");
 });
 
-test("group membership writes finishing after switching accounts cannot start media", async () => {
+test("group membership writes finishing after switching accounts leave no live media", async () => {
   const h = appHarness(), joining = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"; S.gcalls = [{ id: "group-a", type: "audio", hostUid: "peer", names: {} }]; GC.ringing = "group-a";');
   grantTestFamily(h);
   h.state.update = () => joining.promise;
-  let mediaRequests = 0;
-  h.state.media = async () => { mediaRequests++; return mediaStream(); };
+  const stream = mediaStream();
+  h.state.media = async () => stream; // asked before anyone sees me as joined
   const join = h.node("gcJoin").handlers.get("click")();
+  await tick();
   await h.state.authCallback(user("bob"));
   joining.resolve();
   await join;
-  assert.equal(mediaRequests, 0);
+  assert.equal(stream.track.stops, 1, "the microphone granted before the switch is stopped");
   assert.equal(h.run("GC.id"), null);
+  assert.equal(h.run("GC.stream"), null, "the old account's call never starts");
   assert.equal(h.updates[0].path.join("/"), "families/family-a/groupcalls/group-a");
   assert.equal(h.updates[0].data.joined.union, "alice");
+});
+
+test("an account switch while the microphone prompt is open writes no join", async () => {
+  const h = appHarness(), prompt = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.gcalls = [{ id: "group-a", type: "audio", hostUid: "peer", names: {} }]; GC.ringing = "group-a";');
+  grantTestFamily(h);
+  const stream = mediaStream();
+  h.state.media = () => prompt.promise;
+  const join = h.node("gcJoin").handlers.get("click")();
+  await h.state.authCallback(user("bob"));
+  prompt.resolve(stream);
+  await join; await tick();
+  assert.equal(stream.track.stops, 1, "the late grant is released");
+  assert.equal(h.updates.length, 0, "nothing is written for the old account");
 });
 
 test("a group offer waiting during an account switch cannot write into the next group's path", async () => {
@@ -1399,6 +1416,38 @@ test("the last participant leaving after a conversation change ends the group ca
   const data = groupUpdates(h);
   assert.deepEqual(data[0], { joined: { remove: "alice" } });
   assert.equal(data[1]?.state, "ended", "no one is left, so the call is ended");
+});
+
+// AR-05 (web): a refused microphone/camera never rings the family, never leaves me "joined", and says
+// in plain words how to allow it.
+const denied = () => Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+test("starting a group call with the microphone refused rings no one", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }];');
+  grantTestFamily(h);
+  h.run('S.members = [{ uid: "alice", status: "ACTIVE" }, { uid: "peer", status: "ACTIVE" }];');
+  h.node("gcPeople").querySelectorAll = () => [{ value: "peer", dataset: { name: "Peer" } }];
+  h.state.media = async () => { throw denied(); };
+  await h.run("startGroup(false)");
+  await tick();
+  assert.equal(h.writes.filter(w => w.path.join("/").includes("groupcalls")).length, 0, "no group call is created");
+  assert.equal(h.run("GC.id"), null);
+  assert.match(h.node("toast").textContent, /Allow the microphone for SARAH AI/);
+});
+test("joining a group call with the camera refused does not mark me as joined", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }];');
+  grantTestFamily(h);
+  h.run('S.members = [{ uid: "alice", status: "ACTIVE" }, { uid: "host", status: "ACTIVE" }];');
+  h.run('S.gcalls = [{ id: "group-b", type: "video", hostUid: "host", state: "open", memberUids: ["host", "alice"], joined: ["host"], names: {} }]; GC.ringing = "group-b";');
+  h.state.media = async () => { throw denied(); };
+  await h.node("gcJoin").handlers.get("click")();
+  await tick();
+  assert.equal(h.updates.filter(u => u.path.join("/").includes("groupcalls")).length, 0, "joined is never written");
+  assert.equal(h.run("GC.id"), null);
+  assert.match(h.node("toast").textContent, /Allow the microphone and camera/);
 });
 
 test("switching family leaves the old family's group call completely", async () => {

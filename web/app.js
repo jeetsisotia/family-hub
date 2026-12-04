@@ -2862,7 +2862,7 @@ document.addEventListener("sarah:chat-created-gif", sendCreatedChatFile);
 document.addEventListener("sarah:chat-scope-reset", clearChatAttachmentPicker);
 // Voice messages: tap 🎤 to record, tap again to send, ✕ to cancel (3 minutes at most).
 let rec = null;
-$("btnMic").addEventListener("click", async () => { if (rec) return stopRec(true); try { await startRec(); } catch (err) { toast("Microphone not available: " + err.message); } });
+$("btnMic").addEventListener("click", async () => { if (rec) return stopRec(true); try { await startRec(); } catch (err) { toast(mediaMessage("Microphone not available: ", err, false)); } });
 $("recCancel").addEventListener("click", () => stopRec(false));
 async function startRec() {
   if (DEMO) return toast("Demo: nothing is saved");
@@ -2905,10 +2905,24 @@ function callUi(state, name) {
   $("callView").classList.remove("hidden"); if (name != null) $("callName").textContent = name; $("callState").textContent = state;
   $("localVideo").classList.toggle("hidden", !CALL.video); $("callCam").classList.toggle("hidden", !CALL.video);
 }
+// Plain words for camera/microphone failures (AR-05 on the web).
+function mediaProblem(err, video) {
+  const what = video ? "microphone and camera" : "microphone";
+  switch (err?.name) {
+    case "NotAllowedError": case "SecurityError": return `Allow the ${what} for SARAH AI in your browser's site settings, then try again.`;
+    case "NotFoundError": case "OverconstrainedError": return `No ${what} found on this device.`;
+    case "NotReadableError": case "AbortError": return `The ${what} is being used by another app. Close it and try again.`;
+    default: return err?.message || err?.code || "Unknown problem";
+  }
+}
+const mediaMessage = (prefix, err, video) => /^(NotAllowed|Security|NotFound|Overconstrained|NotReadable|Abort)Error$/.test(err?.name || "") ? mediaProblem(err, video) : prefix + (err?.message || err?.code);
+async function callMedia(video, groupSize = false) {
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? (groupSize ? { width: 640, height: 480 } : { width: 640, height: 480, facingMode: "user" }) : false });
+}
 function gather(pc) { return new Promise((res) => { if (pc.iceGatheringState === "complete") return res();
   const t = setTimeout(res, 4000); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } }); }); }
 async function makePc(video, scope) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
+  const stream = await callMedia(video);
   // A permission prompt may resolve after logout, hang-up or a new call. Dispose the old grant.
   if (!isCallCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return null; }
   CALL.stream = stream;
@@ -2964,7 +2978,7 @@ async function startCall(peerUid, peerName, video) {
       catch (err) { if (isCallCurrent(scope)) { toast("Call failed: " + err.message); void endCall(true); } }
     }));
     CALL.timer = setTimeout(() => { if (isCallCurrent(scope) && !pc.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
-  } catch (err) { if (isCallCurrent(scope)) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); } }
+  } catch (err) { if (isCallCurrent(scope)) { toast(mediaMessage("Could not start the call: ", err, video)); finishCall(""); } }
 }
 // The existing account/family-filtered call listeners also drive a readable call log.
 // Text nodes only: never interpret participant names or history data as HTML.
@@ -3064,7 +3078,7 @@ $("callAccept").addEventListener("click", async () => {
     b.update(cref, { state: "accepted", answeredAt: Date.now() });
     b.set(doc(cref, "signal", "answer"), { from: scope.session.uid, type: "answer", sdp: pc.localDescription.sdp });
     await b.commit();
-  } catch (err) { if (isCallCurrent(scope)) { toast("Could not answer: " + (err.message || err.code)); void endCall(true); } }
+  } catch (err) { if (isCallCurrent(scope)) { toast(mediaMessage("Could not answer: ", err, video)); void endCall(true); } }
 });
 $("callEnd").addEventListener("click", () => endCall(true));
 $("callMute").addEventListener("click", (e) => { const t = CALL.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
@@ -3137,15 +3151,20 @@ async function startGroup(video) {
   $("gcPick").classList.add("hidden");
   const uid = scope.session.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
   const names = Object.fromEntries([[uid, me], ...picked.map(([u, n]) => [u, n.slice(0, 80)])]);
+  // Ask for the microphone/camera first, so a refusal never rings the family.
+  let media;
+  try { media = await callMedia(video, true); }
+  catch (err) { toast(mediaProblem(err, video)); return; }
+  if (!isCallSessionCurrent(scope) || GC.id || CALL.id) { media.getTracks().forEach((t) => t.stop()); return; }
   Object.assign(GC, { id, scope, f: scope.familyId, video, host: uid, names });
   try {
     await setDoc(doc(db, "families", scope.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
       memberUids: [uid, ...picked.map((p) => p[0])], names, joined: [uid], state: "open", clientAt: Date.now() });
-    if (!isGroupCurrent(scope)) return;
-    await enterGroup(id, video, uid, names, scope);
+    if (!isGroupCurrent(scope)) { media.getTracks().forEach((t) => t.stop()); return; }
+    await enterGroup(id, video, uid, names, scope, media); media = null;
     if (!isGroupCurrent(scope)) return;
     setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (isGroupCurrent(scope) && c && !(c.joined || []).some((u) => u !== uid)) { void leaveGroup(true); toast("No one answered."); } }, 60000);
-  } catch (err) { if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
+  } catch (err) { media?.getTracks().forEach((t) => t.stop()); if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
 }
 function gcChanged() {
   renderCallHistory();
@@ -3163,16 +3182,22 @@ $("gcJoin").addEventListener("click", async () => {
   if (!isCallSessionCurrent(scope) || !scope.familyId || !canSeeSection("chat")) return;
   const c = S.gcalls.find((x) => x.id === GC.ringing); if (!c) return; ringTone(false); $("gcJoin").classList.add("hidden");
   Object.assign(GC, { id: c.id, scope, f: scope.familyId, video: c.type === "video", host: c.hostUid, names: { ...(c.names || {}) }, ringing: null });
+  // Microphone/camera first: a refusal must not leave me listed as joined.
+  let media;
+  try { media = await callMedia(c.type === "video", true); }
+  catch (err) { if (isGroupCurrent(scope)) { toast(mediaProblem(err, c.type === "video")); endGroupLocal(""); } return; }
+  if (!isGroupCurrent(scope)) { media.getTracks().forEach((t) => t.stop()); return; }
   try {
     await updateDoc(doc(db, "families", scope.familyId, "groupcalls", c.id), { joined: arrayUnion(scope.session.uid) });
-    if (isGroupCurrent(scope)) await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}, scope);
+    if (isGroupCurrent(scope)) { await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}, scope, media); media = null; }
   }
-  catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); } }
+  catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); void leaveGroup(false, ""); } }
+  finally { media?.getTracks().forEach((t) => t.stop()); }
 });
-async function enterGroup(id, video, host, names, scope = captureCallSession()) {
-  if (!isCallSessionCurrent(scope) || !scope.familyId) return;
+async function enterGroup(id, video, host, names, scope = captureCallSession(), media = null) {
+  if (!isCallSessionCurrent(scope) || !scope.familyId) { media?.getTracks().forEach((t) => t.stop()); return; }
   Object.assign(GC, { id, scope, f: scope.familyId, video, host, names: { ...names } }); GC.ringing = null;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+  const stream = media || await callMedia(video, true);
   if (!isGroupCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return; }
   GC.stream = stream;
   $("gcView").classList.remove("hidden"); $("gcJoin").classList.add("hidden"); $("gcCam").classList.toggle("hidden", !video);
