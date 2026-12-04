@@ -35,6 +35,8 @@ html[data-theme="light"] body[data-sarah-page="tools"]{--page-accent:#586068}
 html[data-theme="light"] body[data-sarah-page="ai"]{--page-accent:#216972}
 html[data-theme="light"] body[data-sarah-page="search"]{--page-accent:#435f8f}
 html[data-theme="light"] body[data-sarah-page="settings"]{--page-accent:#5a5f66}
+html[data-theme="light"] body[data-sarah-page="studio"]{--page-accent:#7d5737}
+html[data-theme="light"] body[data-sarah-page="outdoor"]{--page-accent:#31694d}
 
 /* Settings → Appearance: three-way choice, 44px targets. */
 .appearance-card h3{margin:0 0 10px}
@@ -63,3 +65,11 @@ html[data-theme="light"] .tag{color:#745b3b}
 html[data-theme="light"] .pill{color:var(--good)}
 /* Message times were faded with opacity; keep them small but readable in both appearances. */
 .msg .when{opacity:1;color:var(--muted)}
+/* Overdue dates and destructive actions: the same red, made readable in each appearance. */
+html[data-theme="light"] :is(.danger,.menu .danger,.danger-btn){color:#c22a30}
+html:not([data-theme="light"]) :is(.danger,.menu .danger,.danger-btn){color:#ff7a7e}
+/* Reduced motion: the Home story shows every chapter at full strength instead of dimming the ones not in focus. */
+@media(prefers-reduced-motion:reduce){body.sarah-v2 .s2-story-chapter{opacity:1}}
+/* Home story illustration: keep its rows inside the phone frame. On phones the last rows overflowed below it
+   as cream text on the light page (found by the contrast scan, 4 Dec 2026). */
+body.sarah-v2 .s2-story-device{overflow:hidden}
