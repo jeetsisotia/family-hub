@@ -72,8 +72,9 @@ object PageStyles {
                 name = page.replaceFirstChar { it.uppercase() },
                 tagline = "SARAH AI fixed page identity",
                 group = "SARAH AI",
-                // Light mode: the same hue, darkened just enough to read on ivory (WCAG 4.5:1).
-                accent = readableOn(accent, LIGHT_BASE),
+                // Light mode: the same hue, darkened until it reads at 4.5:1 even on the tinted chips and
+                // selected rows drawn over ivory (QA-07; the web uses the same rule).
+                accent = readableOn(accent, LIGHT_TINT, 4.6f),
                 accentDark = accent,
                 second = accent,
                 darkBase = background,
@@ -104,6 +105,8 @@ object PageStyles {
     }
 
     val LIGHT_BASE = Color(0xFFF8F4EC)
+    /** The darkest accent-tinted surface in light mode (chips, selected rows). */
+    val LIGHT_TINT = Color(0xFFDEDEDB)
 
     private fun contrast(a: Color, b: Color): Float {
         val la = a.luminance(); val lb = b.luminance()
