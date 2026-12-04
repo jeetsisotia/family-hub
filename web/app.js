@@ -25,6 +25,7 @@ import { mountLifePanel } from "./life-panel.mjs";
 import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
+import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -113,6 +114,8 @@ const merged = (k) => [...(S.shared[k] || []), ...(S.mine[k] || []).map((r) => (
 const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
 const allItems = () => merged("items");
 const allEvents = () => merged("events");
+// Repeating events (birthdays, weekly classes) show on their next date, as on the phone.
+const eventNext = (e, now = Date.now()) => nextOccurrence(num(e.startTimeMillis), e.recurrence, now);
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
 let intervalTimer = null, gstCalculator = null, localPhotoPanel = null, localOutdoorPanel = null;
@@ -312,7 +315,10 @@ function startDemo() {
     { id: "note1", type: "note", title: "Weekend ideas", notes: "Visit the park, try a new recipe, and plan the next family trip.", category: "Personal", createdAt: now, updatedAt: now }
   ];
   privateItemsReady = true;
-  S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d }];
+  const birthday = new Date(now + 9 * d); birthday.setFullYear(birthday.getFullYear() - 30); birthday.setHours(0, 0, 0, 0);
+  S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d, endTimeMillis: now + 3 * d + 7200000 },
+    { id: "e2", title: "Asha's birthday", category: "Birthday", startTimeMillis: birthday.getTime(), endTimeMillis: birthday.getTime() + 1440 * 60000, recurrence: "YEARLY" },
+    { id: "e3", title: "Swimming class", category: "School", startTimeMillis: now - 20 * d, endTimeMillis: now - 20 * d + 3600000, recurrence: "WEEKLY" }];
   S.shared.tasks = [{ id: "t1", type: "TASK", title: "Book car service", assignedToName: "Ravi", dueDateMillis: now + d, isCompleted: false },
     { id: "t2", type: "SHOPPING", title: "Milk", listName: "Groceries", isCompleted: false }, { id: "t3", type: "SHOPPING", title: "Atta 5 kg", isCompleted: true }];
   S.mine.tasks = [{ id: "t4", type: "TASK", title: "Renew passport", dueDateMillis: now - d, isCompleted: false }];
@@ -873,7 +879,7 @@ function doRender() {
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
       ...rems.filter((r) => !r.done).map((r) => ({ at: num(r.dateMillis), t: r.title, k: "Reminder" + (r.time ? " · " + r.time : "") })),
-      ...allEvents().map((e) => ({ at: num(e.startTimeMillis), t: e.title, k: e.category || "Event" }))
+      ...allEvents().map((e) => ({ at: eventNext(e), t: e.title, k: e.category || "Event" }))
     ].filter((x) => x.at > Date.now() - DAY).sort((a, b) => a.at - b.at).slice(0, 8);
     $("hUpcoming").innerHTML = upcoming.length ? upcoming.map((x) => `<li><div><b>${esc(x.t)}</b><div class="small muted">${esc(x.k)}</div></div><span class="small">${fmtDate(x.at)}</span></li>`).join("") : `<li class="muted">Nothing coming up.</li>`;
   }
@@ -899,7 +905,7 @@ function renderAttention(reminders) {
   const weekEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 8).getTime();
   const openTasks = allTasks().filter((t) => !done(t) && String(t.type || "TASK").toUpperCase() !== "SHOPPING");
   const openReminders = reminders.filter((r) => !r.done);
-  const comingEvents = allEvents().filter((e) => num(e.startTimeMillis) >= now - 3600000);
+  const comingEvents = allEvents().map((e) => ({ ...e, startTimeMillis: eventNext(e, now) })).filter((e) => num(e.startTimeMillis) >= now - 3600000);
   const dueTasks = openTasks.filter((t) => num(t.dueDateMillis) > 0 && num(t.dueDateMillis) < dayEnd);
   const dueReminders = openReminders.filter((r) => num(r.dateMillis) > 0 && num(r.dateMillis) < dayEnd);
   const eventsWeek = comingEvents.filter((e) => num(e.startTimeMillis) < weekEnd);
@@ -1128,8 +1134,7 @@ function renderPlan(rems) {
   const li = (r, late) => `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r.category ? " · " + esc(r.category) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
   $("remList").innerHTML = groups.filter(([, l]) => l.length).map(([h, l]) => `<li class="group-h small muted">${h} (${l.length})</li>` + l.map((r) => li(r, h === "Overdue")).join("")).join("")
     || `<li class="muted">No reminders.</li>`;
-  const evs = allEvents().filter((e) => num(e.startTimeMillis) > Date.now() - DAY).sort((a, b) => num(a.startTimeMillis) - num(b.startTimeMillis)).slice(0, 30);
-  $("evList").innerHTML = evs.map((e) => `<li><div><b>${esc(e.title)}</b><div class="small muted">${esc(e.category || "")}</div></div><span class="small">${fmtDate(num(e.startTimeMillis))} ${fmtTime(num(e.startTimeMillis))}</span></li>`).join("") || `<li class="muted">No upcoming events.</li>`;
+  renderCalendar();
 }
 $("remDate").value = todayStr();
 $("remList").addEventListener("change", async (e) => {
@@ -1522,11 +1527,117 @@ $("evForm").addEventListener("submit", async (e) => {
   const [y, m, d] = $("evDate").value.split("-").map(Number); const [hh, mm] = ($("evTime").value || "09:00").split(":").map(Number);
   const mins = Number($("evDur").value); const start = mins >= 1440 ? new Date(y, m - 1, d, 0, 0).getTime() : new Date(y, m - 1, d, hh, mm).getTime();
   const priv = $("evPrivate").checked || !S.familyId || S.space === "personal";
-  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: "NONE", isDeleted: false,
+  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: normRepeat($("evRepeat").value), isDeleted: false,
     reminderMinutesBefore: 30, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
   const id = newId(); const ref = priv ? doc(db, "users", S.user.uid, "events", id) : doc(db, "families", S.familyId, "events", id);
   $("evTitle").value = "";
-  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); } catch (err) { toast("Could not add: " + err.code); }
+  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); showMonthOf(start); } catch (err) { toast("Could not add: " + err.code); }
+});
+
+// ---------- calendar: month view, next occurrences, edit and delete (same records and fields as the phone) ----------
+for (const select of document.querySelectorAll("[data-repeat-options]")) select.innerHTML = REPEATS.map(([k, label]) => `<option value="${k}">${label}</option>`).join("");
+const CAL = { year: new Date().getFullYear(), month: new Date().getMonth(), day: new Date().setHours(0, 0, 0, 0), editing: null };
+const eventLabel = (e, at) => {
+  const allDay = num(e.endTimeMillis) - num(e.startTimeMillis) >= 1440 * 60000;
+  return `${allDay ? "All day" : fmtTime(at)}${normRepeat(e.recurrence) !== "NONE" ? " · " + (REPEATS.find(([k]) => k === normRepeat(e.recurrence))?.[1] || "") : ""}`;
+};
+const eventButton = (e, at, withDate) => `<li><button type="button" class="cal-event" data-event="${esc(e.id)}" data-priv="${e._private ? 1 : 0}">
+  <span><b>${esc(e.title || "Event")}</b><span class="small muted"> ${esc(e.category || "")}${e._private ? " · Only me" : ""}</span></span>
+  <span class="small">${withDate ? fmtDate(at) + " · " : ""}${esc(eventLabel(e, at))}</span></button></li>`;
+function renderCalendar() {
+  const events = allEvents(), grid = monthGrid(CAL.year, CAL.month), from = grid[0], to = grid[41] + DAY;
+  const byDay = new Map();
+  for (const e of events) for (const at of occurrencesBetween(num(e.startTimeMillis), e.recurrence, from, to)) {
+    const key = new Date(at).setHours(0, 0, 0, 0); if (!byDay.has(key)) byDay.set(key, []); byDay.get(key).push([e, at]);
+  }
+  for (const list of byDay.values()) list.sort((a, b) => a[1] - b[1]);
+  const today = new Date().setHours(0, 0, 0, 0);
+  $("calMonth").textContent = new Date(CAL.year, CAL.month, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  $("calGrid").innerHTML = Array.from({ length: 6 }, (_, w) => `<div class="cal-week" role="row">${grid.slice(w * 7, w * 7 + 7).map((d) => {
+    const list = byDay.get(d) || [], date = new Date(d), out = date.getMonth() !== CAL.month;
+    const name = date.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }) + (list.length ? `, ${list.length} event${list.length > 1 ? "s" : ""}` : "");
+    return `<button type="button" role="gridcell" class="cal-cell${out ? " out" : ""}${d === today ? " cal-today" : ""}${d === CAL.day ? " cal-sel" : ""}" data-day="${d}" aria-label="${esc(name)}" aria-selected="${d === CAL.day}" tabindex="${d === CAL.day ? 0 : -1}">
+      <span class="cal-num">${date.getDate()}</span>${list.slice(0, 2).map(([e]) => `<span class="cal-pill"><span class="cal-pill-text">${esc(e.title || "Event")}</span></span>`).join("")}${list.length > 2 ? `<span class="cal-more">+${list.length - 2}</span>` : ""}</button>`;
+  }).join("")}</div>`).join("");
+  const dayList = byDay.get(CAL.day) || [];
+  $("calDayHead").textContent = new Date(CAL.day).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  $("calDay").innerHTML = dayList.map(([e, at]) => eventButton(e, at, false)).join("") || `<li class="muted">Nothing planned.</li>`;
+  const now = Date.now();
+  const upcoming = events.map((e) => [e, eventNext(e, now)]).filter(([, at]) => at > now - DAY).sort((a, b) => a[1] - b[1]).slice(0, 30);
+  $("evList").innerHTML = upcoming.map(([e, at]) => eventButton(e, at, true)).join("") || `<li class="muted">No upcoming events.</li>`;
+}
+function showMonthOf(day) { const d = new Date(day); CAL.year = d.getFullYear(); CAL.month = d.getMonth(); CAL.day = new Date(day).setHours(0, 0, 0, 0); renderCalendar(); }
+$("calPrev").addEventListener("click", () => { const d = new Date(CAL.year, CAL.month - 1, 1); CAL.year = d.getFullYear(); CAL.month = d.getMonth(); renderCalendar(); });
+$("calNext").addEventListener("click", () => { const d = new Date(CAL.year, CAL.month + 1, 1); CAL.year = d.getFullYear(); CAL.month = d.getMonth(); renderCalendar(); });
+$("calToday").addEventListener("click", () => showMonthOf(Date.now()));
+$("calGrid").addEventListener("click", (e) => { const cell = e.target.closest("[data-day]"); if (cell) { showMonthOf(Number(cell.dataset.day)); $("calGrid").querySelector(".cal-cell.cal-sel")?.focus(); } });
+$("calGrid").addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (!step) return;
+  e.preventDefault(); const d = new Date(CAL.day); d.setDate(d.getDate() + step); showMonthOf(d.getTime()); $("calGrid").querySelector(".cal-cell.cal-sel")?.focus();
+});
+const eventRef = (rec, scope) => rec._private ? doc(db, "users", scope.session.uid, "events", rec.id) : doc(db, "families", scope.familyId, "events", rec.id);
+const stampOf = (v) => (v && typeof v.toMillis === "function" ? v.toMillis() : v ?? null);
+const canEditEvent = (rec) => rec._private || canEditSection("calendar");
+const dateInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const timeInput = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function openEvent(rec) {
+  const start = num(rec.startTimeMillis), mins = Math.round((num(rec.endTimeMillis) - start) / 60000);
+  CAL.editing = { id: rec.id, priv: !!rec._private, updatedAt: stampOf(rec.updatedAt), scope: captureMutationScope() };
+  $("evEditTitle").value = rec.title || ""; $("evEditDate").value = dateInput(start); $("evEditTime").value = timeInput(start);
+  const durs = [...$("evEditDur").options].map((o) => Number(o.value));
+  $("evEditDur").value = String(durs.reduce((best, v) => Math.abs(v - mins) < Math.abs(best - mins) ? v : best, 60));
+  $("evEditRepeat").value = normRepeat(rec.recurrence);
+  const cat = rec.category || "Family"; if (![...$("evEditCat").options].some((o) => o.value === cat)) $("evEditCat").append(new Option(cat, cat)); $("evEditCat").value = cat;
+  const remind = String(num(rec.reminderMinutesBefore ?? 30)); if (![...$("evEditRemind").options].some((o) => o.value === remind)) $("evEditRemind").append(new Option(remind + " min before", remind)); $("evEditRemind").value = remind;
+  const editable = canEditEvent(rec) && !DEMO;
+  for (const id of ["evEditTitle", "evEditCat", "evEditDate", "evEditTime", "evEditDur", "evEditRepeat", "evEditRemind", "evSave", "evDelete"]) $(id).disabled = !editable;
+  $("evEditScope").textContent = (rec._private ? "Only you can see this event." : "Shared with your family.") + (rec.createdByName ? ` Added by ${rec.createdByName}.` : "") + (normRepeat(rec.recurrence) !== "NONE" ? " It repeats from the date below." : "") + (DEMO ? " Demo: nothing is saved." : !editable ? " You can view family events but not change them." : "");
+  $("evEditStatus").textContent = ""; $("evDialog").showModal(); $("evEditTitle").focus();
+}
+function editingRecord() { const e = CAL.editing; return e && allEvents().find((r) => r.id === e.id && !!r._private === e.priv); }
+$("calDay").addEventListener("click", eventClick); $("evList").addEventListener("click", eventClick);
+function eventClick(e) {
+  const b = e.target.closest("[data-event]"); if (!b) return;
+  const rec = allEvents().find((r) => r.id === b.dataset.event && (r._private ? "1" : "0") === b.dataset.priv); if (rec) openEvent(rec);
+}
+$("evCancel").addEventListener("click", () => $("evDialog").close());
+$("evDialog").addEventListener("close", () => { CAL.editing = null; });
+// Refuse to overwrite a change made on another device after the editor opened.
+async function eventStillCurrent(ref, editing) {
+  const fresh = await getDocFromServer(ref);
+  if (!fresh.exists() || fresh.data().isDeleted) return "This event was deleted on another device.";
+  if (stampOf(fresh.data().updatedAt) !== editing.updatedAt) return "This event was changed on another device. Close and open it again to see the latest.";
+  return "";
+}
+$("evEditForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const editing = CAL.editing, rec = editingRecord(); if (!editing || !rec || !canEditEvent(rec) || DEMO) return;
+  const parsed = eventFromForm({ title: $("evEditTitle").value, date: $("evEditDate").value, time: $("evEditTime").value, minutes: $("evEditDur").value,
+    repeat: $("evEditRepeat").value, category: $("evEditCat").value, reminder: $("evEditRemind").value });
+  if (parsed.error) { $("evEditStatus").textContent = parsed.error; return; }
+  $("evSave").disabled = true; $("evEditStatus").textContent = "Saving…";
+  try {
+    assertMutationScope(editing.scope);
+    const ref = eventRef(rec, editing.scope);
+    const stale = await eventStillCurrent(ref, editing); if (stale) { $("evEditStatus").textContent = stale; return; }
+    assertMutationScope(editing.scope);
+    await updateDoc(ref, { ...parsed.value, updatedAt: Date.now(), updatedByUid: editing.scope.session.uid, updatedByName: S.profile.name || S.user.displayName || "" });
+    if (CAL.editing === editing) $("evDialog").close();
+    showMonthOf(parsed.value.startTimeMillis); toast("Event saved");
+  } catch (err) { if (CAL.editing === editing) $("evEditStatus").textContent = "Not saved: " + mutationMessage(err); }
+  finally { if (CAL.editing === editing) $("evSave").disabled = false; }
+});
+$("evDelete").addEventListener("click", async () => {
+  const editing = CAL.editing, rec = editingRecord(); if (!editing || !rec || !canEditEvent(rec) || DEMO) return;
+  if (!confirm(`Delete "${rec.title || "this event"}"${normRepeat(rec.recurrence) !== "NONE" ? " and all its repeats" : ""}? It moves to Recently deleted.`)) return;
+  try {
+    assertMutationScope(editing.scope);
+    const ref = eventRef(rec, editing.scope);
+    const stale = await eventStillCurrent(ref, editing); if (stale) { $("evEditStatus").textContent = stale; return; }
+    assertMutationScope(editing.scope);
+    await updateDoc(ref, { isDeleted: true, deletedAt: Date.now(), deletedByUid: editing.scope.session.uid, updatedAt: Date.now() });
+    if (CAL.editing === editing) $("evDialog").close(); toast("Event deleted");
+  } catch (err) { if (CAL.editing === editing) $("evEditStatus").textContent = "Not deleted: " + mutationMessage(err); }
 });
 
 function renderDocs() {
