@@ -19,7 +19,13 @@ class CostInventoryTests(unittest.TestCase):
                             free_limits=None, expected_usage=None, hard_stop=None,
                             remaining_verification="Fixture: account-level verification pending.")
 
+    def test_recorded_manifest_clears_release(self):
+        errors, blockers = validate(json.loads(MANIFEST.read_text(encoding="utf-8")))
+        self.assertEqual(errors, [])
+        self.assertEqual(blockers, [])
+
     def test_incomplete_inventory_blocks_release(self):
+        self.manifest["coverage"] = "partial"
         errors, blockers = validate(self.manifest)
         self.assertEqual(errors, [])
         self.assertIn("Runtime and infrastructure inventory is incomplete.", blockers)
