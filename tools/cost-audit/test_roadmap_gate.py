@@ -51,7 +51,7 @@ class RoadmapReleaseGateTests(unittest.TestCase):
         self.m["paths"] = [p for p in self.m["paths"] if p["id"] == "distribution"]
         errors, blockers = validate(self.m)
         self.assertEqual(errors, [])
-        self.assertEqual(sum("known cost path is missing from the complete inventory" in b for b in blockers), 18)
+        self.assertEqual(sum("known cost path is missing from the complete inventory" in b for b in blockers), len(KNOWN_COST_PATHS) - 1)
 
     def test_missing_review_link(self):
         self.m["roadmap"][0].pop("cost_path_ids")

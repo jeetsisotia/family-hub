@@ -598,6 +598,31 @@
       ],
       "disabled_reason": "No code in this build calls any service for these items; every external host the code contacts is assigned to another path (coverage_note).",
       "remaining_verification": "Each item needs its own cost review before it is built."
+    },
+    {
+      "id": "posthog-diagnostics",
+      "name": "Optional anonymous diagnostics (PostHog, PR #117 on hold)",
+      "surfaces": [
+        "android"
+      ],
+      "status": "disabled",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "scope": "Draft branch only; in no release. The SDK is never set up without a build-time project token and the signed-in person's opt-in; no workflow supplies a token.",
+      "source_sdk": "posthog-android 4.2.4 (pinned) through PosthogTelemetry and DiagnosticsPolicy.",
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "No diagnostics; the app works the same without them.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/analytics/PosthogTelemetry.kt",
+        "app/src/main/java/com/familyhub/app/core/analytics/DiagnosticsPolicy.kt",
+        "docs/POSTHOG_SETUP.md",
+        "https://posthog.com/pricing"
+      ],
+      "remaining_verification": "Before any owner-approved enablement: a PostHog project on the free plan with no card and no billing, billing limits checked, free event allowance compared with expected volume, then a cost review that moves this path to verified_zero."
     }
   ],
   "roadmap": [

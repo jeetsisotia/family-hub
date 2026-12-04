@@ -188,6 +188,11 @@ jobs:
           else
             fails=$((fails+1))
           fi
+          if bash tools/telemetry-test/run.sh; then
+            echo "PASS Optional diagnostics: anonymous opt-in only, privacy filter, pinned SDK, no release token"
+          else
+            fails=$((fails+1))
+          fi
 
           echo "Suites failed: $fails"
           [ "$fails" = "0" ]

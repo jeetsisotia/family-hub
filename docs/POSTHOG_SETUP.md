@@ -1,49 +1,42 @@
-# SARAH AI — PostHog integration (draft, privacy-first)
+# SARAH AI — optional PostHog diagnostics (PR #117)
 
-Status: **draft implementation only; not enabled or deployed**.
+**Status: ON HOLD. Unmerged draft. Not enabled. Not in any release.**
 
-## What is in this branch
+## Owner rules (4 Dec 2026)
 
-- Android PostHog SDK dependency and opt-out initialization.
-- Configuration through `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` Gradle property or environment variables, without checking the token into the repository.
-- Automatic lifecycle, screen, deep-link, push, replay, survey, default person profile and flag-loading capture disabled.
-- Strict allowlisted metadata event `sarah_ai_request_completed` containing only provider, success and coarse latency bucket.
-- **No actual Gemini request instrumentation or user-facing consent switch is wired yet.** Accordingly, this branch sends no custom AI events by default.
-- No website SDK configured yet, and no automatic content capture.
+- Keep PR #117 an unmerged draft. Do not merge it without **independent QA approval** and the owner's explicit approval.
+- Do not enable PostHog or include it in the next production release.
+- Only anonymous, opt-in technical diagnostics. Never transmit family data, private messages, AI prompts or replies, personal information or credentials.
+- Strict zero cost. No paid plan, card or billing without the owner's explicit approval.
+- Revisit only after the release priorities are done: the Android APK upgrade, security fixes, stability, and Web–Android parity.
 
-## Required user decisions before enabling
+## What the branch does now
 
-1. In PostHog, confirm the **ingestion API host** shown with the project token: `https://eu.i.posthog.com` or `https://us.i.posthog.com`. Do not assume a region.
-2. Confirm whether the scope is **anonymous technical diagnostics only** (recommended) or broader analytics; do not capture family, health, finance, personal identifiers, or private chat content.
-3. Confirm whether your users should opt in via an in-app Diagnostics setting. Recommended: **off by default**.
-4. Gemini is already implemented with each user's own key stored on-device. Do not provide that key to PostHog or embed it in Gradle, web JS, logs or GitHub.
-5. Confirm which environment should be tested first. Recommended: test accounts and simulated requests, then a canary release.
+- `posthog-android` is pinned to **4.2.4**, never a dynamic `+` range. The earlier `4.+` line also had a literal `\n` that commented out both the PostHog dependency and the Compose BOM declaration; that is fixed and guarded by a test.
+- **No setup without consent.** `PostHogAndroid.setup()` makes a network request to PostHog's remote-config endpoint, carrying the token and an anonymous ID, even while opted out. So the SDK is never set up unless (1) the build has a project token and (2) the account signed in now has opted in on this phone. A fresh install, a refusal, a sign-out or another account means no setup and nothing sent.
+- **Consent belongs to one account on one phone.** It is stored locally as a SHA-256 account hash (never the account ID), in a preferences file that Android backups do not include. Opting in requires sign-in. If another account is signed in, nothing is sent; the SDK is shut down and its data deleted.
+- **Withdrawing consent** opts out, closes the SDK and deletes its anonymous ID, device ID and every queued event (the SDK's preferences file and its four queue folders).
+- **Everything automatic is off:** lifecycle, screen, deep-link and interaction capture; push token registration (it would send the Firebase messaging token); session replay; surveys; feature flags; exception and native-crash capture; log records; app-language detection; person profiles (`PersonProfiles.NEVER`); and GeoIP lookup.
+- **One allowlisted event:** `sarah_ai_request_completed` with `provider` (gemini, groq or openrouter), `succeeded` (true/false) and `latency_bucket_ms` (four coarse buckets). A `beforeSend` filter drops every other event. It also drops any event with an extra property, an identified (non-UUID) distinct ID, or person or group data. From the SDK's own properties it keeps only library, app and OS version names. It removes device model and name, carrier, locale, time zone, screen, user agent, session and device IDs.
+- Not wired to any screen yet: there is no Settings switch and no call from the AI request path. Even a build with a token sends nothing.
 
-## Next implementation steps
+## Tests (run in CI by `unit-tests.yml`)
 
-- Pin a tested SDK version instead of `4.+`.
-- Add privacy-reviewed and persisted in-app consent controls. Apply consent before SDK initialization and keep consent isolated by account.
-- Call the metadata-only event method from the Gemini request result path (success/failure and latency; no request/response content, model prompt or tokens).
-- Add Android unit/integration tests verifying no events without opt-in or token, no sensitive properties, and consent revocation. Run Gradle build and emulator tests.
-- Add web integration separately only after web privacy and consent design review.
-- If full AI Observability is desired rather than metadata-only events, plan server-side OpenTelemetry/PostHog LLM tracing with data minimization. The current client-side BYOK architecture has no trusted server. **Do not instrument raw prompts or replies from client devices.**
-- Verify PostHog test events in dashboard with a test account; then review PR and deploy.
+`tools/telemetry-test/run.sh`:
 
-## Configuration
+- `DiagnosticsPolicyTest.kt`: token and host rules, consent per account, the event allowlist, the beforeSend filter (including private text, identified IDs and person data), the sensitive-text detector, and the storage paths.
+- `PosthogTelemetryTest.kt`: the real `PosthogTelemetry` against test doubles of the posthog-android 4.2.4 API with the SDK's real defaults. Covers a no-token build, the default (off), signed-out opt-in, the privacy configuration, the beforeSend filter, an account switch, consent withdrawal and the data wipe.
+- `test_static_guards.py`: the exact pin; no dynamic versions or literal `\n` in Gradle files; only the wrapper uses the SDK; no identify/alias/screen/captureAi/captureException calls; no workflow passes a PostHog token, so every CI and release build is inert; no PostHog key committed; consent is excluded from backups; no web telemetry; the cost inventory lists PostHog as disabled with no billing.
 
-Set non-secret build configuration in local environment or protected CI variables:
+The Android compile and debug-build workflows compile the app against the real SDK.
 
-```text
-POSTHOG_PROJECT_TOKEN=<project token from PostHog>
-POSTHOG_HOST=https://eu.i.posthog.com   # OR https://us.i.posthog.com, as displayed by PostHog
-```
+## Before this could ever be enabled (owner decisions, after the release priorities)
 
-The `phc_` project token is a collection identifier, not a personal/admin API key; never use a `phx_` private API key in a client app.
+1. Independent QA review of this branch, the privacy filter and the tests.
+2. A consent switch in Settings (off by default, plain-language text, withdraw at any time), then call `aiRequestCompleted` from the AI result path with metadata only.
+3. A PostHog project on the **free plan, no card, no billing**. Check the free event allowance against expected volume, then move `posthog-diagnostics` in `docs/sarah-cost-manifest.json` to `verified_zero` with evidence.
+4. In PostHog's project settings, turn on discarding client IP data. Choose the EU or US host shown with the project token.
+5. Supply `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` only to a test build first. The `phc_` token is a public ingestion ID; never use a `phx_` personal API key. Changing the workflow guard in `test_static_guards.py` is itself an owner decision.
+6. Web stays without telemetry until a separate privacy review.
 
-## Existing SARAH architecture
-
-Android: Kotlin / Compose, Firebase authentication, Firestore and Crashlytics. Web: plain JS modules and Firebase SDK. Gemini user-owned keys are encrypted on device. Keep PostHog's scopes and telemetry distinct from these user-owned credentials.
-
-## Verification status
-
-Not compiled, tested, merged, deployed or verified against the PostHog dashboard. SDK APIs and host values require CI verification and a user-connected project.
+If the pin moves, re-check the SDK's storage paths and defaults in its source and update `DiagnosticsPolicy`, the test doubles and the pin together.

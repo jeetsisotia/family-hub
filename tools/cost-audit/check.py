@@ -17,7 +17,7 @@ KNOWN_COST_PATHS = {
     "firebase-firestore", "firebase-services", "distribution", "android-connectors",
     "android-public-data", "media-and-maps", "hiit-local", "gst-local",
     "photo-studio-local", "gps-track-local", "gif-caption-local", "gif-ai-plan",
-    "gif-chat-delivery", "gif-external-preview",
+    "gif-chat-delivery", "gif-external-preview", "posthog-diagnostics",
 }
 
 
