@@ -31,3 +31,6 @@ credentials.json
 # The legacy direct-to-main bundle import is retired.
 fhbundle*.tgz
 .fhbundle/
+
+# Screenshots written by the browser tests (uploaded as CI artifacts, never committed)
+.artifacts/
