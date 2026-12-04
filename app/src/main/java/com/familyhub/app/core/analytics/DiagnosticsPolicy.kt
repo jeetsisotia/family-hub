@@ -83,6 +83,9 @@ object DiagnosticsPolicy {
     /** Tells PostHog not to look up a location from the connection. Always set. */
     const val GEOIP_DISABLE = "\$geoip_disable"
 
+    /** Tells PostHog not to create or update a person profile. Always set (an option in 4.x, read from here too). */
+    const val NO_PERSON_PROFILE = "\$process_person_profile"
+
     /** The SDK's own random anonymous ID (a UUID). An email, UID or name here means identify() was used. */
     private val ANONYMOUS_ID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
@@ -131,18 +134,19 @@ object DiagnosticsPolicy {
         }
         for (key in SDK_PROPERTIES) safeTechnicalValue(properties[key])?.let { out[key] = it }
         out[GEOIP_DISABLE] = true
+        out[NO_PERSON_PROFILE] = false
         return out
     }
 
     // ---- Local storage the SDK creates (wiped when consent is withdrawn) ------------------
 
-    /** posthog-android 4.2.4: PostHogSharedPreferences file holding the anonymous and device IDs. */
+    /** posthog-android 3.38.2 (and 4.x): PostHogSharedPreferences file holding the anonymous ID and opt-out state. */
     fun sdkPreferencesName(token: String): String = "posthog-android-$token"
 
-    /** posthog-android 4.2.4 PostHogAndroid.setup(): event, replay, logs and AI queues under cacheDir. */
+    /** posthog-android 3.38.2 PostHogAndroid.setup(): event and replay queues under cacheDir; 4.x adds logs and AI. */
     val SDK_CACHE_DIRS = listOf("posthog-disk-queue", "posthog-disk-replay-queue", "posthog-disk-logs-queue", "posthog-disk-ai-queue")
 
-    /** posthog-android 4.2.4 legacy queue: context.getDir(this). */
+    /** posthog-android 3.38.2 (and 4.x) legacy queue: context.getDir(this). */
     const val SDK_LEGACY_DIR = "app_posthog-disk-queue"
 
     /** This app's consent record. Not listed in backup_rules.xml or data_extraction_rules.xml. */

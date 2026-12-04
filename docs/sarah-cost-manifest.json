@@ -611,7 +611,7 @@
       "automatic_overage": false,
       "paid_fallback": false,
       "scope": "Draft branch only; in no release. The SDK is never set up without a build-time project token and the signed-in person's opt-in; no workflow supplies a token.",
-      "source_sdk": "posthog-android 4.2.4 (pinned) through PosthogTelemetry and DiagnosticsPolicy.",
+      "source_sdk": "posthog-android 3.38.2 (pinned) through PosthogTelemetry and DiagnosticsPolicy.",
       "free_limits": null,
       "expected_usage": null,
       "hard_stop": null,

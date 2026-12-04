@@ -123,9 +123,11 @@ android {
 
 dependencies {
     // Optional anonymous diagnostics (PR #117, ON HOLD). Exact version only: never a dynamic `+` range.
+    // 3.38.2 is the newest release built for Kotlin 1.x; 3.39.0 and later (incl. 4.x) pull kotlin-stdlib 2.1
+    // and fail to compile while this app uses Kotlin 1.9.24. Move to 4.x only after the app moves to Kotlin 2.
     // The SDK is never set up without a project token at build time AND the signed-in person's opt-in
     // (PosthogTelemetry + DiagnosticsPolicy); no release workflow supplies a token.
-    implementation("com.posthog:posthog-android:4.2.4")
+    implementation("com.posthog:posthog-android:3.38.2")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)

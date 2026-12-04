@@ -1,8 +1,8 @@
-// Test doubles for the posthog-android 4.2.4 API that PosthogTelemetry uses. Names, signatures and
-// DEFAULT VALUES mirror the real SDK (PostHogConfig.kt, PostHogAndroidConfig.kt at tag android-v4.2.4),
-// so the test proves the app overrides every risky default. The real SDK is compiled against in
-// android-compile.yml. Deliberately absent: identify, alias, group, screen, register, captureAi and
-// captureException, so app code calling them cannot compile here.
+// Test doubles for the posthog-android 3.38.2 API that PosthogTelemetry uses. Names, signatures and
+// DEFAULT VALUES mirror the real SDK (PostHogConfig.kt, PostHogAndroidConfig.kt, PostHogEvent.kt at tag
+// android-v3.38.2), so the test proves the app overrides every risky default. The real SDK is compiled
+// against in android-compile.yml. Deliberately absent: identify, alias, group, screen, register,
+// captureException and flush, so app code calling them cannot compile here.
 
 package com.posthog
 
@@ -25,22 +25,17 @@ data class PostHogEvent(
     @Deprecated("Do not use it, prefer [uuid]") val messageId: UUID? = null,
     @Deprecated("Do not use it, prefer [properties]") val set: Map<String, Any>? = null,
     var apiKey: String? = null,
-) {
-    var options: MutableMap<String, Any?>? = null
-}
+)
 
-open class PostHogConfig(val projectToken: String, val host: String) {
+open class PostHogConfig(val apiKey: String, val host: String = "https://us.i.posthog.com") {
     var optOut: Boolean = false
-    var persistOptOut: Boolean = true
-    var personProfiles: PersonProfiles = PersonProfiles.IDENTIFIED_ONLY
-    var setDefaultPersonProperties: Boolean = true
-    var disableGeoIp: Boolean = false
-    var sessionReplay: Boolean = false
-    var surveys: Boolean = true
-    var preloadFeatureFlags: Boolean = true
     var sendFeatureFlagEvent: Boolean = true
+    var preloadFeatureFlags: Boolean = true
+    var setDefaultPersonProperties: Boolean = true
+    var sessionReplay: Boolean = false
+    var personProfiles: PersonProfiles = PersonProfiles.IDENTIFIED_ONLY
+    var surveys: Boolean = false
     val errorTrackingConfig: com.posthog.errortracking.PostHogErrorTrackingConfig = com.posthog.errortracking.PostHogErrorTrackingConfig()
-    var logs: com.posthog.logs.PostHogLogsConfig = com.posthog.logs.PostHogLogsConfig()
 
     val beforeSendList = mutableListOf<PostHogBeforeSend>()
     fun addBeforeSend(beforeSend: PostHogBeforeSend) {
@@ -62,8 +57,7 @@ class PostHog {
             userProperties: Map<String, Any>? = null,
             userPropertiesSetOnce: Map<String, Any>? = null,
             groups: Map<String, String>? = null,
-            timestamp: Date? = null,
-            options: Map<String, Any?>? = null,
+            @Suppress("UNUSED_PARAMETER") timestamp: Date? = null,
         ) {
             check(distinctId == null && userProperties == null && userPropertiesSetOnce == null && groups == null) {
                 "PosthogTelemetry must never pass identity, person or group data"

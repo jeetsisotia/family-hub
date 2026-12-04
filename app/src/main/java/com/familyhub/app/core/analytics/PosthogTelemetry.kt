@@ -88,29 +88,27 @@ object PosthogTelemetry {
         }
     }
 
-    /** Everything automatic is off; only allowlisted, anonymous events pass [filter]. */
+    /**
+     * Everything automatic is off; only allowlisted, anonymous events pass [filter].
+     * posthog-android 3.38.2 has no push-token registration, log capture, interaction capture or
+     * language detection; GeoIP is turned off per event by DiagnosticsPolicy ($geoip_disable).
+     * Moving to 4.x needs the 4.x switches too: capturePushNotificationSubscriptions = false (it
+     * would send the Firebase messaging token), capturePushNotificationOpened, captureElementInteractions,
+     * captureRageClicks, captureDeadClicks and detectAppLanguage = false, persistOptOut = false,
+     * disableGeoIp = true, errorTrackingConfig.captureNativeCrashes = false and logs.addBeforeSend { null }.
+     */
     internal fun privacyConfig(): PostHogAndroidConfig = PostHogAndroidConfig(token, host).apply {
         optOut = false // set up only after explicit opt-in
-        persistOptOut = false // this app's consent record is the only source of truth
         personProfiles = PersonProfiles.NEVER
         setDefaultPersonProperties = false
-        disableGeoIp = true
         captureApplicationLifecycleEvents = false
         captureScreenViews = false
         captureDeepLinks = false
-        captureElementInteractions = false
-        captureRageClicks = false
-        captureDeadClicks = false
-        capturePushNotificationOpened = false
-        capturePushNotificationSubscriptions = false // would send the Firebase messaging token
-        detectAppLanguage = false
         sessionReplay = false
         surveys = false
         preloadFeatureFlags = false
         sendFeatureFlagEvent = false
         errorTrackingConfig.autoCapture = false // crash reports can contain personal text
-        errorTrackingConfig.captureNativeCrashes = false
-        logs.addBeforeSend { null } // no log records, ever
         addBeforeSend { event -> filter(event) }
     }
 
@@ -123,9 +121,7 @@ object PosthogTelemetry {
             event.properties.orEmpty(),
             carriesPersonProperties = event.set != null,
         ) ?: return null
-        return event.copy(properties = clean.toMutableMap(), set = null).also {
-            it.options = mutableMapOf("process_person_profile" to false)
-        }
+        return event.copy(properties = clean.toMutableMap(), set = null)
     }
 
     private fun stop(context: Context) {
@@ -134,14 +130,14 @@ object PosthogTelemetry {
 
     private fun stopLocked(context: Context) {
         if (startedFor != null) {
-            runCatching { PostHog.optOut() }
+            runCatching { PostHog.optOut() } // 3.38.2 stores this in its own preferences, deleted below
             runCatching { PostHog.close() }
             startedFor = null
         }
         wipeSdkStorage(context)
     }
 
-    /** Deletes the SDK's anonymous and device IDs and any queued events (posthog-android 4.2.4 paths). */
+    /** Deletes the SDK's anonymous and device IDs and any queued events (posthog-android 3.38.2 paths, plus the 4.x queue names). */
     private fun wipeSdkStorage(context: Context) {
         val app = context.applicationContext
         if (token.isNotBlank()) runCatching { app.deleteSharedPreferences(DiagnosticsPolicy.sdkPreferencesName(token)) }

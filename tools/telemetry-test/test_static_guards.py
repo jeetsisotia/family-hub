@@ -18,7 +18,7 @@ APP_GRADLE = ROOT / "app/build.gradle.kts"
 ANALYTICS = ROOT / "app/src/main/java/com/familyhub/app/core/analytics"
 WRAPPER = ANALYTICS / "PosthogTelemetry.kt"
 POLICY = ANALYTICS / "DiagnosticsPolicy.kt"
-PINNED = "4.2.4"
+PINNED = "3.38.2"
 
 
 def tracked(*patterns):
@@ -58,6 +58,15 @@ class GradleDependencies(unittest.TestCase):
                                         f"{path.relative_to(ROOT)}:{number} dynamic version {coordinate}")
                 for version in re.findall(r'\bversion\s+"([^"]+)"', line):
                     self.assertNotRegex(version, r"\+|latest\.|SNAPSHOT", f"{path.relative_to(ROOT)}:{number}")
+
+    def test_sdk_matches_the_app_kotlin_version(self):
+        # posthog-android 3.39.0 and later depend on kotlin-stdlib 2.1, which Kotlin 1.x cannot read
+        # ("binary version of its metadata is 2.1.0, expected version is 1.9.0").
+        root = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
+        kotlin = re.search(r'id\("org\.jetbrains\.kotlin\.android"\) version "([^"]+)"', root).group(1)
+        if kotlin.startswith("1."):
+            major, minor = (int(x) for x in PINNED.split(".")[:2])
+            self.assertTrue((major, minor) <= (3, 38), f"posthog-android {PINNED} needs Kotlin 2.x; the app uses {kotlin}")
 
     def test_storage_paths_were_checked_for_the_pinned_version(self):
         # DiagnosticsPolicy wipes the SDK's files by name; re-check them in the SDK source when the pin moves.

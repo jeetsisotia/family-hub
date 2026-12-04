@@ -8,11 +8,10 @@ import com.posthog.PersonProfiles
 import com.posthog.PostHog
 import com.posthog.PostHogEvent
 import com.posthog.android.PostHogAndroid
-import com.posthog.logs.PostHogLogRecord
 import java.io.File
 import java.nio.file.Files
 
-// Consent flow of the real PosthogTelemetry against posthog-android 4.2.4 test doubles (stubs/).
+// Consent flow of the real PosthogTelemetry against posthog-android 3.38.2 test doubles (stubs/).
 // setup() is where the real SDK starts making network requests, so "no setup" means "nothing sent".
 
 private var failures = 0
@@ -118,18 +117,12 @@ fun main() {
         check("consent stores a local account hash, not the account ID", UID_A !in stored.values && stored["account"] == AccountScope.key(UID_A))
 
         val c = PostHogAndroid.setups.single()
-        check("token and EU host passed through", c.projectToken == TOKEN && c.host == "https://eu.i.posthog.com")
+        check("token and EU host passed through", c.apiKey == TOKEN && c.host == "https://eu.i.posthog.com")
         check("not opted out once consent is given", !c.optOut)
-        check("SDK does not keep its own opt-out state", !c.persistOptOut)
         check("anonymous: no person profiles", c.personProfiles == PersonProfiles.NEVER && !c.setDefaultPersonProperties)
-        check("no GeoIP location lookup", c.disableGeoIp)
-        check("no lifecycle, screen, deep-link or interaction capture", !c.captureApplicationLifecycleEvents && !c.captureScreenViews &&
-            !c.captureDeepLinks && !c.captureElementInteractions && !c.captureRageClicks && !c.captureDeadClicks)
-        check("no push token or push-open capture", !c.capturePushNotificationSubscriptions && !c.capturePushNotificationOpened)
-        check("no app-language detection", !c.detectAppLanguage)
+        check("no lifecycle, screen or deep-link capture", !c.captureApplicationLifecycleEvents && !c.captureScreenViews && !c.captureDeepLinks)
         check("no session replay, surveys or feature flags", !c.sessionReplay && !c.surveys && !c.preloadFeatureFlags && !c.sendFeatureFlagEvent)
-        check("no exception or native crash capture", !c.errorTrackingConfig.autoCapture && !c.errorTrackingConfig.captureNativeCrashes)
-        check("every log record dropped", c.logs.hooks.size == 1 && c.logs.hooks.all { it.run(PostHogLogRecord("Riya's OTP is 123456")) == null })
+        check("no exception capture", !c.errorTrackingConfig.autoCapture)
         check("one beforeSend filter installed", c.beforeSendList.size == 1)
 
         PosthogTelemetry.setDiagnosticsConsent(phone, UID_A, true)
@@ -145,14 +138,17 @@ fun main() {
         val filter = c.beforeSendList.single()
         val sdkEvent = PostHogEvent(DiagnosticsPolicy.AI_REQUEST_COMPLETED, ANON, mutableMapOf(
             "provider" to "gemini", "succeeded" to true, "latency_bucket_ms" to "1_to_5s",
-            "\$lib" to "posthog-android", "\$lib_version" to "4.2.4", "\$os_name" to "Android", "\$os_version" to "9",
+            "\$lib" to "posthog-android", "\$lib_version" to "3.38.2", "\$os_name" to "Android", "\$os_version" to "9",
             "\$device_model" to "SM-N950F", "\$network_carrier" to "Jio", "\$timezone" to "Asia/Kolkata", "\$screen_name" to "FamilyChat",
-        )).also { it.options = mutableMapOf("process_person_profile" to true) }
+            "\$process_person_profile" to true,
+        ))
         val out = filter.run(sdkEvent)
         check("beforeSend keeps the allowlisted event", out != null)
         check("beforeSend strips device, carrier, time zone and screen", out?.properties?.keys == setOf(
-            "provider", "succeeded", "latency_bucket_ms", "\$lib", "\$lib_version", "\$os_name", "\$os_version", "\$geoip_disable"))
-        check("beforeSend forces person processing off", out?.options?.get("process_person_profile") == false)
+            "provider", "succeeded", "latency_bucket_ms", "\$lib", "\$lib_version", "\$os_name", "\$os_version",
+            "\$geoip_disable", "\$process_person_profile"))
+        check("beforeSend turns GeoIP off", out?.properties?.get("\$geoip_disable") == true)
+        check("beforeSend forces person processing off", out?.properties?.get("\$process_person_profile") == false)
         @Suppress("DEPRECATION")
         check("beforeSend sends no person data", out?.set == null)
 

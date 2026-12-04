@@ -15,9 +15,9 @@ private const val ANON = "019393a2-7c1e-7d5e-9f3a-2b6c8d0e1f2a" // a UUIDv7, as 
 private const val A = "a3f1c9e0b7d24c6a8e5f1b2d3c4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a"
 private const val B = "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c"
 
-/** What posthog-android 4.2.4 adds to an event on a phone (PostHogAndroidContext, PostHog.kt). */
+/** What posthog-android adds to an event on a phone (PostHogAndroidContext, PostHog.kt; 3.38.2 and 4.x). */
 private fun sdkEnriched(custom: Map<String, Any?>): Map<String, Any?> = custom + mapOf(
-    "\$lib" to "posthog-android", "\$lib_version" to "4.2.4",
+    "\$lib" to "posthog-android", "\$lib_version" to "3.38.2",
     "\$app_version" to "2.1.228", "\$app_build" to 228, "\$app_name" to "SARAH AI", "\$app_namespace" to "com.familyhub.app",
     "\$os_name" to "Android", "\$os_version" to "9",
     "\$device_manufacturer" to "samsung", "\$device_model" to "SM-N950F", "\$device_name" to "greatlte", "\$device_type" to "Mobile",
@@ -27,7 +27,7 @@ private fun sdkEnriched(custom: Map<String, Any?>): Map<String, Any?> = custom +
     "\$is_emulator" to false, "\$is_sideloaded" to true, "\$screen_name" to "FamilyChatScreen",
     "\$session_id" to "019393a2-0000-7000-8000-000000000001", "\$window_id" to "019393a2-0000-7000-8000-000000000002",
     "\$device_id" to "019393a2-0000-7000-8000-000000000003", "\$active_feature_flags" to listOf("beta"), "\$feature/beta" to true,
-    "\$ip" to "203.0.113.7",
+    "\$ip" to "203.0.113.7", "\$process_person_profile" to true,
 )
 
 private val VALID = mapOf("provider" to "gemini", "succeeded" to true, "latency_bucket_ms" to "1_to_5s")
@@ -77,8 +77,10 @@ fun main() {
     check("only allowlisted keys leave the phone", clean?.keys == setOf(
         "provider", "succeeded", "latency_bucket_ms",
         "\$lib", "\$lib_version", "\$app_version", "\$app_build", "\$os_name", "\$os_version", "\$geoip_disable",
+        "\$process_person_profile",
     ))
     check("GeoIP lookup disabled on every event", clean?.get("\$geoip_disable") == true)
+    check("person processing off on every event, even if the SDK said otherwise", clean?.get("\$process_person_profile") == false)
     listOf("\$device_model", "\$device_name", "\$device_manufacturer", "\$network_carrier", "\$locale", "\$app_language",
         "\$timezone", "\$screen_name", "\$session_id", "\$device_id", "\$user_agent", "\$ip", "\$app_namespace", "\$feature/beta")
         .forEach { check("SDK property removed: $it", clean?.containsKey(it) == false) }
@@ -131,11 +133,11 @@ fun main() {
         "gsk_abcdefghijklmnop", "sk-or-v1-abcdefghijkl", "phx_abcdefghijklmnop", "ghp_abcdefghijklmnop",
         "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig", "password=hunter2", "token expired", "https://example.com/?q=1",
         "y".repeat(65)).forEach { check("detected as sensitive: ${it.take(30)}", Policy.looksSensitive(it)) }
-    listOf("Android", "9", "14", "2.1.228", "posthog-android", "4.2.4", "Mobile").forEach {
+    listOf("Android", "9", "14", "2.1.228", "posthog-android", "3.38.2", "4.2.4", "Mobile").forEach {
         check("technical value allowed: $it", !Policy.looksSensitive(it))
     }
 
-    // --- Local storage wiped on withdrawal (posthog-android 4.2.4 paths) --------------------
+    // --- Local storage wiped on withdrawal (posthog-android 3.38.2 paths, plus 4.x queue names) ---
     check("SDK ID file named after the token", Policy.sdkPreferencesName(TOKEN) == "posthog-android-$TOKEN")
     check("all four SDK queues wiped", Policy.SDK_CACHE_DIRS.toSet() == setOf("posthog-disk-queue", "posthog-disk-replay-queue", "posthog-disk-logs-queue", "posthog-disk-ai-queue"))
     check("legacy SDK queue wiped", Policy.SDK_LEGACY_DIR == "app_posthog-disk-queue")
