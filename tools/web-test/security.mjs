@@ -17,6 +17,7 @@ import * as statementCsv from "../../web/statement-csv.mjs";
 import * as calendarEvents from "../../web/calendar-events.mjs";
 import { meetingDocument } from "../../web/meeting-docx.mjs";
 import * as shoppingTools from "../../web/shopping-tools.mjs";
+import * as familyTimeline from "../../web/family-timeline.mjs";
 import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
@@ -104,7 +105,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -1761,4 +1762,22 @@ test("an account switch with the shopping editor open writes nothing", async () 
   await h.state.authCallback(user("bob"));
   await saveShop(h); await tick();
   assert.equal(h.updates.length, 0);
+});
+
+test("the family timeline shows only shared family records, and nothing in the personal space", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }]; S.space = "all";');
+  grantTestFamily(h);
+  h.run(`S.shared.tasks = [{ id: "s", type: "TASK", title: "Shared chore", createdAt: Date.now() - 1000, createdByName: "Asha" }];
+    S.mine.tasks = [{ id: "m", type: "TASK", title: "My secret", createdAt: Date.now() - 1000, createdByName: "Alice" }];
+    S.shared.items = [{ id: "h", type: "medicine", title: "Thyroxine", createdAt: Date.now() - 1000 }];`);
+  h.run("renderTimeline()");
+  const html = h.node("timelineList").innerHTML;
+  assert.match(html, /Shared chore/);
+  assert.doesNotMatch(html, /My secret/);
+  assert.doesNotMatch(html, /Thyroxine/);
+  h.run('S.space = "personal"; renderTimeline();');
+  assert.equal(h.node("timelineList").innerHTML, "");
+  assert.equal(h.node("timelineCard").hidden, true);
 });

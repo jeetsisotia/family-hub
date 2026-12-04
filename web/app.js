@@ -27,6 +27,7 @@ import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
 import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
+import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -297,6 +298,9 @@ function startDemo() {
     { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" }
   ];
   S.mine.expenses = [tx("Gym", "Health", 1500, 2)];
+  // Who did what, for the Family activity timeline in demo.
+  Object.assign(S.shared.expenses[0], { createdAt: now - 3 * 3600e3, createdByName: "Priya" });
+  Object.assign(S.shared.expenses[2], { createdAt: now - 26 * 3600e3, createdByName: "Ravi" });
   S.shared.items = [
     { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270", openingBalance: 146000, openingDateMillis: monthStart },
     { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007", statementDay: 20, dueDay: 7, limitInr: 200000, openingOutstanding: 18400, openingDateMillis: monthStart },
@@ -322,9 +326,9 @@ function startDemo() {
     { id: "e2", title: "Asha's birthday", category: "Birthday", startTimeMillis: birthday.getTime(), endTimeMillis: birthday.getTime() + 1440 * 60000, recurrence: "YEARLY" },
     { id: "e3", title: "Swimming class", category: "School", startTimeMillis: now - 20 * d, endTimeMillis: now - 20 * d + 3600000, recurrence: "WEEKLY" }];
   S.shared.tasks = [{ id: "t1", type: "TASK", title: "Book car service", assignedToName: "Ravi", dueDateMillis: now + d, isCompleted: false },
-    { id: "t2", type: "SHOPPING", title: "Milk", qty: "2 L", listName: "Groceries", category: "Grocery", estPrice: 66, assignedToName: "Ravi", isCompleted: false },
+    { id: "t2", type: "SHOPPING", createdAt: now - 5 * 3600e3, createdByName: "Demo User", title: "Milk", qty: "2 L", listName: "Groceries", category: "Grocery", estPrice: 66, assignedToName: "Ravi", isCompleted: false },
     { id: "t4", type: "SHOPPING", title: "LED bulbs", qty: "4", listName: "Household", category: "Household", estPrice: 120, status: "Unavailable", isCompleted: false },
-    { id: "t3", type: "SHOPPING", title: "Atta 5 kg", listName: "Groceries", isCompleted: true }];
+    { id: "t3", type: "SHOPPING", title: "Atta 5 kg", listName: "Groceries", isCompleted: true, completedAt: now - 2 * 3600e3, completedByName: "Ravi" }];
   S.mine.tasks = [{ id: "t4", type: "TASK", title: "Renew passport", dueDateMillis: now - d, isCompleted: false }];
   S.shared.trips = [{ id: "tr1", destination: "Jaipur", startDateMillis: now + 20 * d, endDateMillis: now + 23 * d, estimatedBudgetInr: 40000, travellers: "Asha, Ravi" }];
   S.messages = [
@@ -853,7 +857,7 @@ function doRender() {
   dataPanel?.refresh();
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
-  try { renderTasks(); renderTrips(); renderFamily(); renderHealth(); loadFitnessProfile(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
+  try { renderTasks(); renderTrips(); renderFamily(); renderTimeline(); renderHealth(); loadFitnessProfile(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   if (tab === "apps") renderAppDirectory();
   if (tab.startsWith("records")) recordsPanel?.render();
@@ -1282,6 +1286,24 @@ $("shopDelete").addEventListener("click", async () => {
     if (SHOP.editing === editing) $("shopDialog").close(); toast("Deleted");
   } catch (err) { if (SHOP.editing === editing) $("shopStatusLine").textContent = "Not deleted: " + mutationMessage(err); }
 });
+
+// ---------- family activity timeline (Android Timeline.kt rules; only shared family records already loaded) ----------
+function renderTimeline() {
+  if (!$("timelineList")) return;
+  const famView = !!S.familyId && S.space !== "personal";
+  $("timelineCard").hidden = !famView; if (!famView) { $("timelineList").innerHTML = ""; return; }
+  const names = Object.fromEntries((S.members || []).map((m) => [m.uid, m.name || m.displayName || ""]));
+  const shared = (k) => (S.shared[k] || []);
+  const all = buildTimeline({ expenses: shared("expenses"), tasks: shared("tasks"), events: shared("events"), items: shared("items") }, names);
+  const who = $("timelineWho"), picked = who.value;
+  const people = [...new Set(all.map((e) => e.who))].sort((a, b) => a.localeCompare(b));
+  who.innerHTML = `<option value="">Everyone</option>` + people.map((p) => `<option${p === picked ? " selected" : ""}>${esc(p)}</option>`).join("");
+  const list = filterTimeline(all, $("timelineKind").value || null, people.includes(picked) ? picked : null).slice(0, 60);
+  const verbs = { added: "added", updated: "changed", completed: "finished" };
+  $("timelineList").innerHTML = list.map((e) => `<li><div><b>${esc(e.title)}</b><div class="small muted">${esc(e.who)} ${verbs[e.action]} · ${esc(TIMELINE_KINDS[e.kind])}${e.detail ? " · " + esc(e.detail) : ""}</div></div>
+    <a class="small" href="#${e.route}">${esc(fmtDate(e.at))} ${esc(fmtTime(e.at))}</a></li>`).join("") || `<li class="muted small">Nothing yet. New and finished family items appear here.</li>`;
+}
+["timelineKind", "timelineWho"].forEach((id) => $(id).addEventListener("change", renderTimeline));
 
 // ---------- insights (same rules as the phone's Forecast.kt and FinHealth.kt, from transactions only) ----------
 const median = (xs) => { if (!xs.length) return 0; const s2 = [...xs].sort((a, b) => a - b); return s2.length % 2 ? s2[(s2.length - 1) / 2] : (s2[s2.length / 2 - 1] + s2[s2.length / 2]) / 2; };

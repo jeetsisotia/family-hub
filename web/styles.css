@@ -564,3 +564,7 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 .small-btn { padding: 4px 10px; min-height: 32px; font-size: .78rem; }
 #shopList li { gap: 8px; }
 .shop-meta { white-space: normal; }
+/* Family activity timeline (web parity, Dec 2026). */
+#timelineList li { align-items: flex-start; gap: 10px; }
+#timelineList a { color: var(--accent); text-decoration: none; white-space: nowrap; flex: none; font-weight: 600; }
+#timelineList a:hover, #timelineList a:focus-visible { text-decoration: underline; }
