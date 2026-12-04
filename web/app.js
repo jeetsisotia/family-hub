@@ -25,6 +25,7 @@ import { mountLifePanel } from "./life-panel.mjs";
 import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
+import { meetingDocument } from "./meeting-docx.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -3733,6 +3734,18 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
 }
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
   getState: () => ({ items: allItems() }), canWrite: canWriteRecord, onEdit: openRecord,
+  captureScope: captureMutationScope,
+  // Meeting notes as a Word document, built on this device (nothing is uploaded). Bound to the account, family,
+  // space and read access that rendered the button.
+  exportMeeting(id, privateScope, scope) {
+    assertMutationScope(scope);
+    if (!S.user?.uid || (!privateScope && !canSeeSection(itemSection("meeting_note")))) throw new Error("Meeting access changed.");
+    const source = privateScope ? S.mine.items : S.shared.items;
+    const record = source.find(row => row.id === id && row.type === "meeting_note" && !row.isDeleted);
+    if (!record || !inSpace({ _private: privateScope })) throw new Error("Meeting note unavailable in this space.");
+    const file = meetingDocument(record);
+    download("meeting-notes.docx", file, file.type);
+  },
   onToggle: async (type, record, doneKey) => { await updateCatalogRecord(type, record, { [doneKey]: !record[doneKey] }); if (!DEMO) toast(record[doneKey] ? "Marked incomplete" : "Marked complete"); },
   onError: error => toast(mutationMessage(error))
 });
