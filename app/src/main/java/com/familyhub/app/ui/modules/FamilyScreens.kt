@@ -457,13 +457,22 @@ fun SettingsScreen(
                     // Families are on the You page (one place).
                 }
             }
-            // Each setting lives in one place: colours in Themes, the rest of the look in App design.
+            // Each page keeps its own accent; the owner chooses light, dark or the phone's setting (4 Dec 2026).
             item {
                 com.familyhub.app.core.theme.GroupedSection(title = "Look and feel") {
-                    com.familyhub.app.core.theme.GroupedRow("Themes", value = com.familyhub.app.core.theme.Palettes.let { p -> if (p.light.value.id == p.dark.value.id) p.light.value.name else "Light: " + p.light.value.name + "\nDark: " + p.dark.value.name },
-                        note = "Light, dark or automatic, and the colours for each", icon = Icons.Outlined.Palette, tile = 4) { onOpen?.invoke("themes") }
-                    com.familyhub.app.core.theme.GroupedRow("App design", value = if (com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value) "Solid" else "Glass",
-                        note = "Glass, icons, corners, text size and haptics", icon = Icons.Outlined.AutoAwesomeMosaic, tile = 5, divider = false) { onOpen?.invoke("app_design") }
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val themes = listOf(com.familyhub.app.core.theme.ThemeChoice.SYSTEM to "Follow phone",
+                        com.familyhub.app.core.theme.ThemeChoice.LIGHT to "Light", com.familyhub.app.core.theme.ThemeChoice.DARK to "Dark")
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Appearance", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(8.dp))
+                        com.familyhub.app.core.theme.SegmentedControl(options = themes.map { it.second },
+                            selected = themes.firstOrNull { it.first == com.familyhub.app.core.theme.ThemeChoice.mode.value }?.second ?: "Follow phone",
+                            onSelect = { label -> com.familyhub.app.core.theme.ThemeChoice.set(ctx, themes.first { it.second == label }.first) })
+                    }
+                    com.familyhub.app.core.theme.GroupedRow("Accessibility & feedback",
+                        note = "Text size, welcome voice, haptics and accessibility",
+                        icon = Icons.Outlined.Tune, tile = 4) { onOpen?.invoke("app_design") }
                 }
             }
             if (onOpen != null) {

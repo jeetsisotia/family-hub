@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# In-place update over the published build 214 on a fresh emulator (handover AR-03, FR-01).
+#
+# Installs build 214, opens it so it creates its own databases and preferences, writes an app-private
+# marker, installs the candidate with `adb install -r` (never uninstall, never clear data), opens it, and
+# checks that the update kept the install, the marker and every database and preference file, and that
+# the app did not crash. This proves on-device data retention for the package, not real sign-in, family
+# membership or records: those need the owner's phone (docs/PHONE_TEST_CHECKLIST.md).
+#
+#   tools/family-apk/ci-upgrade.sh <baseline-214.apk> <candidate.apk> <out-dir>
+# No pipefail: every check below captures command output first, so an early-exiting grep cannot turn a
+# found crash into a pass through SIGPIPE.
+set -eu
+
+PKG=com.familyhub.app
+base=$1 cand=$2 out=$3
+mkdir -p "$out"; : > "$out/checks.txt"
+adb wait-for-device
+until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done
+api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+result() { echo "CHECK upgrade API $api: $1: $2" | tee -a "$out/checks.txt"; }
+field() {
+  local info; info=$(adb shell dumpsys package "$PKG" | tr -d '\r')
+  grep -m1 -oE "$1=[^ ]+( [0-9:]+)?" <<<"$info" | cut -d= -f2- || true
+}
+app_files() {
+  # Databases (without transient journals) and shared preferences: where the app keeps local state.
+  local list; list=$(adb shell "run-as $PKG sh -c 'for d in databases shared_prefs; do [ -d \$d ] && ls -1 \$d | sed s,^,\$d/,; done; true'" | tr -d '\r')
+  grep -vE '^$|-(journal|wal|shm)$' <<<"$list" | sort -u || true
+}
+launch() {
+  local crashes
+  adb logcat -b crash -c || true
+  adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
+  sleep "$1"
+  adb exec-out screencap -p > "$out/$2.png" || true
+  crashes=$(adb logcat -b crash -d || true)
+  if grep -q "Process: $PKG" <<<"$crashes"; then printf '%s\n' "$crashes" > "$out/$2-crash.txt"; return 1; fi
+  [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]
+}
+
+packages=$(adb shell pm list packages | tr -d '\r')
+if grep -qx "package:$PKG" <<<"$packages"; then result "fresh emulator" FAIL; exit 1; fi
+
+adb install "$base" >/dev/null
+[ "$(field versionCode | cut -d' ' -f1)" = "214" ] && result "build 214 installs" PASS || { result "build 214 installs" FAIL; exit 1; }
+launch 25 baseline-opened && result "build 214 opens" PASS || { result "build 214 opens" FAIL; exit 1; }
+adb shell am force-stop "$PKG"
+first_install=$(field firstInstallTime)
+token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+adb shell "run-as $PKG sh -c 'mkdir -p files && printf %s $token > files/upgrade-marker'"
+app_files > "$out/files-before.txt"
+echo "App files kept by build 214:"; cat "$out/files-before.txt"
+[ -s "$out/files-before.txt" ] && result "build 214 created local data" PASS || result "build 214 created local data" FAIL
+
+# The update itself. -r keeps data; nothing here uninstalls, downgrades or clears the app.
+if adb install -r "$cand" > "$out/install.txt" 2>&1; then result "candidate installs over build 214" PASS
+else cat "$out/install.txt"; result "candidate installs over build 214" FAIL; exit 1; fi
+new_version=$(field versionCode | cut -d' ' -f1)
+[ "$new_version" -gt 214 ] && result "versionCode 214 -> $new_version" PASS || result "versionCode 214 -> $new_version" FAIL
+[ "$(field firstInstallTime)" = "$first_install" ] && result "same installation (first install time kept)" PASS \
+  || result "same installation (first install time kept)" FAIL
+[ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
+  && result "app-private marker kept" PASS || result "app-private marker kept" FAIL
+app_files > "$out/files-after.txt"
+missing=$(comm -23 "$out/files-before.txt" "$out/files-after.txt" || true)
+[ -z "$missing" ] && result "databases and preferences kept" PASS || { echo "Missing after update: $missing"; result "databases and preferences kept" FAIL; }
+launch 30 candidate-opened && result "candidate opens after update without a crash" PASS \
+  || result "candidate opens after update without a crash" FAIL
+app_files > "$out/files-after-launch.txt"
+missing=$(comm -23 "$out/files-before.txt" "$out/files-after-launch.txt" || true)
+[ -z "$missing" ] && result "local data still present after first launch" PASS || { echo "Removed on first launch: $missing"; result "local data still present after first launch" FAIL; }
+[ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
+  && result "marker still present after first launch" PASS || result "marker still present after first launch" FAIL
+echo "RESULT: upgrade check finished on API $api"

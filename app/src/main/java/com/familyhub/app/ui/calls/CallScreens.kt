@@ -59,6 +59,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.familyhub.app.calling.CallManager
 import com.familyhub.app.calling.CallPhase
+import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.CallRecord
 import com.familyhub.app.ui.AppEnv
@@ -77,30 +78,33 @@ const val CALL_BETA_NOTE =
         "(it sees both phones' internet addresses, nothing else) and no relay, so a call may fail on some networks, " +
         "especially mobile data. Calls are not end-to-end encrypted by SARAH AI; the audio and video go straight between the two phones, scrambled by WebRTC."
 
-/** Asks for the microphone (and camera) and then runs [go]. */
+/** Freezes the initiating action and session before asking for microphone/camera permission. */
 @Composable
-fun rememberCallStarter(go: (video: Boolean, calleeUid: String, calleeName: String) -> Unit): (Boolean, String, String) -> Unit {
+fun rememberCallStarter(): (Boolean, (CallSessions.Lease) -> Unit) -> Unit {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<Triple<Boolean, String, String>?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        val p = pending
+    // Refresh with each composition; an old rendered button must not borrow a new account's lease.
+    val renderedLease = CallSessions.captureCurrent()
+    var pending by remember { mutableStateOf<CallSessions.DeferredAction?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val request = pending
         pending = null
-        if (p != null) {
-            val micOk = result[Manifest.permission.RECORD_AUDIO] == true ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            val camOk = !p.first || result[Manifest.permission.CAMERA] == true ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            if (micOk && camOk) go(p.first, p.second, p.third)
-            else Toast.makeText(context, if (!micOk) "Calls need the microphone." else "Video calls need the camera.", Toast.LENGTH_LONG).show()
-        }
+        request?.runIfCurrent()
     }
-    return { video, uid, name ->
+    return start@{ video, action ->
+        // A second tap must not replace the action belonging to an outstanding permission dialog.
+        if (pending != null) return@start
+        val request = CallSessions.defer(renderedLease) { lease ->
+            val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val camOk = !video || ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (micOk && camOk) action(lease)
+            else Toast.makeText(context, if (!micOk) "Calls need the microphone." else "Video calls need the camera.", Toast.LENGTH_LONG).show()
+        } ?: return@start
         val need = buildList {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECORD_AUDIO)
             if (video && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.CAMERA)
         }
-        if (need.isEmpty()) go(video, uid, name)
-        else { pending = Triple(video, uid, name); launcher.launch(need.toTypedArray()) }
+        if (need.isEmpty()) request.runIfCurrent()
+        else { pending = request; launcher.launch(need.toTypedArray()) }
     }
 }
 
@@ -108,9 +112,9 @@ fun rememberCallStarter(go: (video: Boolean, calleeUid: String, calleeName: Stri
 @Composable
 fun androidx.compose.foundation.layout.RowScope.CallButtons(otherUid: String, otherName: String) {
     val busy = CallManager.ui.collectAsState().value.phase.let { it != CallPhase.IDLE && it != CallPhase.ENDED }
-    val start = rememberCallStarter { video, uid, name -> CallManager.startCall(uid, name, video) }
-    IconButton(enabled = !busy, onClick = { start(false, otherUid, otherName) }) { Icon(Icons.Outlined.Call, "Voice call (Beta)") }
-    IconButton(enabled = !busy, onClick = { start(true, otherUid, otherName) }) { Icon(Icons.Outlined.Videocam, "Video call (Beta)") }
+    val start = rememberCallStarter()
+    IconButton(enabled = !busy, onClick = { start(false) { lease -> CallManager.startCall(otherUid, otherName, false, lease) } }) { Icon(Icons.Outlined.Call, "Voice call (Beta)") }
+    IconButton(enabled = !busy, onClick = { start(true) { lease -> CallManager.startCall(otherUid, otherName, true, lease) } }) { Icon(Icons.Outlined.Videocam, "Video call (Beta)") }
 }
 
 private fun stateText(c: CallRecord, me: String): Pair<String, Boolean> {
@@ -131,7 +135,7 @@ fun CallsScreen(env: AppEnv) {
     val history by CallManager.history.collectAsState()
     val groupHistory by com.familyhub.app.calling.GroupCallManager.history.collectAsState()
     val ui by CallManager.ui.collectAsState()
-    val start = rememberCallStarter { video, uid, name -> CallManager.startCall(uid, name, video) }
+    val start = rememberCallStarter()
     val fmt = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     val others = env.members.filter { it.uid != env.uid && it.status == "ACTIVE" }
     val busy = ui.phase != CallPhase.IDLE && ui.phase != CallPhase.ENDED
@@ -166,8 +170,8 @@ fun CallsScreen(env: AppEnv) {
                         PersonAvatar(name = m.name, photoData = m.photoData, photoUrl = m.photoUrl, size = 40.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(m.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        IconButton(enabled = !busy, onClick = { start(false, m.uid, m.name) }) { Icon(Icons.Outlined.Call, "Voice call ${m.name}") }
-                        IconButton(enabled = !busy, onClick = { start(true, m.uid, m.name) }) { Icon(Icons.Outlined.Videocam, "Video call ${m.name}") }
+                        IconButton(enabled = !busy, onClick = { start(false) { lease -> CallManager.startCall(m.uid, m.name, false, lease) } }) { Icon(Icons.Outlined.Call, "Voice call ${m.name}") }
+                        IconButton(enabled = !busy, onClick = { start(true) { lease -> CallManager.startCall(m.uid, m.name, true, lease) } }) { Icon(Icons.Outlined.Videocam, "Video call ${m.name}") }
                     }
                 }
             }
@@ -222,7 +226,8 @@ fun CallOverlay(env: AppEnv?) {
     val ui by CallManager.ui.collectAsState()
     if (ui.phase == CallPhase.IDLE) return
     val context = LocalContext.current
-    val answer = rememberCallStarter { _, _, _ -> CallManager.accept() }
+    val answer = rememberCallStarter()
+    val renderedCallId = ui.callId
     val dark = Color(0xFF111418)
 
     Box(Modifier.fillMaxSize().background(dark)) {
@@ -282,7 +287,7 @@ fun CallOverlay(env: AppEnv?) {
                 CallPhase.INCOMING -> Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     RoundAction(Icons.Outlined.CallEnd, "Decline", Color(0xFFFF3B30)) { CallManager.decline() }
                     RoundAction(if (ui.video) Icons.Outlined.Videocam else Icons.Outlined.Call, "Answer", Color(0xFF34C759)) {
-                        answer(ui.video, ui.peerUid, ui.peerName)
+                        answer(ui.video) { lease -> CallManager.accept(renderedCallId, lease) }
                     }
                 }
                 CallPhase.ENDED -> TextButton(onClick = { CallManager.clearEnded() }) { Text("Close", color = Color.White) }

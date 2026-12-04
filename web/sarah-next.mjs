@@ -65,11 +65,24 @@ for (const [id,icon,label] of labels) {
 }
 const chatView = document.querySelector('.view[data-view="chat"]');
 const app = document.getElementById("app");
+// An on-screen keyboard removes at least this many CSS px. Smaller changes are browser toolbars.
+const KEYBOARD_MIN_PX = 120;
+// Below this visible height the full thread header leaves too little room for messages and composer.
+const COMPACT_BELOW_PX = 560;
+// Layout height with no text field focused, at the current width. Browsers that resize the layout
+// viewport for the keyboard are compared against it. Reset when the width changes (rotation, split screen).
+const chatBaseline = { width: 0, height: 0 };
+function editableFocused() {
+  const el = document.activeElement;
+  return Boolean(el && (el.isContentEditable || el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(el.type || ""))));
+}
 function updateMobileChatViewport() {
   const isChat = window.innerWidth <= 760 && app && !app.classList.contains("hidden") &&
     chatView && !chatView.classList.contains("hidden");
   document.body.classList.toggle("sarah-chat-view", Boolean(isChat));
   if (!isChat) {
+    document.body.classList.remove("sarah-chat-compact", "sarah-chat-keyboard");
     document.documentElement.style.removeProperty("--sarah-chat-top");
     document.documentElement.style.removeProperty("--sarah-chat-height");
     return;
@@ -77,6 +90,16 @@ function updateMobileChatViewport() {
   const viewport = window.visualViewport;
   const height = viewport ? viewport.height : window.innerHeight;
   const top = viewport ? viewport.offsetTop : 0;
+  const typing = editableFocused();
+  if (Math.abs(window.innerWidth - chatBaseline.width) > 1) { chatBaseline.width = window.innerWidth; chatBaseline.height = 0; }
+  if (!typing || !chatBaseline.height) chatBaseline.height = window.innerHeight;
+  // Chrome on Android keeps innerHeight and shrinks only the visual viewport. Pinch zoom also shrinks the
+  // visual viewport, so compare at scale 1. Other browsers shrink innerHeight itself while a field is focused.
+  const unzoomed = height * (viewport?.scale || 1);
+  const keyboard = window.innerHeight - unzoomed >= KEYBOARD_MIN_PX ||
+    (typing && chatBaseline.height - window.innerHeight >= KEYBOARD_MIN_PX);
+  document.body.classList.toggle("sarah-chat-keyboard", keyboard);
+  document.body.classList.toggle("sarah-chat-compact", keyboard || height < COMPACT_BELOW_PX);
   document.documentElement.style.setProperty("--sarah-chat-top", Math.max(0, top) + "px");
   document.documentElement.style.setProperty("--sarah-chat-height", Math.max(240, height) + "px");
 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.platform.PlannerFocusStore
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.family.CalendarMath
+import com.familyhub.app.family.OccasionProjection
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.modules.DAY_MS
@@ -50,7 +52,13 @@ fun PlannerScreen(env: AppEnv) {
     val end = day + DAY_MS
     val today = startOfDay(System.currentTimeMillis())
     fun inDay(t: Long?) = t != null && t >= day && t < end
-    val events = env.data["events"].orEmpty().filter { !it.bool("isDeleted") && inDay(it.lng("startTimeMillis")) }.sortedBy { it.lng("startTimeMillis") }
+    val scheduled = env.data["events"].orEmpty().filter { !it.bool("isDeleted") && inDay(it.lng("startTimeMillis")) }
+    // Birthdays and anniversaries are derived from the same authorized records as Calendar.
+    // No new event or reminder documents are created.
+    val occasions = CalendarMath.occurrences(
+        OccasionProjection.fromItems(env.data["items"].orEmpty()), day, end - 1
+    ).filter { it.start in day until end }.map { it.rec + mapOf("startTimeMillis" to it.start, "plannerOccasion" to true) }
+    val events = (scheduled + occasions).sortedBy { it.lng("startTimeMillis") }
     val tasks = env.data["tasks"].orEmpty().filter {
         it.str("type") != "SHOPPING" && !it.bool("isDeleted") && it.lng("dueDateMillis")?.let { d -> d < end && (d >= day || (day == today)) } == true
     }.sortedBy { it.bool("isCompleted") }
@@ -76,7 +84,8 @@ fun PlannerScreen(env: AppEnv) {
                     label = { Text("Focus for the day (your account on this phone)") }, minLines = 2)
             }
             section("Calendar", events, "Nothing on the calendar.") { e ->
-                Text((e.lng("startTimeMillis")?.let { tf.format(Date(it)) } ?: "") + "  " + e.str("title"))
+                val whenText = if (e.bool("plannerOccasion")) "All day" else e.lng("startTimeMillis")?.let { tf.format(Date(it)) }.orEmpty()
+                Text(whenText + "  " + e.str("title"))
             }
             section("Tasks", tasks, "No tasks due.") { t ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

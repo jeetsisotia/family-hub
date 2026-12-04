@@ -16,7 +16,7 @@ concurrency:
 jobs:
   web-ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,6 +29,26 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
         run: node tools/web-test/browser.mjs
+      - name: Verify phone chat Home control at 320 and 390 px
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser-phone-chat-home.mjs
+      - name: Appearance choice (Follow phone, Light, Dark)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser-appearance.mjs
+      - name: Text contrast in Light and Dark (WCAG AA)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser-contrast.mjs
+      - name: Keyboard navigation (Tab order, focus rings, app library)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser-keyboard.mjs
+      - name: Calendar (repeating events, month grid, editor)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/web-browser/node_modules/playwright/index.mjs
+        run: node tools/web-test/browser-calendar.mjs
       - name: Save screenshots and results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -39,7 +59,7 @@ jobs:
           if-no-files-found: warn
   web-account-isolation:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

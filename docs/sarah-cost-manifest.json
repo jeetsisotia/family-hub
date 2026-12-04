@@ -1,0 +1,1025 @@
+{
+  "schema_version": 1,
+  "last_reviewed": "2026-12-04",
+  "issue": "https://github.com/jeetsisotia/family-hub/issues/91",
+  "coverage": "complete",
+  "roadmap_source": "https://github.com/jeetsisotia/family-hub/pull/89",
+  "paths": [
+    {
+      "id": "gemini",
+      "name": "Gemini answers and key checks",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Free-tier requests per minute and per day per project (https://ai.google.dev/gemini-api/docs/rate-limits).",
+      "expected_usage": "Two people, conversational use; well under daily free limits.",
+      "hard_stop": "No billing account on the key's project: requests over the free quota are refused (HTTP 429); free-only routing (freeOnly=true, 202 eligibility checks) never selects paid models.",
+      "fallback": "Local assistant answers and 'AI unavailable' state.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/GeminiClient.kt",
+        "web/app.js",
+        "https://ai.google.dev/gemini-api/docs/pricing",
+        "https://ai.google.dev/gemini-api/docs/rate-limits",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Gemini requests made with the owner's or a family member's own API key on a Google Cloud project without billing.",
+      "source_sdk": "Gemini REST API from GeminiClient.kt (Android) and web/app.js (PWA).",
+      "license_or_terms": "Gemini API terms; free tier per https://ai.google.dev/gemini-api/docs/pricing."
+    },
+    {
+      "id": "groq",
+      "name": "Groq answers, streaming and key checks",
+      "surfaces": [
+        "android"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Free plan per-model request and token limits per minute and day.",
+      "expected_usage": "Fallback model for two people; occasional use.",
+      "hard_stop": "No payment method: over-limit requests are refused (HTTP 429), nothing is billed.",
+      "fallback": "Next free provider or local assistant.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
+        "https://console.groq.com/docs/billing-faqs",
+        "https://console.groq.com/docs/rate-limits",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Groq requests with a user's own key on a free organization without payment method.",
+      "source_sdk": "Groq OpenAI-compatible REST API (Android and PWA routing).",
+      "license_or_terms": "Groq terms; free plan limits at https://console.groq.com/docs/rate-limits."
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter answers, streaming and key checks",
+      "surfaces": [
+        "android"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Free models: limited requests per minute and per day for accounts without credits.",
+      "expected_usage": "Fallback model; occasional use.",
+      "hard_stop": "Zero credits and no payment method: paid models return HTTP 402 and over-limit free calls HTTP 429; allowlist only selects ':free' models.",
+      "fallback": "Local assistant.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
+        "https://openrouter.ai/docs/guides/routing/routers/free-router",
+        "https://openrouter.ai/docs/guides/features/plugins",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "OpenRouter requests with a user's own key on an account with no credits, card or auto top-up.",
+      "source_sdk": "OpenRouter REST API; free-only router and ':free' model allowlist.",
+      "license_or_terms": "OpenRouter terms; free model limits at https://openrouter.ai/docs/api-reference/limits."
+    },
+    {
+      "id": "excluded-paid-ai",
+      "name": "OpenAI and Anthropic API adapters",
+      "surfaces": [
+        "android"
+      ],
+      "status": "disabled",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Local assistant",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/ai/Providers.kt",
+        "docs/ANDROID_FREE_TIER_AI.md"
+      ],
+      "remaining_verification": "Keep the provider and model hard-deny regression tests when adapter code changes."
+    },
+    {
+      "id": "gemini-live-ci",
+      "name": "Former live Gemini CI and standalone diagnostic",
+      "surfaces": [
+        "ci"
+      ],
+      "status": "disabled",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Offline provider eligibility and account-isolation fixtures",
+      "evidence": [
+        ".github/workflows/ai-live-check.yml",
+        "tools/ai-live/check.py",
+        "tools/ai-test/run-free-tier.sh"
+      ],
+      "remaining_verification": "",
+      "scope": "The workflow and compatibility command run local provider fixtures. The hosted runner is reviewed under distribution."
+    },
+    {
+      "id": "firebase-firestore",
+      "name": "Firebase Firestore sync and signaling",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Spark daily quotas (stored data, reads, writes, deletes); the project cannot exceed them.",
+      "expected_usage": "Two family members; chat, records and sync far below Spark daily quotas.",
+      "hard_stop": "Spark has no billing account: operations over quota fail with resource-exhausted until the daily reset; no charge is possible.",
+      "fallback": "Offline cache with pending/failed sync states shown to the user.",
+      "evidence": [
+        "app/build.gradle.kts",
+        "web/app.js",
+        "firebase/firestore.rules",
+        "https://firebase.google.com/docs/firestore/quotas",
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Firestore reads, writes, deletes and storage for project family-hub-1465f on the Spark plan.",
+      "source_sdk": "Firebase Android and JS SDKs.",
+      "license_or_terms": "Firebase terms; Spark quotas at https://firebase.google.com/docs/firestore/quotas and https://firebase.google.com/pricing."
+    },
+    {
+      "id": "firebase-services",
+      "name": "Firebase Authentication, Cloud Messaging and Crashlytics",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Google sign-in, FCM and Crashlytics are no-cost products on Spark; phone/SMS auth is not used.",
+      "expected_usage": "Two accounts signing in; occasional notifications and crash reports.",
+      "hard_stop": "Spark plan without billing: no billable product can be enabled or charged.",
+      "fallback": "Sign-in error message; app works offline for cached data.",
+      "evidence": [
+        "app/build.gradle.kts",
+        "web/app.js",
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "Firebase Authentication (Google sign-in), Cloud Messaging and Crashlytics on the Spark plan.",
+      "source_sdk": "Firebase Auth, Messaging and Crashlytics SDKs; Google Identity.",
+      "license_or_terms": "Firebase terms and Spark plan (https://firebase.google.com/pricing)."
+    },
+    {
+      "id": "distribution",
+      "name": "GitHub Actions, Pages and APK distribution",
+      "surfaces": [
+        "ci",
+        "android",
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Public-repository Actions minutes on standard runners are free; Pages soft bandwidth limits; artifacts kept 1-90 days.",
+      "expected_usage": "A few Build APK runs per day, PR checks per push, one Pages deploy per merge.",
+      "hard_stop": "No payment method on the account: nothing can be charged; private APK artifacts are sealed and kept one day.",
+      "fallback": "Run fewer builds; existing release stays installable.",
+      "evidence": [
+        ".github/workflows/pages.yml",
+        ".github/workflows/build-apk.yml",
+        ".github/workflows/unit-tests.yml",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md",
+        "app/src/main/java/com/familyhub/app/update/UpdateChecker.kt"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-03",
+      "scope": "GitHub Actions, Pages, artifacts and releases for the public repository on the owner's Free account. Also the Android update check, an unauthenticated read of this repository's latest release.",
+      "source_sdk": "GitHub Actions, GitHub Pages, GitHub Releases.",
+      "license_or_terms": "GitHub terms; standard runners and Pages are free for public repositories."
+    },
+    {
+      "id": "android-connectors",
+      "name": "Google, Microsoft and token-based service connectors",
+      "surfaces": [
+        "android"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "See the three connector paths.",
+      "expected_usage": "User-initiated only; no worker calls any connector.",
+      "hard_stop": "Each connector path's own hard stop.",
+      "fallback": "Connector unavailable message.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/Connectors.kt",
+        "app/src/main/java/com/familyhub/app/core/connectors/TokenConnectors.kt"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-04",
+      "scope": "Umbrella for the Google, Microsoft and token connectors; each is a separate cost path.",
+      "source_sdk": "See connectors-google, connectors-microsoft and connectors-token.",
+      "license_or_terms": "See the three connector paths.",
+      "depends_on": [
+        "connectors-google",
+        "connectors-microsoft",
+        "connectors-token"
+      ]
+    },
+    {
+      "id": "android-public-data",
+      "name": "Weather, exchange rates, Wikipedia and news data",
+      "surfaces": [
+        "android"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Open-Meteo under 10,000 calls a day and 600 a minute; Frankfurter rate-limited with no quota; Wikimedia per-agent rate limits.",
+      "expected_usage": "Home weather and headlines on open, one daily brief, and occasional questions: dozens of calls a day.",
+      "hard_stop": "No account or key exists, so nothing can be billed; the app also refuses more than 30 calls a minute per service and shows 'unavailable'.",
+      "fallback": "Manual values or 'isn't available right now'.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/FreeData.kt",
+        "app/src/main/java/com/familyhub/app/ui/home/LiveCards.kt",
+        "https://open-meteo.com/en/terms",
+        "https://frankfurter.dev/",
+        "https://www.mediawiki.org/wiki/Wikimedia_APIs/Access_policy",
+        "https://www.google.com/intl/en_us/terms_google_news.html"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-04",
+      "scope": "Keyless public data: Open-Meteo weather and geocoding, Frankfurter v2 exchange rates, Wikipedia summaries, Google News RSS headlines.",
+      "source_sdk": "HttpURLConnection in FreeData.kt with an identifying User-Agent.",
+      "license_or_terms": "Open-Meteo free non-commercial use under CC BY 4.0 (credited on the weather card); Frankfurter free, no key; Wikimedia API with User-Agent policy; Google News personal non-commercial display."
+    },
+    {
+      "id": "media-and-maps",
+      "name": "PWA media, external map links, and Android STUN",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "No account, key or quota on these paths.",
+      "expected_usage": "One photo per page visit; STUN only during call setup.",
+      "hard_stop": "No account or payment method exists for any of these hosts; nothing can be billed. No paid TURN relay is configured.",
+      "fallback": "Page colour without photo; calls that need a relay fail with a clear message.",
+      "evidence": [
+        "web/immersive-experience.mjs",
+        "web/chat-rich.mjs",
+        "app/src/main/java/com/familyhub/app/calling/CallEngine.kt",
+        "https://unsplash.com/license"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-04",
+      "scope": "Automatically loaded: Unsplash page photos (only for the page being viewed) and Google public STUN for calls. External links only: OpenStreetMap location links, Tenor search, app shortcuts.",
+      "source_sdk": "CSS background images (immersive-experience.mjs), WebRTC ICE (CallEngine.kt, app.js), plain links.",
+      "license_or_terms": "Unsplash License (free use); Google public STUN offered without account; links open the provider's own site."
+    },
+    {
+      "id": "hiit-local",
+      "name": "HIIT and Tabata timer",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Browser timers and DOM",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No provider quota. Each workout accepts 1–30 rounds and 1–600 seconds per work/rest period.",
+      "expected_usage": "One active local timer per mounted workout panel.",
+      "hard_stop": "Reject invalid durations or round counts before starting.",
+      "fallback": "Edit the plan or reset the timer.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/interval-timer.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/interval-timer.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gst-local",
+      "name": "GST estimate with a user-entered rate",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "JavaScript BigInt and DOM",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No provider quota. Input amount is capped at 100,000,000,000 paise and the rate at 100%.",
+      "expected_usage": "One local calculation per form submission.",
+      "hard_stop": "Reject malformed or out-of-range amounts and rates.",
+      "fallback": "Correct the inputs and calculate locally.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/gst-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/gst-calculator.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/gst-tools.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "photo-studio-local",
+      "name": "Photo Studio import, edits and PNG export",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Canvas, ImageBitmap and Blob",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No processing API. The editor accepts JPEG, PNG or WebP up to 15 MiB, with an 8192-pixel source-edge limit and a 4096-pixel export-edge limit.",
+      "expected_usage": "One chosen image per editor instance.",
+      "hard_stop": "The editor refuses unsupported inputs, bounds rendering dimensions and reports local processing failures.",
+      "fallback": "Choose a smaller supported image or clear the editor.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-studio.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/local-studio.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gps-track-local",
+      "name": "Foreground track recording and local GeoJSON export",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Browser Geolocation, Canvas and Blob",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No SARAH map/route API. Each local track stores at most 5,000 accepted points. Browser location availability and accuracy vary by device.",
+      "expected_usage": "One opt-in foreground watch per mounted panel.",
+      "hard_stop": "Stop the watch at the track limit, on permission errors, navigation, visibility loss or scope reset.",
+      "fallback": "Keep or export an available track locally, or leave recording off.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-studio.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/local-tools.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/c8a055fa63204c31c08ba2619fee9f872a5a66a1/tools/web-test/local-studio.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-caption-local",
+      "name": "Create caption GIF on device",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "scope": "Execution on the device after the app shell is loaded. Hosting and distribution are tracked separately.",
+      "source_sdk": "Canvas 2D, typed arrays, Blob and object URL",
+      "license_or_terms": "Built-in browser APIs and application code; no separate metered vendor SDK on this path.",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "free_limits": "No model call for the caption button. The renderer uses 16 frames at 200 by 130 pixels and caps the caption at 44 Unicode code points.",
+      "expected_usage": "One browser-rendered preview per explicit generation.",
+      "hard_stop": "Reject empty captions and bound the render plan and frame count.",
+      "fallback": "Edit or cancel the preview. Sending it is a separate chat delivery path.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/gif-maker.mjs"
+      ],
+      "last_reviewed": "2026-12-02"
+    },
+    {
+      "id": "gif-ai-plan",
+      "name": "Create with AI in the GIF maker",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "disabled",
+      "depends_on": [
+        "gemini"
+      ],
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": "An explicit generation sends up to 300 input characters to the configured Gemini endpoint.",
+      "hard_stop": null,
+      "fallback": "Choose Create caption GIF to render on the device.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/gif-maker.mjs",
+        "https://github.com/jeetsisotia/family-hub/commit/a0ece717",
+        "web/gif-maker.mjs"
+      ],
+      "remaining_verification": "Re-review before any cloud GIF option returns.",
+      "last_reviewed": "2026-12-02",
+      "disabled_reason": "Removed in a0ece717: the GIF maker only renders caption GIFs on the device; no code handles the former sarah:plan-gif request."
+    },
+    {
+      "id": "gif-chat-delivery",
+      "name": "Fetch bundled reactions and send GIFs through family chat",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "depends_on": [
+        "distribution",
+        "firebase-firestore",
+        "firebase-services"
+      ],
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Covered by distribution (GitHub Pages) and Firestore Spark quotas.",
+      "expected_usage": "A few GIFs a day between two people.",
+      "hard_stop": "Firestore on Spark refuses writes over quota; attachments are size-capped; the bundled set is static.",
+      "fallback": "Text reactions and emoji.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-gifs.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/app.js",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/sw.js",
+        "web/gifs/hello.gif",
+        "web/gif-maker.mjs"
+      ],
+      "last_reviewed": "2026-12-04",
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "scope": "Twelve bundled reaction GIFs served with the app shell, and user-made caption GIFs sent as small chat attachments through Firestore.",
+      "source_sdk": "Static files in web/gifs, service worker cache, Firestore attachment path.",
+      "license_or_terms": "Reactions are simple caption cards drawn by the project's own renderer (200x130 or 144x96, 16 frames); emoji artwork matches Noto Color Emoji (SIL Open Font License 1.1, redistribution allowed). No third-party GIF content."
+    },
+    {
+      "id": "gif-external-preview",
+      "name": "Opt-in GIPHY and Tenor link previews",
+      "surfaces": [
+        "pwa"
+      ],
+      "status": "verified_zero",
+      "depends_on": [],
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "No account or quota on SARAH's side; one media request per preview tap.",
+      "expected_usage": "Occasional pasted links.",
+      "hard_stop": "No key or account exists, so nothing can be billed; only allow-listed hosts load, and only after a tap.",
+      "fallback": "The link stays as text; 'Retry GIF preview' on error.",
+      "evidence": [
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-gifs.mjs",
+        "https://github.com/jeetsisotia/family-hub/blob/15ac85783fb9a554081e5784bf8542d372ebdba4/web/chat-rich.mjs",
+        "web/chat-gifs.mjs"
+      ],
+      "last_reviewed": "2026-12-04",
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "scope": "Tap-to-preview of GIPHY or Tenor links someone pasted into chat; nothing loads until the reader taps Preview GIF.",
+      "source_sdk": "img (GIPHY media CDN) or sandboxed Tenor embed iframe, no-referrer (chat-gifs.mjs, chat-rich.mjs).",
+      "license_or_terms": "Content shown through the providers' own media URLs and official Tenor embed; no API key, account or SDK."
+    },
+    {
+      "id": "connectors-google",
+      "name": "Gmail, Google Drive and Google Calendar connectors",
+      "surfaces": [
+        "android"
+      ],
+      "depends_on": [
+        "firebase-services"
+      ],
+      "scope": "On-demand reads and user-confirmed writes with the signed-in person's own Google OAuth token; the OAuth client belongs to the Spark project.",
+      "source_sdk": "Google Identity authorization, Gmail, Drive and Calendar REST APIs (Connectors.kt).",
+      "license_or_terms": "Google APIs Terms of Service; Gmail, Drive and Calendar APIs have no usage charge, only per-project and per-user quotas.",
+      "free_limits": "Per-user and per-project request quotas; restricted Gmail scope limited to OAuth test users while the consent screen is unverified.",
+      "expected_usage": "Occasional searches by two people when they ask the assistant.",
+      "hard_stop": "No billing account on the project: these APIs cannot be charged; over-quota calls return 403/429 and the connector shows an error.",
+      "fallback": "Connector unavailable message; the rest of the app is unaffected.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/Connectors.kt",
+        "https://developers.google.com/workspace/gmail/api/reference/quota",
+        "docs/cost-evidence/owner-account-attestation-2026-12-03.md"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-04"
+    },
+    {
+      "id": "connectors-microsoft",
+      "name": "Microsoft 365 connector (Outlook mail, calendar, OneDrive)",
+      "surfaces": [
+        "android"
+      ],
+      "depends_on": [],
+      "scope": "On-demand read-only Microsoft Graph calls with the user's own Entra app client ID and delegated token (PKCE).",
+      "source_sdk": "Microsoft identity platform OAuth 2.0 and Microsoft Graph v1.0 REST (Connectors.kt).",
+      "license_or_terms": "Microsoft APIs Terms of Use; delegated Mail.Read, Calendars.Read and Files.Read are not metered Graph APIs.",
+      "free_limits": "Graph throttling limits per app and per mailbox.",
+      "expected_usage": "Off unless the owner enters an Azure client ID; occasional reads when used.",
+      "hard_stop": "Only non-metered delegated scopes are requested; throttled calls return 429 and the connector shows an error. Disabled with no client ID.",
+      "fallback": "Connector unavailable message.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/Connectors.kt",
+        "https://learn.microsoft.com/graph/metered-api-list"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-04"
+    },
+    {
+      "id": "connectors-token",
+      "name": "GitHub, Todoist, Notion and Trello connectors",
+      "surfaces": [
+        "android"
+      ],
+      "depends_on": [],
+      "scope": "On-demand calls with a token the user pastes, stored in the account-scoped Android Keystore vault; no background polling.",
+      "source_sdk": "GitHub, Todoist v1, Notion and Trello REST APIs (TokenConnectors.kt).",
+      "license_or_terms": "Each provider's API terms; API access is included in free personal accounts.",
+      "free_limits": "Provider rate limits (for example GitHub 5,000 requests per hour per token).",
+      "expected_usage": "Occasional lookups and task creation by the owner.",
+      "hard_stop": "Calls use the user's own account and plan; the app sends no paid-API requests; rate-limited calls fail and show an error. Calls stop when the account session changes.",
+      "fallback": "Connector unavailable message.",
+      "evidence": [
+        "app/src/main/java/com/familyhub/app/core/connectors/TokenConnectors.kt"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-04"
+    },
+    {
+      "id": "roadmap-not-built",
+      "name": "Roadmap capabilities not implemented in this build",
+      "surfaces": [
+        "android",
+        "pwa"
+      ],
+      "status": "disabled",
+      "billing_required": null,
+      "payment_method_required": null,
+      "free_limits": null,
+      "expected_usage": null,
+      "hard_stop": null,
+      "fallback": "Not offered in the app.",
+      "evidence": [
+        "docs/sarah-cost-manifest.json",
+        "tools/cost-audit/check.py"
+      ],
+      "disabled_reason": "No code in this build calls any service for these items; every external host the code contacts is assigned to another path (coverage_note).",
+      "remaining_verification": "Each item needs its own cost review before it is built."
+    }
+  ],
+  "roadmap": [
+    {
+      "id": "HK-01",
+      "name": "Three simple product views: customizable Home, one persistent conversational Chat, and optional topical Projects",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore",
+        "distribution"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-02",
+      "name": "Proactive thinking: predict useful next steps from connected email, calendars, bills, preferences, school/work, and conversations",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-03",
+      "name": "Home Action Buttons / Action Cards to pay, RSVP, cancel, review, book, reply, or address a task",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-04",
+      "name": "User-generated Panels / miniature apps on Home (trackers, dashboards, charts, media)",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-05",
+      "name": "Talk to a Panel using Reply to ask questions and redesign it",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-06",
+      "name": "Continuous context-sensitive chat, concise conversational replies and rich charts/media when helpful",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "gemini",
+        "groq",
+        "openrouter",
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-07",
+      "name": "Persistent learning from conversations and preferences, with explicit forget/delete",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-08",
+      "name": "Long-lived Projects with their own conversations, attached files and work history",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-09",
+      "name": "Specialties: reusable multi-step workflows learned automatically or created by request",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-10",
+      "name": "Natural-language Scheduled Tasks for recurring reminders, deliveries, check-ins and jobs",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-11",
+      "name": "Timely proactive follow-ups and order/delivery/status monitoring",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-12",
+      "name": "Interactive live sky/atmosphere background based on location, time, wind and clouds",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-13",
+      "name": "Handoff computer-use agent operating websites end-to-end via clicking, typing, scrolling, forms",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "gemini",
+        "groq",
+        "openrouter"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-14",
+      "name": "Isolated virtual browser/computer with files and terminal for research, purchases, builds and documents",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "An isolated cloud computer needs paid hosting; excluded until a free host is reviewed."
+    },
+    {
+      "id": "HK-15",
+      "name": "Concurrent browser research and optimized multi-step tool batching / repeatable browser macros (Handoff²)",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-16",
+      "name": "Save website accounts, log in and use secure identity/payment context during Handoff",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-17",
+      "name": "Secure one-time links for password/payment input when initiated outside the app",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-18",
+      "name": "Confirm before checkouts or other irreversible tasks; improve clarity about agent activity",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "gemini",
+        "groq",
+        "openrouter"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-19",
+      "name": "Web-wide research, comparisons, PDF analysis, forms, quotations and source synthesis",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "gemini",
+        "groq",
+        "openrouter",
+        "android-public-data"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-20",
+      "name": "Flexible API Services and open connector standard (MCP) alongside browser automation",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "android-connectors"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-21",
+      "name": "Google Workspace: Gmail, Calendar, Drive/Docs and connected files",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "connectors-google"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-22",
+      "name": "Microsoft 365 / Outlook integration",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "connectors-microsoft"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-23",
+      "name": "Slack: thread/channel summaries, project follow-up, schedule meetings, action from messages",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-24",
+      "name": "Connected Panel data across fitness, music/media, finance, school and entertainment services",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-25",
+      "name": "Email-driven daily schedule, inbox triage and workplace digests",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "android-public-data",
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-26",
+      "name": "Food and grocery delivery, personalized repeats and order tracking",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-27",
+      "name": "Restaurant, medical/dental and service appointments; insurance-aware search",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-28",
+      "name": "Flights, hotels, ride handoff, concert/event tickets, travel itineraries",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-29",
+      "name": "Shopping, price comparison, returns/refunds, warranties, subscriptions and cancellation",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-30",
+      "name": "Bill audit, spend anomalies, negotiated savings, card top-ups and insurance comparisons",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-31",
+      "name": "Job applications, recruiting messages, scheduling interviews, professional follow-ups",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-32",
+      "name": "Websites, mini-apps, spreadsheets, slides, PDFs and custom Pages from requests",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-33",
+      "name": "Persistent task tracking and service receipts for purchases, bookings, returns, deliveries",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-34",
+      "name": "Agent conversation through iMessage and RCS, syncing to its normal thread",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Apple and carriers offer no iMessage or RCS API for apps like this; excluded."
+    },
+    {
+      "id": "HK-35",
+      "name": "SMS/RCS-like read receipts, typing dots, emoji reactions and activity status (Using Computer, Cancelled, Completed)",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-36",
+      "name": "Rich cards in messaging: checkout image, flight details, tabular comparisons, exported PDFs and browsable trip Pages",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-37",
+      "name": "Web, Android, iOS and macOS access, with persistent conversations and controls",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "distribution",
+        "firebase-services"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-38",
+      "name": "Free tier with feature usage caps; larger optional paid usage tiers",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Paid usage tiers are excluded by the owner's zero-cost rule."
+    },
+    {
+      "id": "HK-39",
+      "name": "Encrypted credential/card vault, personal data ownership, deletion, privacy assurances",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore",
+        "firebase-services"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-40",
+      "name": "No-ad experience, feedback/support access and user-controllable notification preferences",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-services"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-41",
+      "name": "Limits, metered usage top-ups and user-defined spend ceilings",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Metered top-ups and spend ceilings are excluded by the owner's zero-cost rule."
+    },
+    {
+      "id": "HK-42",
+      "name": "Wallet, transaction/receipt dashboard and spend intelligence",
+      "cost_review": "reviewed",
+      "cost_path_ids": [
+        "firebase-firestore"
+      ],
+      "review_note": "Partly built; the built part uses only these verified paths. The rest is not built and needs review before it is."
+    },
+    {
+      "id": "HK-43",
+      "name": "Merchant-specific card issuance and exact-amount funding",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Card issuance needs a regulated issuer and funding; excluded under the zero-cost rule."
+    },
+    {
+      "id": "HK-44",
+      "name": "Offline rewards comparison",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    },
+    {
+      "id": "HK-45",
+      "name": "Offline payment and checkout planning",
+      "cost_review": "excluded",
+      "cost_path_ids": [
+        "roadmap-not-built"
+      ],
+      "exclusion_reason": "Not implemented in this build; review before building."
+    }
+  ],
+  "coverage_note": "4 Dec 2026: every external API host in app/src/main/java and web/*.js|*.mjs is assigned to a path; the remaining hosts are plain links opened by the user."
+}

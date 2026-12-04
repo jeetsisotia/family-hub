@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
 import * as sessionSecurity from "../../web/session-security.mjs";
+import * as chatConversations from "../../web/chat-conversations.mjs";
 import * as syncState from "../../web/sync-state.mjs";
 import * as syncHealth from "../../web/sync-health.mjs";
 import * as dataPortability from "../../web/data-portability.mjs";
@@ -13,6 +14,7 @@ import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
+import * as calendarEvents from "../../web/calendar-events.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -99,9 +101,12 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
+    mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
+    mountIntervalTimer: () => ({ pause() {}, reset() {} }),
+    mountGstCalculator: () => ({ reset() {} }),
     mountLifePanel: () => ({ render() {}, reset() {} }),
     createFamilyService: () => ({ execute() {}, loadFamilies() {} }), mountFamilyPanel: () => ({ render() {}, reset() {}, refresh() {} }),
     createDataAdapter: () => ({}), mountDataPanel: () => ({ refresh() {}, reset() {}, download() {} }),
@@ -111,7 +116,8 @@ function appHarness(credentialStore = new Map()) {
     localStorage, sessionStorage: { ...localStorage, getItem: () => null },
     location: { search: "", hash: "", origin: "https://app.test" }, history: { replaceState() {} },
     performance: { now: () => 0 }, matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { getElementById: node, querySelector: node, querySelectorAll: () => [], addEventListener() {}, documentElement: { dataset: {} }, createElement: node, createDocumentFragment: () => ({ append() {} }) },
+    Event: class { constructor(type) { this.type = type; } },
+    document: { getElementById: node, querySelector: node, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() { return true; }, documentElement: { dataset: {} }, createElement: node, createDocumentFragment: () => ({ append() {} }) },
     window: { addEventListener() {} }, navigator: { mediaDevices: { getUserMedia: (options) => state.media(options) } }, confirm: () => true,
     RTCPeerConnection: PeerConnection,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame() {},
@@ -161,6 +167,12 @@ function appHarness(credentialStore = new Map()) {
   return { context, node, state, writes, deletes, updates, listeners, revoked, storage, credentials, peers, run: (source) => vm.runInContext(source, context) };
 }
 const user = (uid) => ({ uid, displayName: uid, email: `${uid}@example.test` });
+// Auth/session fixtures must opt into the exact family they are exercising.
+// Production permission checks remain untouched and must fail closed on switches.
+function grantTestFamily(h) {
+  h.run("S.access = { uid: S.user.uid, familyId: S.familyId, verified: true, active: true, admin: true, perms: {} }");
+}
+
 const tick = () => new Promise((r) => setImmediate(r));
 const serverMetadata = { fromCache: false, hasPendingWrites: false };
 const liveListener = (h, path) => h.listeners.findLast((args) => !args.stopped && args[0].path?.join("/") === path);
@@ -385,9 +397,12 @@ test("a chat send waiting for a read cannot mix another account's sender, reply,
     const h = appHarness(), reading = deferred();
     await h.state.authCallback(user("alice"));
     h.run('S.familyId = "family-a"; S.profile.name = "Alice"; S.replyTo = { id: "alice-reply", text: "Private A" };');
-    h.state.read = ({ path }) => path[0] === "families" ? reading.promise : Promise.resolve({ exists: () => false });
+    grantTestFamily(h);
+    let reads = 0;
+    h.state.read = ({ path }) => path[0] === "families" ? (reads++, reading.promise) : Promise.resolve({ exists: () => false });
     h.node("chatText").value = "Alice's message";
     const sending = h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+    assert.equal(reads, 1, "the send must actually reach the pending family-chat read");
     await h.state.authCallback(user("bob"));
     if (returnToAlice) await h.state.authCallback(user("alice"));
     h.run('S.familyId = "family-b"; S.replyTo = { id: "new-reply", text: "New reply" }; S.editing = { id: "new-edit" };');
@@ -405,9 +420,12 @@ test("a stale failed chat send cannot restore private text into a new account's 
   const h = appHarness(), reading = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
-  h.state.read = ({ path }) => path[0] === "families" ? reading.promise : Promise.resolve({ exists: () => false });
+  grantTestFamily(h);
+  let reads = 0;
+  h.state.read = ({ path }) => path[0] === "families" ? (reads++, reading.promise) : Promise.resolve({ exists: () => false });
   h.node("chatText").value = "Private Alice draft";
   const sending = h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+  assert.equal(reads, 1, "a late failed send must reach the awaited network read");
   await h.state.authCallback(user("bob"));
   h.node("chatText").value = "Bob draft";
   reading.reject(new Error("late network failure"));
@@ -420,6 +438,7 @@ test("a successful chat send keeps the initiating sender and reply", async () =>
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"; S.profile.name = "Alice"; S.replyTo = { id: "reply", text: "Original", senderName: "Family" };');
   h.state.read = async () => ({ exists: () => true });
+  grantTestFamily(h);
   h.node("chatText").value = "Hello";
   await h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
   const message = h.writes.find((write) => write.path.includes("messages"));
@@ -1189,6 +1208,7 @@ for (const transition of ["logout", "account", "account round-trip", "family rou
       const h = appHarness(), permission = deferred(), stream = mediaStream();
       await h.state.authCallback(user("alice"));
       h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }, { id: "family-b" }];');
+      grantTestFamily(h);
       h.state.media = () => permission.promise;
       const starting = h.run(kind === "call" ? 'startCall("peer", "Peer", false)' : 'enterGroup("group-a", false, "alice", { alice: "Alice" })');
       if (transition === "family round-trip") h.run('switchFamily("family-b", true); switchFamily("family-a", true);');
@@ -1211,12 +1231,14 @@ test("a late call failure cannot terminate a new account's call", async () => {
   const h = appHarness(), offer = deferred(), oldStream = mediaStream(), newStream = mediaStream();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => oldStream;
   h.state.offer = () => offer.promise;
   const oldCall = h.run('startCall("peer-a", "Peer A", false)');
   await tick();
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   h.state.media = async () => newStream;
   h.state.offer = async () => ({ type: "offer", sdp: "new-offer" });
   await h.run('startCall("peer-b", "Peer B", false)');
@@ -1234,6 +1256,7 @@ test("incoming-call reads are session-bound and current answers keep the initiat
     const h = appHarness(), offer = deferred();
     await h.state.authCallback(user("alice"));
     h.run('S.familyId = "family-a"; Object.assign(CALL, { id: "incoming", f: "family-a", scope: captureMediaSession(), role: "callee", video: false });');
+    grantTestFamily(h);
     h.state.readServer = () => offer.promise;
     let mediaRequests = 0;
     h.state.media = async () => { mediaRequests++; return mediaStream(); };
@@ -1255,6 +1278,7 @@ test("old or cached call answers cannot configure another account's peer connect
   const h = appHarness();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => mediaStream();
   await h.run('startCall("peer-a", "Peer A", false)');
   const oldAnswer = h.listeners.findLast((args) => args[0].path?.at(-1) === "answer")[2];
@@ -1262,6 +1286,7 @@ test("old or cached call answers cannot configure another account's peer connect
   assert.equal(h.peers[0].remoteDescription, undefined);
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   await h.run('startCall("peer-b", "Peer B", false)');
   await oldAnswer({ metadata: { fromCache: false }, data: () => ({ sdp: "old-account-answer" }) });
   assert.equal(h.peers[1].remoteDescription, undefined);
@@ -1270,27 +1295,46 @@ test("old or cached call answers cannot configure another account's peer connect
   assert.equal(h.peers[1].remoteDescription.sdp, "current-answer");
 });
 
-test("group membership writes finishing after switching accounts cannot start media", async () => {
+test("group membership writes finishing after switching accounts leave no live media", async () => {
   const h = appHarness(), joining = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"; S.gcalls = [{ id: "group-a", type: "audio", hostUid: "peer", names: {} }]; GC.ringing = "group-a";');
+  grantTestFamily(h);
   h.state.update = () => joining.promise;
-  let mediaRequests = 0;
-  h.state.media = async () => { mediaRequests++; return mediaStream(); };
+  const stream = mediaStream();
+  h.state.media = async () => stream; // asked before anyone sees me as joined
   const join = h.node("gcJoin").handlers.get("click")();
+  await tick();
   await h.state.authCallback(user("bob"));
   joining.resolve();
   await join;
-  assert.equal(mediaRequests, 0);
+  assert.equal(stream.track.stops, 1, "the microphone granted before the switch is stopped");
   assert.equal(h.run("GC.id"), null);
+  assert.equal(h.run("GC.stream"), null, "the old account's call never starts");
   assert.equal(h.updates[0].path.join("/"), "families/family-a/groupcalls/group-a");
   assert.equal(h.updates[0].data.joined.union, "alice");
+});
+
+test("an account switch while the microphone prompt is open writes no join", async () => {
+  const h = appHarness(), prompt = deferred();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.gcalls = [{ id: "group-a", type: "audio", hostUid: "peer", names: {} }]; GC.ringing = "group-a";');
+  grantTestFamily(h);
+  const stream = mediaStream();
+  h.state.media = () => prompt.promise;
+  const join = h.node("gcJoin").handlers.get("click")();
+  await h.state.authCallback(user("bob"));
+  prompt.resolve(stream);
+  await join; await tick();
+  assert.equal(stream.track.stops, 1, "the late grant is released");
+  assert.equal(h.updates.length, 0, "nothing is written for the old account");
 });
 
 test("a group offer waiting during an account switch cannot write into the next group's path", async () => {
   const h = appHarness(), offer = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => mediaStream();
   await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
   h.state.offer = () => offer.promise;
@@ -1298,6 +1342,7 @@ test("a group offer waiting during an account switch cannot write into the next 
   await tick();
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   await h.run('enterGroup("group-b", false, "bob", { bob: "Bob" })');
   offer.resolve({ type: "offer", sdp: "old-offer" });
   await tick();
@@ -1309,6 +1354,7 @@ test("current group signaling uses the captured owner path and ignores stale lis
   const h = appHarness();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  grantTestFamily(h);
   h.state.media = async () => mediaStream();
   await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
   h.run('syncPeers(["alice", "peer"])');
@@ -1319,10 +1365,155 @@ test("current group signaling uses the captured owner path and ignores stale lis
   const oldAnswer = h.listeners.findLast((args) => args[0].path?.at(-1) === "peer__alice__answer")[2];
   await h.state.authCallback(user("bob"));
   h.run('S.familyId = "family-b"');
+  grantTestFamily(h);
   await h.run('enterGroup("group-b", false, "bob", { bob: "Bob" })');
   await oldAnswer({ exists: () => true, metadata: { fromCache: false }, data: () => ({ nonce: write.data.nonce, sdp: "stale-answer" }) });
   assert.equal(h.peers[0].remoteDescription, undefined);
   assert.equal(h.run("GC.id"), "group-b");
+});
+
+// AR-01 (group): a group call belongs to the account and family that joined it, not to the selected chat
+// or the media cache. Changing conversation must neither orphan its media nor skip its leave writes.
+async function liveGroupCall(h, { joined = ["alice", "peer"], members = ["alice", "peer"] } = {}) {
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }, { id: "family-b" }];');
+  grantTestFamily(h);
+  h.run(`S.members = ${JSON.stringify(members.map(uid => ({ uid, status: "ACTIVE" })))};`);
+  h.run(`S.gcalls = [{ id: "group-a", type: "audio", hostUid: "alice", state: "open", memberUids: ["alice", "peer"], joined: ${JSON.stringify(joined)}, names: {} }];`);
+  const stream = mediaStream();
+  h.state.media = async () => stream;
+  await h.run('enterGroup("group-a", false, "alice", { alice: "Alice", peer: "Peer" })');
+  await tick();
+  return stream;
+}
+// JSON round trip: objects built inside the app context have that context's prototypes.
+const groupUpdates = (h) => JSON.parse(JSON.stringify(h.updates.filter(u => u.path.join("/").startsWith("families/family-a/groupcalls/group-a")).map(u => u.data)));
+
+test("a group call survives a conversation change and the automatic DM fallback", async () => {
+  const h = appHarness();
+  const stream = await liveGroupCall(h);
+  assert.equal(h.peers.length, 1, "connects to the other participant");
+  // A private chat is selected, then the app falls back to the family chat (as when a DM peer is removed).
+  h.run('activeChatId = "dm_alice_peer"; selectChatConversation("family");');
+  assert.equal(h.run("GC.id"), "group-a", "the call is still the current group call");
+  assert.equal(h.run("isGroupCurrent(GC.scope)"), true);
+  assert.equal(stream.track.stops, 0, "the microphone keeps running for the live call");
+  assert.equal(h.peers[0].closed, undefined, "the peer connection stays open");
+  await h.node("gcLeave").handlers.get("click")();
+  await tick();
+  assert.equal(stream.track.stops, 1, "Leave stops the microphone");
+  assert.equal(h.peers[0].closed, true, "Leave closes the peer connection");
+  assert.deepEqual(groupUpdates(h), [{ joined: { remove: "alice" } }], "Leave is written for the call");
+  assert.ok(h.deletes.some(p => p.join("/") === "families/family-a/groupcalls/group-a/signal/alice__peer__offer"), "own signals are removed");
+});
+
+test("the last participant leaving after a conversation change ends the group call for everyone", async () => {
+  const h = appHarness();
+  const stream = await liveGroupCall(h, { joined: ["alice"] });
+  h.run('clearMediaCache();');
+  await h.node("gcLeave").handlers.get("click")();
+  await tick();
+  assert.equal(stream.track.stops, 1);
+  const data = groupUpdates(h);
+  assert.deepEqual(data[0], { joined: { remove: "alice" } });
+  assert.equal(data[1]?.state, "ended", "no one is left, so the call is ended");
+});
+
+// AR-05 (web): a refused microphone/camera never rings the family, never leaves me "joined", and says
+// in plain words how to allow it.
+const denied = () => Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+test("starting a group call with the microphone refused rings no one", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }];');
+  grantTestFamily(h);
+  h.run('S.members = [{ uid: "alice", status: "ACTIVE" }, { uid: "peer", status: "ACTIVE" }];');
+  h.node("gcPeople").querySelectorAll = () => [{ value: "peer", dataset: { name: "Peer" } }];
+  h.state.media = async () => { throw denied(); };
+  await h.run("startGroup(false)");
+  await tick();
+  assert.equal(h.writes.filter(w => w.path.join("/").includes("groupcalls")).length, 0, "no group call is created");
+  assert.equal(h.run("GC.id"), null);
+  assert.match(h.node("toast").textContent, /Allow the microphone for SARAH AI/);
+});
+test("joining a group call with the camera refused does not mark me as joined", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }];');
+  grantTestFamily(h);
+  h.run('S.members = [{ uid: "alice", status: "ACTIVE" }, { uid: "host", status: "ACTIVE" }];');
+  h.run('S.gcalls = [{ id: "group-b", type: "video", hostUid: "host", state: "open", memberUids: ["host", "alice"], joined: ["host"], names: {} }]; GC.ringing = "group-b";');
+  h.state.media = async () => { throw denied(); };
+  await h.node("gcJoin").handlers.get("click")();
+  await tick();
+  assert.equal(h.updates.filter(u => u.path.join("/").includes("groupcalls")).length, 0, "joined is never written");
+  assert.equal(h.run("GC.id"), null);
+  assert.match(h.node("toast").textContent, /Allow the microphone and camera/);
+});
+
+test("switching family leaves the old family's group call completely", async () => {
+  for (const joined of [["alice", "peer"], ["alice"]]) {
+    const h = appHarness();
+    const stream = await liveGroupCall(h, { joined });
+    h.run('switchFamily("family-b", false)');
+    await tick(); await tick();
+    assert.equal(h.run("S.familyId"), "family-b");
+    assert.equal(h.run("GC.id"), null);
+    assert.equal(stream.track.stops, 1, "media stops on the family switch");
+    assert.equal(h.peers.length, joined.length - 1);
+    assert.ok(h.peers.every(pc => pc.closed), "every peer connection closes");
+    const data = groupUpdates(h);
+    assert.deepEqual(data[0], { joined: { remove: "alice" } }, "the leave is written to the call's own family");
+    assert.equal(data.some(d => d.state === "ended"), joined.length === 1, "the call ends only if no one else is in it");
+    assert.ok(!h.updates.some(u => u.path.join("/").startsWith("families/family-b")), "nothing is written into the new family");
+    assert.ok(h.deletes.some(p => p.join("/") === "families/family-a/groupcalls/group-a/signal/alice__peer__offer"));
+  }
+});
+
+test("an account change during a group leave stops further writes", async () => {
+  const h = appHarness(), leaving = deferred();
+  const stream = await liveGroupCall(h, { joined: ["alice"] });
+  h.state.update = () => leaving.promise;
+  const leave = h.node("gcLeave").handlers.get("click")();
+  assert.equal(stream.track.stops, 1, "media stops before any write is awaited");
+  await h.state.authCallback(user("bob"));
+  leaving.resolve();
+  await leave; await tick();
+  assert.deepEqual(groupUpdates(h), [{ joined: { remove: "alice" } }], "no end write after the account changed");
+  assert.equal(h.deletes.length, 0, "no signal deletes after the account changed");
+});
+
+test("a removed or deactivated member's group connection closes; an unloaded member list keeps it", async () => {
+  const h = appHarness();
+  await liveGroupCall(h, { joined: ["alice", "peer", "third"], members: ["alice", "peer", "third"] });
+  assert.equal(h.peers.length, 2);
+  const third = h.peers.find(pc => !pc.closed && pc !== h.peers[0]);
+  h.run('S.members = [];');
+  h.run('syncPeers(["alice", "peer", "third"])');
+  assert.equal(h.peers.filter(pc => pc.closed).length, 0, "while membership is unknown no connection is dropped");
+  h.run('S.members = [{ uid: "alice", status: "ACTIVE" }, { uid: "peer", status: "ACTIVE" }, { uid: "third", status: "REMOVED" }];');
+  h.run('syncPeers(["alice", "peer", "third"])');
+  assert.equal(third.closed, true, "the deactivated member no longer receives media");
+  assert.equal(h.peers[0].closed, undefined, "active members stay connected");
+  assert.equal(h.peers.length, 2, "no new connection is offered to the removed member");
+});
+
+test("the live member list closes group media to a member the admin removes", async () => {
+  const { h } = await familyHarness();
+  const members = liveListener(h, "families/family/members");
+  assert.ok(members, "the family member list is being watched");
+  emitRows(members, [{ id: "alice", status: "ACTIVE" }, { id: "peer", status: "ACTIVE" }]);
+  h.run('S.gcalls = [{ id: "group-f", type: "audio", hostUid: "alice", state: "open", memberUids: ["alice", "peer"], joined: ["alice", "peer"], names: {} }];');
+  const stream = mediaStream();
+  h.state.media = async () => stream;
+  await h.run('enterGroup("group-f", false, "alice", { alice: "Alice", peer: "Peer" })');
+  await tick();
+  assert.equal(h.peers.length, 1);
+  assert.equal(h.peers[0].closed, undefined);
+  emitRows(members, [{ id: "alice", status: "ACTIVE" }, { id: "peer", status: "REMOVED" }]);
+  assert.equal(h.peers[0].closed, true, "the removed member's connection closes");
+  assert.equal(h.run("GC.id"), "group-f", "the call itself continues for the remaining members");
+  assert.equal(stream.track.stops, 0);
 });
 
 test("attachment preview rejects active documents and cleans up media on logout", async () => {
@@ -1449,4 +1640,46 @@ test("cached shell preserves origin-only referrers and never substitutes HTML fo
   network = async () => { throw new Error("offline"); };
   const response = await event("session-security.mjs");
   assert.equal(response.type, "error", "a module cache miss must not return the app's HTML");
+});
+
+// Calendar editing (web parity, Dec 2026): edits are bound to the account/family that opened them and never
+// overwrite a newer change from another device.
+async function calendarEdit(h, serverUpdatedAt = 111) {
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }];');
+  grantTestFamily(h);
+  h.run('S.shared.events = [{ id: "ev1", title: "School play", startTimeMillis: 1765000000000, endTimeMillis: 1765003600000, recurrence: "NONE", updatedAt: 111 }];');
+  h.run('CAL.editing = { id: "ev1", priv: false, updatedAt: 111, scope: captureMutationScope() };');
+  Object.assign(h.node("evEditTitle"), { value: "School play (Hall B)" });
+  h.node("evEditDate").value = "2026-12-12"; h.node("evEditTime").value = "17:00"; h.node("evEditDur").value = "120";
+  h.node("evEditRepeat").value = "NONE"; h.node("evEditCat").value = "School"; h.node("evEditRemind").value = "60";
+  h.state.readServer = async () => ({ exists: () => true, data: () => ({ updatedAt: serverUpdatedAt, isDeleted: false }) });
+}
+const saveEvent = (h) => h.node("evEditForm").handlers.get("submit")({ preventDefault() {} });
+
+test("editing a family event writes the family's own event with attribution", async () => {
+  const h = appHarness();
+  await calendarEdit(h);
+  await saveEvent(h); await tick();
+  const u = h.updates.find(x => x.path.join("/") === "families/family-a/events/ev1");
+  assert.ok(u, "the event in the opening family is updated");
+  assert.equal(u.data.title, "School play (Hall B)");
+  assert.equal(u.data.category, "School");
+  assert.equal(u.data.reminderMinutesBefore, 60);
+  assert.equal(u.data.updatedByUid, "alice");
+  assert.equal(h.updates.length, 1);
+});
+test("an event changed on another device is not overwritten", async () => {
+  const h = appHarness();
+  await calendarEdit(h, 222);
+  await saveEvent(h); await tick();
+  assert.equal(h.updates.length, 0);
+  assert.match(h.node("evEditStatus").textContent, /changed on another device/);
+});
+test("an account switch while the event editor is open stops the save", async () => {
+  const h = appHarness();
+  await calendarEdit(h);
+  await h.state.authCallback(user("bob"));
+  await saveEvent(h); await tick();
+  assert.equal(h.updates.length, 0, "nothing is written for the old account");
 });

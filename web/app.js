@@ -6,8 +6,12 @@ import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } f
 import { clearAccountState, clearFamilyState, shouldFollowRemoteFamily } from "./sync-state.mjs";
 import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
+import { mountIntervalTimer } from "./interval-timer.mjs";
+import { mountGstCalculator } from "./gst-calculator.mjs";
 import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
+import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
+import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
@@ -18,8 +22,10 @@ import { mountHealthPanel } from "./health-panel.mjs";
 import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
 import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
 import { mountLifePanel } from "./life-panel.mjs";
+import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
+import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -108,8 +114,11 @@ const merged = (k) => [...(S.shared[k] || []), ...(S.mine[k] || []).map((r) => (
 const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
 const allItems = () => merged("items");
 const allEvents = () => merged("events");
+// Repeating events (birthdays, weekly classes) show on their next date, as on the phone.
+const eventNext = (e, now = Date.now()) => nextOccurrence(num(e.startTimeMillis), e.recurrence, now);
 const itemsOf = (types) => allItems().filter((r) => types.includes(r.type));
 let recordsPanel = null, financePanel = null, dataPanel = null, healthPanel = null, familyPanel = null, lifePanel = null, learningPanel = null;
+let intervalTimer = null, gstCalculator = null, localPhotoPanel = null, localOutdoorPanel = null;
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
@@ -117,34 +126,26 @@ function panelState() {
   return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { uid: S.user.uid, displayName: S.user.displayName || "", email: S.user.email || "", photoURL: S.user.photoURL || "", name: S.profile?.displayName || S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
 }
 
-// ---------- theme ----------
-function applyTheme(v) {
-  const dark = v === "dark" || (v === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#070B1A" : "#f4f6fb";
-}
-const savedTheme = localStorage.getItem("fh_theme") || "auto";
-applyTheme(savedTheme);
-document.querySelectorAll('input[name="theme"]').forEach((r) => {
-  r.checked = r.value === savedTheme;
-  r.addEventListener("change", () => { localStorage.setItem("fh_theme", r.value); applyTheme(r.value); });
-});
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(localStorage.getItem("fh_theme") || "auto"));
+// ---------- visual system ----------
+// Page accents and artwork: sarah-experience-v2.mjs. Light, dark or Follow phone: luxury-ui.mjs.
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
   if (recordType && Object.hasOwn(RECORD_SPECS, recordType)) tab = "records";
   if (tab === "more") tab = "settings";
+  if (tab !== "chat") document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+  if (tab !== "health") intervalTimer?.pause();
+  if (tab !== "outdoor") localOutdoorPanel?.pause();
   if (!Object.hasOwn(TITLES, tab)) tab = "home";
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
   document.querySelectorAll(".nav").forEach((button) => {
     const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "settings"].includes(tab));
+    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools", "studio", "outdoor"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "studio", "outdoor", "settings"].includes(tab));
     button.classList.toggle("active", active);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -167,12 +168,11 @@ more.addEventListener("click", (e) => {
   let sheet = $("moreSheet");
   if (!sheet) {
     sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
+    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "studio", "outdoor", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
     sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
     document.body.appendChild(sheet);
   } else sheet.remove();
 }, true);
-
 
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -195,6 +195,8 @@ function renderAppDirectory() {
 $("appSearch").addEventListener("input", renderAppDirectory);
 $("homeAppHub").addEventListener("click", () => show("apps"));
 renderAppDirectory();
+localPhotoPanel = mountLocalMedia($("localPhotoWorkspace"));
+localOutdoorPanel = mountOutdoorTrack($("localOutdoorWorkspace"));
 $("homeQuickTools").innerHTML = homeQuickToolsMarkup();
 document.querySelectorAll("[data-record-group]").forEach(node => { node.innerHTML = recordShortcutMarkup(node.dataset.recordGroup); });
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(entries => {
@@ -313,7 +315,10 @@ function startDemo() {
     { id: "note1", type: "note", title: "Weekend ideas", notes: "Visit the park, try a new recipe, and plan the next family trip.", category: "Personal", createdAt: now, updatedAt: now }
   ];
   privateItemsReady = true;
-  S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d }];
+  const birthday = new Date(now + 9 * d); birthday.setFullYear(birthday.getFullYear() - 30); birthday.setHours(0, 0, 0, 0);
+  S.shared.events = [{ id: "e1", title: "Mom's birthday dinner", category: "Birthday", startTimeMillis: now + 3 * d, endTimeMillis: now + 3 * d + 7200000 },
+    { id: "e2", title: "Asha's birthday", category: "Birthday", startTimeMillis: birthday.getTime(), endTimeMillis: birthday.getTime() + 1440 * 60000, recurrence: "YEARLY" },
+    { id: "e3", title: "Swimming class", category: "School", startTimeMillis: now - 20 * d, endTimeMillis: now - 20 * d + 3600000, recurrence: "WEEKLY" }];
   S.shared.tasks = [{ id: "t1", type: "TASK", title: "Book car service", assignedToName: "Ravi", dueDateMillis: now + d, isCompleted: false },
     { id: "t2", type: "SHOPPING", title: "Milk", listName: "Groceries", isCompleted: false }, { id: "t3", type: "SHOPPING", title: "Atta 5 kg", isCompleted: true }];
   S.mine.tasks = [{ id: "t4", type: "TASK", title: "Renew passport", dueDateMillis: now - d, isCompleted: false }];
@@ -335,11 +340,118 @@ const demoGuard = (e) => { if (!DEMO) return false; e.preventDefault(); e.stopIm
 $("remList").addEventListener("change", (e) => { if (DEMO) { e.stopImmediatePropagation(); toast("Demo: nothing is saved"); } }, true);
 if (DEMO) setTimeout(startDemo, 0);
 
+
+// A private conversation never shares listeners or attachment URLs with the family group.
+let activeChatId = "family", chatListenerStops = [], chatListenerSerial = 0, demoFamilyMessages = null;
+function stopChatListeners() {
+  chatListenerSerial++;
+  for (const stop of chatListenerStops) { try { stop(); } catch {} }
+  sharedUnsub = sharedUnsub.filter(stop => !chatListenerStops.includes(stop));
+  chatListenerStops = [];
+}
+function activeMemberForChat(chatId = activeChatId) {
+  return chatId === "family" ? null : memberForPrivateChat(S.user?.uid, chatId, S.members);
+}
+function activeChatIsAllowed(chatId = activeChatId) {
+  return canSeeSection("chat") && (chatId === "family" || !!activeMemberForChat(chatId));
+}
+function renderChatSelector() {
+  const select = $("chatConversation");
+  if (!select) return;
+  const allowed = availablePrivateChats(S.user?.uid, S.members);
+  if (activeChatId !== "family" && !allowed.some(m => m.id === activeChatId)) {
+    selectChatConversation("family");
+  }
+  const options = [{id:"family",name:"👪 Family group · everyone"},...allowed.map(m=>({id:m.id,name:"👤 "+m.name+" · private"}))];
+  const signature = JSON.stringify(options);
+  if (select.dataset.optionsSignature !== signature) {
+    select.replaceChildren(...options.map(o => { const opt=document.createElement("option"); opt.value=o.id;opt.textContent=o.name;return opt; }));
+    select.dataset.optionsSignature = signature;
+  }
+  select.value = activeChatId;
+  const person = activeMemberForChat();
+  $("chatConversationTitle").textContent = person ? "Chat with "+person.name : "Family chat";
+  $("chatConversationPrivacy").textContent = person ? "Only you and "+person.name+" through Family Hub · not end-to-end encrypted" : "Visible to approved family members";
+  $("chatText").placeholder = person ? "Message "+person.name+" privately" : "Message the family";
+}
+function startSelectedChatListeners(familyId, uid) {
+  stopChatListeners();
+  if (!activeChatIsAllowed() || !accountSession.isCurrent(accountSession.capture()) ||
+      familyId !== S.familyId || uid !== S.user?.uid) return;
+  const chosen = activeChatId, serial = chatListenerSerial;
+  const base = ["families",familyId,"chats",chosen];
+  const current = () => serial === chatListenerSerial && chosen === activeChatId &&
+    familyId === S.familyId && uid === S.user?.uid && activeChatIsAllowed(chosen);
+  chatListenerStops.push(watch(query(collection(db,...base,"messages"),orderBy("clientAt","desc"),limit(150)),
+    rows => { if(current()) { S.messages=rows.reverse();chatNotify(); } }, "chat messages", {shared:true}));
+  chatListenerStops.push(watch(collection(db,...base,"typing"),
+    rows => {if(current()){S.typing=rows;renderTyping();}}, "chat typing", {shared:true}));
+  chatListenerStops.push(watch(collection(db,...base,"reads"),
+    rows => {if(current())S.reads=rows;}, "chat reads", {shared:true}));
+}
+async function activateSelectedChat(familyId, uid) {
+  if (activeChatId === "family") { startSelectedChatListeners(familyId, uid); return; }
+  const selected = activeChatId, peer = activeMemberForChat(selected);
+  if (!peer || !activeChatIsAllowed(selected)) return;
+  const generation = chatListenerSerial, account = accountSession.capture();
+  const current = () => chatListenerSerial === generation && activeChatId === selected &&
+    S.familyId === familyId && S.user?.uid === uid && accountSession.isCurrent(account) &&
+    activeChatIsAllowed(selected);
+  try {
+    const target = doc(db, "families", familyId, "chats", selected);
+    const existing = await getDocFromServer(target);
+    if (!current()) return;
+    if (!existing.exists()) {
+      await setDoc(target, {
+        type:"direct", memberUids:[uid, peer.uid].sort(),
+        createdByUid:uid, lastAt:serverTimestamp()
+      });
+    }
+    if (current()) startSelectedChatListeners(familyId, uid);
+  } catch (err) {
+    if (current()) { S.messages=[]; renderChat(); toast("Private chat unavailable: " + (err.code||err.message)); }
+  }
+}
+function selectChatConversation(chatId) {
+  if (chatId !== "family" && !activeMemberForChat(chatId)) return;
+  if (chatId === activeChatId) return;
+  if (DEMO && activeChatId === "family") demoFamilyMessages = [...S.messages];
+  if (!DEMO && typingSent && S.user && S.familyId) {
+    deleteDoc(doc(db,"families",S.familyId,"chats",activeChatId,"typing",S.user.uid)).catch(()=>{});
+    typingSent=0;
+  }
+  stopChatListeners();
+  clearMediaCache();
+  document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+  document.dispatchEvent(new Event("sarah:chat-reset"));
+  stopRec(false);
+  S.replyTo=null;S.editing=null;
+  $("replyBar").classList.add("hidden");
+  $("msgMenu").classList.add("hidden");
+  $("chatText").value="";
+  S.messages=[];S.typing=[];S.reads=[];S.readMarked=0;chatSeenAt=Date.now();
+  activeChatId=chatId;
+  if(DEMO){if(chatId==="family")S.messages=demoFamilyMessages||[];}
+  else if(hasVerifiedFamilyAccess()&&canSeeSection("chat")) void activateSelectedChat(S.familyId,S.user.uid);
+  renderChatSelector();renderTyping();renderChat();
+}
+$("chatConversation").addEventListener("change", e => selectChatConversation(e.target.value));
+$("chatHomeBtn")?.addEventListener("click", () => document.querySelector('button.nav[data-tab="home"]')?.click());
+
 let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
-  document.dispatchEvent?.(new Event("sarah:chat-reset"));
+  stopChatListeners();
+  activeChatId="family";demoFamilyMessages=null;
+  $("chatConversation").dataset.optionsSignature="";
+  // Invalidate pending opt-in contact/GPS responses before any family/account switch.
+  document.dispatchEvent(new Event("sarah:chat-scope-reset"));
+  document.dispatchEvent(new Event("sarah:chat-reset"));
+  intervalTimer?.reset();
+  gstCalculator?.reset();
+  localPhotoPanel?.reset();
+  localOutdoorPanel?.reset();
   stopRec(false);
   clearMediaCache();
   $("callPick").classList.add("hidden"); $("gcPick").classList.add("hidden");
@@ -695,15 +807,18 @@ function listen() {
     }
     if (canSeeSection("memories")) watch(query(collection(db, "families", f, "items"), where("type", "==", "memory")),
       (rows) => { S.shared.memories = rows; }, "family memories", { shared: true });
-    watch(collection(db, "families", f, "members"), (rows) => (S.members = rows.map((row) => ({ ...row, uid: row.uid || row.id }))), "members",
+    watch(collection(db, "families", f, "members"), (rows) => {
+      S.members = rows.map(row=>({...row, uid:row.uid||row.id}));
+      if (CALL.id && CALL.peerUid && !S.members.some(m => m.uid === CALL.peerUid && (m.status || "ACTIVE") === "ACTIVE")) void endCall(true, true);
+      // A removed or deactivated member stops receiving this device's group-call media.
+      if (GC.id && GC.f === f) { const c = S.gcalls.find((x) => x.id === GC.id); if (c) syncPeers(c.joined || []); }
+      renderChatSelector();
+    }, "members",
       { shared: true, onError: (error) => { if (error.code === "permission-denied") { memberReady = false; applyAccess(); } } });
     if (canSeeSection("chat")) {
       watch(query(collection(db, "families", f, "calls"), where("memberUids", "array-contains", uid), limit(30)), (rows) => { S.calls = rows; callsChanged(); }, "calls", { shared: true });
       watch(query(collection(db, "families", f, "groupcalls"), where("memberUids", "array-contains", uid), limit(20)), (rows) => { S.gcalls = rows; gcChanged(); }, "group calls", { shared: true });
-      watch(query(collection(db, "families", f, "chats", "family", "messages"), orderBy("clientAt", "desc"), limit(150)),
-        (rows) => { S.messages = rows.reverse(); chatNotify(); }, "chat", { shared: true });
-      watch(collection(db, "families", f, "chats", "family", "typing"), (rows) => { S.typing = rows; renderTyping(); }, "typing", { shared: true });
-      watch(collection(db, "families", f, "chats", "family", "reads"), (rows) => (S.reads = rows), "reads", { shared: true });
+      startSelectedChatListeners(f, uid);
     }
     render();
   }
@@ -764,13 +879,13 @@ function doRender() {
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
       ...rems.filter((r) => !r.done).map((r) => ({ at: num(r.dateMillis), t: r.title, k: "Reminder" + (r.time ? " · " + r.time : "") })),
-      ...allEvents().map((e) => ({ at: num(e.startTimeMillis), t: e.title, k: e.category || "Event" }))
+      ...allEvents().map((e) => ({ at: eventNext(e), t: e.title, k: e.category || "Event" }))
     ].filter((x) => x.at > Date.now() - DAY).sort((a, b) => a.at - b.at).slice(0, 8);
     $("hUpcoming").innerHTML = upcoming.length ? upcoming.map((x) => `<li><div><b>${esc(x.t)}</b><div class="small muted">${esc(x.k)}</div></div><span class="small">${fmtDate(x.at)}</span></li>`).join("") : `<li class="muted">Nothing coming up.</li>`;
   }
 
   if (tab === "money") renderMoney(ex);
-  if (tab === "chat") renderChat();
+  if (tab === "chat") {renderChatSelector();renderChat();}
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
   if (tab === "notes") renderPrivateNotes();
@@ -790,7 +905,7 @@ function renderAttention(reminders) {
   const weekEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 8).getTime();
   const openTasks = allTasks().filter((t) => !done(t) && String(t.type || "TASK").toUpperCase() !== "SHOPPING");
   const openReminders = reminders.filter((r) => !r.done);
-  const comingEvents = allEvents().filter((e) => num(e.startTimeMillis) >= now - 3600000);
+  const comingEvents = allEvents().map((e) => ({ ...e, startTimeMillis: eventNext(e, now) })).filter((e) => num(e.startTimeMillis) >= now - 3600000);
   const dueTasks = openTasks.filter((t) => num(t.dueDateMillis) > 0 && num(t.dueDateMillis) < dayEnd);
   const dueReminders = openReminders.filter((r) => num(r.dateMillis) > 0 && num(r.dateMillis) < dayEnd);
   const eventsWeek = comingEvents.filter((e) => num(e.startTimeMillis) < weekEnd);
@@ -947,7 +1062,7 @@ function renderChat() {
     const reHtml = Object.keys(re).length ? `<div class="reacts">${Object.entries(re).map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
     const seen = mine && m === lastMine && othersReadAfter(num(m.clientAt)) ? `<div class="seen">Seen</div>` : "";
     return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div class="chat-message-body">${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
-  }).join("") || `<p class="muted center-text">Say hello to your family.</p>`;
+  }).join("") || `<p class="muted center-text">${activeChatId === "family" ? "Say hello to your family." : "A private chat between you and this member. Say hello."}</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
   loadPhotos();
 }
@@ -969,20 +1084,26 @@ $("chatForm").addEventListener("submit", async (e) => {
   const reply = S.replyTo, editingMessage = S.editing;
   const replyFields = reply ? { replyToId: reply.id, replyToText: String(reply.text || "").slice(0, 160), replyToName: reply.senderName || "" } : {};
   const editingId = editingMessage?.id;
-  const chatRef = doc(db, "families", f, "chats", "family");
+  const selected = activeChatId, peer = activeMemberForChat(selected);
+  if (!activeChatIsAllowed(selected)) return;
+  const chatRef = doc(db, "families", f, "chats", selected);
+  const current = () => isMutationScopeCurrent(scope) && selected === activeChatId && activeChatIsAllowed(selected);
   try {
     const c = await getDocFromServer(chatRef);
-    assertMutationScope(scope);
+    if (!current()) return;
     if (!c.exists()) {
-      await setDoc(chatRef, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
-      assertMutationScope(scope);
+      const create = selected === "family"
+        ? {type:"group",title:"Family",createdByUid:uid,lastAt:serverTimestamp()}
+        : {type:"direct",memberUids:[uid,peer.uid].sort(),createdByUid:uid,lastAt:serverTimestamp()};
+      await setDoc(chatRef, create);
+      if (!current()) return;
     }
     const id = newId();
     const b = writeBatch(db);
     const msg = { senderUid: uid, senderName, text, at: serverTimestamp(), clientAt: Date.now(), ...replyFields };
     if (editingId) {
       await updateDoc(doc(chatRef, "messages", editingId), { text, editedAt: serverTimestamp() });
-      assertMutationScope(scope);
+      if (!current()) return;
       if (S.editing === editingMessage) S.editing = null;
       if (S.replyTo === reply) setReply(null);
       return;
@@ -992,9 +1113,10 @@ $("chatForm").addEventListener("submit", async (e) => {
     b.set(doc(chatRef, "messages", id), msg);
     b.set(chatRef, { lastText: text.slice(0, 160), lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
     b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
+    if (!current()) return;
     await b.commit();
   } catch (err) {
-    if (!isMutationScopeCurrent(scope)) return;
+    if (!current()) return;
     toast("Not sent: " + (err.code || err.message));
     if (!$("chatText").value) $("chatText").value = text;
   }
@@ -1012,8 +1134,7 @@ function renderPlan(rems) {
   const li = (r, late) => `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r.category ? " · " + esc(r.category) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
   $("remList").innerHTML = groups.filter(([, l]) => l.length).map(([h, l]) => `<li class="group-h small muted">${h} (${l.length})</li>` + l.map((r) => li(r, h === "Overdue")).join("")).join("")
     || `<li class="muted">No reminders.</li>`;
-  const evs = allEvents().filter((e) => num(e.startTimeMillis) > Date.now() - DAY).sort((a, b) => num(a.startTimeMillis) - num(b.startTimeMillis)).slice(0, 30);
-  $("evList").innerHTML = evs.map((e) => `<li><div><b>${esc(e.title)}</b><div class="small muted">${esc(e.category || "")}</div></div><span class="small">${fmtDate(num(e.startTimeMillis))} ${fmtTime(num(e.startTimeMillis))}</span></li>`).join("") || `<li class="muted">No upcoming events.</li>`;
+  renderCalendar();
 }
 $("remDate").value = todayStr();
 $("remList").addEventListener("change", async (e) => {
@@ -1406,11 +1527,120 @@ $("evForm").addEventListener("submit", async (e) => {
   const [y, m, d] = $("evDate").value.split("-").map(Number); const [hh, mm] = ($("evTime").value || "09:00").split(":").map(Number);
   const mins = Number($("evDur").value); const start = mins >= 1440 ? new Date(y, m - 1, d, 0, 0).getTime() : new Date(y, m - 1, d, hh, mm).getTime();
   const priv = $("evPrivate").checked || !S.familyId || S.space === "personal";
-  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: "NONE", isDeleted: false,
+  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: normRepeat($("evRepeat").value), isDeleted: false,
     reminderMinutesBefore: 30, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
   const id = newId(); const ref = priv ? doc(db, "users", S.user.uid, "events", id) : doc(db, "families", S.familyId, "events", id);
   $("evTitle").value = "";
-  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); } catch (err) { toast("Could not add: " + err.code); }
+  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); showMonthOf(start); } catch (err) { toast("Could not add: " + err.code); }
+});
+
+// ---------- calendar: month view, next occurrences, edit and delete (same records and fields as the phone) ----------
+for (const select of document.querySelectorAll("[data-repeat-options]")) select.innerHTML = REPEATS.map(([k, label]) => `<option value="${k}">${label}</option>`).join("");
+const CAL = { year: new Date().getFullYear(), month: new Date().getMonth(), day: new Date().setHours(0, 0, 0, 0), editing: null };
+const eventLabel = (e, at) => {
+  const allDay = num(e.endTimeMillis) - num(e.startTimeMillis) >= 1440 * 60000;
+  return `${allDay ? "All day" : fmtTime(at)}${normRepeat(e.recurrence) !== "NONE" ? " · " + (REPEATS.find(([k]) => k === normRepeat(e.recurrence))?.[1] || "") : ""}`;
+};
+// Birthdays and anniversaries come from their own records (read-only here, as on the phone).
+const calendarEntries = () => [...allEvents(), ...occasionsFromItems(itemsOf(["birthday"]))];
+const eventButton = (e, at, withDate) => e._occasion ? `<li class="cal-occasion"><span><b>${esc(e.title)}</b><span class="small muted"> ${esc(e.category)}${e._private ? " · Only me" : ""}</span></span>
+  <span class="small">${withDate ? fmtDate(at) + " · " : ""}${esc(eventLabel(e, at))}</span></li>` : `<li><button type="button" class="cal-event" data-event="${esc(e.id)}" data-priv="${e._private ? 1 : 0}">
+  <span><b>${esc(e.title || "Event")}</b><span class="small muted"> ${esc(e.category || "")}${e._private ? " · Only me" : ""}</span></span>
+  <span class="small">${withDate ? fmtDate(at) + " · " : ""}${esc(eventLabel(e, at))}</span></button></li>`;
+function renderCalendar() {
+  const events = calendarEntries(), grid = monthGrid(CAL.year, CAL.month), from = grid[0], to = grid[41] + DAY;
+  const byDay = new Map();
+  for (const e of events) for (const at of occurrencesBetween(num(e.startTimeMillis), e.recurrence, from, to)) {
+    const key = new Date(at).setHours(0, 0, 0, 0); if (!byDay.has(key)) byDay.set(key, []); byDay.get(key).push([e, at]);
+  }
+  for (const list of byDay.values()) list.sort((a, b) => a[1] - b[1]);
+  const today = new Date().setHours(0, 0, 0, 0);
+  $("calMonth").textContent = new Date(CAL.year, CAL.month, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  $("calGrid").innerHTML = Array.from({ length: 6 }, (_, w) => `<div class="cal-week" role="row">${grid.slice(w * 7, w * 7 + 7).map((d) => {
+    const list = byDay.get(d) || [], date = new Date(d), out = date.getMonth() !== CAL.month;
+    const name = date.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }) + (list.length ? `, ${list.length} event${list.length > 1 ? "s" : ""}` : "");
+    return `<button type="button" role="gridcell" class="cal-cell${out ? " out" : ""}${d === today ? " cal-today" : ""}${d === CAL.day ? " cal-sel" : ""}" data-day="${d}" aria-label="${esc(name)}" aria-selected="${d === CAL.day}" tabindex="${d === CAL.day ? 0 : -1}">
+      <span class="cal-num">${date.getDate()}</span>${list.slice(0, 2).map(([e]) => `<span class="cal-pill"><span class="cal-pill-text">${esc(e.title || "Event")}</span></span>`).join("")}${list.length > 2 ? `<span class="cal-more">+${list.length - 2}</span>` : ""}</button>`;
+  }).join("")}</div>`).join("");
+  const dayList = byDay.get(CAL.day) || [];
+  $("calDayHead").textContent = new Date(CAL.day).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  $("calDay").innerHTML = dayList.map(([e, at]) => eventButton(e, at, false)).join("") || `<li class="muted">Nothing planned.</li>`;
+  const now = Date.now();
+  const upcoming = events.map((e) => [e, eventNext(e, now)]).filter(([, at]) => at > now - DAY).sort((a, b) => a[1] - b[1]).slice(0, 30);
+  $("evList").innerHTML = upcoming.map(([e, at]) => eventButton(e, at, true)).join("") || `<li class="muted">No upcoming events.</li>`;
+}
+function showMonthOf(day) { const d = new Date(day); CAL.year = d.getFullYear(); CAL.month = d.getMonth(); CAL.day = new Date(day).setHours(0, 0, 0, 0); renderCalendar(); }
+$("calPrev").addEventListener("click", () => { const d = new Date(CAL.year, CAL.month - 1, 1); CAL.year = d.getFullYear(); CAL.month = d.getMonth(); renderCalendar(); });
+$("calNext").addEventListener("click", () => { const d = new Date(CAL.year, CAL.month + 1, 1); CAL.year = d.getFullYear(); CAL.month = d.getMonth(); renderCalendar(); });
+$("calToday").addEventListener("click", () => showMonthOf(Date.now()));
+$("calGrid").addEventListener("click", (e) => { const cell = e.target.closest("[data-day]"); if (cell) { showMonthOf(Number(cell.dataset.day)); $("calGrid").querySelector(".cal-cell.cal-sel")?.focus(); } });
+$("calGrid").addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (!step) return;
+  e.preventDefault(); const d = new Date(CAL.day); d.setDate(d.getDate() + step); showMonthOf(d.getTime()); $("calGrid").querySelector(".cal-cell.cal-sel")?.focus();
+});
+const eventRef = (rec, scope) => rec._private ? doc(db, "users", scope.session.uid, "events", rec.id) : doc(db, "families", scope.familyId, "events", rec.id);
+const stampOf = (v) => (v && typeof v.toMillis === "function" ? v.toMillis() : v ?? null);
+const canEditEvent = (rec) => rec._private || canEditSection("calendar");
+const dateInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const timeInput = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function openEvent(rec) {
+  const start = num(rec.startTimeMillis), mins = Math.round((num(rec.endTimeMillis) - start) / 60000);
+  CAL.editing = { id: rec.id, priv: !!rec._private, updatedAt: stampOf(rec.updatedAt), scope: captureMutationScope() };
+  $("evEditTitle").value = rec.title || ""; $("evEditDate").value = dateInput(start); $("evEditTime").value = timeInput(start);
+  const durs = [...$("evEditDur").options].map((o) => Number(o.value));
+  $("evEditDur").value = String(durs.reduce((best, v) => Math.abs(v - mins) < Math.abs(best - mins) ? v : best, 60));
+  $("evEditRepeat").value = normRepeat(rec.recurrence);
+  const cat = rec.category || "Family"; if (![...$("evEditCat").options].some((o) => o.value === cat)) $("evEditCat").append(new Option(cat, cat)); $("evEditCat").value = cat;
+  const remind = String(num(rec.reminderMinutesBefore ?? 30)); if (![...$("evEditRemind").options].some((o) => o.value === remind)) $("evEditRemind").append(new Option(remind + " min before", remind)); $("evEditRemind").value = remind;
+  const editable = canEditEvent(rec) && !DEMO;
+  for (const id of ["evEditTitle", "evEditCat", "evEditDate", "evEditTime", "evEditDur", "evEditRepeat", "evEditRemind", "evSave", "evDelete"]) $(id).disabled = !editable;
+  $("evEditScope").textContent = (rec._private ? "Only you can see this event." : "Shared with your family.") + (rec.createdByName ? ` Added by ${rec.createdByName}.` : "") + (normRepeat(rec.recurrence) !== "NONE" ? " It repeats from the date below." : "") + (DEMO ? " Demo: nothing is saved." : !editable ? " You can view family events but not change them." : "");
+  $("evEditStatus").textContent = ""; $("evDialog").showModal(); $("evEditTitle").focus();
+}
+function editingRecord() { const e = CAL.editing; return e && allEvents().find((r) => r.id === e.id && !!r._private === e.priv); }
+$("calDay").addEventListener("click", eventClick); $("evList").addEventListener("click", eventClick);
+function eventClick(e) {
+  const b = e.target.closest("[data-event]"); if (!b) return;
+  const rec = allEvents().find((r) => r.id === b.dataset.event && (r._private ? "1" : "0") === b.dataset.priv); if (rec) openEvent(rec);
+}
+$("evCancel").addEventListener("click", () => $("evDialog").close());
+$("evDialog").addEventListener("close", () => { CAL.editing = null; });
+// Refuse to overwrite a change made on another device after the editor opened.
+async function eventStillCurrent(ref, editing) {
+  const fresh = await getDocFromServer(ref);
+  if (!fresh.exists() || fresh.data().isDeleted) return "This event was deleted on another device.";
+  if (stampOf(fresh.data().updatedAt) !== editing.updatedAt) return "This event was changed on another device. Close and open it again to see the latest.";
+  return "";
+}
+$("evEditForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const editing = CAL.editing, rec = editingRecord(); if (!editing || !rec || !canEditEvent(rec) || DEMO) return;
+  const parsed = eventFromForm({ title: $("evEditTitle").value, date: $("evEditDate").value, time: $("evEditTime").value, minutes: $("evEditDur").value,
+    repeat: $("evEditRepeat").value, category: $("evEditCat").value, reminder: $("evEditRemind").value });
+  if (parsed.error) { $("evEditStatus").textContent = parsed.error; return; }
+  $("evSave").disabled = true; $("evEditStatus").textContent = "Saving…";
+  try {
+    assertMutationScope(editing.scope);
+    const ref = eventRef(rec, editing.scope);
+    const stale = await eventStillCurrent(ref, editing); if (stale) { $("evEditStatus").textContent = stale; return; }
+    assertMutationScope(editing.scope);
+    await updateDoc(ref, { ...parsed.value, updatedAt: Date.now(), updatedByUid: editing.scope.session.uid, updatedByName: S.profile.name || S.user.displayName || "" });
+    if (CAL.editing === editing) $("evDialog").close();
+    showMonthOf(parsed.value.startTimeMillis); toast("Event saved");
+  } catch (err) { if (CAL.editing === editing) $("evEditStatus").textContent = "Not saved: " + mutationMessage(err); }
+  finally { if (CAL.editing === editing) $("evSave").disabled = false; }
+});
+$("evDelete").addEventListener("click", async () => {
+  const editing = CAL.editing, rec = editingRecord(); if (!editing || !rec || !canEditEvent(rec) || DEMO) return;
+  if (!confirm(`Delete "${rec.title || "this event"}"${normRepeat(rec.recurrence) !== "NONE" ? " and all its repeats" : ""}? It moves to Recently deleted.`)) return;
+  try {
+    assertMutationScope(editing.scope);
+    const ref = eventRef(rec, editing.scope);
+    const stale = await eventStillCurrent(ref, editing); if (stale) { $("evEditStatus").textContent = stale; return; }
+    assertMutationScope(editing.scope);
+    await updateDoc(ref, { isDeleted: true, deletedAt: Date.now(), deletedByUid: editing.scope.session.uid, updatedAt: Date.now() });
+    if (CAL.editing === editing) $("evDialog").close(); toast("Event deleted");
+  } catch (err) { if (CAL.editing === editing) $("evEditStatus").textContent = "Not deleted: " + mutationMessage(err); }
 });
 
 function renderDocs() {
@@ -1891,7 +2121,6 @@ setInterval(() => {
 
 // ---------- assistant (account-encrypted credentials in this browser) ----------
 function stopCloudAnswers() {
-  document.dispatchEvent?.(new Event("sarah:cloud-paused"));
   aiRequestController?.abort(); aiRequestController = null;
   S.aiBusy = false; S.aiPending = "";
   if (S.user) renderAi();
@@ -2147,41 +2376,6 @@ async function gatewayRun(q) {
   toast(`${word}: ${picked.length} reminders. Type "undo" to restore.`);
   return `${word === "Remove" ? "Removed" : word === "Archive" ? "Archived" : "Marked done"} ${picked.length} ${what}:\n${list}\n\nType "undo" to restore them.`;
 }
-async function confirmedCloudCredential(session, cloud, cloudCurrent) {
-    if (!cloudCurrent()) return false;
-    try {
-      const credential = await loadGeminiCredential(session.uid);
-      if (!cloudCurrent()) return false;
-      if (credential.freeTierConfirmed && credential.key === cloud.key && credential.revision && credential.revision === cloud.revision) return true;
-    } catch { /* Unreadable or changed credentials fail closed. */ }
-    if (cloudCurrent()) {
-      aiCredentialSaveBlocks.set(session.uid, "changed");
-      pauseCloudCredential(); syncKeyUi();
-      toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
-    }
-    return false;
-  }
-
-document.addEventListener("sarah:plan-gif", async ({detail}) => {
-  const {prompt, signal, resolve, reject} = detail;
-  const session = accountSession.capture(), cloud = accountSession.captureCloud();
-  const scope = captureMediaSession();
-  const current = () => !signal.aborted && !DEMO && !aiCredentialBusy && isMediaSessionCurrent(scope) && accountSession.isCloudCurrent(cloud);
-  try {
-    if (!cloud.key || !await confirmedCloudCredential(session, cloud, current))
-      throw Error("To use AI, confirm your free-tier Gemini key in Settings. You can also create a caption GIF on this device.");
-    const instruction = "Design an animated reaction card from the user's description. Return only JSON with caption (max 44 characters, in the requested language), symbol (one emoji), color (violet, ocean, rose, forest, sunset), motion (bounce, wave, orbit, pulse).";
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
-      method:"POST", redirect:"error", signal, headers:{"Content-Type":"application/json","x-goog-api-key":cloud.key},
-      body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{role:"user",parts:[{text:prompt.slice(0,300)}]}],generationConfig:{responseMimeType:"application/json"}})
-    });
-    if (!response.ok) throw Error("Gemini is unavailable. Try again or use Create caption GIF.");
-    const data = await response.json();
-    if (!await confirmedCloudCredential(session, cloud, current)) throw Error("AI settings changed. Please try again.");
-    const output = data.candidates?.[0]?.content?.parts?.map(part=>part.text || "").join("") || "";
-    resolve(JSON.parse(output));
-  } catch(error) { reject(error); }
-});
 $("aiForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const session = accountSession.capture(), generation = listenerGeneration;
@@ -2199,7 +2393,20 @@ $("aiForm").addEventListener("submit", async (e) => {
   if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c, session); if (current()) renderAi(); return; }
   const cloud = accountSession.captureCloud(), key = cloud.key;
   const cloudCurrent = () => current() && !aiCredentialBusy && accountSession.isCloudCurrent(cloud);
-  const vaultCurrent = () => confirmedCloudCredential(session, cloud, cloudCurrent);
+  const vaultCurrent = async () => {
+    if (!cloudCurrent()) return false;
+    try {
+      const credential = await loadGeminiCredential(session.uid);
+      if (!cloudCurrent()) return false;
+      if (credential.freeTierConfirmed && credential.key === key && credential.revision && credential.revision === cloud.revision) return true;
+    } catch { /* Unreadable or changed credentials fail closed. */ }
+    if (cloudCurrent()) {
+      aiCredentialSaveBlocks.set(session.uid, "changed");
+      pauseCloudCredential(); syncKeyUi();
+      toast("AI key settings changed or could not be read. Cloud AI is paused; review your confirmation.");
+    }
+    return false;
+  };
   const local = localAnswer(q);
   if (!key || (local && /spen|expense|kharch|remind|due/.test(q.toLowerCase()) && q.length < 60)) {
     c.msgs.push({ me: true, x: q, l: true }, { me: false, x: local || "Cloud AI is paused. Save a key and confirm in Settings that its Gemini project uses the Free tier with billing disabled. Local assistance remains available.", l: true });
@@ -2594,12 +2801,16 @@ function clearMediaCache() {
   mediaGeneration++;
   for (const url of mediaCache.values()) URL.revokeObjectURL(url);
   mediaCache.clear();
-  document.querySelectorAll("#msgs audio").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
+  document.querySelectorAll("#msgs audio, #msgs video").forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
 }
-function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, generation: mediaGeneration }; }
-function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.generation === mediaGeneration; }
-function cachedMedia(a) { return mediaCache.get(mediaCacheKey(S.user?.uid, S.familyId, a.id)); }
-const chatRef = () => doc(db, "families", S.familyId, "chats", "family");
+function captureMediaSession() { return { session: accountSession.capture(), familyId: S.familyId, chatId: activeChatId, generation: mediaGeneration }; }
+function captureCallSession() { return { session: accountSession.capture(), familyId: S.familyId }; }
+// A 1:1 call lives with the account and family that started it, not with the selected chat or media cache (AR-01).
+function isCallSessionCurrent(scope) { return !!scope && accountSession.isCurrent(scope.session) && scope.familyId === S.familyId; }
+function isMediaSessionCurrent(scope) { return accountSession.isCurrent(scope.session) && scope.familyId === S.familyId && scope.chatId === activeChatId && activeChatIsAllowed(scope.chatId) && scope.generation === mediaGeneration; }
+function mediaChatCacheKey(uid,familyId,chatId,fileId) { return mediaCacheKey(uid,JSON.stringify([familyId,chatId]),fileId); }
+function cachedMedia(a) { return mediaCache.get(mediaChatCacheKey(S.user?.uid, S.familyId,activeChatId,a.id)); }
+const chatRef = (familyId=S.familyId, chatId=activeChatId) => doc(db, "families",familyId,"chats",chatId);
 const dur = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 const sizeText = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : b + " B";
 function attLabel(kind, name, ms) { return kind === "photo" ? "📷 Photo" : kind === "voice" ? `🎤 Voice message (${dur(ms)})` : "📄 " + (name || "File").slice(0, 120); }
@@ -2610,13 +2821,14 @@ function attHtml(m) {
     const bars = (a.wave || []).slice(0, 40).map((v) => `<i style="height:${Math.max(3, Math.round(num(v) / 100 * 22))}px"></i>`).join("");
     return `🎤 Voice message <span class="wave">${bars}</span> ${dur(num(a.durationMs))}<div><button type="button" class="btn att-btn" data-play="${id}">▶ Play</button></div>`;
   }
+  if (safeChatVideoMime(a)) return `🎥 ${esc(a.name || "Video")} <span class="small muted">${sizeText(num(a.size))}</span><div><button type="button" class="btn att-btn" data-video="${id}">▶ Play video</button> <button type="button" class="btn att-btn" data-file="${id}">⬇ Save</button></div>`;
   return `📄 ${esc(a.name || "File")} <span class="small muted">${sizeText(num(a.size))}</span><div><button type="button" class="btn att-btn" data-file="${id}">⬇ Open / save</button></div>`;
 }
 async function attUrl(m) {
   const a = m.attachment, mime = attachmentMime(a), count = attachmentPartCount(a, MAX_PARTS);
   const scope = captureMediaSession();
   if (!isMediaSessionCurrent(scope)) throw new Error("Sign in to view this attachment");
-  const cacheKey = mediaCacheKey(scope.session.uid, scope.familyId, a.id);
+  const cacheKey = mediaChatCacheKey(scope.session.uid, scope.familyId, scope.chatId, a.id);
   if (mediaCache.has(cacheKey)) return mediaCache.get(cacheKey);
   if (DEMO) throw new Error("Demo: no files");
   const parts = [], cref = chatRef();
@@ -2632,7 +2844,8 @@ async function attUrl(m) {
     if (size > MAX_BYTES) throw new Error("Attachment is too large");
     parts.push(bytes);
   }
-  const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+  if (!isMediaSessionCurrent(scope)) throw new Error("Conversation changed");
+  const url = URL.createObjectURL(new Blob(parts, { type: safeChatVideoMime(a) || mime }));
   mediaCache.set(cacheKey, url); return url;
 }
 let photoBusy = false;
@@ -2646,7 +2859,7 @@ async function loadPhotos() {
   } finally { photoBusy = false; }
 }
 $("msgs").addEventListener("click", async (e) => {
-  const t = e.target; const id = t.dataset.play || t.dataset.file || (t.matches("img.att") ? t.dataset.att : null); if (!id) return;
+  const t = e.target; const id = t.dataset.play || t.dataset.file || t.dataset.video || (t.matches("img.att") ? t.dataset.att : null); if (!id) return;
   const m = S.messages.find((x) => x.id === id); if (!m?.attachment) return;
   const scope = captureMediaSession();
   try {
@@ -2654,6 +2867,11 @@ $("msgs").addEventListener("click", async (e) => {
     const url = await attUrl(m); t.textContent = old;
     if (!isMediaSessionCurrent(scope)) return;
     if (t.dataset.play) { const au = document.createElement("audio"); au.controls = true; au.src = url; t.replaceWith(au); au.play().catch(() => {}); }
+    else if (t.dataset.video && safeChatVideoMime(m.attachment)) {
+      const video = document.createElement("video"); video.controls = true; video.playsInline = true;
+      video.preload = "none"; video.className = "sarah-chat-video"; video.src = url;
+      video.setAttribute("aria-label", "Shared family video"); t.replaceWith(video);
+    }
     else if (t.dataset.file) { const a = document.createElement("a"); a.href = url; a.download = m.attachment.name || "file"; a.click(); }
     else window.open(url, "_blank", "noopener,noreferrer");
   } catch (err) { toast(err.message); }
@@ -2664,10 +2882,17 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   if (!isMediaSessionCurrent(scope)) return;
   if (!S.familyId) return toast("Join a family first");
   if (bytes.length > MAX_BYTES) return toast(`Too big to send in chat (largest ${sizeText(MAX_BYTES)})`);
-  const uid = scope.session.uid, cref = chatRef(), senderName = S.profile.name || S.user.displayName || "";
+  const uid = scope.session.uid, cref = chatRef(scope.familyId, scope.chatId), senderName = S.profile.name || S.user.displayName || "";
   const c = await getDocFromServer(cref);
   if (!isMediaSessionCurrent(scope)) return;
-  if (!c.exists()) await setDoc(cref, { type: "group", title: "Family", createdByUid: uid, lastAt: serverTimestamp() });
+  if (!c.exists()) {
+    const peer = activeMemberForChat(scope.chatId);
+    if (scope.chatId !== "family" && !peer) return;
+    const create = scope.chatId==="family"
+      ? {type:"group",title:"Family",createdByUid:uid,lastAt:serverTimestamp()}
+      : {type:"direct",memberUids:[uid,peer.uid].sort(),createdByUid:uid,lastAt:serverTimestamp()};
+    await setDoc(cref,create);
+  }
   if (!isMediaSessionCurrent(scope)) return;
   const id = newId(), fileId = id.replace(/-/g, "").slice(0, 24);
   const pieces = []; for (let i = 0; i < bytes.length; i += PART_BYTES) pieces.push(b64(bytes.subarray(i, i + PART_BYTES)));
@@ -2678,13 +2903,13 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   b.set(doc(cref, "messages", id), { senderUid: uid, senderName, text: label, at: serverTimestamp(), clientAt: Date.now(), attachment: att });
   b.set(cref, { lastText: label, lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
   b.set(doc(cref, "reads", uid), { at: serverTimestamp() });
-  mediaCache.set(mediaCacheKey(uid, scope.familyId, fileId), URL.createObjectURL(new Blob([bytes], { type: attachmentMime(att) })));
+  mediaCache.set(mediaChatCacheKey(uid, scope.familyId, scope.chatId, fileId), URL.createObjectURL(new Blob([bytes], { type: attachmentMime(att) })));
   toast("Sending…");
   try { await b.commit(); toast("Sent"); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
 }
 document.addEventListener("sarah:send-gif", async (event) => {
   const name = event.detail;
-  if (!gifReactions.some(([id]) => id === name)) return;
+  if (location.hash !== "#chat" || !gifReactions.some(([id]) => id === name)) return;
   if (DEMO) return toast("Demo: nothing is saved");
   const scope = captureMediaSession();
   try {
@@ -2696,10 +2921,10 @@ document.addEventListener("sarah:send-gif", async (event) => {
     if (isMediaSessionCurrent(scope)) toast("Could not send GIF: " + error.message);
   }
 });
-$("btnAttach").addEventListener("click", () => $("attachFile").click());
-$("attachFile").addEventListener("change", async (e) => {
-  const scope = captureMediaSession();
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+async function sendChatFile(f, scope) {
+  if (!f || !isMediaSessionCurrent(scope)) return;
+  const problem = chatFileProblem(f, MAX_BYTES);
+  if (problem) { toast(problem + " (maximum " + sizeText(MAX_BYTES) + ")"); return; }
   try {
     if (f.type.startsWith("image/") && !/gif|svg/.test(f.type)) {
       const bmp = await createImageBitmap(f); const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
@@ -2711,11 +2936,47 @@ $("attachFile").addEventListener("change", async (e) => {
       // Preserve animation and render with existing Android-compatible photo schema.
       await sendAttachment(new Uint8Array(await f.arrayBuffer()), "photo", f.name || "animation.gif", "image/gif", {}, scope);
     } else await sendAttachment(new Uint8Array(await f.arrayBuffer()), "file", f.name || "file", f.type || "application/octet-stream", {}, scope);
-  } catch (err) { toast("Could not send: " + err.message); }
-});
+  } catch (err) { if (isMediaSessionCurrent(scope)) toast("Could not send: " + err.message); }
+}
+let chatAttachmentPicker = null;
+function clearChatAttachmentPicker() {
+  chatAttachmentPicker?.remove();
+  chatAttachmentPicker = null;
+}
+function pickChatAttachment({ accept, capture } = {}) {
+  const scope = captureMediaSession();
+  if (location.hash !== "#chat" || !isMediaSessionCurrent(scope)) return;
+  clearChatAttachmentPicker();
+  // Each native chooser owns its input and scope even if a second chooser opens.
+  const template = $("attachFile");
+  const picker = template.cloneNode();
+  picker.removeAttribute("id");
+  if (accept) picker.accept = accept;
+  if (capture) picker.setAttribute("capture", capture);
+  chatAttachmentPicker = picker;
+  picker.addEventListener("cancel", () => { if (chatAttachmentPicker === picker) clearChatAttachmentPicker(); });
+  picker.addEventListener("change", () => {
+    const current = chatAttachmentPicker === picker;
+    const file = current ? picker.files[0] : null;
+    picker.value = "";
+    if (!current) return;
+    clearChatAttachmentPicker();
+    void sendChatFile(file, scope);
+  });
+  template.after(picker);
+  picker.click();
+}
+$("btnAttach").addEventListener("click", () => pickChatAttachment());
+document.addEventListener("sarah:chat-attachment-picker", event => pickChatAttachment(event.detail));
+function sendCreatedChatFile(event) {
+  if (location.hash === "#chat") void sendChatFile(event.detail, captureMediaSession());
+}
+document.addEventListener("sarah:chat-camera-photo", sendCreatedChatFile);
+document.addEventListener("sarah:chat-created-gif", sendCreatedChatFile);
+document.addEventListener("sarah:chat-scope-reset", clearChatAttachmentPicker);
 // Voice messages: tap 🎤 to record, tap again to send, ✕ to cancel (3 minutes at most).
 let rec = null;
-$("btnMic").addEventListener("click", async () => { if (rec) return stopRec(true); try { await startRec(); } catch (err) { toast("Microphone not available: " + err.message); } });
+$("btnMic").addEventListener("click", async () => { if (rec) return stopRec(true); try { await startRec(); } catch (err) { toast(mediaMessage("Microphone not available: ", err, false)); } });
 $("recCancel").addEventListener("click", () => stopRec(false));
 async function startRec() {
   if (DEMO) return toast("Demo: nothing is saved");
@@ -2752,16 +3013,30 @@ function stopRec(send) { if (!rec) return; rec.send = send; try { rec.mr.stop();
 // Like the phone, calls connect on most networks; some strict networks need a relay (TURN) server, which is not free.
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
 const CALL = { id: null, scope: null, pc: null, stream: null, video: false, role: null, peer: "", unsub: [], timer: null, ring: null, dismissed: new Set() };
-const isCallCurrent = (scope) => !!scope && CALL.scope === scope && isMediaSessionCurrent(scope);
+const isCallCurrent = (scope) => !!scope && CALL.scope === scope && isCallSessionCurrent(scope);
 function newCallId() { const inv = String(9999999999999 - Date.now()).padStart(13, "0"); return inv + "_" + Math.random().toString(36).slice(2, 6); }
 function callUi(state, name) {
   $("callView").classList.remove("hidden"); if (name != null) $("callName").textContent = name; $("callState").textContent = state;
   $("localVideo").classList.toggle("hidden", !CALL.video); $("callCam").classList.toggle("hidden", !CALL.video);
 }
+// Plain words for camera/microphone failures (AR-05 on the web).
+function mediaProblem(err, video) {
+  const what = video ? "microphone and camera" : "microphone";
+  switch (err?.name) {
+    case "NotAllowedError": case "SecurityError": return `Allow the ${what} for SARAH AI in your browser's site settings, then try again.`;
+    case "NotFoundError": case "OverconstrainedError": return `No ${what} found on this device.`;
+    case "NotReadableError": case "AbortError": return `The ${what} is being used by another app. Close it and try again.`;
+    default: return err?.message || err?.code || "Unknown problem";
+  }
+}
+const mediaMessage = (prefix, err, video) => /^(NotAllowed|Security|NotFound|Overconstrained|NotReadable|Abort)Error$/.test(err?.name || "") ? mediaProblem(err, video) : prefix + (err?.message || err?.code);
+async function callMedia(video, groupSize = false) {
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? (groupSize ? { width: 640, height: 480 } : { width: 640, height: 480, facingMode: "user" }) : false });
+}
 function gather(pc) { return new Promise((res) => { if (pc.iceGatheringState === "complete") return res();
   const t = setTimeout(res, 4000); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } }); }); }
 async function makePc(video, scope) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480, facingMode: "user" } : false });
+  const stream = await callMedia(video);
   // A permission prompt may resolve after logout, hang-up or a new call. Dispose the old grant.
   if (!isCallCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return null; }
   CALL.stream = stream;
@@ -2788,11 +3063,11 @@ $("callPickClose").addEventListener("click", () => $("callPick").classList.add("
 $("callPeople").addEventListener("click", (e) => { const li = e.target.closest("li[data-uid]"); if (!li) return; $("callPick").classList.add("hidden"); startCall(li.dataset.uid, li.dataset.name, !!$("callPick").dataset.video); });
 async function startCall(peerUid, peerName, video) {
   if (CALL.id) return toast("Already in a call");
-  const scope = captureMediaSession();
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const scope = captureCallSession();
+  if (!isCallSessionCurrent(scope) || !scope.familyId) return;
   const f = scope.familyId, uid = scope.session.uid, id = newCallId();
   const callerName = (S.profile.name || S.user.displayName || "").slice(0, 80);
-  Object.assign(CALL, { id, scope, video, role: "caller", peer: peerName, f });
+  Object.assign(CALL, { id, scope, video, role: "caller", peer: peerName, peerUid, f });
   callUi("Starting…", peerName); $("callAccept").classList.add("hidden");
   try {
     const pc = await makePc(video, scope);
@@ -2817,7 +3092,7 @@ async function startCall(peerUid, peerName, video) {
       catch (err) { if (isCallCurrent(scope)) { toast("Call failed: " + err.message); void endCall(true); } }
     }));
     CALL.timer = setTimeout(() => { if (isCallCurrent(scope) && !pc.remoteDescription) { updateDoc(cref, { state: "missed" }).catch(() => {}); finishCall("No answer"); } }, 45000);
-  } catch (err) { if (isCallCurrent(scope)) { toast("Could not start the call: " + (err.message || err.code)); finishCall(""); } }
+  } catch (err) { if (isCallCurrent(scope)) { toast(mediaMessage("Could not start the call: ", err, video)); finishCall(""); } }
 }
 // The existing account/family-filtered call listeners also drive a readable call log.
 // Text nodes only: never interpret participant names or history data as HTML.
@@ -2887,7 +3162,7 @@ function callsChanged() {
   const ring = S.calls.find((c) => c.calleeUid === uid && c.state === "ringing" && now - num(c.clientAt) < 60000 && !CALL.dismissed.has(c.id));
   if (ring && CALL.id && ring.id !== CALL.id) { CALL.dismissed.add(ring.id); updateDoc(doc(db, "families", S.familyId, "calls", ring.id), { state: "busy" }).catch(() => {}); return; }
   if (ring && !CALL.id) {
-    Object.assign(CALL, { id: ring.id, scope: captureMediaSession(), video: ring.type === "video", role: "callee", peer: ring.callerName, f: S.familyId });
+    Object.assign(CALL, { id: ring.id, scope: captureCallSession(), video: ring.type === "video", role: "callee", peer: ring.callerName, peerUid: ring.callerUid, f: S.familyId });
     callUi((ring.type === "video" ? "Video" : "Voice") + " call…", ring.callerName || "Family member"); $("callAccept").classList.remove("hidden");
     ringTone(true);
     try { if (Notification.permission === "granted" && document.hidden) new Notification(`${ring.callerName || "Family"} is calling`, { body: "Open SARAH AI to answer", icon: "icon-192.png", tag: ring.id }); } catch (e) {}
@@ -2917,7 +3192,7 @@ $("callAccept").addEventListener("click", async () => {
     b.update(cref, { state: "accepted", answeredAt: Date.now() });
     b.set(doc(cref, "signal", "answer"), { from: scope.session.uid, type: "answer", sdp: pc.localDescription.sdp });
     await b.commit();
-  } catch (err) { if (isCallCurrent(scope)) { toast("Could not answer: " + (err.message || err.code)); void endCall(true); } }
+  } catch (err) { if (isCallCurrent(scope)) { toast(mediaMessage("Could not answer: ", err, video)); void endCall(true); } }
 });
 $("callEnd").addEventListener("click", () => endCall(true));
 $("callMute").addEventListener("click", (e) => { const t = CALL.stream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.classList.toggle("off", !t.enabled); });
@@ -2931,7 +3206,7 @@ async function endCall(write, silent = false) {
   // Stop the local microphone, camera and peer connection immediately. A Firestore write may wait
   // for connectivity, but it must never keep local media active after hang-up or account/family exit.
   finishCall(silent || next === "declined" ? "" : "Call ended");
-  if (write && next && scope && isMediaSessionCurrent(scope)) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
+  if (write && next && scope && isCallSessionCurrent(scope)) { try { await updateDoc(doc(db, "families", f, "calls", id), next === "ended" ? { state: "ended", endedAt: Date.now(), endReason: "hangup" } : { state: next }); } catch (e) {} }
 }
 function finishCall(msg) {
   const id = CALL.id, f = CALL.f, scope = CALL.scope; if (!id) return;
@@ -2940,10 +3215,10 @@ function finishCall(msg) {
   try { CALL.pc?.close(); } catch (e) {}
   CALL.stream?.getTracks().forEach((t) => t.stop());
   ["remoteVideo", "localVideo", "remoteAudio"].forEach((v) => ($(v).srcObject = null));
-  Object.assign(CALL, { id: null, scope: null, pc: null, stream: null, role: null, peer: "", f: null, video: false, unsub: [], timer: null });
+  Object.assign(CALL, { id: null, scope: null, pc: null, stream: null, role: null, peer: "", peerUid: null, f: null, video: false, unsub: [], timer: null });
   $("callView").classList.add("hidden"); if (msg) toast(msg);
   // The connection details are removed once the call is over (allowed only then).
-  setTimeout(() => { if (scope && isMediaSessionCurrent(scope)) ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
+  setTimeout(() => { if (scope && isCallSessionCurrent(scope)) ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "calls", id, "signal", k)).catch(() => {})); }, 1500);
 }
 function ringTone(on) {
   if (!on) { if (CALL.ring) { clearInterval(CALL.ring.t); CALL.ring.ac.close().catch(() => {}); CALL.ring = null; } return; }
@@ -2960,7 +3235,17 @@ function ringTone(on) {
 // families/{f}/groupcalls/{id} {hostUid, memberUids, names, joined, state}; signal/{from}__{to}__offer|answer with a nonce.
 // In each pair the person whose id sorts first sends the offer.
 const GC = { id: null, scope: null, f: null, video: false, stream: null, peers: new Map(), unsub: [], dismissed: new Set(), host: null, names: {} };
-const isGroupCurrent = (scope) => !!scope && GC.scope === scope && isMediaSessionCurrent(scope);
+// Like a 1:1 call, a group call belongs to the account and family that started or joined it, not to the
+// selected chat or the media cache (AR-01). Changing conversation, or the automatic fallback from a private
+// chat to the family chat, must neither orphan its microphone and peers nor skip its leave and end writes.
+const isGroupCurrent = (scope) => !!scope && GC.scope === scope && isCallSessionCurrent(scope);
+// Media goes only to active members. While the member list has not loaded (it does not contain me yet),
+// nobody is dropped, so a listener restart cannot tear down every connection.
+function groupPeerAllowed(uid, me) {
+  const members = S.members || [];
+  if (!members.some((m) => m.uid === me)) return true;
+  return members.some((m) => m.uid === uid && (m.status || "ACTIVE") === "ACTIVE");
+}
 S.gcalls = [];
 $("btnGroupCall").addEventListener("click", () => {
   if (DEMO) return toast("Demo: calls need sign-in");
@@ -2972,23 +3257,28 @@ $("gcClose").addEventListener("click", () => $("gcPick").classList.add("hidden")
 $("gcPeople").addEventListener("change", () => { const on = $("gcPeople").querySelectorAll("input:checked"); if (on.length > 3) { on[on.length - 1].checked = false; toast("Up to 3 people (4 with you)"); } });
 $("gcVoice").addEventListener("click", () => startGroup(false)); $("gcVideo").addEventListener("click", () => startGroup(true));
 async function startGroup(video) {
-  const scope = captureMediaSession();
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const scope = captureCallSession();
+  if (!isCallSessionCurrent(scope) || !scope.familyId || !canSeeSection("chat")) return;
   const picked = [...$("gcPeople").querySelectorAll("input:checked")].map((i) => [i.value, i.dataset.name]);
   if (!picked.length) return toast("Choose at least one person");
   if (GC.id || CALL.id) return toast("Already in a call");
   $("gcPick").classList.add("hidden");
   const uid = scope.session.uid, me = (S.profile.name || S.user.displayName || "Me").slice(0, 80), id = newCallId();
   const names = Object.fromEntries([[uid, me], ...picked.map(([u, n]) => [u, n.slice(0, 80)])]);
+  // Ask for the microphone/camera first, so a refusal never rings the family.
+  let media;
+  try { media = await callMedia(video, true); }
+  catch (err) { toast(mediaProblem(err, video)); return; }
+  if (!isCallSessionCurrent(scope) || GC.id || CALL.id) { media.getTracks().forEach((t) => t.stop()); return; }
   Object.assign(GC, { id, scope, f: scope.familyId, video, host: uid, names });
   try {
     await setDoc(doc(db, "families", scope.familyId, "groupcalls", id), { hostUid: uid, hostName: me, type: video ? "video" : "audio",
       memberUids: [uid, ...picked.map((p) => p[0])], names, joined: [uid], state: "open", clientAt: Date.now() });
-    if (!isGroupCurrent(scope)) return;
-    await enterGroup(id, video, uid, names, scope);
+    if (!isGroupCurrent(scope)) { media.getTracks().forEach((t) => t.stop()); return; }
+    await enterGroup(id, video, uid, names, scope, media); media = null;
     if (!isGroupCurrent(scope)) return;
     setTimeout(() => { const c = S.gcalls.find((x) => x.id === id); if (isGroupCurrent(scope) && c && !(c.joined || []).some((u) => u !== uid)) { void leaveGroup(true); toast("No one answered."); } }, 60000);
-  } catch (err) { if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
+  } catch (err) { media?.getTracks().forEach((t) => t.stop()); if (isGroupCurrent(scope)) { toast("Could not start the group call: " + (err.message || err.code)); void leaveGroup(false); } }
 }
 function gcChanged() {
   renderCallHistory();
@@ -3002,20 +3292,26 @@ function gcChanged() {
   }
 }
 $("gcJoin").addEventListener("click", async () => {
-  const scope = captureMediaSession();
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+  const scope = captureCallSession();
+  if (!isCallSessionCurrent(scope) || !scope.familyId || !canSeeSection("chat")) return;
   const c = S.gcalls.find((x) => x.id === GC.ringing); if (!c) return; ringTone(false); $("gcJoin").classList.add("hidden");
   Object.assign(GC, { id: c.id, scope, f: scope.familyId, video: c.type === "video", host: c.hostUid, names: { ...(c.names || {}) }, ringing: null });
+  // Microphone/camera first: a refusal must not leave me listed as joined.
+  let media;
+  try { media = await callMedia(c.type === "video", true); }
+  catch (err) { if (isGroupCurrent(scope)) { toast(mediaProblem(err, c.type === "video")); endGroupLocal(""); } return; }
+  if (!isGroupCurrent(scope)) { media.getTracks().forEach((t) => t.stop()); return; }
   try {
     await updateDoc(doc(db, "families", scope.familyId, "groupcalls", c.id), { joined: arrayUnion(scope.session.uid) });
-    if (isGroupCurrent(scope)) await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}, scope);
+    if (isGroupCurrent(scope)) { await enterGroup(c.id, c.type === "video", c.hostUid, c.names || {}, scope, media); media = null; }
   }
-  catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); endGroupLocal(""); } }
+  catch (err) { if (isGroupCurrent(scope)) { toast("Could not join: " + (err.message || err.code)); void leaveGroup(false, ""); } }
+  finally { media?.getTracks().forEach((t) => t.stop()); }
 });
-async function enterGroup(id, video, host, names, scope = captureMediaSession()) {
-  if (!isMediaSessionCurrent(scope) || !scope.familyId) return;
+async function enterGroup(id, video, host, names, scope = captureCallSession(), media = null) {
+  if (!isCallSessionCurrent(scope) || !scope.familyId) { media?.getTracks().forEach((t) => t.stop()); return; }
   Object.assign(GC, { id, scope, f: scope.familyId, video, host, names: { ...names } }); GC.ringing = null;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: 640, height: 480 } : false });
+  const stream = media || await callMedia(video, true);
   if (!isGroupCurrent(scope)) { stream.getTracks().forEach((t) => t.stop()); return; }
   GC.stream = stream;
   $("gcView").classList.remove("hidden"); $("gcJoin").classList.add("hidden"); $("gcCam").classList.toggle("hidden", !video);
@@ -3044,8 +3340,9 @@ function syncPeers(joined) {
   if (!isGroupCurrent(scope) || !GC.id || !GC.stream) return;
   const me = scope.session.uid, familyId = GC.f, groupId = GC.id, stream = GC.stream;
   const sig = (from, to, k) => doc(db, "families", familyId, "groupcalls", groupId, "signal", `${from}__${to}__${k}`);
-  for (const [p, peer] of GC.peers) if (!joined.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
-  for (const p of joined) {
+  const allowed = joined.filter((p) => p !== me && groupPeerAllowed(p, me));
+  for (const [p, peer] of GC.peers) if (!allowed.includes(p)) { peer.close(); GC.peers.delete(p); $("gcGrid").querySelector(`[data-u="${p}"]`)?.remove(); }
+  for (const p of allowed) {
     if (p === me || GC.peers.has(p)) continue;
     const pc = new RTCPeerConnection({ iceServers: STUN }); const peer = { pc, unsub: [], close() { this.unsub.forEach((u) => u()); try { pc.close(); } catch (e) {} } };
     GC.peers.set(p, peer); stream.getTracks().forEach((t) => pc.addTrack(t, stream));
@@ -3087,13 +3384,18 @@ $("gcLeave").addEventListener("click", () => { if (GC.ringing && !GC.id) { GC.di
 async function leaveGroup(endForAll, message = "You left the call.") {
   const id = GC.id, f = GC.f, scope = GC.scope, me = scope?.session.uid; if (!id) { endGroupLocal(message); return; }
   const c = S.gcalls.find((x) => x.id === id); const others = (c?.joined || []).filter((u) => u !== me);
+  // Decide now, before anything awaits: switchFamily changes S.familyId as soon as this call returns.
+  const mayWrite = !!scope && isCallSessionCurrent(scope);
   // Stop local camera/microphone and peer connections immediately; Firestore writes can queue offline.
   endGroupLocal(message);
-  if (!scope || !isMediaSessionCurrent(scope)) return;
+  if (!mayWrite) return;
+  // The leave belongs to the call's own family (f). Finish it while the same account is signed in, even if
+  // the selected family or chat changes meanwhile; never write after sign-out or an account change.
+  const sameAccount = () => accountSession.isCurrent(scope.session);
   try { await updateDoc(doc(db, "families", f, "groupcalls", id), { joined: arrayRemove(me) }); } catch (e) {}
-  if (!isMediaSessionCurrent(scope)) return;
+  if (!sameAccount()) return;
   if (endForAll || !others.length) { try { await updateDoc(doc(db, "families", f, "groupcalls", id), { state: "ended", endedAt: Date.now() }); } catch (e) {} }
-  if (!isMediaSessionCurrent(scope)) return;
+  if (!sameAccount()) return;
   // Remove the connection details I wrote.
   (c?.memberUids || []).filter((u) => u !== me).forEach((o) => ["offer", "answer"].forEach((k) => deleteDoc(doc(db, "families", f, "groupcalls", id, "signal", `${me}__${o}__${k}`)).catch(() => {})));
 }
@@ -3333,7 +3635,7 @@ $("msgs").addEventListener("click", (e) => {
 document.addEventListener("click", (e) => { if (!e.target.closest("#msgMenu")) $("msgMenu").classList.add("hidden"); });
 $("msgMenu").addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b || !menuFor) return; $("msgMenu").classList.add("hidden");
-  const m = menuFor, ref = doc(db, "families", S.familyId, "chats", "family", "messages", m.id), uid = S.user.uid;
+  const m = menuFor, ref = doc(db, "families", S.familyId, "chats", activeChatId, "messages", m.id), uid = S.user.uid;
   if (DEMO) return toast("Demo: nothing is saved");
   try {
     if (b.dataset.e) { const cur = (m.reactions || {})[uid]; await updateDoc(ref, { ["reactions." + uid]: cur === b.dataset.e ? deleteField() : b.dataset.e }); }
@@ -3346,9 +3648,9 @@ $("msgMenu").addEventListener("click", async (e) => {
 let typingSent = 0;
 $("chatText").addEventListener("input", () => {
   if (DEMO || !S.familyId || !$("chatText").value.trim()) return; const now = Date.now(); if (now - typingSent < 4000) return; typingSent = now;
-  setDoc(doc(db, "families", S.familyId, "chats", "family", "typing", S.user.uid), { at: serverTimestamp() }).catch(() => {});
+  setDoc(doc(db, "families", S.familyId, "chats", activeChatId, "typing", S.user.uid), { at: serverTimestamp() }).catch(() => {});
 });
-$("chatText").addEventListener("blur", () => { if (!DEMO && S.familyId && typingSent) { typingSent = 0; deleteDoc(doc(db, "families", S.familyId, "chats", "family", "typing", S.user.uid)).catch(() => {}); } });
+$("chatText").addEventListener("blur", () => { if (!DEMO && S.familyId && typingSent) { typingSent = 0; deleteDoc(doc(db, "families", S.familyId, "chats", activeChatId, "typing", S.user.uid)).catch(() => {}); } });
 function renderTyping() {
   const now = Date.now(); const names = (S.typing || []).filter((t) => t.id !== S.user?.uid && now - tsMs(t.at) < 8000)
     .map((t) => (S.members.find((m) => m.uid === t.id)?.name || "Someone").split(" ")[0]);
@@ -3365,7 +3667,7 @@ function chatNotify() {
 }
 // Mark the chat read when it is open and visible (others then see "Seen").
 setInterval(() => { if (!DEMO && S.familyId && S.user && !document.hidden && (location.hash || "") === "#chat" && S.messages.length) {
-  const last = num(S.messages[S.messages.length - 1].clientAt); if (last > (S.readMarked || 0)) { S.readMarked = last; setDoc(doc(db, "families", S.familyId, "chats", "family", "reads", S.user.uid), { at: serverTimestamp() }).catch(() => {}); } } }, 4000);
+  const last = num(S.messages[S.messages.length - 1].clientAt); if (last > (S.readMarked || 0)) { S.readMarked = last; setDoc(doc(db, "families", S.familyId, "chats", activeChatId, "reads", S.user.uid), { at: serverTimestamp() }).catch(() => {}); } } }, 4000);
 
 // ---------- portable modules and transaction adapters ----------
 // Financial totals and other derived actions start from server data, including
@@ -3435,6 +3737,10 @@ financePanel = mountFinancePanel($("financeWorkspace"), {
   canWrite: privateScope => !!S.user && (privateScope || DEMO || canEditSection("finance")),
   commitIntent: (intent, scope) => commitPanelIntent(intent, scope, financePlan, withFinanceDocuments, ["items", "expenses"])
 });
+intervalTimer = mountIntervalTimer($("intervalTimerWorkspace"), {
+  captureScope: captureMutationScope, isCurrent: isMutationScopeCurrent
+});
+gstCalculator = mountGstCalculator($("gstCalculatorWorkspace"));
 healthPanel = mountHealthPanel($("healthWorkspace"), {
   getState: panelState, captureScope: captureMutationScope, assertScope: assertMutationScope,
   canWrite: canWriteRecord, openRecord,
