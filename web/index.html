@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=185">
+  <link rel="stylesheet" href="styles.css?v=186">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
   <link rel="stylesheet" href="sarah-next.css?v=1">
@@ -316,6 +316,15 @@
       <!-- Family: members, roles, invite code, budget and savings goals -->
       <section data-view="family" class="view hidden">
         <div id="familyWorkspace"></div>
+        <div class="card" id="timelineCard" aria-labelledby="timelineHead">
+          <h3 id="timelineHead">Family activity</h3>
+          <p class="small muted">Who added, changed or finished shared things. Only-me, health, ID and note records never appear.</p>
+          <div class="row wrap">
+            <select id="timelineKind" aria-label="Show"><option value="">Everything</option><option value="MONEY">Money</option><option value="TASK">Tasks and shopping</option><option value="EVENT">Calendar</option><option value="REMINDER">Reminders</option><option value="DOCUMENT">Documents</option></select>
+            <select id="timelineWho" aria-label="Person"><option value="">Everyone</option></select>
+          </div>
+          <ul id="timelineList" class="list"></ul>
+        </div>
         <div class="module-shortcuts" data-record-group="family"></div>
         <div class="grid two hidden" aria-hidden="true">
           <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
@@ -690,7 +699,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=214"></script>
+  <script type="module" src="app.js?v=215"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
