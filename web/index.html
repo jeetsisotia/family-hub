@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=183">
+  <link rel="stylesheet" href="styles.css?v=184">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
   <link rel="stylesheet" href="sarah-next.css?v=1">
@@ -381,10 +381,23 @@
           <input id="evTitle" placeholder="Event (e.g. Parent-teacher meeting)" required aria-label="Event">
           <input id="evDate" type="date" required aria-label="Date"><input id="evTime" type="time" value="18:00" aria-label="Start time">
           <select id="evDur" aria-label="Length"><option value="30">30 min</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="1440">All day</option></select>
+          <select id="evRepeat" aria-label="Repeats" data-repeat-options></select>
           <label class="check"><input id="evPrivate" type="checkbox"> Only me</label>
           <button class="btn primary" type="submit">Add event</button>
         </form>
-        <div class="card"><h3>Calendar events</h3><ul id="evList" class="list"></ul></div>
+        <div class="card cal-card" aria-labelledby="calMonth">
+          <div class="cal-head">
+            <button class="btn" id="calPrev" type="button" aria-label="Previous month">‹</button>
+            <h3 id="calMonth" aria-live="polite"></h3>
+            <button class="btn" id="calNext" type="button" aria-label="Next month">›</button>
+            <button class="btn" id="calToday" type="button">Today</button>
+          </div>
+          <div class="cal-weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+          <div id="calGrid" class="cal-grid" role="grid" aria-label="Month"></div>
+          <h4 id="calDayHead" class="cal-day-head"></h4>
+          <ul id="calDay" class="list"></ul>
+        </div>
+        <div class="card"><h3>Upcoming events</h3><ul id="evList" class="list"></ul></div>
       </section>
 
       <!-- Documents -->
@@ -562,6 +575,29 @@
     <button type="button" data-m="edit" class="mine">✎ Edit</button><button type="button" data-m="del" class="mine danger">🗑 Delete for everyone</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
+  <dialog id="evDialog" aria-labelledby="evDialogHead">
+    <form id="evEditForm">
+      <h3 id="evDialogHead">Event</h3>
+      <div class="grid two">
+        <label>Event<input id="evEditTitle" required maxlength="200"></label>
+        <label>Type<select id="evEditCat"><option>Family</option><option>Birthday</option><option>Anniversary</option><option>School</option><option>Work</option><option>Health</option><option>Travel</option><option>Other</option></select></label>
+        <label>Date<input id="evEditDate" type="date" required></label>
+        <label>Start time<input id="evEditTime" type="time"></label>
+        <label>Length<select id="evEditDur"><option value="30">30 min</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="1440">All day</option></select></label>
+        <label>Repeats<select id="evEditRepeat" data-repeat-options></select></label>
+        <label>Remind me<select id="evEditRemind"><option value="0">At the start</option><option value="10">10 min before</option><option value="30">30 min before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select></label>
+      </div>
+      <p id="evEditScope" class="small muted"></p>
+      <p id="evEditStatus" class="small muted" role="status"></p>
+      <div class="row wrap">
+        <button class="btn danger" id="evDelete" type="button">Delete</button>
+        <span class="grow"></span>
+        <button class="btn" id="evCancel" type="button">Cancel</button>
+        <button class="btn primary" id="evSave" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="tripDialog" aria-labelledby="tripHeading">
     <form id="tripForm">
       <h3 id="tripHeading">Trip</h3>
@@ -627,7 +663,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=210"></script>
+  <script type="module" src="app.js?v=211"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

@@ -534,3 +534,28 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 @media print {
   #side, header.top, .card, .quick-tool, .module-link { box-shadow: none; backdrop-filter: none; }
 }
+
+/* Calendar month view (web parity with the phone calendar, Dec 2026). */
+.cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cal-head h3 { flex: 1; margin: 0; text-align: center; }
+.cal-weekdays, .cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-weekdays { font-size: .72rem; color: var(--muted); text-align: center; margin-bottom: 4px; }
+.cal-grid { display: grid; gap: 4px; }
+.cal-cell { min-height: 64px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.cal-cell.out { color: var(--muted); }
+.cal-cell.cal-today .cal-num { background: var(--accent); color: var(--on-accent, #fff); border-radius: 999px; padding: 0 6px; align-self: flex-start; }
+.cal-cell.cal-sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cal-cell:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.cal-num { font-size: .8rem; font-weight: 700; }
+.cal-pill { font-size: .66rem; line-height: 1.25; padding: 1px 4px; border-radius: 5px; color: var(--fg); background: color-mix(in srgb, var(--accent) 16%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-more { font-size: .66rem; color: var(--muted); }
+.cal-day-head { margin: 14px 0 6px; }
+.cal-event { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 4px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.cal-event:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cal-event:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 430px) {
+  .cal-cell { min-height: 46px; padding: 3px; }
+  .cal-pill { height: 6px; padding: 0; border-radius: 3px; background: var(--accent); }
+  .cal-pill-text { display: none; }
+  .cal-more { font-size: .6rem; }
+}
