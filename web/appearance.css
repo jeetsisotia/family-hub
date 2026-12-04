@@ -12,29 +12,29 @@ html[data-theme="light"] body.sarah-v2:is([data-sarah-page="money"],[data-sarah-
   color-scheme:light;
   background:var(--bg);color:var(--fg);
 }
-html[data-theme="light"] body[data-sarah-page="home"]{--page-accent:#896935}
-html[data-theme="light"] body[data-sarah-page="today"]{--page-accent:#956321}
-html[data-theme="light"] body[data-sarah-page="inbox"]{--page-accent:#935d83}
-html[data-theme="light"] body[data-sarah-page="apps"]{--page-accent:#2f797e}
-html[data-theme="light"] body[data-sarah-page="money"]{--page-accent:#856c37}
-html[data-theme="light"] body[data-sarah-page="insights"]{--page-accent:#347c6b}
-html[data-theme="light"] body[data-sarah-page="records"]{--page-accent:#62707e}
-html[data-theme="light"] body[data-sarah-page="docs"]{--page-accent:#916641}
-html[data-theme="light"] body[data-sarah-page="family"]{--page-accent:#9b5c6b}
-html[data-theme="light"] body[data-sarah-page="chat"]{--page-accent:#297a75}
-html[data-theme="light"] body[data-sarah-page="decisions"]{--page-accent:#8a6824}
-html[data-theme="light"] body[data-sarah-page="memories"]{--page-accent:#985c73}
-html[data-theme="light"] body[data-sarah-page="plan"]{--page-accent:#7f6299}
-html[data-theme="light"] body[data-sarah-page="tasks"]{--page-accent:#6a743a}
-html[data-theme="light"] body[data-sarah-page="trips"]{--page-accent:#3a719f}
-html[data-theme="light"] body[data-sarah-page="products"]{--page-accent:#966144}
-html[data-theme="light"] body[data-sarah-page="health"]{--page-accent:#3b7a5a}
-html[data-theme="light"] body[data-sarah-page="learning"]{--page-accent:#566e9e}
-html[data-theme="light"] body[data-sarah-page="notes"]{--page-accent:#86657c}
-html[data-theme="light"] body[data-sarah-page="tools"]{--page-accent:#676f78}
-html[data-theme="light"] body[data-sarah-page="ai"]{--page-accent:#267a86}
-html[data-theme="light"] body[data-sarah-page="search"]{--page-accent:#4d6ea7}
-html[data-theme="light"] body[data-sarah-page="settings"]{--page-accent:#696e76}
+html[data-theme="light"] body[data-sarah-page="home"]{--page-accent:#755a2e}
+html[data-theme="light"] body[data-sarah-page="today"]{--page-accent:#85571d}
+html[data-theme="light"] body[data-sarah-page="inbox"]{--page-accent:#7f4f70}
+html[data-theme="light"] body[data-sarah-page="apps"]{--page-accent:#2a686c}
+html[data-theme="light"] body[data-sarah-page="money"]{--page-accent:#715d2f}
+html[data-theme="light"] body[data-sarah-page="insights"]{--page-accent:#2d6b5c}
+html[data-theme="light"] body[data-sarah-page="records"]{--page-accent:#53616c}
+html[data-theme="light"] body[data-sarah-page="docs"]{--page-accent:#7d5737}
+html[data-theme="light"] body[data-sarah-page="family"]{--page-accent:#864f5c}
+html[data-theme="light"] body[data-sarah-page="chat"]{--page-accent:#246965}
+html[data-theme="light"] body[data-sarah-page="decisions"]{--page-accent:#7a5c20}
+html[data-theme="light"] body[data-sarah-page="memories"]{--page-accent:#834f64}
+html[data-theme="light"] body[data-sarah-page="plan"]{--page-accent:#705688}
+html[data-theme="light"] body[data-sarah-page="tasks"]{--page-accent:#5b6530}
+html[data-theme="light"] body[data-sarah-page="trips"]{--page-accent:#32658d}
+html[data-theme="light"] body[data-sarah-page="products"]{--page-accent:#86553c}
+html[data-theme="light"] body[data-sarah-page="health"]{--page-accent:#31694d}
+html[data-theme="light"] body[data-sarah-page="learning"]{--page-accent:#4b5f88}
+html[data-theme="light"] body[data-sarah-page="notes"]{--page-accent:#72566b}
+html[data-theme="light"] body[data-sarah-page="tools"]{--page-accent:#586068}
+html[data-theme="light"] body[data-sarah-page="ai"]{--page-accent:#216972}
+html[data-theme="light"] body[data-sarah-page="search"]{--page-accent:#435f8f}
+html[data-theme="light"] body[data-sarah-page="settings"]{--page-accent:#5a5f66}
 
 /* Settings → Appearance: three-way choice, 44px targets. */
 .appearance-card h3{margin:0 0 10px}
@@ -43,6 +43,8 @@ html[data-theme="light"] body[data-sarah-page="settings"]{--page-accent:#696e76}
 .appearance-choice button{min-height:44px;border:0;border-radius:10px;background:transparent;color:var(--fg);font:inherit;font-weight:600;cursor:pointer}
 .appearance-choice button[aria-pressed="true"]{background:var(--page-accent,#bd924a);color:#fff}
 html[data-theme="light"] .appearance-choice button[aria-pressed="true"]{color:#fff}
+/* Dark page accents are light (grey on Settings), so the chosen option uses dark text (QA-07). */
+html:not([data-theme="light"]) .appearance-choice button[aria-pressed="true"]{color:#121316}
 .appearance-choice button:focus-visible{outline:2px solid var(--page-accent,#bd924a);outline-offset:2px}
 .appearance-card .small{margin:8px 0 0}
 
@@ -54,3 +56,10 @@ html[data-theme="light"] .appearance-choice button[aria-pressed="true"]{color:#f
   body.sarah-v2 .product-launchpad .product-app{min-height:0!important;height:auto!important;aspect-ratio:auto!important;padding:12px 10px!important;gap:8px!important}
   body.sarah-v2 .product-launchpad .product-app-label{font-size:14px!important}
 }
+
+/* QA-07 text contrast (WCAG AA 4.5:1), found by a full-page scan of Light and Dark at phone and desktop width. */
+html[data-theme="light"] body{--good:#276c45;--accent2:#745b3b}
+html[data-theme="light"] .tag{color:#745b3b}
+html[data-theme="light"] .pill{color:var(--good)}
+/* Message times were faded with opacity; keep them small but readable in both appearances. */
+.msg .when{opacity:1;color:var(--muted)}
