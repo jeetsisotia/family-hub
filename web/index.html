@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=184">
+  <link rel="stylesheet" href="styles.css?v=185">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
   <link rel="stylesheet" href="sarah-next.css?v=1">
@@ -276,12 +276,14 @@
           <input id="taskTitle" placeholder="What needs doing or buying" required aria-label="Title">
           <input id="taskDue" type="date" aria-label="Due date">
           <input id="taskWho" placeholder="For (name)" aria-label="Assigned to">
+          <input id="taskListName" list="shopListNames" placeholder="List (shopping)" aria-label="Shopping list name" maxlength="60">
+          <datalist id="shopListNames"></datalist>
           <label class="check"><input id="taskPrivate" type="checkbox"> Only me</label>
           <button class="btn primary" type="submit">Add</button>
         </form>
         <div class="grid two">
           <div class="card"><h3>Tasks</h3><ul id="taskList" class="list"></ul></div>
-          <div class="card"><h3>Shopping</h3><ul id="shopList" class="list"></ul></div>
+          <div class="card"><h3>Shopping</h3><p id="shopSummary" class="small muted"></p><ul id="shopList" class="list"></ul></div>
         </div>
       </section>
 
@@ -598,6 +600,31 @@
     </form>
   </dialog>
 
+  <dialog id="shopDialog" aria-labelledby="shopDialogHead">
+    <form id="shopForm">
+      <h3 id="shopDialogHead">Shopping item</h3>
+      <div class="grid two">
+        <label>Item<input id="shopTitle" required maxlength="200"></label>
+        <label>Quantity<input id="shopQty" placeholder="for example 2 kg" maxlength="40"></label>
+        <label>List<input id="shopListField" list="shopListNames" placeholder="Main list" maxlength="60"></label>
+        <label>Category<select id="shopCat"><option value="">None</option><option>Grocery</option><option>Household</option><option>Medicines</option><option>Electronics</option><option>Personal care</option><option>Other</option></select></label>
+        <label>Estimated price each (₹)<input id="shopPrice" type="number" min="0" step="0.01" inputmode="decimal"></label>
+        <label>Who buys it<input id="shopWho" list="shopMembers" maxlength="80"></label>
+        <label>Status<select id="shopStatus"><option value="Pending">To buy</option><option value="Unavailable">Unavailable</option></select></label>
+        <label>Note<input id="shopNote" maxlength="500"></label>
+      </div>
+      <datalist id="shopMembers"></datalist>
+      <p id="shopScope" class="small muted"></p>
+      <p id="shopStatusLine" class="small muted" role="status"></p>
+      <div class="row wrap">
+        <button class="btn danger" id="shopDelete" type="button">Delete</button>
+        <span class="grow"></span>
+        <button class="btn" id="shopCancel" type="button">Cancel</button>
+        <button class="btn primary" id="shopSave" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="tripDialog" aria-labelledby="tripHeading">
     <form id="tripForm">
       <h3 id="tripHeading">Trip</h3>
@@ -663,7 +690,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=213"></script>
+  <script type="module" src="app.js?v=214"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

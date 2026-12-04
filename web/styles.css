@@ -560,3 +560,7 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   .cal-more { font-size: .6rem; }
 }
 .cal-occasion { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 4px; }
+/* Shopping list rows (web parity with the phone's shopping lists, Dec 2026). */
+.small-btn { padding: 4px 10px; min-height: 32px; font-size: .78rem; }
+#shopList li { gap: 8px; }
+.shop-meta { white-space: normal; }
