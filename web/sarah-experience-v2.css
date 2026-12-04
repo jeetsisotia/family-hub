@@ -947,29 +947,29 @@ body.sarah-v2 .s2-category-hero[data-sarah-variant]{--section-tint:var(--page-ac
   .s2-brand-page-icon svg{width:15px;height:15px}
 }
 
-body[data-sarah-page="home"]{--ai-art:url("ai-art/home.webp")}
-body[data-sarah-page="today"]{--ai-art:url("ai-art/today.webp")}
-body[data-sarah-page="inbox"]{--ai-art:url("ai-art/inbox.webp")}
-body[data-sarah-page="apps"]{--ai-art:url("ai-art/apps.webp")}
-body[data-sarah-page="plan"]{--ai-art:url("ai-art/plan.webp")}
-body[data-sarah-page="tasks"]{--ai-art:url("ai-art/tasks.webp")}
-body[data-sarah-page="trips"]{--ai-art:url("ai-art/trips.webp")}
-body[data-sarah-page="products"]{--ai-art:url("ai-art/products.webp")}
-body[data-sarah-page="money"]{--ai-art:url("ai-art/money.webp")}
-body[data-sarah-page="insights"]{--ai-art:url("ai-art/insights.webp")}
-body[data-sarah-page="records"]{--ai-art:url("ai-art/records.webp")}
-body[data-sarah-page="docs"]{--ai-art:url("ai-art/docs.webp")}
-body[data-sarah-page="family"]{--ai-art:url("ai-art/family.webp")}
-body[data-sarah-page="chat"]{--ai-art:url("ai-art/chat.webp")}
-body[data-sarah-page="decisions"]{--ai-art:url("ai-art/decisions.webp")}
-body[data-sarah-page="memories"]{--ai-art:url("ai-art/memories.webp")}
-body[data-sarah-page="health"]{--ai-art:url("ai-art/health.webp")}
-body[data-sarah-page="learning"]{--ai-art:url("ai-art/learning.webp")}
-body[data-sarah-page="notes"]{--ai-art:url("ai-art/notes.webp")}
-body[data-sarah-page="tools"]{--ai-art:url("ai-art/tools.webp")}
-body[data-sarah-page="ai"]{--ai-art:url("ai-art/ai.webp")}
-body[data-sarah-page="search"]{--ai-art:url("ai-art/search.webp")}
-body[data-sarah-page="settings"]{--ai-art:url("ai-art/settings.webp")}
+body[data-sarah-page="home"]{--ai-art:url("ai-art/home.svg")}
+body[data-sarah-page="today"]{--ai-art:url("ai-art/today.svg")}
+body[data-sarah-page="inbox"]{--ai-art:url("ai-art/inbox.svg")}
+body[data-sarah-page="apps"]{--ai-art:url("ai-art/apps.svg")}
+body[data-sarah-page="plan"]{--ai-art:url("ai-art/plan.svg")}
+body[data-sarah-page="tasks"]{--ai-art:url("ai-art/tasks.svg")}
+body[data-sarah-page="trips"]{--ai-art:url("ai-art/trips.svg")}
+body[data-sarah-page="products"]{--ai-art:url("ai-art/products.svg")}
+body[data-sarah-page="money"]{--ai-art:url("ai-art/money.svg")}
+body[data-sarah-page="insights"]{--ai-art:url("ai-art/insights.svg")}
+body[data-sarah-page="records"]{--ai-art:url("ai-art/records.svg")}
+body[data-sarah-page="docs"]{--ai-art:url("ai-art/docs.svg")}
+body[data-sarah-page="family"]{--ai-art:url("ai-art/family.svg")}
+body[data-sarah-page="chat"]{--ai-art:url("ai-art/chat.svg")}
+body[data-sarah-page="decisions"]{--ai-art:url("ai-art/decisions.svg")}
+body[data-sarah-page="memories"]{--ai-art:url("ai-art/memories.svg")}
+body[data-sarah-page="health"]{--ai-art:url("ai-art/health.svg")}
+body[data-sarah-page="learning"]{--ai-art:url("ai-art/learning.svg")}
+body[data-sarah-page="notes"]{--ai-art:url("ai-art/notes.svg")}
+body[data-sarah-page="tools"]{--ai-art:url("ai-art/tools.svg")}
+body[data-sarah-page="ai"]{--ai-art:url("ai-art/ai.svg")}
+body[data-sarah-page="search"]{--ai-art:url("ai-art/search.svg")}
+body[data-sarah-page="settings"]{--ai-art:url("ai-art/settings.svg")}
 
 body.sarah-v2{
  --sheet:color-mix(in srgb,var(--page-accent) 8%,var(--bg));
@@ -1024,10 +1024,10 @@ body.sarah-v2 .chat-head{background:linear-gradient(90deg,var(--card) 40%,transp
 }
 @media(max-width:760px){
  body.sarah-v2 #s2HomeHero{height:auto;max-height:none;min-height:210px;padding:24px 16px;grid-template-columns:1fr}
- body.sarah-v2 #s2HomeHero::after{width:38%;opacity:.52}
+ body.sarah-v2 #s2HomeHero::after{width:38%;opacity:.95}
  body.sarah-v2 .s2-hero-copy{max-width:83%}
  body.sarah-v2 .s2-category-hero{min-height:104px;padding:12px;grid-template-columns:auto minmax(0,1fr) 15%;gap:5px 8px}
- body.sarah-v2 .s2-category-hero::before{width:24%;opacity:.35}
+ body.sarah-v2 .s2-category-hero::before{width:24%;opacity:.9}
  body.sarah-v2 .section-actions{grid-column:2/4}
 }
 
