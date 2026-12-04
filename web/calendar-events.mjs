@@ -96,3 +96,21 @@ export function eventFromForm({ title, date, time, minutes, repeat, category, re
     recurrence: normRepeat(repeat), reminderMinutesBefore: Number.isFinite(before) && before >= 0 && before <= 10080 ? Math.round(before) : 30,
   } };
 }
+
+/** Read-only calendar entries for birthday/anniversary records (same rules as Android OccasionProjection). */
+export function occasionsFromItems(items) {
+  const out = [];
+  for (const item of items || []) {
+    if (item?.type !== "birthday" || item.isDeleted === true) continue;
+    const date = typeof item.dateMillis === "number" ? item.dateMillis : typeof item.dobMillis === "number" ? item.dobMillis : null;
+    if (date == null) continue;
+    const title = String(item.title ?? "").trim() || String(item.name ?? "").trim();
+    if (!title) continue;
+    const kind = String(item.category ?? "").trim().toLowerCase();
+    const repeat = String(item.repeat ?? "").trim().toUpperCase();
+    out.push({ id: "occ:" + (item.id || title), title, category: kind === "" || kind === "birthday" ? "Birthday" : kind === "anniversary" ? "Anniversary" : "Other",
+      startTimeMillis: date, endTimeMillis: date + DAY_MS, recurrence: repeat === "" || repeat === "YEARLY" ? "YEARLY" : "NONE",
+      sourceRecordId: item.id || "", _private: item._private === true, _occasion: true });
+  }
+  return out;
+}

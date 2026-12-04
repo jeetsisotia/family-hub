@@ -25,7 +25,7 @@ import { mountLifePanel } from "./life-panel.mjs";
 import { mountLocalMedia, mountOutdoorTrack } from "./local-studio.mjs";
 import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
-import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat } from "./calendar-events.mjs";
+import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -1541,11 +1541,14 @@ const eventLabel = (e, at) => {
   const allDay = num(e.endTimeMillis) - num(e.startTimeMillis) >= 1440 * 60000;
   return `${allDay ? "All day" : fmtTime(at)}${normRepeat(e.recurrence) !== "NONE" ? " · " + (REPEATS.find(([k]) => k === normRepeat(e.recurrence))?.[1] || "") : ""}`;
 };
-const eventButton = (e, at, withDate) => `<li><button type="button" class="cal-event" data-event="${esc(e.id)}" data-priv="${e._private ? 1 : 0}">
+// Birthdays and anniversaries come from their own records (read-only here, as on the phone).
+const calendarEntries = () => [...allEvents(), ...occasionsFromItems(itemsOf(["birthday"]))];
+const eventButton = (e, at, withDate) => e._occasion ? `<li class="cal-occasion"><span><b>${esc(e.title)}</b><span class="small muted"> ${esc(e.category)}${e._private ? " · Only me" : ""}</span></span>
+  <span class="small">${withDate ? fmtDate(at) + " · " : ""}${esc(eventLabel(e, at))}</span></li>` : `<li><button type="button" class="cal-event" data-event="${esc(e.id)}" data-priv="${e._private ? 1 : 0}">
   <span><b>${esc(e.title || "Event")}</b><span class="small muted"> ${esc(e.category || "")}${e._private ? " · Only me" : ""}</span></span>
   <span class="small">${withDate ? fmtDate(at) + " · " : ""}${esc(eventLabel(e, at))}</span></button></li>`;
 function renderCalendar() {
-  const events = allEvents(), grid = monthGrid(CAL.year, CAL.month), from = grid[0], to = grid[41] + DAY;
+  const events = calendarEntries(), grid = monthGrid(CAL.year, CAL.month), from = grid[0], to = grid[41] + DAY;
   const byDay = new Map();
   for (const e of events) for (const at of occurrencesBetween(num(e.startTimeMillis), e.recurrence, from, to)) {
     const key = new Date(at).setHours(0, 0, 0, 0); if (!byDay.has(key)) byDay.set(key, []); byDay.get(key).push([e, at]);

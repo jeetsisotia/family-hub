@@ -61,3 +61,18 @@ test("editor validation", () => {
   const allDay = eventFromForm({ title: "Holiday", date: "2026-12-25", time: "19:30", minutes: 1440 }).value;
   assert.equal(allDay.startTimeMillis, at(2026, 12, 25));
 });
+test("birthday records appear as yearly occasions, matching Android OccasionProjection", async () => {
+  const { occasionsFromItems } = await import("../../web/calendar-events.mjs");
+  const birthday = { id: "b1", type: "birthday", title: "Asha", dateMillis: 123, repeat: "Yearly", notes: "private notes", _private: true };
+  const one = (item) => occasionsFromItems([item])[0];
+  assert.equal(one(birthday).category, "Birthday");
+  assert.equal(one(birthday).recurrence, "YEARLY");
+  assert.equal(one(birthday)._private, true);
+  assert.ok(!("notes" in one(birthday)), "notes never reach the calendar");
+  assert.equal(one({ ...birthday, category: "Anniversary", repeat: "None" }).recurrence, "NONE");
+  assert.equal(one({ type: "birthday", name: "Legacy", dobMillis: -123 }).title, "Legacy");
+  assert.equal(one({ ...birthday, repeat: "unexpected" }).recurrence, "NONE");
+  assert.equal(occasionsFromItems([{ ...birthday, isDeleted: true }]).length, 0);
+  assert.equal(occasionsFromItems([{ ...birthday, type: "note" }]).length, 0);
+  assert.equal(occasionsFromItems([{ ...birthday, title: " " }]).length, 0);
+});

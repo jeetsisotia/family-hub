@@ -559,3 +559,4 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   .cal-pill-text { display: none; }
   .cal-more { font-size: .6rem; }
 }
+.cal-occasion { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 4px; }
