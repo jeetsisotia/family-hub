@@ -2,11 +2,13 @@ package com.familyhub.app.core.theme
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /**
  * Approved SARAH AI web page accents, mirrored for Android.
  * Source of truth: web/sarah-experience-v2.css body[data-sarah-page].
- * Pages choose their identity automatically; there is no user theme picker.
+ * Pages keep their accent in light and dark; Settings → Look and feel chooses light, dark or the phone's setting.
  *
  * App navigation sometimes uses different names than web (FINANCE/money,
  * CHATS/chat, etc.). Resolve those aliases once rather than drifting by screen.
@@ -70,11 +72,12 @@ object PageStyles {
                 name = page.replaceFirstChar { it.uppercase() },
                 tagline = "SARAH AI fixed page identity",
                 group = "SARAH AI",
-                accent = accent,
+                // Light mode: the same hue, darkened just enough to read on ivory (WCAG 4.5:1).
+                accent = readableOn(accent, LIGHT_BASE),
                 accentDark = accent,
                 second = accent,
                 darkBase = background,
-                lightBase = Color(0xFFF8F4EC)
+                lightBase = LIGHT_BASE
             )
         }
     }
@@ -100,7 +103,21 @@ object PageStyles {
         }
     }
 
-    fun isDark(page: String): Boolean = true
+    val LIGHT_BASE = Color(0xFFF8F4EC)
+
+    private fun contrast(a: Color, b: Color): Float {
+        val la = a.luminance(); val lb = b.luminance()
+        return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+    }
+
+    /** [accent] mixed towards black in small steps until text in it reaches 4.5:1 on [background]. */
+    fun readableOn(accent: Color, background: Color, minimum: Float = 4.5f): Color {
+        var c = accent
+        var step = 0
+        while (contrast(c, background) < minimum && step < 40) { c = lerp(accent, Color.Black, ++step * 0.025f) }
+        return c
+    }
+
     fun accent(page: String): Color = Color(accents[page] ?: accents.getValue("home"))
     fun palette(page: String): Palette = palettes[page] ?: palettes.getValue("home")
 }
