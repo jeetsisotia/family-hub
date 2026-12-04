@@ -39,5 +39,5 @@ object Stickers {
     }
 
     /** What the chat list and notifications show for a message. */
-    fun preview(text: String): String = parse(text)?.let { "${it.emoji} Sticker" } ?: text
+    fun preview(text: String): String = parse(text)?.let { "${it.emoji} Sticker" } ?: SharedGifs.preview(text) ?: text
 }

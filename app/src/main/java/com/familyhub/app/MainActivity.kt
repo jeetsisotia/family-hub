@@ -518,7 +518,11 @@ class MainActivity : FragmentActivity() {
                             com.familyhub.app.core.theme.PageBrandBar(
                                 page = pageRoute,
                                 onHome = { navigate("home") },
-                                onApps = { navigate("apps_tab") }
+                                // The app library, not the Browse tab (it used to open the web browser; owner recording, 4 Dec 2026).
+                                onApps = { navigate(com.familyhub.app.ui.hub.Hubs.apps.route) },
+                                title = com.familyhub.app.core.theme.PageStyles.titleFor(selectedTab.name, subRoute),
+                                atHome = selectedTab == PrimaryTab.HOME && subRoute == null,
+                                atApps = subRoute == com.familyhub.app.ui.hub.Hubs.apps.route
                             )
                         },
                         bottomBar = {

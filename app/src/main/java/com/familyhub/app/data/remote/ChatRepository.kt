@@ -216,7 +216,8 @@ object ChatRepository {
         /** Called with the message id if the server refuses it (it is then shown as not sent, with Retry). */
         onFailed: ((String) -> Unit)? = null
     ): String {
-        val body = text.trim().take(MAX_TEXT)
+        // A pasted GIF embed snippet is saved as its plain link (never HTML in the message).
+        val body = com.familyhub.app.core.chat.SharedGifs.normalize(text.trim()).take(MAX_TEXT)
         require(body.isNotEmpty())
         val options = pollOptions.map { it.trim().take(POLL_OPTION_MAX) }.filter { it.isNotEmpty() }.distinct().take(POLL_MAX)
         require(pollOptions.isEmpty() || options.size >= 2)

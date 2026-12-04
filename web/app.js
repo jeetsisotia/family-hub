@@ -1,5 +1,5 @@
 import { APP_DIRECTORY, appSearchNames } from "./app-sections.mjs";
-import { reactions as gifReactions } from "./chat-gifs.mjs";
+import { reactions as gifReactions, sharedGif, gifLabel, normalizeGifText } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
 // Plain ES modules and the Firebase JS SDK from Google's CDN: no build step, nothing paid.
@@ -98,7 +98,7 @@ const STICKERS = { love: ["❤️", "#FF8FA3", "#FF4D6D", "Love"], thanks: ["�
   sleep: ["😴", "#D1C4E9", "#9575CD", "Sleepy"] };
 const stickerOf = (t) => { const m = /^\[sticker:([a-z]+)]$/.exec(String(t || "").trim()); return m && STICKERS[m[1]] ? m[1] : null; };
 const stickerHtml = (id, px = 110) => { const [e, a, b, label] = STICKERS[id]; return `<div class="sticker" role="img" aria-label="Sticker: ${label}" style="width:${px}px;height:${px}px;font-size:${px / 2}px;background:linear-gradient(135deg,${a},${b})">${e}</div>`; };
-const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] + " Sticker" : t; };
+const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] + " Sticker" : gifLabel(t) || t; };
 
 // ---------- state ----------
 const S = {
@@ -326,7 +326,9 @@ function startDemo() {
   S.messages = [
     { id: "m1", senderUid: "x", senderName: "Priya", text: "Groceries done, ₹2,450 at DMart", clientAt: now - 3600e3 },
     { id: "m2", senderUid: "demo", senderName: "Demo User", text: "Thanks! I'll pay the card bill tomorrow.", clientAt: now - 1800e3 },
-    { id: "m3", senderUid: "x", senderName: "Priya", text: "[sticker:love]", clientAt: now - 1700e3 }
+    { id: "m3", senderUid: "x", senderName: "Priya", text: "[sticker:love]", clientAt: now - 1700e3 },
+    // Older apps saved pasted Tenor embed code as text; it must show as a GIF, not HTML.
+    { id: "m4", senderUid: "demo", senderName: "Demo User", text: '<div class="tenor-gif-embed" data-postid="25467289"><a href="https://tenor.com/view/happy-dance-gif-25467289">Happy Dance GIF</a></div><script async src="https://tenor.com/embed.js"></script>', clientAt: now - 1600e3 }
   ];
   hideSplash(); $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
   $("greet").textContent = "Demo · nothing is saved"; $("who").textContent = "Demo mode";
@@ -1054,14 +1056,16 @@ function renderChat() {
   const lastMine = [...S.messages].reverse().find((m) => m.senderUid === uid);
   el.innerHTML = S.messages.map((m) => {
     const mine = m.senderUid === uid;
-    const body = m.deletedForAll ? "<i>Message deleted</i>" : (m.attachment ? attHtml(m) : esc(m.text)) +
+    // A pasted Tenor embed snippet shows as its GIF link (chat-rich adds the preview), never as raw HTML.
+    const gif = !m.deletedForAll && !m.attachment && sharedGif(m.text);
+    const body = m.deletedForAll ? "<i>Message deleted</i>" : (m.attachment ? attHtml(m) : gif ? `${esc(gif.title ? "🎞️ " + gif.title : "🎞️ GIF")}<span class="sr-gif-link" hidden>${esc(gif.url)}</span>` : esc(m.text)) +
       (m.pollOptions ? `<div class="small muted">Poll: ${m.pollOptions.map(esc).join(" · ")}</div>` : "");
     const st = !m.deletedForAll && !m.attachment && stickerOf(m.text);
     if (st) return `<div class="msg sticker-msg ${mine ? "me" : ""}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${stickerHtml(st)}<div class="when">${fmtTime(num(m.clientAt))}</div></div>`;
     const re = Object.values(m.reactions || {}).reduce((a, e) => (a[e] = (a[e] || 0) + 1, a), {});
     const reHtml = Object.keys(re).length ? `<div class="reacts">${Object.entries(re).map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
     const seen = mine && m === lastMine && othersReadAfter(num(m.clientAt)) ? `<div class="seen">Seen</div>` : "";
-    return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(m.replyToText)}</div>` : ""}<div class="chat-message-body">${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
+    return `<div class="msg ${mine ? "me" : ""}" data-mid="${esc(m.id)}">${mine ? "" : `<div class="who">${esc(m.senderName)}</div>`}${m.replyToText ? `<div class="reply">${esc(m.replyToName)}: ${esc(previewText(m.replyToText))}</div>` : ""}<div class="chat-message-body">${body}</div>${reHtml}<div class="when">${m.editedAt && !m.deletedForAll ? '<span class="edited">edited · </span>' : ""}${fmtTime(num(m.clientAt))}</div>${seen}</div>`;
   }).join("") || `<p class="muted center-text">${activeChatId === "family" ? "Say hello to your family." : "A private chat between you and this member. Say hello."}</p>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
   loadPhotos();
@@ -1076,7 +1080,7 @@ $("stickerPanel").addEventListener("click", (e) => {
 $("chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const scope = captureMutationScope();
-  const text = $("chatText").value.trim().slice(0, 4000);
+  const text = normalizeGifText($("chatText").value.trim()).slice(0, 4000);
   if (!text || !scope.familyId || !isMutationScopeCurrent(scope)) return;
   $("chatText").value = ""; vibrate();
   const uid = scope.session.uid, f = scope.familyId;

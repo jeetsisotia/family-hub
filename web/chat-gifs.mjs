@@ -29,3 +29,23 @@ export function gifPreview(value) {
   }
   return null;
 }
+
+// A GIF shared as a Tenor/GIPHY link or pasted as Tenor's "Embed" HTML snippet (same rules as Android
+// SharedGifs.kt). Chat text is never rendered as HTML; the snippet is shown as a GIF and sent as its link.
+const EMBED = /class\s*=\s*["']tenor-gif-embed["']/i;
+const unescapeHtml = (s) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+export function sharedGif(text) {
+  const t = String(text ?? "").trim();
+  if (EMBED.test(t)) {
+    const page = t.match(/https:\/\/(?:www\.)?tenor\.com\/view\/[A-Za-z0-9_-]{1,200}/)?.[0]
+      || (t.match(/data-postid\s*=\s*["'](\d{1,25})["']/i)?.[1] ? "https://tenor.com/view/gif-" + t.match(/data-postid\s*=\s*["'](\d{1,25})["']/i)[1] : "");
+    if (!page) return null;
+    const link = t.match(/<a\b[^>]*>([^<]{1,200})<\/a>/i)?.[1];
+    const title = link ? unescapeHtml(link).replace(/ GIF$/i, "").trim().slice(0, 80) : "";
+    return { url: page, title };
+  }
+  if (/^https:\/\/\S{1,1500}$/.test(t) && (/^https:\/\/(?:www\.)?(?:tenor\.com\/view\/[A-Za-z0-9_-]+|giphy\.com\/gifs\/[A-Za-z0-9_-]+)\/?$/.test(t) || gifPreview(t)?.image)) return { url: t, title: "" };
+  return null;
+}
+export const gifLabel = (text) => { const g = sharedGif(text); return g ? (g.title ? "🎞️ GIF: " + g.title : "🎞️ GIF") : null; };
+export const normalizeGifText = (text) => (EMBED.test(String(text ?? "")) ? sharedGif(text)?.url || text : text);

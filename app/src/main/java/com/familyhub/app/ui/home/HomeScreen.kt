@@ -284,13 +284,30 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column {
         BlockTitle("Quick actions", "Edit", onEdit)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            list.forEach { a ->
-                Column(Modifier.width(64.dp).clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); env.navigate(a.route) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(56.dp).glass(CircleShape, strong = true), contentAlignment = Alignment.Center) {
-                        Icon(a.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+        // A grid of four per row: every action is visible (the scrolling row cut the last one off at the edge)
+        // with readable two-line labels (owner recording, 4 Dec 2026).
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            list.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { a ->
+                        val label = com.familyhub.app.core.theme.Lang.w(a.label)
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                .clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button) {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); env.navigate(a.route)
+                                }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(Modifier.size(52.dp).glass(CircleShape, strong = true), contentAlignment = Alignment.Center) {
+                                Icon(a.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                            }
+                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2, minLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+                        }
                     }
-                    Text(com.familyhub.app.core.theme.Lang.w(a.label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
