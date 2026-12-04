@@ -182,7 +182,10 @@ class MainActivity : FragmentActivity() {
                 // Screens opened from another screen (for example Medicines from the Health hub), so Back returns there.
                 val backStack = remember(firebaseUser?.uid) { mutableStateListOf<String>() }
                 val goBack: () -> Unit = {
-                    subRoute = if (backStack.isEmpty()) null else backStack.removeAt(backStack.size - 1)
+                    if (subRoute == null) {
+                        // Already at a tab's top level (for example the browser with no page history): go Home.
+                        if (selectedTab != PrimaryTab.HOME) { selectedTab = if (selectedTab.inBar) PrimaryTab.HOME else PrimaryTab.YOU }
+                    } else subRoute = if (backStack.isEmpty()) null else backStack.removeAt(backStack.size - 1)
                 }
 
                 val fbUser = firebaseUser
@@ -473,6 +476,11 @@ class MainActivity : FragmentActivity() {
                     BackHandler(enabled = subRoute != null) { goBack() }
                     // Finance, Health, Family and All modules open from You: Back returns there.
                     BackHandler(enabled = subRoute == null && !selectedTab.inBar) { selectedTab = PrimaryTab.YOU }
+                    // Chats, AI, Browse and You: Back returns to Home instead of closing the app; Back on Home exits.
+                    // (Screens with their own Back, such as the browser's page history, handle it first.)
+                    BackHandler(enabled = subRoute == null && selectedTab.inBar && selectedTab != PrimaryTab.HOME) {
+                        selectedTab = PrimaryTab.HOME; backStack.clear()
+                    }
 
                     // Open the screen a notification asked for.
                     val pending by pendingRoute
