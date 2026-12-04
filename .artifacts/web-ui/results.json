@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "check": "Fixed visual identity: no appearance picker, OS or saved preference overrides",
+      "passed": true
+    },
+    {
+      "check": "All categories styled; fixed page identity, launcher, quick dock and Ctrl+K navigation work",
+      "passed": true
+    },
+    {
+      "check": "Original motion-led product story with live route actions and three chapters",
+      "passed": true
+    },
+    {
+      "check": "Greeting, Money title and both selectors remain fixed on scroll",
+      "passed": true
+    },
+    {
+      "check": "Record editors, sorting, search and selectable values",
+      "editors": 37,
+      "checkedOptions": 267,
+      "passed": true
+    },
+    {
+      "check": "Visible voice/video/group calling, permission-gated camera UI and safe demo call handling",
+      "passed": true
+    },
+    {
+      "check": "Today, Inbox, premium icons and mobile keyboard-safe chat layout",
+      "passed": true
+    },
+    {
+      "check": "All 25 real application pages audited in Chromium at 1440px, 390px and 320px, with 50 screenshots",
+      "passed": true
+    },
+    {
+      "check": "37 discoverable modules, responsive dialogs and no horizontal overflow at 320px/390px/1440px",
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "productionWrites": 0
+}
