@@ -38,6 +38,24 @@ android {
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$webClientId\"")
 
+        // Optional PostHog project token is a public collection identifier, NOT a personal API key.
+        // Keep blank to disable all PostHog initialization. No telemetry is sent until opt-in.
+        val posthogToken = project.findProperty("POSTHOG_PROJECT_TOKEN")?.toString()
+            ?: System.getenv("POSTHOG_PROJECT_TOKEN")
+            ?: ""
+        val posthogHost = project.findProperty("POSTHOG_HOST")?.toString()
+            ?: System.getenv("POSTHOG_HOST")
+            ?: ""
+        // Same rule as DiagnosticsPolicy.PROJECT_TOKEN.
+        require(posthogToken.isBlank() || posthogToken.matches(Regex("phc_[A-Za-z0-9]{20,100}"))) {
+            "POSTHOG_PROJECT_TOKEN must be a project token (phc_), never a personal API key"
+        }
+        require(posthogHost.isBlank() || posthogHost in setOf("https://eu.i.posthog.com", "https://us.i.posthog.com")) {
+            "POSTHOG_HOST must be the EU or US PostHog ingestion host"
+        }
+        buildConfigField("String", "POSTHOG_PROJECT_TOKEN", "\"$posthogToken\"")
+        buildConfigField("String", "POSTHOG_HOST", "\"$posthogHost\"")
+
         // No AI key is built into the app any more: a shared key inside an APK can be extracted by anyone who has it.
         // Each person adds their own Gemini key in AI settings (stored encrypted on their phone; see KeyVault).
     }
@@ -104,6 +122,13 @@ android {
 }
 
 dependencies {
+    // Optional anonymous diagnostics (PR #117, ON HOLD). Exact version only: never a dynamic `+` range.
+    // 3.38.2 is the newest release built for Kotlin 1.x; 3.39.0 and later (incl. 4.x) pull kotlin-stdlib 2.1
+    // and fail to compile while this app uses Kotlin 1.9.24. Move to 4.x only after the app moves to Kotlin 2.
+    // The SDK is never set up without a project token at build time AND the signed-in person's opt-in
+    // (PosthogTelemetry + DiagnosticsPolicy); no release workflow supplies a token.
+    implementation("com.posthog:posthog-android:3.38.2")
+
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
