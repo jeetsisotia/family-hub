@@ -31,7 +31,7 @@ import com.familyhub.app.ui.hub.routeVisible
 data class LibItem(val route: String, val label: String, val icon: ImageVector)
 data class LibCategory(val title: String, val color: Color, val items: List<LibItem>)
 
-/** The app library: every area exactly once, grouped. Home shows only a summary; this is where things live. */
+/** The app library: every area exactly once, grouped. It is App Hub; You keeps profile, family and account. */
 val LIBRARY: List<LibCategory> = listOf(
     LibCategory("Money", Color(0xFF1F7A5A), listOf(
         LibItem("finance", "Finance", Icons.Outlined.AccountBalanceWallet), LibItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
@@ -75,6 +75,7 @@ val LIBRARY: List<LibCategory> = listOf(
     LibCategory("Apps & tools", Color(0xFF5B5D66), listOf(
         LibItem("connectors", "Connected apps", Icons.Outlined.Link), LibItem("services", "Services", Icons.Outlined.Apps),
         LibItem("plugins", "Plugins", Icons.Outlined.Extension), LibItem("tools", "Utilities", Icons.Outlined.Handyman),
+        LibItem("browser", "Browser", Icons.Outlined.Language),
         LibItem("more", "Everything A–Z", Icons.Outlined.GridView)))
 )
 
@@ -86,10 +87,13 @@ private val ACCOUNT_ROWS = listOf(
     Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 
+/**
+ * App Hub: every tool in one place, searchable, grouped, with the Personal | Family filter.
+ * (Owner recording, 4 Dec 2026: You and App Hub both listed tools; now App Hub is the one library.)
+ */
 @Composable
-fun YouScreen(env: AppEnv) {
+fun AppHubScreen(env: AppEnv) {
     var q by remember { mutableStateOf("") }
-    val stop by EmergencyStop.on.collectAsState()
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
@@ -98,6 +102,70 @@ fun YouScreen(env: AppEnv) {
         c.copy(items = c.items.filter { routeVisible(it.route) && (q.isBlank() || it.label.contains(q, true) || c.title.contains(q, true)) &&
             (q.isNotBlank() || (if (fam) it.route in Space.FAMILY_LIBRARY else it.route !in Space.FAMILY_ONLY_LIBRARY)) }).takeIf { it.items.isNotEmpty() }
     }
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Text("App Hub", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Every tool in ${Brand.NAME}, grouped by area.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find anything in ${Brand.NAME}") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!fam, { Space.set(ctxY, false) }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) })
+                FilterChip(fam, { Space.set(ctxY, true) }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp)) })
+            }
+        }
+        if (cats.isEmpty()) item { Text("Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(cats, key = { it.title }) { c -> LibraryCategory(c, env) }
+    }
+}
+
+@Composable
+private fun LibraryCategory(c: LibCategory, env: AppEnv) {
+    Column {
+        Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+        GlassCard {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                c.items.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                        row.forEach { it2 ->
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                // App-icon style: a jewel-tone squircle with a soft sheen and a white symbol.
+                                val tone = com.familyhub.app.core.theme.Palettes.themed(c.color, 0.45f)
+                                Box(Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = tone.copy(alpha = 0.35f), spotColor = tone.copy(alpha = 0.45f))
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tone, Color.White, 0.22f), tone))),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                }
+                                // A long single word ("Subscriptions") gets slightly smaller type instead of breaking mid-word.
+                                Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                                    fontSize = if (it2.label.split(' ').any { w -> w.length >= 11 }) 9.5.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** You: your profile, your family and your account. Tools live in App Hub. */
+@Composable
+fun YouScreen(env: AppEnv) {
+    val stop by EmergencyStop.on.collectAsState()
+    val ctxY = androidx.compose.ui.platform.LocalContext.current
+    remember { Space.load(ctxY); 0 }
+    val fam = Space.family.value
+    val familyRows = listOf(
+        Triple("family", "Members and invites", Icons.Outlined.Groups), Triple("command_centre", "Family centre", Icons.Outlined.SpaceDashboard),
+        Triple("activity", "Family activity", Icons.Outlined.History), Triple("safety", "Safety & SOS", Icons.Outlined.Shield)
+    ).filter { routeVisible(it.first) }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -122,46 +190,32 @@ fun YouScreen(env: AppEnv) {
             }
         }
         item {
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find anything in ${Brand.NAME}") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Showing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!fam, { Space.set(ctxY, false) }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) })
                 FilterChip(fam, { Space.set(ctxY, true) }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp)) })
             }
+            Text(if (fam) "Home and App Hub show what your family shares." else "Home and App Hub show your own things (Only me).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
         }
-        items(cats, key = { it.title }) { c ->
-            Column {
-                Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-                GlassCard {
-                    Column(Modifier.padding(vertical = 8.dp)) {
-                        c.items.chunked(4).forEach { row ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-                                row.forEach { it2 ->
-                                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        // App-icon style: a jewel-tone squircle with a soft sheen and a white symbol.
-                                        val tone = com.familyhub.app.core.theme.Palettes.themed(c.color, 0.45f)
-                                        Box(Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = tone.copy(alpha = 0.35f), spotColor = tone.copy(alpha = 0.45f))
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tone, Color.White, 0.22f), tone))),
-                                            contentAlignment = Alignment.Center) {
-                                            Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                                        }
-                                        // A long single word ("Subscriptions") gets slightly smaller type instead of breaking mid-word.
-                                        Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-                                            fontSize = if (it2.label.split(' ').any { w -> w.length >= 11 }) 9.5.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
-                                    }
-                                }
-                                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
+        item {
+            Button(onClick = { env.navigate(com.familyhub.app.ui.hub.Hubs.apps.route) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Icon(Icons.Outlined.Apps, null); Spacer(Modifier.width(8.dp)); Text("Open App Hub · all your tools")
+            }
+        }
+        if (familyRows.isNotEmpty()) item {
+            Text("Your family", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            GlassCard {
+                Column {
+                    familyRows.forEachIndexed { i, (r, t, ic) ->
+                        ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { env.navigate(r) })
+                        if (i < familyRows.size - 1) HorizontalDivider(Modifier.padding(start = 56.dp))
                     }
                 }
             }
         }
-        if (q.isBlank()) item {
+        item {
             Text("Account & privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
             GlassCard {
                 Column {

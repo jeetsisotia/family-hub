@@ -187,6 +187,8 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "shared_with_me" -> com.familyhub.app.ui.platform.SharedWithFamilyScreen(env)
         "children" -> com.familyhub.app.ui.platform.ChildrenScreen(env)
         "you" -> com.familyhub.app.ui.home.YouScreen(env)
+        // App Hub is the one complete, searchable library (owner recording, 4 Dec 2026).
+        com.familyhub.app.ui.hub.Hubs.apps.route -> com.familyhub.app.ui.home.AppHubScreen(env)
         "notifications" -> com.familyhub.app.ui.home.NotificationCentreScreen(env)
         "omni" -> com.familyhub.app.ui.platform.OmniScreen(env)
         "agent_tasks" -> com.familyhub.app.ui.platform.AgentTasksScreen(env)

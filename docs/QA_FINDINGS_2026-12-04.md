@@ -21,16 +21,17 @@ audit of the latest `main`. Severity: P0 critical, P1 high, P2 medium, P3 enhanc
 | CALL-03 | P1 | Android 14+ | Voice call without camera permission lost its foreground service | Claimed camera FGS type without permission | Claim only granted types | Emulator suite | #124 |
 | A11Y-01 | P2 | Web | 28 + 4 text styles below WCAG AA (incl. Home illustration overflow on phones) | Accents on tints, faded text, overflow | Darkened accents, overflow clip | browser-contrast.mjs (25 routes × 2 themes × 2 widths): 0 issues | #125, #126 |
 | UI-01 | P1 | Android | Top bar covered time, signal, battery | No status-bar inset | Inset padding | Emulator check; owner confirmed on device | #123 |
+| WEB-PAR-01a | P2 | Web | Shopping had only names; "bought" overwrote Unavailable; list forced to "Groceries" | Web form predated Android shopping fields | Android fields, per-list totals, item editor, completion fields, list name on add | shopping-tools.mjs, browser-shopping.mjs, security tests | #133 |
+| WEB-PAR-01b | P2 | Web | No family activity timeline | Not built on web | Port of Android Timeline.kt with the same privacy rules | family-timeline.mjs (Android fixtures), security test | #134 |
+| UX-01 | P3 | Android | You and App Hub both listed tools | Two libraries | App Hub = complete library; You = profile, family, account | Emulator checks for both screens | #135 |
 
 ## Open
 
 | ID | Sev | Platform | Finding | Next step |
 |---|---|---|---|---|
-| UX-01 | P3 | Android | You tab and App Hub both list modules; purpose overlaps | Give You a short "Your profile and areas" lead and keep App Hub task-grouped; design pass, not a rewrite |
 | GIF-02 | P3 | Android | Tenor/GIPHY GIFs show as a card, not animated, on Android | Animated preview would load from Tenor; needs a privacy opt-in like the web |
 | DEV-01 | P2 | Android | Device-only behaviour (Back, call audio, camera, notifications, keyboard) verified on emulator only | Owner phone checklist: docs/PHONE_TEST_CHECKLIST.md |
-| WEB-PAR-01 | P2 | Web | Shopping fields (quantity, price, list, assignee) and family activity timeline missing on web | Next parity slices |
-| PR-01 | P3 | Repo | #114 holds unmerged meeting-notes Word export and sign-in legal acknowledgement | Port onto current main |
+| PR-01 | — | Repo | #114/#75 legal pages and sign-in acknowledgement | Closed on owner decision; meeting export ported in #132 |
 
 ## Automated coverage at this point
 

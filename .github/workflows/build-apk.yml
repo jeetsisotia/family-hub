@@ -610,7 +610,7 @@ jobs:
                 timeout --kill-after=5s 30s adb pull "$remote_xml" "$partial_xml" &&
                 test -s "$partial_xml" &&
                 timeout --kill-after=5s 5s python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial_xml" &&
-                grep -Fq 'text="App Hub"' "$partial_xml" &&
+                grep -Fq "package=\"$PKG\"" "$partial_xml" &&
                 timeout --kill-after=5s 30s adb shell screencap -p "$remote_png" &&
                 timeout --kill-after=5s 30s adb pull "$remote_png" "$partial_png" &&
                 test -s "$partial_png" &&
@@ -641,14 +641,14 @@ jobs:
           if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
              timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
             sleep 8
-            # In the six-category App Hub, AI tasks is in the FIRST section;
-            # Browser appears in the LAST section. Walk forward through the
+            # App Hub is the whole library: Money is the FIRST section and the
+            # Browser is in the LAST (Apps & tools). Walk forward through the
             # actual UI order so this asserts visibility, not reverse scrolling.
-            hub_seen 'AI tasks' sa_hub_ai_tasks "apps: hub lists AI tasks"
+            hub_seen 'Finance' sa_hub_ai_tasks "apps: hub lists the library from its first section"
             hub_seen Browser sa_hub_browser "apps: hub lists the browser"
           else
             echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
-            echo "CHECK apps: hub lists AI tasks: FAIL" | tee -a shots/checks.txt
+            echo "CHECK apps: hub lists the library from its first section: FAIL" | tee -a shots/checks.txt
           fi
           if ! timeout --kill-after=5s 15s adb shell am force-stop "$PKG"; then
             echo "CHECK apps: hub activity cleanup: FAIL" | tee -a shots/checks.txt
@@ -695,7 +695,8 @@ jobs:
           srch places none sa_places; seen 'Saved Places' sa_places "saved places screen opens"
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
-          srch you none az_you; seen 'MONEY' az_you "you: app library by category"; seen 'Find anything in' az_you "you: library search"
+          srch you none az_you; seen 'Open App Hub' az_you "you: opens App Hub for tools"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
+          srch apps_hub none az_hub; seen 'MONEY' az_hub "apps: App Hub groups every tool by area"; seen 'Find anything in' az_hub "apps: App Hub search"
           srch settings none az_appearance; seen 'Follow phone' az_appearance "settings: Light, Dark or Follow phone"; notseen 'Titanium' az_appearance "settings: page accents stay fixed (no palette picker)"
           # The signed-in top bar must start below the status bar so signal, time and battery stay visible.
           adb shell am start -W -n $PKG/.DemoActivity --es route brandbar >/dev/null 2>&1; sleep 6; screen_text brandbar >/dev/null
@@ -713,8 +714,8 @@ jobs:
           done
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
-          srch pal:peacock:you none th_peacock_you; seen 'MONEY' th_peacock_you "theme: Peacock on You"
-          srch dark:pal:ruby:you none th_ruby_you; seen 'MONEY' th_ruby_you "theme: Obsidian Ruby on You (dark)"
+          srch pal:peacock:you none th_peacock_you; seen 'Open App Hub' th_peacock_you "theme: Peacock on You"
+          srch dark:pal:ruby:you none th_ruby_you; seen 'Open App Hub' th_ruby_you "theme: Obsidian Ruby on You (dark)"
           srch dark:pal:emerald:finance none th_emerald_fin; seen 'Finance' th_emerald_fin "theme: Emerald on Money (dark)"
           srch pal:sakura:insights none th_sakura_ins; seen 'Insights' th_sakura_ins "theme: Sakura on Insights"
           srch pal:titanium:home none th_reset; seen 'Search or ask' th_reset "theme: back to Titanium"
