@@ -14,6 +14,7 @@ import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
+import * as calendarEvents from "../../web/calendar-events.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -100,7 +101,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -1639,4 +1640,46 @@ test("cached shell preserves origin-only referrers and never substitutes HTML fo
   network = async () => { throw new Error("offline"); };
   const response = await event("session-security.mjs");
   assert.equal(response.type, "error", "a module cache miss must not return the app's HTML");
+});
+
+// Calendar editing (web parity, Dec 2026): edits are bound to the account/family that opened them and never
+// overwrite a newer change from another device.
+async function calendarEdit(h, serverUpdatedAt = 111) {
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }];');
+  grantTestFamily(h);
+  h.run('S.shared.events = [{ id: "ev1", title: "School play", startTimeMillis: 1765000000000, endTimeMillis: 1765003600000, recurrence: "NONE", updatedAt: 111 }];');
+  h.run('CAL.editing = { id: "ev1", priv: false, updatedAt: 111, scope: captureMutationScope() };');
+  Object.assign(h.node("evEditTitle"), { value: "School play (Hall B)" });
+  h.node("evEditDate").value = "2026-12-12"; h.node("evEditTime").value = "17:00"; h.node("evEditDur").value = "120";
+  h.node("evEditRepeat").value = "NONE"; h.node("evEditCat").value = "School"; h.node("evEditRemind").value = "60";
+  h.state.readServer = async () => ({ exists: () => true, data: () => ({ updatedAt: serverUpdatedAt, isDeleted: false }) });
+}
+const saveEvent = (h) => h.node("evEditForm").handlers.get("submit")({ preventDefault() {} });
+
+test("editing a family event writes the family's own event with attribution", async () => {
+  const h = appHarness();
+  await calendarEdit(h);
+  await saveEvent(h); await tick();
+  const u = h.updates.find(x => x.path.join("/") === "families/family-a/events/ev1");
+  assert.ok(u, "the event in the opening family is updated");
+  assert.equal(u.data.title, "School play (Hall B)");
+  assert.equal(u.data.category, "School");
+  assert.equal(u.data.reminderMinutesBefore, 60);
+  assert.equal(u.data.updatedByUid, "alice");
+  assert.equal(h.updates.length, 1);
+});
+test("an event changed on another device is not overwritten", async () => {
+  const h = appHarness();
+  await calendarEdit(h, 222);
+  await saveEvent(h); await tick();
+  assert.equal(h.updates.length, 0);
+  assert.match(h.node("evEditStatus").textContent, /changed on another device/);
+});
+test("an account switch while the event editor is open stops the save", async () => {
+  const h = appHarness();
+  await calendarEdit(h);
+  await h.state.authCallback(user("bob"));
+  await saveEvent(h); await tick();
+  assert.equal(h.updates.length, 0, "nothing is written for the old account");
 });
