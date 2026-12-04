@@ -23,6 +23,9 @@ class CallService : Service() {
         private const val EXTRA_NAME = "name"
 
         fun start(ctx: Context, name: String) {
+            // Without the microphone there is nothing to keep alive; starting would only risk a crash.
+            if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return
             try {
                 ContextCompat.startForegroundService(
                     ctx, Intent(ctx, CallService::class.java).putExtra(EXTRA_NAME, name)
@@ -37,22 +40,38 @@ class CallService : Service() {
         }
     }
 
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val name = intent?.getStringExtra(EXTRA_NAME).orEmpty()
+        // Service commands can arrive after account changes independently of the cancelled call jobs.
+        // An old command must neither expose its former peer nor stop a newer valid call.
+        val name = currentCallForegroundName() ?: run {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         val n = build(name)
         try {
             if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(
-                    NOTIFICATION_ID, n,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                // Android 14+ refuses a foreground type whose permission is missing, so a voice call
+                // without camera access must not ask for the camera type (AR-05).
+                val type = callForegroundTypes(
+                    mic = granted(android.Manifest.permission.RECORD_AUDIO),
+                    camera = granted(android.Manifest.permission.CAMERA),
                 )
+                if (type == 0) {
+                    Log.w("CallService", "No microphone permission; not keeping the call in the background")
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
+                startForeground(NOTIFICATION_ID, n, type)
             } else startForeground(NOTIFICATION_ID, n)
         } catch (e: Exception) {
             // Without the foreground service the call still works while the app is on screen.
             Log.w("CallService", "Foreground start refused", e)
-            stopSelf()
+            stopSelfResult(startId)
         }
         return START_NOT_STICKY
     }
@@ -69,4 +88,13 @@ class CallService : Service() {
             .setContentIntent(Notifier.openApp(this, "calls", 4302))
             .build()
     }
+}
+
+/** Foreground service types a call may claim: only those whose permission is granted. 0 means none. */
+@androidx.annotation.RequiresApi(30)
+internal fun callForegroundTypes(mic: Boolean, camera: Boolean): Int {
+    if (!mic) return 0
+    var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    if (camera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+    return type
 }

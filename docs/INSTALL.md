@@ -1,5 +1,15 @@
 # Installing and setting up SARAH AI
 
+## Intended distribution: private family and relatives
+
+SARAH AI is built for the owner's family and approved relatives, **not for Google Play Store publication**. The Android installation route is a directly shared, verified APK. The optional PWA can be used in a browser; the website may be publicly reachable but all family content must remain protected by Google sign-in, active approved membership and Firestore security rules. Do not describe a public URL as a private network.
+
+**Before sharing a release APK:** complete code/CI checks, zero-cost audit, signature and in-place-upgrade verification against the already installed version, and the owner's explicit release approval. A development PR APK is *not* automatically a tested family release. Keep app ID `com.familyhub.app` and the same signing certificate across every update. Always check the exact artifact checksum and provenance; never ask relatives to disable Play Protect or accept a certificate/signature warning.
+
+**For invited relatives:** send a link to the approved APK plus its checksum through a trusted private channel. Relatives install only the verified APK, sign in with Google, join using the family invitation and wait for an admin to approve them. Approval controls access; possessing the APK alone does not grant family data access. Remove/revoke inactive or lost-device accounts promptly. Provide a simple “what changed” message with each version.
+
+**Do not use the Play Store AAB workflow for this distribution model.** `build-aab.yml` can remain in the repository as unused tooling; it is not part of the private release gate. Use APK validation and the approved direct APK release path, without enabling SMS-reading or unnecessary broad storage permissions. A new version must be an update *over* the existing app; do not recommend uninstalling or clearing app data. Backup and restore remain a separate verified feature.
+
 ## 1. Get the APK
 
 APK builds are started manually in GitHub Actions. A push or merge does not publish an Android update. For the published app, use [GitHub Releases](https://github.com/jeetsisotia/family-hub/releases/latest); development builds are available as workflow artifacts:

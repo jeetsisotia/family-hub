@@ -21,13 +21,14 @@ object DesignPrefs {
     fun load(c: Context) {
         if (loaded) return
         loaded = true
-        corner.floatValue = p(c).getFloat("design_corner", 1f)
-        iconStyle.value = p(c).getString("design_icons", ICONS_THEME) ?: ICONS_THEME
-        motion.value = p(c).getBoolean("design_motion", true)
+        // Retire saved visual overrides: the approved page styles now own these.
+        corner.floatValue = 1f
+        iconStyle.value = ICONS_THEME
+        motion.value = true
     }
-    fun setCorner(c: Context, v: Float) { corner.floatValue = v; p(c).edit().putFloat("design_corner", v).apply() }
-    fun setIconStyle(c: Context, v: String) { iconStyle.value = v; p(c).edit().putString("design_icons", v).apply() }
-    fun setMotion(c: Context, v: Boolean) { motion.value = v; p(c).edit().putBoolean("design_motion", v).apply() }
+    fun setCorner(c: Context, v: Float) { /* Fixed, page-specific corners. */ }
+    fun setIconStyle(c: Context, v: String) { /* Fixed, page-specific icons. */ }
+    fun setMotion(c: Context, v: Boolean) { /* Fixed background treatment; reduced-motion accessibility still applies. */ }
     fun reset(c: Context) {
         p(c).edit().remove("design_corner").remove("design_icons").remove("design_motion").apply()
         corner.floatValue = 1f; iconStyle.value = ICONS_THEME; motion.value = true

@@ -121,7 +121,7 @@ body.sarah-v2 ::selection{background:color-mix(in srgb,var(--accent) 35%,transpa
 }
 .s2-brand{
   display:flex;align-items:center;gap:9px;flex:none;border:0;background:none;
-  color:var(--fg);padding:8px 0;cursor:pointer
+  color:var(--fg);padding:8px 0;cursor:pointer;min-height:48px
 }
 .s2-brand-icon{
   width:34px;height:34px;border-radius:11px;object-fit:cover;
@@ -906,26 +906,26 @@ body.sarah-v2 .view :is(h3,h4){scroll-margin-top:calc(var(--s2-nav-height) + var
 /* Page accents follow the visible workspace, including nested record routes. */
 body[data-sarah-page="home"]{--page-accent:#bd924a;--logo-hue:-3deg;--logo-chroma:2.1}
 body[data-sarah-page="today"]{--page-accent:#c7842c;--logo-hue:-13deg;--logo-chroma:2.1}
-body[data-sarah-page="inbox"]{--page-accent:#9d5889;--logo-hue:275deg;--logo-chroma:2.1}
+body[data-sarah-page="inbox"]{--page-accent:#ae6e9b;--logo-hue:275deg;--logo-chroma:2.1}
 body[data-sarah-page="apps"]{--page-accent:#399399;--logo-hue:140deg;--logo-chroma:2.1}
 body[data-sarah-page="money"]{--page-accent:#c6a152;--logo-hue:-2deg;--logo-chroma:2.1}
 body[data-sarah-page="insights"]{--page-accent:#429b86;--logo-hue:117deg;--logo-chroma:2.1}
 body[data-sarah-page="records"]{--page-accent:#8396a8;--logo-hue:164deg;--logo-chroma:0.4}
 body[data-sarah-page="docs"]{--page-accent:#ab794d;--logo-hue:-18deg;--logo-chroma:2.1}
-body[data-sarah-page="family"]{--page-accent:#aa5468;--logo-hue:301deg;--logo-chroma:2.1}
+body[data-sarah-page="family"]{--page-accent:#b76d7e;--logo-hue:301deg;--logo-chroma:2.1}
 body[data-sarah-page="chat"]{--page-accent:#32958f;--logo-hue:132deg;--logo-chroma:2.1}
 body[data-sarah-page="decisions"]{--page-accent:#ad832d;--logo-hue:-4deg;--logo-chroma:2.1}
-body[data-sarah-page="memories"]{--page-accent:#b16a86;--logo-hue:289deg;--logo-chroma:2.1}
-body[data-sarah-page="plan"]{--page-accent:#9471b3;--logo-hue:233deg;--logo-chroma:2.1}
+body[data-sarah-page="memories"]{--page-accent:#b36d88;--logo-hue:289deg;--logo-chroma:2.1}
+body[data-sarah-page="plan"]{--page-accent:#9674b4;--logo-hue:233deg;--logo-chroma:2.1}
 body[data-sarah-page="tasks"]{--page-accent:#7d8945;--logo-hue:25deg;--logo-chroma:2.1}
 body[data-sarah-page="trips"]{--page-accent:#498ec7;--logo-hue:162deg;--logo-chroma:2.1}
 body[data-sarah-page="products"]{--page-accent:#b77653;--logo-hue:-22deg;--logo-chroma:2.1}
-body[data-sarah-page="health"]{--page-accent:#448b66;--logo-hue:104deg;--logo-chroma:2.1}
-body[data-sarah-page="learning"]{--page-accent:#607db7;--logo-hue:175deg;--logo-chroma:2.1}
-body[data-sarah-page="notes"]{--page-accent:#936987;--logo-hue:272deg;--logo-chroma:2.1}
+body[data-sarah-page="health"]{--page-accent:#46906a;--logo-hue:104deg;--logo-chroma:2.1}
+body[data-sarah-page="learning"]{--page-accent:#6682ba;--logo-hue:175deg;--logo-chroma:2.1}
+body[data-sarah-page="notes"]{--page-accent:#9e7793;--logo-hue:272deg;--logo-chroma:2.1}
 body[data-sarah-page="tools"]{--page-accent:#818b97;--logo-hue:167deg;--logo-chroma:0.4}
 body[data-sarah-page="ai"]{--page-accent:#329ead;--logo-hue:142deg;--logo-chroma:2.1}
-body[data-sarah-page="search"]{--page-accent:#527bc2;--logo-hue:173deg;--logo-chroma:2.1}
+body[data-sarah-page="search"]{--page-accent:#5b82c5;--logo-hue:173deg;--logo-chroma:2.1}
 body[data-sarah-page="settings"]{--page-accent:#9299a3;--logo-hue:172deg;--logo-chroma:0.4}
 
 body.sarah-v2 #s2GlobalNav{
@@ -947,29 +947,29 @@ body.sarah-v2 .s2-category-hero[data-sarah-variant]{--section-tint:var(--page-ac
   .s2-brand-page-icon svg{width:15px;height:15px}
 }
 
-body[data-sarah-page="home"]{--ai-art:url("ai-art/home.webp")}
-body[data-sarah-page="today"]{--ai-art:url("ai-art/today.webp")}
-body[data-sarah-page="inbox"]{--ai-art:url("ai-art/inbox.webp")}
-body[data-sarah-page="apps"]{--ai-art:url("ai-art/apps.webp")}
-body[data-sarah-page="plan"]{--ai-art:url("ai-art/plan.webp")}
-body[data-sarah-page="tasks"]{--ai-art:url("ai-art/tasks.webp")}
-body[data-sarah-page="trips"]{--ai-art:url("ai-art/trips.webp")}
-body[data-sarah-page="products"]{--ai-art:url("ai-art/products.webp")}
-body[data-sarah-page="money"]{--ai-art:url("ai-art/money.webp")}
-body[data-sarah-page="insights"]{--ai-art:url("ai-art/insights.webp")}
-body[data-sarah-page="records"]{--ai-art:url("ai-art/records.webp")}
-body[data-sarah-page="docs"]{--ai-art:url("ai-art/docs.webp")}
-body[data-sarah-page="family"]{--ai-art:url("ai-art/family.webp")}
-body[data-sarah-page="chat"]{--ai-art:url("ai-art/chat.webp")}
-body[data-sarah-page="decisions"]{--ai-art:url("ai-art/decisions.webp")}
-body[data-sarah-page="memories"]{--ai-art:url("ai-art/memories.webp")}
-body[data-sarah-page="health"]{--ai-art:url("ai-art/health.webp")}
-body[data-sarah-page="learning"]{--ai-art:url("ai-art/learning.webp")}
-body[data-sarah-page="notes"]{--ai-art:url("ai-art/notes.webp")}
-body[data-sarah-page="tools"]{--ai-art:url("ai-art/tools.webp")}
-body[data-sarah-page="ai"]{--ai-art:url("ai-art/ai.webp")}
-body[data-sarah-page="search"]{--ai-art:url("ai-art/search.webp")}
-body[data-sarah-page="settings"]{--ai-art:url("ai-art/settings.webp")}
+body[data-sarah-page="home"]{--ai-art:url("ai-art/home.svg")}
+body[data-sarah-page="today"]{--ai-art:url("ai-art/today.svg")}
+body[data-sarah-page="inbox"]{--ai-art:url("ai-art/inbox.svg")}
+body[data-sarah-page="apps"]{--ai-art:url("ai-art/apps.svg")}
+body[data-sarah-page="plan"]{--ai-art:url("ai-art/plan.svg")}
+body[data-sarah-page="tasks"]{--ai-art:url("ai-art/tasks.svg")}
+body[data-sarah-page="trips"]{--ai-art:url("ai-art/trips.svg")}
+body[data-sarah-page="products"]{--ai-art:url("ai-art/products.svg")}
+body[data-sarah-page="money"]{--ai-art:url("ai-art/money.svg")}
+body[data-sarah-page="insights"]{--ai-art:url("ai-art/insights.svg")}
+body[data-sarah-page="records"]{--ai-art:url("ai-art/records.svg")}
+body[data-sarah-page="docs"]{--ai-art:url("ai-art/docs.svg")}
+body[data-sarah-page="family"]{--ai-art:url("ai-art/family.svg")}
+body[data-sarah-page="chat"]{--ai-art:url("ai-art/chat.svg")}
+body[data-sarah-page="decisions"]{--ai-art:url("ai-art/decisions.svg")}
+body[data-sarah-page="memories"]{--ai-art:url("ai-art/memories.svg")}
+body[data-sarah-page="health"]{--ai-art:url("ai-art/health.svg")}
+body[data-sarah-page="learning"]{--ai-art:url("ai-art/learning.svg")}
+body[data-sarah-page="notes"]{--ai-art:url("ai-art/notes.svg")}
+body[data-sarah-page="tools"]{--ai-art:url("ai-art/tools.svg")}
+body[data-sarah-page="ai"]{--ai-art:url("ai-art/ai.svg")}
+body[data-sarah-page="search"]{--ai-art:url("ai-art/search.svg")}
+body[data-sarah-page="settings"]{--ai-art:url("ai-art/settings.svg")}
 
 body.sarah-v2{
  --sheet:color-mix(in srgb,var(--page-accent) 8%,var(--bg));
@@ -1001,7 +1001,9 @@ body.sarah-v2 #s2HomeHero::after,body.sarah-v2 .s2-category-hero::before{
  background:var(--ai-art) center/cover no-repeat;
  mask-image:linear-gradient(90deg,transparent,#000 28%);
 }
-body.sarah-v2 #s2HomeHero{min-height:270px;padding-block:36px}
+/* Keep the desktop home compact so actual app shortcuts are reachable on first view. */
+body.sarah-v2 #s2HomeHero{height:clamp(370px,40vw,560px);max-height:600px;min-height:0;padding-block:28px}
+body.sarah-v2 #s2HomeHero>.s2-scene{min-height:0;max-height:320px;height:min(29vw,320px)}
 body.sarah-v2 #s2HomeHero .s2-home-description{color:var(--fg)}
 body.sarah-v2 #s2HomeHero .s2-home-headline,body.sarah-v2 #s2HomeHero .s2-home-headline::first-line,
 body.sarah-v2 .s2-category-copy h2{color:var(--ink);font:500 clamp(2rem,4vw,4.5rem)/1.06 Georgia,serif;letter-spacing:-.045em}
@@ -1021,10 +1023,26 @@ body.sarah-v2 .chat-head{background:linear-gradient(90deg,var(--card) 40%,transp
  .s2-global-link.s2-active{background:color-mix(in srgb,var(--page-accent) 18%,var(--card));color:var(--brand-ink)}
 }
 @media(max-width:760px){
- body.sarah-v2 #s2HomeHero{min-height:210px;padding:24px 16px;grid-template-columns:1fr}
- body.sarah-v2 #s2HomeHero::after{width:38%;opacity:.52}
+ body.sarah-v2 #s2HomeHero{height:auto;max-height:none;min-height:210px;padding:24px 16px;grid-template-columns:1fr}
+ body.sarah-v2 #s2HomeHero::after{width:38%;opacity:.95}
  body.sarah-v2 .s2-hero-copy{max-width:83%}
  body.sarah-v2 .s2-category-hero{min-height:104px;padding:12px;grid-template-columns:auto minmax(0,1fr) 15%;gap:5px 8px}
- body.sarah-v2 .s2-category-hero::before{width:24%;opacity:.35}
+ body.sarah-v2 .s2-category-hero::before{width:24%;opacity:.9}
  body.sarah-v2 .section-actions{grid-column:2/4}
+}
+
+/* The illustrated landing has only one content column. Keep quick actions on
+   screen at desktop/tablet widths; visual artwork remains a pseudo-element. */
+@media (min-width: 761px) {
+  body.sarah-v2 #s2HomeHero {
+    display: flex;
+    align-items: center;
+    min-height: 340px;
+    max-height: 560px;
+    padding-block: 36px;
+  }
+  body.sarah-v2 #s2HomeHero .s2-hero-copy {
+    width: min(100%, 760px);
+    min-width: 0;
+  }
 }

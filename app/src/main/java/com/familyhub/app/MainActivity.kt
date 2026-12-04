@@ -42,6 +42,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.familyhub.app.core.CrashLog
 import com.familyhub.app.core.security.AppLock
+import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.ExtraRoute
 import com.familyhub.app.ui.isExtraRoute
@@ -166,11 +167,18 @@ class MainActivity : FragmentActivity() {
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
-                val firebaseUser by authRepository.authStateFlow.collectAsState(initial = null)
+                val authState by authRepository.authStateFlow.collectAsState(initial = null)
+                val firebaseUser = authState?.user
                 var isLoading by remember { mutableStateOf(false) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
                 var selectedTab by remember(firebaseUser?.uid) { mutableStateOf(PrimaryTab.HOME) }
                 var subRoute by remember(firebaseUser?.uid) { mutableStateOf<String?>(null) }
+                // One fixed, page-specific theme on web and Android. Old device preferences do not override it.
+                val pageRoute = com.familyhub.app.core.theme.PageStyles.routeFor(
+                    selectedTab.name, subRoute)
+                androidx.compose.runtime.SideEffect {
+                    com.familyhub.app.core.theme.PageStyles.active.value = pageRoute
+                }
                 // Screens opened from another screen (for example Medicines from the Health hub), so Back returns there.
                 val backStack = remember(firebaseUser?.uid) { mutableStateListOf<String>() }
                 val goBack: () -> Unit = {
@@ -225,6 +233,8 @@ class MainActivity : FragmentActivity() {
                         try { com.familyhub.app.work.ChatWorker.schedule(context) } catch (e: Exception) { }
                     }
 
+                    val callAccount = authState?.callAccount
+                    val callLease by CallSessions.leases.collectAsState()
                     val profileFlow = remember(uid) { authRepository.observeUserProfile(uid) }
                     val storedProfile by profileFlow.collectAsState(initial = null)
                     val profile = storedProfile ?: UserProfile(
@@ -446,6 +456,7 @@ class MainActivity : FragmentActivity() {
                         navigate("assistant_family")
                     }
                     val signOut: () -> Unit = {
+                        CallSessions.invalidateAccount()
                         com.familyhub.app.core.ai.AiSession.signOut()
                         scope.launch { authRepository.signOutAndSwitchAccount(context) }
                     }
@@ -497,12 +508,19 @@ class MainActivity : FragmentActivity() {
                         if (activeFamilyId.isBlank() || uid.isBlank() || myStatus != "ACTIVE") kotlinx.coroutines.flow.flowOf(emptyList<com.familyhub.app.data.remote.ChatRepository.Chat>())
                         else com.familyhub.app.data.remote.ChatRepository.observeChats(activeFamilyId, uid)
                     }.collectAsState(initial = emptyList())
-                    val chatBadge = remember(chatList, com.familyhub.app.ui.chat.ChatPrefs.seenTick.intValue) {
-                        com.familyhub.app.ui.chat.ChatPrefs.unreadChats(context, chatList, uid)
+                    val chatBadge = remember(activeFamilyId, uid, chatList, com.familyhub.app.ui.chat.ChatPrefs.seenTick.intValue) {
+                        com.familyhub.app.ui.chat.ChatPrefs.unreadChats(context, chatList, uid, activeFamilyId)
                     }
 
                     Scaffold(
                         containerColor = Color.Transparent,
+                        topBar = {
+                            com.familyhub.app.core.theme.PageBrandBar(
+                                page = pageRoute,
+                                onHome = { navigate("home") },
+                                onApps = { navigate("apps_tab") }
+                            )
+                        },
                         bottomBar = {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
@@ -663,13 +681,12 @@ class MainActivity : FragmentActivity() {
 
                     }
                     // Voice and video calls (Beta): they ring and run above every screen while the app is open.
-                    LaunchedEffect(activeFamilyId, uid, myStatus, profile.name) {
-                        if (activeFamilyId.isNotBlank() && uid.isNotBlank() && myStatus == "ACTIVE") {
-                            com.familyhub.app.calling.CallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" })
-                            com.familyhub.app.calling.GroupCallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" })
-                        } else com.familyhub.app.calling.CallManager.detach()
+                    LaunchedEffect(callLease, callAccount, activeFamilyId, uid, profile.name) {
+                        val lease = callLease?.takeIf { it === CallSessions.capture(callAccount, activeFamilyId) } ?: return@LaunchedEffect
+                        com.familyhub.app.calling.CallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" }, lease)
+                        com.familyhub.app.calling.GroupCallManager.attach(context, activeFamilyId, uid, profile.name.ifBlank { "Family member" }, lease)
                     }
-                    DisposableEffect(uid) { onDispose { com.familyhub.app.calling.CallManager.detach() } }
+                    // Process auth/family/access observations end calls. Recomposition, backgrounding and PiP do not.
                     com.familyhub.app.ui.calls.CallOverlay(family?.let { envFor(it) })
                     // ALZÉRA: keeps Personal sharing and automations up to date while the app is open.
                     if (myStatus == "ACTIVE") family?.let { com.familyhub.app.ui.platform.PlatformBackground(envFor(it)) }

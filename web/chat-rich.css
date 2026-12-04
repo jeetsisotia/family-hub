@@ -49,6 +49,20 @@
 .sarah-chat-dialog{max-height:85dvh;overflow:auto}
 
 .gif-choices{max-height:32vh;overflow:auto}
-.gif-maker-actions{display:flex;gap:8px;flex-wrap:wrap}
 .gif-maker-preview{width:min(100%,250px);height:auto;align-self:center;border-radius:12px}
 .sarah-share-form textarea{display:block;box-sizing:border-box;width:100%;margin-top:6px}
+\n/* Local video preview only appears after a user explicitly taps Play. */\n.sarah-chat-video{display:block;width:min(330px,100%);max-height:270px;margin:8px 0;border-radius:12px;background:#101014}\n.sarah-chat-video:focus-visible{outline:3px solid var(--accent);outline-offset:3px}\n
+/* Family-wide and two-person private chat use explicit, accessible selection. */
+.sarah-chat-target-label{display:flex;flex-direction:column;gap:3px;min-width:165px;max-width:min(270px,100%);font-size:12px}
+#chatConversation{width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line,rgba(160,160,160,.4));padding:7px;background:var(--card,#18191f);color:var(--fg,#eee)}
+#chatConversation:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(max-width:760px){.sarah-chat-target-label{max-width:100%;width:100%}.sarah-chat-headline{min-width:0}}
+
+/* On small phones the conversation selector gets a full second row. Keep
+   call controls reachable and avoid horizontal scrolling at 320–390px. */
+@media(max-width:760px){
+  body.sarah-v2.sarah-chat-view .chat-head{flex-wrap:wrap!important}
+  body.sarah-v2.sarah-chat-view .sarah-chat-target-label{
+    order:3;flex:1 1 100%;width:100%;min-width:0;max-width:100%
+  }
+}

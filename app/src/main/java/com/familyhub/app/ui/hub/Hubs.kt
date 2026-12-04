@@ -396,7 +396,6 @@ private val AppHubSections = listOf(
         HubItem("tools", "Utilities", Icons.Outlined.Handyman),
         HubItem("connectors", "Connected apps", Icons.Outlined.Link),
         HubItem("plugins", "Plugins", Icons.Outlined.Extension),
-        HubItem("themes", "Themes", Icons.Outlined.Palette),
         HubItem("app_design", "App design", Icons.Outlined.Apps),
         HubItem("privacy", "Privacy center", Icons.Outlined.Lock),
         HubItem("approvals", "Approvals", Icons.Outlined.Shield)

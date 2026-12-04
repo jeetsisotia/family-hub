@@ -137,11 +137,8 @@ object ThemeChoice {
 @Composable
 fun themeIsDark(): Boolean {
     ThemeChoice.load(androidx.compose.ui.platform.LocalContext.current)
-    return when (ThemeChoice.mode.value) {
-        ThemeChoice.LIGHT -> false
-        ThemeChoice.DARK -> true
-        else -> isSystemInDarkTheme()
-    }
+    val phoneDark = isSystemInDarkTheme()
+    return when (ThemeChoice.mode.value) { ThemeChoice.LIGHT -> false; ThemeChoice.DARK -> true; else -> phoneDark }
 }
 
 // Reduce transparency: the same colours with solid surfaces.
@@ -159,15 +156,35 @@ private val DarkSolidColors = DarkColors.copy(
     secondaryContainer = Color(0xFF3A2F17)
 )
 
+/** Density factor on phones; 48 dp targets become 44 dp physical, the minimum the design system allows. */
+const val COMPACT_PHONE_SCALE = 0.92f
+
 @Composable
 fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -> Unit) {
     val solid = solidGlassChosen()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.remember { Palettes.load(ctx); DesignPrefs.load(ctx); 0 }
-    val pal = if (darkTheme) Palettes.dark.value else Palettes.light.value
+    val pal = PageStyles.palette(PageStyles.active.value)
     androidx.compose.runtime.SideEffect { Palettes.current.value = pal; Palettes.currentDark.value = darkTheme }
+    // Status and navigation bar icons follow the app's appearance, not the phone's: dark icons on the light
+    // theme, light icons on the dark theme, so signal, time and battery are always readable.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        var c: android.content.Context? = view.context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        (c as? android.app.Activity)?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
     val d = androidx.compose.ui.platform.LocalDensity.current
-    val scaled = androidx.compose.ui.unit.Density(d.density, d.fontScale * Palettes.textScale.value)
+    // Phones (narrower than 420 dp): everything one step smaller, so Home fits without feeling oversized
+    // (owner, 4 Dec 2026). 48 dp touch targets stay at 44 dp or more. Text size in Settings still applies.
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val compact = if (widthDp in 1 until 420) COMPACT_PHONE_SCALE else 1f
+    val scaled = androidx.compose.ui.unit.Density(d.density * compact, d.fontScale * Palettes.textScale.value)
     CompositionLocalProvider(LocalGlassDark provides darkTheme, LocalSolidGlass provides solid, androidx.compose.ui.platform.LocalDensity provides scaled) {
         MaterialTheme(
             colorScheme = Palettes.apply(when {

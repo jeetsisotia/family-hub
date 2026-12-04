@@ -587,6 +587,30 @@ test('chat: each person votes only for themselves, and only for a real answer', 
   await assertFails(updateDoc(poll, { pollOptions: ['Pizza', 'Dosa', 'Burger'] }));
   await assertFails(updateDoc(doc(as('owner'), `families/${F}/chats/family/messages/g1`), { 'votes.owner': 0 }));
 });
+test('chat: newly created group and direct conversations require editor rights and an authentic creator', async () => {
+  const family = `families/${F}/chats/family`;
+  await env.withSecurityRulesDisabled(async ctx => { await deleteDoc(doc(ctx.firestore(), family)); });
+  await assertSucceeds(setDoc(doc(as('member'), family), {
+    type: 'group', title: 'Family', createdByUid: 'member', lastAt: 5,
+  }));
+  await assertFails(setDoc(doc(as('owner'), `families/${F}/chats/dm_member_owner`), {
+    type: 'direct', memberUids: ['member', 'owner'], createdByUid: 'member', lastAt: 5,
+  }));
+  await restrict('member', { chat: 'view' });
+  await assertFails(setDoc(doc(as('member'), `families/${F}/chats/dm_member_owner`), {
+    type: 'direct', memberUids: ['member', 'owner'], createdByUid: 'member', lastAt: 5,
+  }));
+  await assertSucceeds(getDoc(doc(as('member'), family)));
+});
+test('chat: private typing, read receipts and attachments cannot leak to nonparticipants', async () => {
+  for (const type of ['typing', 'reads', 'parts']) {
+    const path = `families/${F}/chats/${DM}/${type}/member`;
+    await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), path), { at: 2, senderUid: 'member', data: 'AAAA' }); });
+    await assertSucceeds(getDoc(doc(as('member'), path)));
+    await assertFails(getDoc(doc(as('owner'), path)));
+    await assertFails(getDocs(collection(as('owner'), `families/${F}/chats/${DM}/${type}`)));
+  }
+});
 test('chat: a person outside a direct chat cannot vote in it', async () => {
   await assertSucceeds(setDoc(doc(as('member'), `families/${F}/chats/${DM}/messages/p5`), { senderUid: 'member', senderName: 'M', text: 'Movie?', at: 2, clientAt: 2, pollOptions: ['Yes', 'No'] }));
   await assertFails(updateDoc(doc(as('owner'), `families/${F}/chats/${DM}/messages/p5`), { 'votes.owner': 0 }));

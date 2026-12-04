@@ -1,10 +1,9 @@
 // SARAH AI chat camera: user-initiated, temporary camera preview.
 // Captured stills go through the existing Android-compatible attachment flow.
 // No uploads, permissions or devices are opened until a user clicks Camera.
-const picker=document.getElementById("attachFile");
 const trigger=document.getElementById("btnChatCamera");
 const app=document.getElementById("app");
-if(picker&&trigger&&app){
+if(trigger&&app){
   const el=(tag,className,text)=>{
     const node=document.createElement(tag);
     if(className)node.className=className;
@@ -45,13 +44,13 @@ if(picker&&trigger&&app){
     capture.disabled=true;stage.classList.remove("sarah-camera-ready");
   }
   function closeCamera(){
-    opening++;stopTracks();
+    opening++;capturing=false;stopTracks();
     if(dialog.open)dialog.close();
   }
   function status(message){note.textContent=message;}
   async function startPreview(){
     const generation=++opening;
-    stopTracks();capture.disabled=true;
+    capturing=false;stopTracks();
     status("Requesting camera permission…");
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){
       status("Live preview needs HTTPS and a compatible camera. Use the device camera or choose a photo below.");
@@ -76,25 +75,24 @@ if(picker&&trigger&&app){
     }
   }
   function openCamera(){
-    if(app.classList.contains("hidden"))return;
+    if(location.hash!=="#chat"||app.classList.contains("hidden"))return;
     if(dialog.open)return;
     capturing=false;facing="environment";
     dialog.showModal();void startPreview();
   }
   trigger.addEventListener("click",openCamera);
   document.addEventListener("sarah:camera",openCamera);
+  document.addEventListener("sarah:chat-scope-reset",closeCamera);
   close.addEventListener("click",closeCamera);
-  dialog.addEventListener("close",()=>{opening++;stopTracks()});
-  dialog.addEventListener("cancel",()=>{opening++;stopTracks()});
+  dialog.addEventListener("close",()=>{if(!dialog.open){opening++;capturing=false;stopTracks()}});
+  dialog.addEventListener("cancel",closeCamera);
   flip.addEventListener("click",()=>{
     facing=facing==="environment"?"user":"environment";
     void startPreview();
   });
   fallback.addEventListener("click",()=>{
     closeCamera();
-    picker.accept="image/*";
-    picker.setAttribute("capture","environment");
-    picker.click();
+    document.dispatchEvent(new CustomEvent("sarah:chat-attachment-picker",{detail:{accept:"image/*",capture:"environment"}}));
   });
   capture.addEventListener("click",async()=>{
     if(capturing||!stream||!preview.videoWidth||!preview.videoHeight)return;
@@ -112,21 +110,21 @@ if(picker&&trigger&&app){
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.86));
       if(!blob)throw Error("Camera could not capture the photo.");
       if(generation!==opening||!dialog.open||app.classList.contains("hidden"))return;
-      if(typeof DataTransfer!=="function"||typeof File!=="function"){
+      if(typeof File!=="function"){
         status("This browser cannot attach a captured photo automatically. Use the device camera button below.");
         return;
       }
       const file=new File([blob],"sarah-photo-"+Date.now()+".jpg",{type:"image/jpeg"});
-      const transfer=new DataTransfer();transfer.items.add(file);
-      picker.removeAttribute("capture");picker.accept="image/jpeg";picker.files=transfer.files;
       closeCamera();
       // Same listener, validation and account/session gates as any gallery attachment.
-      picker.dispatchEvent(new Event("change",{bubbles:true}));
+      document.dispatchEvent(new CustomEvent("sarah:chat-camera-photo",{detail:file}));
     }catch(error){
       if(generation===opening)status(error?.message||"Photo could not be captured.");
     }finally{
-      capturing=false;
-      if(dialog.open&&stream)capture.disabled=false;
+      if(generation===opening){
+        capturing=false;
+        if(dialog.open&&stream)capture.disabled=false;
+      }
     }
   });
   document.addEventListener("visibilitychange",()=>{if(document.hidden)closeCamera()});

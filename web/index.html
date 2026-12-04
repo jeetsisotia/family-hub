@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=182">
+  <link rel="stylesheet" href="styles.css?v=183">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
   <link rel="stylesheet" href="sarah-next.css?v=1">
@@ -19,10 +19,12 @@
   <link rel="stylesheet" href="scroll-experience.css?v=1">
   <link rel="stylesheet" href="app-directory.css?v=1">
   <link rel="stylesheet" href="sync-health.css?v=1">
-  <link rel="stylesheet" href="chat-rich.css?v=5">
+  <link rel="stylesheet" href="local-studio.css?v=1">
+  <link rel="stylesheet" href="chat-rich.css?v=8">
   <link rel="stylesheet" href="chat-camera.css?v=3">
-  <link rel="stylesheet" href="premium-navigation.css?v=1">
-  <link rel="stylesheet" href="sarah-experience-v2.css?v=5">
+  <link rel="stylesheet" href="premium-navigation.css?v=4">
+  <link rel="stylesheet" href="sarah-experience-v2.css?v=8">
+  <link rel="stylesheet" href="appearance.css?v=3">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -34,12 +36,6 @@
       <h1 class="wordmark-h"><span class="w-sara">SARAH</span> <span class="w-ai">AI</span></h1>
       <p class="muted">Your Life. One Intelligence.</p>
       <p class="signin-editorial">Everything that matters.<br><em>Beautifully together.</em></p>
-      <div class="signin-luxury-choices" role="group" aria-label="Select a luxury theme">
-        <button type="button" data-luxury-choice="pearl" title="Pearl theme" aria-label="Pearl theme"><span class="finish-dot finish-pearl"></span></button>
-        <button type="button" data-luxury-choice="champagne" title="Champagne theme" aria-label="Champagne theme"><span class="finish-dot finish-champagne"></span></button>
-        <button type="button" data-luxury-choice="obsidian" title="Obsidian theme" aria-label="Obsidian theme"><span class="finish-dot finish-obsidian"></span></button>
-        <button type="button" data-luxury-choice="sapphire" title="Sapphire theme" aria-label="Sapphire theme"><span class="finish-dot finish-sapphire"></span></button>
-      </div>
       <button id="btnSignIn" class="btn primary">Continue with Google</button>
       <p class="small muted">Sign in with the same Google account you use in the SARAH AI app. Your family's data stays in your own Firebase project.</p>
     </div>
@@ -103,14 +99,6 @@
           <label class="context-picker"><span>Space</span><select id="space" aria-label="Space" title="Personal Space or Family Space">
             <option value="all">Everything</option><option value="personal">Personal space</option><option value="family">Family space</option></select></label>
           <label class="context-picker"><span>Family</span><select id="family" aria-label="Family"></select></label>
-          <details class="luxury-menu"><summary aria-label="Choose luxury theme" title="Choose luxury theme">◐ <span>Theme</span></summary>
-            <div class="luxury-menu-panel"><strong>Your look</strong><p>Choose a signature finish.</p><div class="luxury-choices">
-              <button type="button" data-luxury-choice="black-gold"><span class="finish-dot finish-black-gold"></span>Black &amp; Gold</button>
-              <button type="button" data-luxury-choice="pearl"><span class="finish-dot finish-pearl"></span>Pearl</button>
-              <button type="button" data-luxury-choice="champagne"><span class="finish-dot finish-champagne"></span>Champagne</button>
-              <button type="button" data-luxury-choice="obsidian"><span class="finish-dot finish-obsidian"></span>Obsidian</button>
-              <button type="button" data-luxury-choice="sapphire"><span class="finish-dot finish-sapphire"></span>Sapphire</button>
-            </div></div></details>
           <button class="nav header-search" data-tab="search" type="button" aria-label="Search everything"><span>⌕</span></button>
           <button id="sync" type="button" class="pill" title="Open synchronization details" aria-label="Open sync status details" aria-live="polite">Connecting</button>
         </div>
@@ -129,6 +117,8 @@
       <section data-view="decisions" class="view hidden"><div id="lifeWorkspace"></div></section>
       <section data-view="learning" class="view hidden"><div id="learningWorkspace"></div><div class="module-shortcuts" data-record-group="learning"></div></section>
       <section data-view="tools" class="view hidden"><div id="utilityWorkspace"></div></section>
+      <section data-view="studio" class="view hidden"><div id="localPhotoWorkspace"></div></section>
+      <section data-view="outdoor" class="view hidden"><div id="localOutdoorWorkspace"></div></section>
 
       <section data-view="notes" class="view hidden">
         <div class="card">
@@ -212,6 +202,7 @@
       <section data-view="money" class="view hidden">
         <div class="module-shortcuts" data-record-group="money"></div>
         <div id="financeWorkspace"></div>
+        <div id="gstCalculatorWorkspace"></div>
         <div class="row wrap">
           <button class="btn primary" id="btnAddTx">+ Add transaction</button>
           <button class="btn" id="statementOpen" type="button">Import CSV</button>
@@ -249,7 +240,11 @@
       <section data-view="chat" class="view hidden">
         <div class="card chat">
           <div class="row chat-head">
-            <div class="sarah-chat-headline"><strong>Family chat</strong><span>Private family conversation</span></div>
+            <button type="button" class="btn sarah-chat-home" id="chatHomeBtn" aria-label="Back to Home">‹ Home</button>
+            <div class="sarah-chat-headline"><strong id="chatConversationTitle">Family chat</strong><span id="chatConversationPrivacy">Visible to approved family members</span></div>
+            <label class="sarah-chat-target-label" for="chatConversation">Conversation
+              <select id="chatConversation" aria-label="Choose family group or private member chat"><option value="family">👪 Family group · everyone</option></select>
+            </label>
             <div class="sarah-chat-call-controls" role="group" aria-label="Call your family">
               <button type="button" class="btn" id="btnCallVoice" title="Start voice call" aria-label="Voice call">📞 Voice call</button>
               <button type="button" class="btn" id="btnCallVideo" title="Start video call" aria-label="Video call">🎥 Video call</button>
@@ -264,7 +259,7 @@
             <button type="button" class="btn" id="btnStickers" aria-label="Stickers">☺</button>
             <button type="button" class="btn sarah-camera-quick" id="btnChatCamera" aria-label="Open camera to send a photo" title="Open camera">📸</button>
             <button type="button" class="btn" id="btnAttach" aria-label="Send a photo or file" title="Photo or file">📎</button>
-            <input type="file" id="attachFile" class="hidden" accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt">
+            <input type="file" id="attachFile" class="hidden" accept="image/*,application/pdf,audio/*,video/*,.doc,.docx,.xls,.xlsx,.txt,.gif">
             <button type="button" class="btn" id="btnMic" aria-label="Record a voice message" title="Voice message">🎤</button>
             <span id="recBar" class="rec hidden"><span class="dot"></span> <span id="recTime">0:00</span>
               <button type="button" class="btn" id="recCancel" aria-label="Cancel recording">✕</button></span>
@@ -361,6 +356,7 @@
           </form>
           <div id="fitnessPlan" aria-live="polite"></div>
         </div>
+        <div id="intervalTimerWorkspace"></div>
       </section>
 
       <!-- Family travel planner -->
@@ -434,6 +430,15 @@
 
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
+        <div class="card appearance-card" id="appearanceCard">
+          <h3>Appearance</h3>
+          <div class="appearance-choice" role="group" aria-label="Appearance">
+            <button type="button" data-appearance-choice="system" aria-pressed="true">Follow phone</button>
+            <button type="button" data-appearance-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-appearance-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="small muted">Each page keeps its own colour. Saved in this browser.</p>
+        </div>
         <div id="dataTools"></div>
         <div class="card sync-center" id="syncCenter" data-sync-state="connecting">
           <div class="sync-center-head"><h3>Android ↔ Web synchronization</h3><span id="syncHealthState" class="sync-center-status" role="status" aria-live="polite">Connecting…</span></div>
@@ -446,7 +451,7 @@
           <div class="row wrap"><h4 class="grow">Active data streams</h4><span id="syncHealthCount" class="small muted">0</span></div>
           <ul id="syncHealthSources" class="sync-source-list" aria-label="Data synchronization states"><li class="muted">Connecting…</li></ul>
           <p id="syncHealthVerifiedAt" class="sync-verified">No server confirmation in this session.</p>
-          <p class="sync-center-help">Android and the web use the same Firebase records and follow the same active family. This screen only measures <strong>this browser’s</strong> listeners—not offline edits waiting on your phone. When Android reconnects and uploads a change, it appears here through the usual realtime listeners. Appearance and certain hardware-only features remain device-specific.</p>
+          <p class="sync-center-help">Android and the web use the same Firebase records and follow the same active family. This screen only measures <strong>this browser’s</strong> listeners—not offline edits waiting on your phone. When Android reconnects and uploads a change, it appears here through the usual realtime listeners. Hardware-only features remain device-specific.</p>
         </div>
         <div class="card">
           <h3>Account</h3>
@@ -454,20 +459,8 @@
           <button class="btn" id="btnSignOut">Sign out</button>
         </div>
         <div class="card">
-          <h3>Appearance</h3>
-          <p class="small muted">Choose your signature luxury finish. Your selection stays in this browser and never changes family records.</p>
-          <div class="luxury-setting-choices" role="group" aria-label="Luxury finishes">
-            <button type="button" data-luxury-choice="black-gold"><span class="finish-dot finish-black-gold"></span>Black &amp; Gold</button>
-            <button type="button" data-luxury-choice="pearl"><span class="finish-dot finish-pearl"></span>Pearl</button>
-            <button type="button" data-luxury-choice="champagne"><span class="finish-dot finish-champagne"></span>Champagne</button>
-            <button type="button" data-luxury-choice="obsidian"><span class="finish-dot finish-obsidian"></span>Obsidian</button>
-            <button type="button" data-luxury-choice="sapphire"><span class="finish-dot finish-sapphire"></span>Sapphire</button>
-          </div>
-          <div class="row wrap" role="radiogroup" aria-label="Appearance">
-            <label class="check"><input type="radio" name="theme" value="auto" checked> Automatic</label>
-            <label class="check"><input type="radio" name="theme" value="light"> Light</label>
-            <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
-          </div>
+          <h3>Welcome voice</h3>
+          <p class="small muted">Manage the optional welcome voice on this device. SARAH AI assigns each page its own visual identity automatically.</p>
           <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to SARAH AI") when the app opens</label>
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
@@ -634,15 +627,15 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=200"></script>
-  <script type="module" src="luxury-ui.mjs?v=4"></script>
-  <script type="module" src="signature-suite.mjs?v=2"></script>
-  <script type="module" src="sarah-next.mjs?v=1"></script>
+  <script type="module" src="app.js?v=210"></script>
+  <script type="module" src="luxury-ui.mjs?v=7"></script>
+  <script type="module" src="signature-suite.mjs?v=4"></script>
+  <script type="module" src="sarah-next.mjs?v=2"></script>
   <script type="module" src="product-experience.mjs?v=2"></script>
   <script type="module" src="welcome-voice.mjs?v=1"></script>
-  <script type="module" src="chat-rich.mjs?v=5"></script>
-  <script type="module" src="chat-camera.mjs?v=1"></script>
+  <script type="module" src="chat-rich.mjs?v=8"></script>
+  <script type="module" src="chat-camera.mjs?v=2"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
-  <script type="module" src="sarah-experience-v2.mjs?v=4"></script>
+  <script type="module" src="sarah-experience-v2.mjs?v=6"></script>
 </body>
 </html>

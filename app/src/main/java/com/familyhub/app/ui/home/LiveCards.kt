@@ -59,6 +59,8 @@ fun WeatherCard(env: AppEnv) {
                 Text(if (ww != null) "${ww.summary} · ${ww.loC}–${ww.hiC}°" else msg.ifBlank { "Loading…" }, style = MaterialTheme.typography.bodyMedium)
                 if (ww != null && ww.rainPct >= 40) Text(Lang.t("${ww.rainPct}% chance of rain: take an umbrella", "${ww.rainPct}% बारिश की संभावना: छाता ले जाएँ"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                // Open-Meteo data is CC BY 4.0: credit the source wherever it is shown.
+                Text("Weather data by Open-Meteo.com", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (ww != null) Text("${ww.tempC}°", fontSize = 40.sp, fontWeight = FontWeight.Light)
         }

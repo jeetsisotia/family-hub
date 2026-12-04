@@ -1,68 +1,51 @@
-// SARAH AI Signature Collection: local visual preferences and home-page scroll controls.
-// No access to Firebase, account data, provider credentials or private records.
-const finishes = Object.freeze(["black-gold", "pearl", "champagne", "obsidian", "sapphire"]);
-const KEY = "sarah_luxury_finish_v1";
-const stored = (() => { try { return localStorage.getItem(KEY); } catch (_) { return null; } })();
-const savedMode = (() => { try { return localStorage.getItem("fh_theme") || "auto"; } catch (_) { return "dark"; } })();
-const systemTheme = matchMedia("(prefers-color-scheme: dark)");
-let preferredFinish = finishes.includes(stored) ? stored : null;
-let automatic = savedMode === "auto";
-function finishFor(dark) {
-  return dark ? (preferredFinish === "sapphire" ? "sapphire" : preferredFinish === "obsidian" ? "obsidian" : "black-gold") :
-    (preferredFinish === "champagne" ? "champagne" : "pearl");
+// SARAH AI appearance: Follow phone (default), Light or Dark, chosen in Settings and kept in this browser
+// (owner, 4 Dec 2026). Page accents stay fixed (sarah-experience-v2); appearance-light.css adapts them.
+const APPEARANCE_KEY = "sarah:appearance";
+const darkMedia = matchMedia("(prefers-color-scheme: dark)");
+function storedAppearance() {
+  try { const v = localStorage.getItem(APPEARANCE_KEY); return v === "light" || v === "dark" ? v : "system"; }
+  catch { return "system"; }
 }
-const initial = automatic ? finishFor(systemTheme.matches) : preferredFinish || finishFor(savedMode === "dark");
-
-function setFinish(value, persist = true) {
-  if (!finishes.includes(value)) return;
-  document.documentElement.dataset.luxury = value;
-  document.querySelectorAll("[data-luxury-choice]").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.luxuryChoice === value));
-  });
-  if (persist) {
-    automatic = false;
-    preferredFinish = value;
-    try { localStorage.setItem(KEY, value); } catch (_) { /* browsing restrictions */ }
-    // Keep the existing app's automatic/light/dark controls aligned with the chosen finish.
-    const mode = value === "black-gold" || value === "obsidian" || value === "sapphire" ? "dark" : "light";
-    const radio = document.querySelector('input[name="theme"][value="' + mode + '"]');
-    if (radio && !radio.checked) { radio.checked = true; radio.dispatchEvent(new Event("change", { bubbles: true })); }
-  }
+export function appearanceIsDark(choice = storedAppearance()) {
+  return choice === "dark" || (choice === "system" && darkMedia.matches);
+}
+export function chromeColor(page) {
+  if (!appearanceIsDark()) return "#f8f4ec";
+  return ["money", "records", "insights", "ai", "settings"].includes(page) ? "#141822" : "#090a0d";
+}
+export function applyAppearance(choice = storedAppearance()) {
+  const dark = appearanceIsDark(choice);
+  const root = document.documentElement;
+  root.dataset.appearance = choice;
+  root.dataset.theme = dark ? "dark" : "light";
+  root.dataset.luxury = dark ? "black-gold" : "champagne";
+  root.style.colorScheme = dark ? "dark" : "light";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = value === "black-gold" ? "#090a0d" : value === "obsidian" ? "#080a10" : value === "sapphire" ? "#090f20" : value === "champagne" ? "#f8f4ec" : "#f6f7fa";
+  if (meta) meta.content = chromeColor(document.body?.dataset.sarahPage || "home");
+  for (const button of document.querySelectorAll("[data-appearance-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.appearanceChoice === choice));
+  }
 }
-
-setFinish(initial, false);
+export function setAppearance(choice) {
+  const value = choice === "light" || choice === "dark" ? choice : "system";
+  try { if (value === "system") localStorage.removeItem(APPEARANCE_KEY); else localStorage.setItem(APPEARANCE_KEY, value); } catch {}
+  applyAppearance(value);
+}
+darkMedia.addEventListener?.("change", () => applyAppearance());
+window.addEventListener("storage", (event) => { if (event.key === APPEARANCE_KEY) applyAppearance(); });
+applyAppearance();
 document.addEventListener("click", (event) => {
-  const choice = event.target.closest("[data-luxury-choice]");
-  if (choice) {
-    setFinish(choice.dataset.luxuryChoice);
-    choice.closest("details")?.removeAttribute("open");
-    return;
-  }
+  const button = event.target.closest("[data-appearance-choice]");
+  if (button) setAppearance(button.dataset.appearanceChoice);
+});
+
+document.addEventListener("click", (event) => {
   const scrollLink = event.target.closest("[data-scroll-home]");
-  if (scrollLink) {
-    const target = document.getElementById(scrollLink.dataset.scrollHome) ||
-      document.querySelector('[data-scroll-section="' + scrollLink.dataset.scrollHome + '"]');
-    if (target) target.scrollIntoView({
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-      block: "start"
-    });
-  }
-  document.querySelectorAll(".luxury-menu[open]").forEach((menu) => {
-    if (!menu.contains(event.target)) menu.removeAttribute("open");
+  if (!scrollLink) return;
+  const target = document.getElementById(scrollLink.dataset.scrollHome) ||
+    document.querySelector('[data-scroll-section="' + scrollLink.dataset.scrollHome + '"]');
+  if (target) target.scrollIntoView({
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    block: "start"
   });
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") document.querySelectorAll(".luxury-menu[open]").forEach((menu) => menu.removeAttribute("open"));
-});
-// The original Appearance radio controls should stay meaningful as well.
-document.querySelectorAll('input[name="theme"]').forEach((radio) => radio.addEventListener("change", () => {
-  automatic = radio.value === "auto";
-  const dark = radio.value === "dark" || (automatic && systemTheme.matches);
-  // Automatic changes brightness without replacing the user's preferred finish.
-  setFinish(finishFor(dark), !automatic);
-}));
-systemTheme.addEventListener("change", () => {
-  if (automatic) setFinish(finishFor(systemTheme.matches), false);
 });

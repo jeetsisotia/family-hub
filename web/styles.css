@@ -199,7 +199,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
   header.top h2 { font-size: 1.45rem; }
   #bottom { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; justify-content: space-around;
     background: var(--card); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
-  #bottom .nav { flex-direction: column; gap: 2px; font-size: .72rem; padding: 6px 8px; }
+  #bottom .nav { flex-direction: column; gap: 2px; font-size: .72rem; padding: 6px 8px; min-width: 48px; min-height: 48px; }
   #bottom .nav span { font-size: 1.15rem; }
   .bar { grid-template-columns: 84px 1fr 72px; font-size: .82rem; }
   .chat { height: calc(100vh - 210px); }

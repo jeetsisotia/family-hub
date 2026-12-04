@@ -39,7 +39,9 @@ const ROUTES=Object.freeze({
   learning:  ["Learning","Never stop discovering.","A place to keep growing, learning and exploring new ideas.","discover","notes","Keep growing"],
   products:  ["Wishlist","Good things, saved.","Keep the things worth remembering in one place.","discover","money","Find inspiration"],
   memories:  ["Memories","Keep the moments that matter.","Your family's moments, thoughtfully kept together.","people","family","Remember"],
-  tools:     ["Utilities","Simple things, beautifully done.","The useful tools that make every day a little easier.","discover","apps","Everyday tools"]
+  tools:     ["Utilities","Simple things, beautifully done.","The useful tools that make every day a little easier.","discover","apps","Everyday tools"],
+  studio:    ["Photo studio","Your photos, your creativity.","Edit, preview and export images privately on your own device.","ideas","memories","Create privately"],
+  outdoor:   ["Outdoor activity","The journey is yours.","Record a route only when you choose. Your location stays on device.","journey","trips","Explore your world"]
 });
 const navItems=["home","today","apps","money","chat","family","health","ai"];
 const groups=[["Overview",["home","apps","records"]], ...APP_DIRECTORY];
@@ -307,6 +309,9 @@ function syncNav(){
   if(document.body.dataset.sarahPage!==active){
     document.body.dataset.sarahPage=active;
     document.querySelector(".s2-brand-page-icon")?.replaceChildren(icon(active));
+    // Keep installed PWA browser chrome aligned with each workspace.
+    const chrome = document.querySelector('meta[name="theme-color"]');
+    if (chrome) chrome.content = document.documentElement.dataset.theme === "light" ? "#f8f4ec" : (["money","records","insights","ai","settings"].includes(active) ? "#141822" : "#090a0d");
   }
   for(const panel of document.querySelectorAll(".section-jump[open]"))panel.open=false;
 }

@@ -11,6 +11,21 @@ import com.familyhub.app.core.theme.GlassInputField
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.location.LocationManager
+import android.os.Build
+import android.os.CancellationSignal
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -62,7 +77,9 @@ import kotlin.math.roundToInt
 /** Things kept only on this phone: pinned, muted and archived chats, starred and hidden messages, drafts. */
 object ChatPrefs {
     private const val P = "family_hub_chat"
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(P, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context): android.content.SharedPreferences =
+        ChatLocalPreferences.forUid(ctx, com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty())
+    fun scopedChat(familyId: String, chatId: String): String = ChatLocalKeys.conversation(familyId, chatId)
     /** The disappearing timer last seen in each chat, so the chat list hides previews of vanished messages. */
     fun timer(ctx: Context, chatId: String): Long = prefs(ctx).getLong("dt_$chatId", 0L)
     fun setTimer(ctx: Context, chatId: String, ms: Long) = prefs(ctx).edit().putLong("dt_$chatId", ms).apply()
@@ -117,14 +134,15 @@ object ChatPrefs {
     }
 
     /** How many chats (not muted or archived) have a newer message from someone else than was read on this phone. */
-    fun unreadChats(ctx: Context, chats: List<Chat>, uid: String): Int {
+    fun unreadChats(ctx: Context, chats: List<Chat>, uid: String, familyId: String): Int {
         if (chats.isEmpty() || uid.isBlank()) return 0
         val since = countSince(ctx)
         val muted = muted(ctx)
         val archived = archived(ctx)
         return chats.count { c ->
-            c.lastSenderUid.isNotBlank() && c.lastSenderUid != uid && c.id !in muted && c.id !in archived &&
-                c.lastAt > maxOf(seenAt(ctx, c.id), since)
+            val scoped = scopedChat(familyId, c.id)
+            c.lastSenderUid.isNotBlank() && c.lastSenderUid != uid && scoped !in muted && scoped !in archived &&
+                c.lastAt > maxOf(seenAt(ctx, scoped), since)
         }
     }
 }
@@ -180,17 +198,18 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chats by remember(env.familyId, env.uid) { ChatRepository.observeChats(env.familyId, env.uid) }.collectAsState(initial = null)
-    var prefsTick by remember { mutableIntStateOf(0) }
-    val pinned = remember(prefsTick) { ChatPrefs.pinned(context) }
-    val muted = remember(prefsTick) { ChatPrefs.muted(context) }
-    val archived = remember(prefsTick) { ChatPrefs.archived(context) }
+    var prefsTick by remember(env.uid, env.familyId) { mutableIntStateOf(0) }
+    val pinned = remember(env.uid, env.familyId, prefsTick) { ChatPrefs.pinned(context) }
+    val muted = remember(env.uid, env.familyId, prefsTick) { ChatPrefs.muted(context) }
+    val archived = remember(env.uid, env.familyId, prefsTick) { ChatPrefs.archived(context) }
+    fun chatLocalKey(id: String) = ChatPrefs.scopedChat(env.familyId, id)
     var showArchived by remember { mutableStateOf(false) }
     var newChat by remember { mutableStateOf(false) }
-    var menuFor by remember { mutableStateOf<Chat?>(null) }
+    var menuFor by remember(env.uid, env.familyId) { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
 
     // Messages seen here are not notified again later.
-    LaunchedEffect(chats) { com.familyhub.app.work.ChatWorker.markSeen(context) }
+    LaunchedEffect(chats, env.familyId, env.uid) { com.familyhub.app.work.ChatWorker.markSeen(context, env.familyId) }
     // The family group chat is created the first time someone opens Chats.
     LaunchedEffect(env.familyId) {
         try { ChatRepository.ensureChat(env.familyId, ChatRepository.FAMILY_CHAT, emptyList(), env.uid) } catch (e: Exception) { }
@@ -210,8 +229,8 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
             list == null -> com.familyhub.app.core.theme.LoadingState(rows = 3)
             else -> {
                 val visible = list.filter { query.isBlank() || chatTitle(it, env).contains(query, true) || it.lastText.contains(query, true) }
-                val active = visible.filter { it.id !in archived }.sortedWith(compareByDescending<Chat> { it.id in pinned }.thenByDescending { it.lastAt })
-                val old = visible.filter { it.id in archived }
+                val active = visible.filter { chatLocalKey(it.id) !in archived }.sortedWith(compareByDescending<Chat> { chatLocalKey(it.id) in pinned }.thenByDescending { it.lastAt })
+                val old = visible.filter { chatLocalKey(it.id) in archived }
                 LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (active.isEmpty()) item {
                         if (query.isBlank()) {
@@ -232,12 +251,12 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                     }
                     items(active, key = { it.id }) { c ->
                         SwipeChat(
-                            pinned = c.id in pinned,
+                            pinned = chatLocalKey(c.id) in pinned,
                             archived = false,
-                            onPin = { ChatPrefs.togglePinned(context, c.id); prefsTick++ },
-                            onArchive = { ChatPrefs.toggleArchived(context, c.id); prefsTick++ }
+                            onPin = { ChatPrefs.togglePinned(context, chatLocalKey(c.id)); prefsTick++ },
+                            onArchive = { ChatPrefs.toggleArchived(context, chatLocalKey(c.id)); prefsTick++ }
                         ) {
-                            ChatRow(env, c, c.id in pinned, c.id in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
+                            ChatRow(env, c, chatLocalKey(c.id) in pinned, chatLocalKey(c.id) in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
                         }
                     }
                     if (old.isNotEmpty()) {
@@ -248,12 +267,12 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
                         }
                         if (showArchived) items(old, key = { "a_" + it.id }) { c ->
                             SwipeChat(
-                                pinned = c.id in pinned,
+                                pinned = chatLocalKey(c.id) in pinned,
                                 archived = true,
-                                onPin = { ChatPrefs.togglePinned(context, c.id); prefsTick++ },
-                                onArchive = { ChatPrefs.toggleArchived(context, c.id); prefsTick++ }
+                                onPin = { ChatPrefs.togglePinned(context, chatLocalKey(c.id)); prefsTick++ },
+                                onArchive = { ChatPrefs.toggleArchived(context, chatLocalKey(c.id)); prefsTick++ }
                             ) {
-                                ChatRow(env, c, false, c.id in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
+                                ChatRow(env, c, false, chatLocalKey(c.id) in muted, onClick = { onOpen(c.id) }, onLong = { menuFor = c })
                             }
                         }
                     }
@@ -277,9 +296,9 @@ fun ChatListScreen(env: AppEnv, onOpen: (String) -> Unit) {
             title = { Text(chatTitle(c, env)) },
             text = {
                 Column {
-                    TextButton(onClick = { ChatPrefs.togglePinned(context, c.id); prefsTick++; menuFor = null }) { Text(if (c.id in pinned) "Unpin" else "Pin to top") }
-                    TextButton(onClick = { ChatPrefs.toggleMuted(context, c.id); prefsTick++; menuFor = null }) { Text(if (c.id in muted) "Unmute" else "Mute notifications") }
-                    TextButton(onClick = { ChatPrefs.toggleArchived(context, c.id); prefsTick++; menuFor = null }) { Text(if (c.id in archived) "Unarchive" else "Archive") }
+                    TextButton(onClick = { ChatPrefs.togglePinned(context, chatLocalKey(c.id)); prefsTick++; menuFor = null }) { Text(if (chatLocalKey(c.id) in pinned) "Unpin" else "Pin to top") }
+                    TextButton(onClick = { ChatPrefs.toggleMuted(context, chatLocalKey(c.id)); prefsTick++; menuFor = null }) { Text(if (chatLocalKey(c.id) in muted) "Unmute" else "Mute notifications") }
+                    TextButton(onClick = { ChatPrefs.toggleArchived(context, chatLocalKey(c.id)); prefsTick++; menuFor = null }) { Text(if (chatLocalKey(c.id) in archived) "Unarchive" else "Archive") }
                 }
             },
             confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Close") } }
@@ -389,7 +408,7 @@ private fun ChatRow(env: AppEnv, c: Chat, pinned: Boolean, muted: Boolean, onCli
                 }
                 val prefix = if (c.lastSenderUid == env.uid) "You: " else ""
                 Text(
-                    (if (ChatPrefs.timer(LocalContext.current, c.id).let { t -> t > 0 && System.currentTimeMillis() - c.lastAt >= t } &&
+                    (if (ChatPrefs.timer(LocalContext.current, ChatPrefs.scopedChat(env.familyId, c.id)).let { t -> t > 0 && System.currentTimeMillis() - c.lastAt >= t } &&
                         !com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Message disappeared"
                     else if (com.familyhub.app.core.chat.Disappearing.isNotice(c.lastText)) "⏱ Disappearing messages: " + c.lastText.removePrefix(com.familyhub.app.core.chat.Disappearing.PREFIX)
                     else (prefix + com.familyhub.app.core.chat.Stickers.preview(c.lastText)).ifBlank { "No messages yet" }), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -420,41 +439,53 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var limit by remember(chatId) { mutableLongStateOf(ChatRepository.PAGE) }
-    val messages by remember(chatId, limit) { ChatRepository.observeMessages(env.familyId, chatId, limit) }.collectAsState(initial = null)
-    val reads by remember(chatId) { ChatRepository.observeReads(env.familyId, chatId) }.collectAsState(initial = emptyMap())
+    val chatLocalKey = remember(env.familyId, chatId) { ChatPrefs.scopedChat(env.familyId, chatId) }
+    var limit by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(ChatRepository.PAGE) }
+    val messages by remember(env.uid, env.familyId, chatId, limit) { ChatRepository.observeMessages(env.familyId, chatId, limit) }.collectAsState(initial = null)
+    val reads by remember(env.uid, env.familyId, chatId) { ChatRepository.observeReads(env.familyId, chatId) }.collectAsState(initial = emptyMap())
     val chats by remember(env.familyId, env.uid) { ChatRepository.observeChats(env.familyId, env.uid) }.collectAsState(initial = emptyList())
     val chat = chats?.firstOrNull { it.id == chatId }
-    var text by remember(chatId) { mutableStateOf(ChatPrefs.draft(context, chatId)) }
-    var replyTo by remember { mutableStateOf<Message?>(null) }
-    var editing by remember { mutableStateOf<Message?>(null) }
+    var text by remember(env.uid, env.familyId, chatId) { mutableStateOf(ChatPrefs.draft(context, chatLocalKey)) }
+    var replyTo by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
+    var editing by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
     var menuFor by remember { mutableStateOf<Message?>(null) }
-    var forwardOf by remember { mutableStateOf<Message?>(null) }
-    var showEmoji by remember { mutableStateOf(false) }
-    var showPoll by remember { mutableStateOf(false) }
-    var reactPickerFor by remember { mutableStateOf<Message?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var search by remember { mutableStateOf("") }
-    var tick by remember { mutableIntStateOf(0) }
-    val hidden = remember(tick) { ChatPrefs.hidden(context) }
-    val starred = remember(tick) { ChatPrefs.starred(context) }
-    val failed = remember { mutableStateMapOf<String, Message>() }
-    var viewing by remember { mutableStateOf<ChatRepository.Attachment?>(null) }
-    var showGallery by remember { mutableStateOf(false) }
-    var showAttach by remember { mutableStateOf(false) }
-    var sendingFile by remember { mutableStateOf(false) }
+    var forwardOf by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
+    var showEmoji by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showPoll by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var reactPickerFor by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
+    var searching by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var search by remember(env.uid, env.familyId, chatId) { mutableStateOf("") }
+    var tick by remember(env.uid, env.familyId, chatId) { mutableIntStateOf(0) }
+    val hidden = remember(env.uid, env.familyId, tick) { ChatPrefs.hidden(context) }
+    val starred = remember(env.uid, env.familyId, tick) { ChatPrefs.starred(context) }
+    val failed = remember(env.uid, env.familyId, chatId) { mutableStateMapOf<String, Message>() }
+    var viewing by remember(env.uid, env.familyId, chatId) { mutableStateOf<ChatRepository.Attachment?>(null) }
+    var showGallery by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showAttach by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showGifLibrary by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var showLocationConsent by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    val activeShare = remember(chatId, env.uid, env.familyId) { AtomicBoolean(true) }
+    var capturedVideo by remember(chatId, env.uid, env.familyId) { mutableStateOf<Pair<Uri, File>?>(null) }
+    var locationSignal by remember(chatId, env.uid, env.familyId) { mutableStateOf<CancellationSignal?>(null) }
+    DisposableEffect(activeShare) { onDispose {
+        activeShare.set(false)
+        locationSignal?.cancel()
+        capturedVideo?.second?.delete()
+        capturedVideo = null
+    } }
+    var sendingFile by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     val recorder = remember { VoiceRecorder(context) }
-    var recording by remember { mutableStateOf(false) }
-    var recordMs by remember { mutableLongStateOf(0L) }
-    DisposableEffect(chatId) { onDispose { recorder.cancel(); ChatRepository.clearTyping(env.familyId, chatId, env.uid) } }
-    val typingTimes by remember(chatId) { ChatRepository.observeTyping(env.familyId, chatId) }.collectAsState(initial = emptyMap())
+    var recording by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var recordMs by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(0L) }
+    DisposableEffect(env.uid, env.familyId, chatId) { onDispose { recorder.cancel(); ChatRepository.clearTyping(env.familyId, chatId, env.uid) } }
+    val typingTimes by remember(env.uid, env.familyId, chatId) { ChatRepository.observeTyping(env.familyId, chatId) }.collectAsState(initial = emptyMap())
     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(typingTimes) { while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(2_000) } }
     val typingNames = typingTimes.filter { (uid, at) -> uid != env.uid && com.familyhub.app.data.remote.ChatMedia.isTyping(at, clock) }
         .keys.mapNotNull { uid -> env.members.firstOrNull { it.uid == uid }?.name?.substringBefore(' ')?.ifBlank { null } }
     // Tell the others "typing…" at most every 4 seconds, if this person allows it.
-    var typingSentAt by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(text) {
+    var typingSentAt by remember(env.uid, env.familyId, chatId) { mutableLongStateOf(0L) }
+    LaunchedEffect(env.uid, env.familyId, chatId, text) {
         val now = System.currentTimeMillis()
         if (text.isNotBlank() && now - typingSentAt > 4_000 && ChatPrefs.shareTyping(context)) {
             typingSentAt = now
@@ -465,20 +496,28 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val myName = env.profile.name.ifBlank { "Me" }
     val title = chat?.let { chatTitle(it, env) } ?: if (chatId == ChatRepository.FAMILY_CHAT) env.family.name.ifBlank { "Family" } else "Chat"
 
-    LaunchedEffect(chatId) {
-        try { ChatRepository.ensureChat(env.familyId, chatId, chatId.removePrefix("dm_").split('_'), env.uid) } catch (e: Exception) { }
+    LaunchedEffect(env.uid, env.familyId, chatId, env.members) {
+        val allowedPeer = env.members.firstOrNull { it.uid != env.uid && it.status == "ACTIVE" &&
+            ChatRepository.directId(env.uid, it.uid) == chatId }
+        if (chatId == ChatRepository.FAMILY_CHAT || allowedPeer != null) {
+            val participants = if (allowedPeer == null) emptyList() else listOf(env.uid, allowedPeer.uid)
+            try { ChatRepository.ensureChat(env.familyId, chatId, participants, env.uid) } catch (_: Exception) { }
+        }
     }
     // Reading the chat marks it read (once per new message, not on every scroll).
     val handles = remember(env.members) { env.members.filter { it.status == "ACTIVE" }.map { Mentions.handle(it.name) } }
     val newest = messages?.lastOrNull()
-    LaunchedEffect(newest?.id) {
+    LaunchedEffect(env.uid, env.familyId, chatId, newest?.id) {
         if (newest != null) {
-            ChatPrefs.markSeen(context, chatId, newest.at)
+            ChatPrefs.markSeen(context, chatLocalKey, newest.at)
             ChatRepository.markRead(env.familyId, chatId, env.uid)
         }
     }
     // Keep the draft when leaving.
-    DisposableEffect(chatId) { onDispose { ChatPrefs.saveDraft(context, chatId, text) } }
+    DisposableEffect(env.uid, env.familyId, chatId) { onDispose {
+        if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid)
+            ChatPrefs.saveDraft(context, chatLocalKey, text)
+    } }
 
     // Disappearing messages: hidden on every phone once their time passes; my phone erases my own from the server.
     var dClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -492,10 +531,10 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             runCatching { ChatRepository.deleteForEveryone(env.familyId, chatId, id, m.attachment) }
         }
     }
-    var timerSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(timer, messages != null) { if (messages != null) ChatPrefs.setTimer(context, chatId, timer) }
+    var timerSheet by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    LaunchedEffect(timer, messages != null) { if (messages != null) ChatPrefs.setTimer(context, chatLocalKey, timer) }
     val shown = (messages.orEmpty() + failed.values).distinctBy { it.id }.sortedBy { it.at }
-        .filter { it.id !in hidden && it.id !in vanished && (search.isBlank() || it.text.contains(search, true)) }
+        .filter { ChatLocalKeys.message(env.familyId, chatId, it.id) !in hidden && it.id !in vanished && (search.isBlank() || it.text.contains(search, true)) }
     // Newest at the bottom: the list is reversed so it opens at the latest message.
     val reversed = shown.asReversed()
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
@@ -524,7 +563,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         text = ""; replyTo = null
-        ChatPrefs.saveDraft(context, chatId, "")
+        ChatPrefs.saveDraft(context, chatLocalKey, "")
         scope.launch { listState.animateScrollToItem(0) }
     }
 
@@ -547,18 +586,123 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         scope.launch {
             val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { read() } }
             sendingFile = false
-            r.onSuccess { sendPicked(it, kind()) }.onFailure { Toast.makeText(context, it.message ?: "Could not read it", Toast.LENGTH_LONG).show() }
+            if (activeShare.get()) r.onSuccess { sendPicked(it, kind()) }.onFailure { Toast.makeText(context, it.message ?: "Could not read it", Toast.LENGTH_LONG).show() }
         }
     }
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
     }
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+        if (uri != null && activeShare.get()) {
             val mime = context.contentResolver.getType(uri).orEmpty()
             if (mime.startsWith("image/") && !mime.contains("gif")) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
             else pickAndSend({ ChatPick.file(context, uri) }, { "file" })
         }
+    }
+    val cameraPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()
+    ) { image ->
+        if (image != null && activeShare.get()) {
+            val output = ByteArrayOutputStream()
+            image.compress(Bitmap.CompressFormat.JPEG, 85, output)
+            sendPicked(ChatPick.Picked(output.toByteArray(), "camera-photo.jpg", "image/jpeg", image.width, image.height), "photo")
+        }
+    }
+    val cameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeShare.get()) cameraPicker.launch(null)
+        else if (!granted) Toast.makeText(context, "Camera permission denied. Use the photo picker instead.", Toast.LENGTH_LONG).show()
+    }
+    val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" })
+    }
+    val videoRecorder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CaptureVideo()
+    ) { success ->
+        val captured = capturedVideo
+        capturedVideo = null
+        if (success && captured != null && activeShare.get()) {
+            pickAndSend({
+                try {
+                    ChatPick.file(context, captured.first)
+                } finally {
+                    captured.second.delete()
+                }
+            }, { "file" })
+        } else captured?.second?.delete()
+    }
+    fun launchVideoRecorder() {
+        if (!activeShare.get()) return
+        try {
+            val local = File(context.cacheDir, "sarah-chat-clip-${UUID.randomUUID()}.mp4")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", local)
+            capturedVideo?.second?.delete()
+            capturedVideo = uri to local
+            videoRecorder.launch(uri)
+        } catch (e: Exception) {
+            capturedVideo?.second?.delete()
+            capturedVideo = null
+            Toast.makeText(context, "Cannot open video camera: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    val videoCameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeShare.get()) launchVideoRecorder()
+        else if (!granted) Toast.makeText(context, "Camera permission denied. You can choose an existing video instead.", Toast.LENGTH_LONG).show()
+    }
+    val gifPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" })
+    }
+    fun requestOneTimeLocation() {
+        if (!activeShare.get()) return
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(context, "Current location sharing needs Android 11 or later.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val provider = when {
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            else -> null
+        }
+        if (provider == null) {
+            Toast.makeText(context, "Turn on device location to share a position.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val signal = CancellationSignal()
+        locationSignal?.cancel()
+        locationSignal = signal
+        try {
+            locationManager.getCurrentLocation(provider, signal, context.mainExecutor) { position ->
+                if (!activeShare.get() || signal.isCanceled) return@getCurrentLocation
+                if (position == null) {
+                    Toast.makeText(context, "Could not get a current location.", Toast.LENGTH_LONG).show()
+                    return@getCurrentLocation
+                }
+                // Consent is requested before location access; the user still taps Send.
+                val latitude = String.format(Locale.US, "%.4f", position.latitude)
+                val longitude = String.format(Locale.US, "%.4f", position.longitude)
+                val locationText = "📍 Shared location\nhttps://www.openstreetmap.org/?mlat=$latitude&mlon=$longitude#map=16/$latitude/$longitude"
+                if (text.length + locationText.length <= ChatRepository.MAX_TEXT) {
+                    text = if (text.isBlank()) locationText else text + "\n" + locationText
+                    Toast.makeText(context, "Location added. Tap Send to share.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(context, "Location permission is not granted.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val locationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeShare.get()) requestOneTimeLocation()
+        else if (!granted) Toast.makeText(context, "Location was not shared.", Toast.LENGTH_SHORT).show()
     }
     fun startRecording() {
         try { recorder.start(); recording = true; recordMs = 0 }
@@ -599,6 +743,13 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     tint = if (timer > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current)
             }
         }
+        Text(
+            if (chatId == ChatRepository.FAMILY_CHAT) "👪 Family group · all approved members"
+            else "👤 Private to the two chat members in Family Hub · not end-to-end encrypted",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
         if (timerSheet) AlertDialog(onDismissRequest = { timerSheet = false }, title = { Text("Disappearing messages") },
             text = {
                 Column {
@@ -684,8 +835,8 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             }
                             Bubble(
                                 m = m, mine = m.senderUid == env.uid, showName = firstOfGroup && chatId == ChatRepository.FAMILY_CHAT && m.senderUid != env.uid,
-                                tail = lastOfGroup, starred = m.id in starred, failed = m.id in failed,
-                                seen = if (m.senderUid == env.uid && i == reversed.indexOfFirst { it.senderUid == env.uid }) seenText(m, reads, env) else "",
+                                tail = lastOfGroup, starred = ChatLocalKeys.message(env.familyId, chatId, m.id) in starred, failed = m.id in failed,
+                                seen = if (m.senderUid == env.uid && i == reversed.indexOfFirst { it.senderUid == env.uid }) seenText(m, reads, env, chatId) else "",
                                 onLong = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuFor = m },
                                 onSwipeReply = { if (!m.deletedForAll) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); replyTo = m } },
                                 onRetry = {
@@ -809,13 +960,47 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     if (showAttach) com.familyhub.app.core.theme.GlassActionSheet(
         title = "Send",
         actions = listOf(
+            com.familyhub.app.core.theme.GlassAction("Camera photo", icon = Icons.Outlined.PhotoCamera) {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) cameraPicker.launch(null)
+                else cameraPermission.launch(android.Manifest.permission.CAMERA)
+            },
             com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Outlined.Image) {
                 photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
+            com.familyhub.app.core.theme.GlassAction("Video", icon = Icons.Outlined.Videocam) {
+                videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly))
+            },
+            com.familyhub.app.core.theme.GlassAction("Record short video", icon = Icons.Outlined.Videocam) {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) launchVideoRecorder()
+                else videoCameraPermission.launch(android.Manifest.permission.CAMERA)
+            },
+            com.familyhub.app.core.theme.GlassAction("Search GIFs", icon = Icons.Outlined.GifBox) { showGifLibrary = true },
+            com.familyhub.app.core.theme.GlassAction("GIF", icon = Icons.Outlined.GifBox) { gifPicker.launch(arrayOf("image/gif")) },
+            com.familyhub.app.core.theme.GlassAction("Location (one time)", icon = Icons.Outlined.LocationOn) { showLocationConsent = true },
             com.familyhub.app.core.theme.GlassAction("Document or file", icon = Icons.Outlined.AttachFile) { filePicker.launch(arrayOf("*/*")) },
             com.familyhub.app.core.theme.GlassAction("Poll", icon = Icons.Outlined.Poll) { showPoll = true }
         ),
         onDismiss = { showAttach = false }
+    )
+    if (showGifLibrary) GlassBottomSheet(onDismissRequest = { showGifLibrary = false }) {
+        LocalGifLibrary(onSend = { id ->
+            showGifLibrary = false
+            if (activeShare.get()) pickAndSend({ ChatPick.bundledGif(context, id) }, { "photo" })
+        })
+    }
+    if (showLocationConsent) AlertDialog(
+        onDismissRequest = { showLocationConsent = false },
+        title = { Text("Share your location once?") },
+        text = { Text("Only the position you choose will be added to the chat composer. It is not live tracking, and nothing is sent until you tap Send.") },
+        confirmButton = { TextButton(onClick = {
+            showLocationConsent = false
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) requestOneTimeLocation()
+            else locationPermission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        }) { Text("Add location") } },
+        dismissButton = { TextButton(onClick = { showLocationConsent = false }) { Text("Cancel") } }
     )
     if (showGallery) GlassBottomSheet(onDismissRequest = { showGallery = false }) {
         MediaGallery(env.familyId, chatId, shown) { viewing = it }
@@ -891,13 +1076,13 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                             } catch (e: Exception) { Toast.makeText(context, "Could not add: ${e.message}", Toast.LENGTH_LONG).show() }
                         }
                     }
-                    SheetItem(close, if (m.id in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (m.id in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, m.id); tick++ }
+                    SheetItem(close, if (ChatLocalKeys.message(env.familyId, chatId, m.id) in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (ChatLocalKeys.message(env.familyId, chatId, m.id) in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, ChatLocalKeys.message(env.familyId, chatId, m.id)); tick++ }
                     SheetItem(close, Icons.Outlined.PushPin, if (chat?.pinnedMessageId == m.id) "Unpin" else "Pin in this chat") {
                         scope.launch { try { ChatRepository.pin(env.familyId, chatId, if (chat?.pinnedMessageId == m.id) null else m.id) } catch (e: Exception) { } }
                     }
                     if (mine && !m.pending && m.attachment == null) SheetItem(close, Icons.Outlined.Edit, "Edit") { editing = m; replyTo = null; text = m.text }
                 }
-                SheetItem(close, Icons.Outlined.VisibilityOff, "Delete for me") { ChatPrefs.hide(context, m.id); tick++ }
+                SheetItem(close, Icons.Outlined.VisibilityOff, "Delete for me") { ChatPrefs.hide(context, ChatLocalKeys.message(env.familyId, chatId, m.id)); tick++ }
                 if (mine && !m.deletedForAll && !m.pending) SheetItem(close, Icons.Outlined.Delete, "Delete for everyone") {
                     scope.launch { try { ChatRepository.deleteForEveryone(env.familyId, chatId, m.id, m.attachment) } catch (e: Exception) { Toast.makeText(context, "Could not delete: ${e.message}", Toast.LENGTH_LONG).show() } }
                 }
@@ -947,12 +1132,12 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
 }
 
 /** "Seen" under your latest message: by the other person, or how many have seen it in the family chat. */
-private fun seenText(m: Message, reads: Map<String, Long>, env: AppEnv): String {
+private fun seenText(m: Message, reads: Map<String, Long>, env: AppEnv, chatId: String): String {
     if (m.pending) return ""
     val by = reads.filter { (uid, at) -> uid != env.uid && at >= m.at }.keys
     return when {
         by.isEmpty() -> "Sent"
-        env.members.count { it.status == "ACTIVE" } <= 2 -> "Seen"
+        chatId != ChatRepository.FAMILY_CHAT || env.members.count { it.status == "ACTIVE" } <= 2 -> "Seen"
         else -> "Seen by ${by.size}"
     }
 }
@@ -1017,7 +1202,19 @@ private fun Bubble(
                     emojiOnly -> Text(m.text, fontSize = 44.sp, lineHeight = 52.sp)
                     m.pollOptions.size >= 2 -> PollBody(m, fg, myUid, onVote)
                     m.attachment != null -> AttachmentView(familyId, chatId, m.attachment, fg, onOpenPhoto)
-                    else -> Text(mentionText(m.text, handles), color = fg, style = MaterialTheme.typography.bodyLarge)
+                    else -> {
+                        Text(mentionText(m.text, handles), color = fg, style = MaterialTheme.typography.bodyLarge)
+                        ChatLocationLink.url(m.text)?.let { mapUrl ->
+                            val context = LocalContext.current
+                            TextButton(onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapUrl)))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "No map app available", Toast.LENGTH_LONG).show()
+                                }
+                            }) { Text("📍 Open shared location") }
+                        }
+                    }
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (starred) Icon(Icons.Outlined.Star, "Starred", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
@@ -1064,12 +1261,49 @@ fun StickerView(st: com.familyhub.app.core.chat.Stickers.Sticker, size: androidx
     }
 }
 
+/** Small offline reaction GIF library; previews are static, sent files remain animated. */
+@Composable
+private fun LocalGifLibrary(onSend: (String) -> Unit) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    val gifs = remember(query) { ChatGifCatalog.search(query) }
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text("Search GIF reactions", style = MaterialTheme.typography.titleMedium)
+        Text("Bundled with the app. No online GIF search or tracking.", style = MaterialTheme.typography.labelSmall)
+        OutlinedTextField(query, onValueChange = { query = it.take(60) },
+            singleLine = true, label = { Text("Search GIFs") }, modifier = Modifier.fillMaxWidth())
+        if (gifs.isEmpty()) Text("No matching GIFs", Modifier.padding(12.dp))
+        else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(112.dp),
+            modifier = Modifier.heightIn(max = 330.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(gifs.size) { index ->
+                val gif = gifs[index]
+                val bitmap = remember(gif.id) {
+                    runCatching {
+                        context.assets.open("chat-gifs/${gif.id}.gif").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+                    }.getOrNull()
+                }
+                Column(Modifier.clip(RoundedCornerShape(12.dp))
+                    .clickable { onSend(gif.id) }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (bitmap != null) Image(bitmap, gif.label, Modifier.height(68.dp).fillMaxWidth(), contentScale = ContentScale.Fit)
+                    else Text("🎞", fontSize = 32.sp)
+                    Text(gif.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 /** The emoji keyboard: recent emojis first, then AndroidX's emoji picker (free, Apache 2.0) with every emoji; and stickers. */
 @Composable
 private fun EmojiPanel(onPick: (String) -> Unit, onSticker: ((com.familyhub.app.core.chat.Stickers.Sticker) -> Unit)? = null) {
     val context = LocalContext.current
     val recent = remember { ChatPrefs.recentEmojis(context) }
     var stickers by remember { mutableStateOf(false) }
+    var emojiQuery by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().height(300.dp)) {
         // Reactions are emojis only; the Stickers tab is for sending.
         if (onSticker != null) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1086,6 +1320,29 @@ private fun EmojiPanel(onPick: (String) -> Unit, onSticker: ((com.familyhub.app.
                 items(com.familyhub.app.core.chat.Stickers.ALL.size) { i ->
                     val st = com.familyhub.app.core.chat.Stickers.ALL[i]
                     Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker?.invoke(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
+                }
+            }
+            return@Column
+        }
+        OutlinedTextField(
+            value = emojiQuery, onValueChange = { emojiQuery = it.take(48) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            singleLine = true, label = { Text("Search emoji") },
+            placeholder = { Text("smile, love, birthday, diwali…") }
+        )
+        if (emojiQuery.isNotBlank()) {
+            val matches = remember(emojiQuery) { ChatEmojiLookup.search(emojiQuery) }
+            if (matches.isEmpty()) Text("No matching emoji", Modifier.padding(12.dp))
+            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(48.dp),
+                modifier = Modifier.fillMaxSize().padding(8.dp)
+            ) {
+                items(matches.size) { index ->
+                    val symbol = matches[index]
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                        .clickable { onPick(symbol) }, contentAlignment = Alignment.Center) {
+                        Text(symbol, fontSize = 26.sp)
+                    }
                 }
             }
             return@Column
