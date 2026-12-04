@@ -697,6 +697,11 @@ jobs:
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'MONEY' az_you "you: app library by category"; seen 'Find anything in' az_you "you: library search"
           srch settings none az_appearance; seen 'Follow phone' az_appearance "settings: Light, Dark or Follow phone"; notseen 'Titanium' az_appearance "settings: page accents stay fixed (no palette picker)"
+          # The signed-in top bar must start below the status bar so signal, time and battery stay visible.
+          adb shell am start -W -n $PKG/.DemoActivity --es route brandbar >/dev/null 2>&1; sleep 6; screen_text brandbar >/dev/null
+          dens=$(adb shell wm density | tr -d '\r' | grep -o '[0-9]*$' | tail -1); logo_top=$(grep -o 'content-desc="SARAH AI logo[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/brandbar.xml | grep -o '\[[0-9]*,[0-9]*\]$' | tr -d '[]' | cut -d, -f2)
+          if [ -n "$logo_top" ] && [ "$logo_top" -ge $(( 20 * dens / 160 )) ]; then r=PASS; else r=FAIL; fi
+          echo "CHECK top bar starts below the status bar (logo top ${logo_top:-none}px, density ${dens}): $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
           srch pal:peacock:you none th_peacock_you; seen 'MONEY' th_peacock_you "theme: Peacock on You"

@@ -91,6 +91,14 @@ class DemoActivity : FragmentActivity() {
                 // With the test database, Finance entries come live from it (the same listener the app uses).
                 val liveExpenses = if (store == "emulator") DemoStore.liveExpenses(recordRepository, baseEnv) else null
                 val env = if (liveExpenses == null) baseEnv else baseEnv.copy(data = baseEnv.data + ("expenses" to liveExpenses))
+                // "brandbar": the signed-in app's top bar, edge to edge as in MainActivity, so the emulator suite
+                // can check that it starts below the status bar.
+                if (route == "brandbar") {
+                    androidx.compose.material3.Scaffold(topBar = { com.familyhub.app.core.theme.PageBrandBar("home", onHome = {}, onApps = {}) }) { pad ->
+                        Text("Brand bar test", modifier = Modifier.padding(pad).padding(16.dp))
+                    }
+                    return@FamilyHubTheme
+                }
                 Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Text(
                         "Sample data • test screen",

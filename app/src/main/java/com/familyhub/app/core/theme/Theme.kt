@@ -166,6 +166,19 @@ fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -
     androidx.compose.runtime.remember { Palettes.load(ctx); DesignPrefs.load(ctx); 0 }
     val pal = PageStyles.palette(PageStyles.active.value)
     androidx.compose.runtime.SideEffect { Palettes.current.value = pal; Palettes.currentDark.value = darkTheme }
+    // Status and navigation bar icons follow the app's appearance, not the phone's: dark icons on the light
+    // theme, light icons on the dark theme, so signal, time and battery are always readable.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        var c: android.content.Context? = view.context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        (c as? android.app.Activity)?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
     val d = androidx.compose.ui.platform.LocalDensity.current
     // Phones (narrower than 420 dp): everything one step smaller, so Home fits without feeling oversized
     // (owner, 4 Dec 2026). 48 dp touch targets stay at 44 dp or more. Text size in Settings still applies.
