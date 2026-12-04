@@ -15,6 +15,7 @@ import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
 import * as calendarEvents from "../../web/calendar-events.mjs";
+import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
 const { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } = sessionSecurity;
@@ -101,7 +102,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -446,6 +447,20 @@ test("a successful chat send keeps the initiating sender and reply", async () =>
   assert.equal(message.data.senderUid, "alice");
   assert.equal(message.data.senderName, "Alice");
   assert.equal(message.data.replyToId, "reply");
+});
+
+test("pasted GIF embed code is sent as its plain link, never HTML", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"; S.profile.name = "Alice";');
+  h.state.read = async () => ({ exists: () => true });
+  grantTestFamily(h);
+  h.node("chatText").value = '<div class="tenor-gif-embed" data-postid="7"><a href="https://tenor.com/view/wave-gif-7">Wave GIF</a></div><script async src="https://tenor.com/embed.js"></script>';
+  await h.node("chatForm").handlers.get("submit")({ preventDefault() {} });
+  const message = h.writes.find((write) => write.path.includes("messages"));
+  assert.equal(message.data.text, "https://tenor.com/view/wave-gif-7");
+  const chat = [...h.writes, ...h.updates].find((w) => w.data && "lastText" in w.data);
+  assert.ok(!chat || !String(chat.data.lastText).includes("<"), "the chat list never stores HTML");
 });
 
 test("web private notes use the owner path and the Android record format", async () => {

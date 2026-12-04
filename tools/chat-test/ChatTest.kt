@@ -7,6 +7,7 @@ fun check(name: String, cond: Boolean, detail: Any? = null) {
 
 fun main() {
     stickersMain()
+    sharedGifsMain()
     check("handle is the first name", Mentions.handle("Asha Rao") == "Asha")
     check("handle drops punctuation", Mentions.handle("Ravi-K.") == "RaviK")
     check("typing after @ is a mention", Mentions.partial("Hi @As") == "As")

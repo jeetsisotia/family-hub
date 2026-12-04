@@ -352,7 +352,8 @@ if(chat&&form&&input&&attach&&sticker){
 
     for(const element of messages.querySelectorAll(".msg[data-mid]")){
       if(element.querySelector(".sarah-gif-preview"))continue;
-      const body=element.querySelector(".chat-message-body")?.textContent || "";
+      const bodyNode=element.querySelector(".chat-message-body");
+      const body=bodyNode?.querySelector(".sr-gif-link")?.textContent || bodyNode?.textContent || "";
       const url=(body.match(/https:\/\/[^\s]+/gi)||[]).find(value=>gifPreview(value));
       if(!url)continue;
       const container=dom("div","sarah-gif-preview");

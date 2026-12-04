@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,21 +29,17 @@ import com.familyhub.app.core.brand.Brand
  * approved accent. Home and the app library remain reachable on chat detail pages.
  */
 @Composable
-fun PageBrandBar(page: String, onHome: () -> Unit, onApps: () -> Unit) {
+fun PageBrandBar(
+    page: String,
+    onHome: () -> Unit,
+    onApps: () -> Unit,
+    title: String = PageStyles.pageTitle(page),
+    /** On Home itself the Home button would do nothing, so it is not shown (the logo still goes Home). */
+    atHome: Boolean = false,
+    /** In App Hub the App Hub button is shown as the current place. */
+    atApps: Boolean = false
+) {
     val accent = PageStyles.accent(page)
-    val title = when (page) {
-        "ai" -> "Assistant"
-        "apps" -> "App Hub"
-        "chat" -> "Chat"
-        "plan" -> "Calendar"
-        "money" -> "Money"
-        "docs" -> "Documents"
-        "trips" -> "Travel"
-        "tools" -> "Utilities"
-        "inbox" -> "Family Inbox"
-        "home" -> "Home"
-        else -> page.replaceFirstChar { it.uppercase() }
-    }
     // The bar's colour runs up behind the status bar, but its content starts below it, so signal, time
     // and battery stay visible (owner, 4 Dec 2026).
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f)) {
@@ -81,10 +78,15 @@ fun PageBrandBar(page: String, onHome: () -> Unit, onApps: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1
             )
-            IconButton(onClick = onHome, modifier = Modifier.size(48.dp)) {
+            if (!atHome) IconButton(onClick = onHome, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Home, contentDescription = "Go to Home", tint = accent)
             }
-            IconButton(onClick = onApps, modifier = Modifier.size(48.dp)) {
+            IconButton(
+                onClick = onApps,
+                modifier = Modifier.size(48.dp).then(
+                    if (atApps) Modifier.clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.16f)) else Modifier
+                ).semantics { if (atApps) stateDescription = "Current page" }
+            ) {
                 Icon(Icons.Outlined.Apps, contentDescription = "Open app library", tint = accent)
             }
         }

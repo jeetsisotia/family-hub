@@ -702,6 +702,15 @@ jobs:
           dens=$(adb shell wm density | tr -d '\r' | grep -o '[0-9]*$' | tail -1); logo_top=$(grep -o 'content-desc="SARAH AI logo[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/brandbar.xml | grep -o '\[[0-9]*,[0-9]*\]$' | tr -d '[]' | cut -d, -f2)
           if [ -n "$logo_top" ] && [ "$logo_top" -ge $(( 20 * dens / 160 )) ]; then r=PASS; else r=FAIL; fi
           echo "CHECK top bar starts below the status bar (logo top ${logo_top:-none}px, density ${dens}): $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
+          # The top bar names the selected tab (You was "Family", Browse was "App Hub"); Home hides its own Home button.
+          grep -q 'content-desc="Go to Home"' shots/brandbar.xml && seen_home=1 || seen_home=0
+          if [ "$seen_home" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK top bar: no redundant Home button on Home: $r" | tee -a shots/checks.txt
+          for pair in YOU:You BROWSE:Browser CHATS:Chat AI:Assistant; do
+            tab=${pair%%:*}; want=${pair#*:}
+            adb shell am start -W -n $PKG/.DemoActivity --es route brandbar --es tab $tab >/dev/null 2>&1; sleep 4; screen_text "brandbar-$tab" >/dev/null
+            if grep -q "text=\"$want\"" "shots/brandbar-$tab.xml" && grep -q 'content-desc="Go to Home"' "shots/brandbar-$tab.xml"; then r=PASS; else r=FAIL; fi
+            echo "CHECK top bar: $tab tab is titled $want with a Home button: $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
+          done
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
           srch pal:peacock:you none th_peacock_you; seen 'MONEY' th_peacock_you "theme: Peacock on You"

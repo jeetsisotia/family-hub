@@ -1192,7 +1192,7 @@ private fun Bubble(
                     Surface(shape = RoundedCornerShape(8.dp), color = fg.copy(alpha = 0.12f), modifier = Modifier.padding(bottom = 4.dp)) {
                         Column(Modifier.padding(6.dp)) {
                             Text(m.replyToName, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = fg)
-                            Text(m.replyToText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.85f))
+                            Text(com.familyhub.app.core.chat.Stickers.preview(m.replyToText), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.85f))
                         }
                     }
                 }
@@ -1202,6 +1202,19 @@ private fun Bubble(
                     emojiOnly -> Text(m.text, fontSize = 44.sp, lineHeight = 52.sp)
                     m.pollOptions.size >= 2 -> PollBody(m, fg, myUid, onVote)
                     m.attachment != null -> AttachmentView(familyId, chatId, m.attachment, fg, onOpenPhoto)
+                    // A Tenor/GIPHY link or pasted embed snippet: a clean card, never raw HTML (owner recording, 4 Dec 2026).
+                    com.familyhub.app.core.chat.SharedGifs.parse(m.text) != null -> {
+                        val gif = com.familyhub.app.core.chat.SharedGifs.parse(m.text)!!
+                        val context = LocalContext.current
+                        Column(Modifier.semantics(mergeDescendants = true) {}) {
+                            Text("🎞️ GIF", color = fg, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (gif.title.isNotBlank()) Text(gif.title, color = fg, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = {
+                                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(gif.pageUrl))) }
+                                catch (_: Exception) { Toast.makeText(context, "No browser available", Toast.LENGTH_LONG).show() }
+                            }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (gif.pageUrl.contains("giphy")) "Open on GIPHY" else "Open on Tenor", color = fg) }
+                        }
+                    }
                     else -> {
                         Text(mentionText(m.text, handles), color = fg, style = MaterialTheme.typography.bodyLarge)
                         ChatLocationLink.url(m.text)?.let { mapUrl ->

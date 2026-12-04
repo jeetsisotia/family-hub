@@ -382,6 +382,11 @@ try {
   assert.ok((await page.locator("#msgs").textContent()).includes("private chat"),"Private view does not reuse group messages");
   await chatChooser.selectOption("family");
   assert.ok((await page.locator("#msgs").textContent()).includes("Groceries done"),"Family group messages return after private chat switch");
+  // Owner recording (4 Dec 2026): pasted Tenor embed code must show as a GIF, never as raw HTML.
+  const msgsText=await page.locator("#msgs").textContent();
+  assert.ok(!msgsText.includes("tenor-gif-embed")&&!msgsText.includes("<div"),"raw GIF embed HTML is never shown");
+  assert.ok(msgsText.includes("🎞️ Happy Dance"),"the embed shows as a named GIF");
+  assert.equal(await page.locator('[data-mid="m4"]').getByRole("button",{name:"Preview GIF"}).count(),1,"the embed offers a GIF preview");
   assert.ok(!(await page.locator("#chatConversationPrivacy").textContent()).includes("Only you and"),"Group privacy label returns");
   assert.equal(await page.locator("#callHistoryPanel").isVisible(),true,"Recent calls panel must be available");
   await page.locator("#callHistoryPanel summary").click();

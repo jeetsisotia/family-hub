@@ -94,7 +94,14 @@ class DemoActivity : FragmentActivity() {
                 // "brandbar": the signed-in app's top bar, edge to edge as in MainActivity, so the emulator suite
                 // can check that it starts below the status bar.
                 if (route == "brandbar") {
-                    androidx.compose.material3.Scaffold(topBar = { com.familyhub.app.core.theme.PageBrandBar("home", onHome = {}, onApps = {}) }) { pad ->
+                    // Tab titles and header buttons for each bottom tab (owner recording, 4 Dec 2026): the bar must say
+                    // what the selected tab is, and Home hides its own redundant Home button.
+                    val tab = intent.getStringExtra("tab") ?: "HOME"
+                    val styles = com.familyhub.app.core.theme.PageStyles
+                    androidx.compose.material3.Scaffold(topBar = {
+                        com.familyhub.app.core.theme.PageBrandBar(styles.routeFor(tab, null), onHome = {}, onApps = {},
+                            title = styles.titleFor(tab, null), atHome = tab == "HOME")
+                    }) { pad ->
                         Text("Brand bar test", modifier = Modifier.padding(pad).padding(16.dp))
                     }
                     return@FamilyHubTheme

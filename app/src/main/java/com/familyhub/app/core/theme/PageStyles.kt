@@ -104,6 +104,34 @@ object PageStyles {
         }
     }
 
+    /**
+     * The name shown in the top bar. A tab can borrow another page's colours (You uses Family's, Browse uses
+     * App Hub's), but it keeps its own name, matching the selected bottom tab (owner recording, 4 Dec 2026).
+     */
+    fun titleFor(tab: String, route: String?): String {
+        val raw = (route ?: tab).lowercase().replace('-', '_')
+        return when {
+            raw == "you" || raw == "profile" || raw == "profile_hub" -> "You"
+            raw == "browse" || raw == "browser" || raw.startsWith("browser:") || raw.startsWith("webagent:") -> "Browser"
+            raw == "apps_hub" || raw == "all_modules" || raw == "more" || raw == "apps" -> "App Hub"
+            else -> pageTitle(routeFor(tab, route))
+        }
+    }
+
+    fun pageTitle(page: String): String = when (page) {
+        "ai" -> "Assistant"
+        "apps" -> "App Hub"
+        "chat" -> "Chat"
+        "plan" -> "Calendar"
+        "money" -> "Money"
+        "docs" -> "Documents"
+        "trips" -> "Travel"
+        "tools" -> "Utilities"
+        "inbox" -> "Family Inbox"
+        "home" -> "Home"
+        else -> page.replaceFirstChar { it.uppercase() }
+    }
+
     val LIGHT_BASE = Color(0xFFF8F4EC)
     /** The darkest accent-tinted surface in light mode (chips, selected rows). */
     val LIGHT_TINT = Color(0xFFDEDEDB)
