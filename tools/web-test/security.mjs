@@ -15,6 +15,7 @@ import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
 import * as calendarEvents from "../../web/calendar-events.mjs";
+import { meetingDocument } from "../../web/meeting-docx.mjs";
 import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
@@ -103,7 +104,7 @@ function appHarness(credentialStore = new Map()) {
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
     ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
-    mountRecordsPanel: () => ({ render() {}, reset() {}, show() {}, type: "reminder" }),
+    meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
     mountIntervalTimer: () => ({ pause() {}, reset() {} }),
@@ -1697,4 +1698,28 @@ test("an account switch while the event editor is open stops the save", async ()
   await h.state.authCallback(user("bob"));
   await saveEvent(h); await tick();
   assert.equal(h.updates.length, 0, "nothing is written for the old account");
+});
+
+test("Word download requires the current meeting, account, family, space and read access", async () => {
+  const { h, member } = await familyHarness({ tasks: "view" });
+  h.run(`var downloads = [], meetingScope = captureMutationScope();
+    download = (name, blob) => downloads.push(blob);
+    S.mine.items = [{ id: "same", type: "meeting_note", title: "Owner-only note" }];
+    S.shared.items = [{ id: "same", type: "meeting_note", title: "Shared note" }];`);
+  const exportFile = (privateScope, scope = "meetingScope") =>
+    h.run(`recordsPanel.adapter.exportMeeting("same", ${privateScope}, ${scope})`);
+  exportFile(true); exportFile(false);
+  assert.match(await h.run("downloads[0].text()"), /Owner-only note/);
+  assert.doesNotMatch(await h.run("downloads[0].text()"), /Shared note/);
+  assert.match(await h.run("downloads[1].text()"), /Shared note/);
+  h.run('S.space = "personal"');
+  assert.throws(() => exportFile(false));
+  h.run('S.space = "all"; S.mine.items[0].isDeleted = true;');
+  assert.throws(() => exportFile(true));
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { tasks: "none" } });
+  assert.throws(() => exportFile(false));
+  assert.throws(() => exportFile(false, "captureMutationScope()"));
+  await h.state.authCallback(user("bob"));
+  assert.throws(() => exportFile(true));
+  assert.equal(h.run("downloads.length"), 2);
 });
