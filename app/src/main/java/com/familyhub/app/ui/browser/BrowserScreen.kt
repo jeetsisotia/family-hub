@@ -165,8 +165,12 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         if (!fullScreen) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = env.onBack) { Icon(Icons.Outlined.Close, "Close browser") }
+            // UAT build 244: one compact toolbar (back, address, reload, tabs, menu) instead of two rows with Home and
+            // App Hub repeated; forward, start page and shortcuts are in the menu, so the page gets the space.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { if (tab.canBack) tab.view?.goBack() else env.onBack() }) {
+                    Icon(Icons.Outlined.ArrowBack, if (tab.canBack) "Back" else "Close browser")
+                }
                 OutlinedTextField(
                     value = if (editing) address else displayUrl(tab.url),
                     onValueChange = { address = it },
@@ -183,10 +187,17 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                     keyboardActions = KeyboardActions(onGo = { load(tab, address); editing = false }),
                     shape = RoundedCornerShape(24.dp)
                 )
-                TextButton(onClick = { sheet = "tabs" }) { Text("${tabs.size}", fontWeight = FontWeight.Bold) }
+                IconButton(onClick = { if (tab.progress in 1..99) tab.view?.stopLoading() else tab.view?.reload() }) {
+                    Icon(if (tab.progress in 1..99) Icons.Outlined.Close else Icons.Outlined.Refresh, if (tab.progress in 1..99) "Stop" else "Reload")
+                }
+                TextButton(onClick = { sheet = "tabs" }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("${tabs.size}", fontWeight = FontWeight.Bold) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Browser menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Forward") }, leadingIcon = { Icon(Icons.Outlined.ArrowForward, null) }, enabled = tab.canForward,
+                            onClick = { menu = false; tab.view?.goForward() })
+                        DropdownMenuItem(text = { Text("Start page") }, leadingIcon = { Icon(Icons.Outlined.Home, null) }, onClick = { menu = false; load(tab, GOOGLE) })
+                        DropdownMenuItem(text = { Text("Shortcuts and services") }, leadingIcon = { Icon(Icons.Outlined.Apps, null) }, onClick = { menu = false; sheet = "start" })
                         DropdownMenuItem(text = { Text("New tab") }, leadingIcon = { Icon(Icons.Outlined.Add, null) }, onClick = { menu = false; newTab(false) })
                         DropdownMenuItem(text = { Text("New private tab") }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) }, onClick = { menu = false; newTab(true) })
                         DropdownMenuItem(text = { Text(if (bookmarked) "Remove bookmark" else "Bookmark this page") },
@@ -226,15 +237,7 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { tab.view?.goBack() }, enabled = tab.canBack) { Icon(Icons.Outlined.ArrowBack, "Back") }
-                IconButton(onClick = { tab.view?.goForward() }, enabled = tab.canForward) { Icon(Icons.Outlined.ArrowForward, "Forward") }
-                IconButton(onClick = { if (tab.progress in 1..99) tab.view?.stopLoading() else tab.view?.reload() }) {
-                    Icon(if (tab.progress in 1..99) Icons.Outlined.Close else Icons.Outlined.Refresh, if (tab.progress in 1..99) "Stop" else "Reload")
-                }
-                IconButton(onClick = { load(tab, GOOGLE) }) { Icon(Icons.Outlined.Home, "Google") }
-                IconButton(onClick = { sheet = "start" }) { Icon(Icons.Outlined.Apps, "Shortcuts and services") }
-                Spacer(Modifier.weight(1f))
+            if (tab.private || tab.desktop) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (tab.private) AssistChip(onClick = {}, label = { Text("Private") }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) })
                 if (tab.desktop) AssistChip(onClick = {}, label = { Text("Desktop") })
             }

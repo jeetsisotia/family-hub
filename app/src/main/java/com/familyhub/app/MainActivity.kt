@@ -537,7 +537,8 @@ class MainActivity : FragmentActivity() {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
                                 tabs = PrimaryTab.BAR.map { GlassTab(com.familyhub.app.core.theme.Lang.w(it.label), it.icon, if (it == PrimaryTab.CHATS) chatBadge else 0) },
-                                selectedIndex = PrimaryTab.BAR.indexOf(selectedTab.barTab),
+                                // UAT build 244: the page on screen decides the highlighted tab (none for a module).
+                                selectedIndex = com.familyhub.app.ui.navigation.ActiveTab.index(selectedTab.name, subRoute),
                                 onSelect = { i ->
                                     selectedTab = PrimaryTab.BAR[i]
                                     subRoute = null

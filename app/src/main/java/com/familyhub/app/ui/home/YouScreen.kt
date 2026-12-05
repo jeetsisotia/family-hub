@@ -79,12 +79,6 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("more", "Everything A–Z", Icons.Outlined.GridView)))
 )
 
-private val ACCOUNT_ROWS = listOf(
-    // The profile card above opens Profile; Themes, App design and Data & backup are in Settings (one place each).
-    Triple("families", "Families", Icons.Outlined.Groups), Triple("approvals", "Approvals", Icons.Outlined.PanTool),
-    Triple("space_sharing", "Personal sharing", Icons.Outlined.Share), Triple("children", "Children & guardians", Icons.Outlined.ChildCare),
-    // Privacy centre, AI providers, Themes, App design and Data & backup are in Settings.
-    Triple("settings", "Settings", Icons.Outlined.Settings)
 )
 
 /**
@@ -155,17 +149,74 @@ private fun LibraryCategory(c: LibCategory, env: AppEnv) {
     }
 }
 
-/** You: your profile, your family and your account. Tools live in App Hub. */
+/** One titled group of rows on the You page. */
+@Composable
+private fun YouGroup(title: String, rows: List<Triple<String, String, ImageVector>>, onOpen: (String) -> Unit, extra: (@Composable () -> Unit)? = null) {
+    if (rows.isEmpty() && extra == null) return
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+    GlassCard {
+        Column {
+            rows.forEachIndexed { i, (r, t, ic) ->
+                ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) },
+                    trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { onOpen(r) })
+                if (i < rows.size - 1 || extra != null) HorizontalDivider(Modifier.padding(start = 56.dp))
+            }
+            extra?.invoke()
+        }
+    }
+}
+
+/**
+ * You (UAT of build 244): profile and the active space, then Family Centre, Privacy & Security, Activity & Approvals,
+ * Personalization, Settings and Help & About. Each destination appears once; App Hub is the header shortcut, so the
+ * large "Open App Hub" button is gone. Family budget lives in Money Insights and the invite code in Members and
+ * invites, so neither is repeated here.
+ */
 @Composable
 fun YouScreen(env: AppEnv) {
     val stop by EmergencyStop.on.collectAsState()
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
+    var language by remember { mutableStateOf(false) }
+    val hi by com.familyhub.app.core.theme.Lang.hindi
+    if (language) com.familyhub.app.core.theme.GlassDialog(
+        onDismissRequest = { language = false },
+        title = { Text("Language · भाषा") },
+        text = {
+            Column {
+                listOf(false to "English", true to "हिन्दी (Hindi)").forEach { (isHindi, label) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { com.familyhub.app.core.theme.Lang.set(ctxY, isHindi); language = false },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = hi == isHindi, onClick = { com.familyhub.app.core.theme.Lang.set(ctxY, isHindi); language = false })
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { language = false }) { Text("Done") } }
+    )
     val familyRows = listOf(
-        Triple("family", "Members and invites", Icons.Outlined.Groups), Triple("command_centre", "Family centre", Icons.Outlined.SpaceDashboard),
-        Triple("activity", "Family activity", Icons.Outlined.History), Triple("safety", "Safety & SOS", Icons.Outlined.Shield)
+        Triple("family", "Members and invitations", Icons.Outlined.Groups),
+        Triple("families", "Families", Icons.Outlined.Diversity3),
+        Triple("children", "Children & guardians", Icons.Outlined.ChildCare),
+        Triple("command_centre", "Family management", Icons.Outlined.SpaceDashboard),
+        Triple("safety", "Safety & SOS", Icons.Outlined.Shield)
     ).filter { routeVisible(it.first) }
+    val privacyRows = listOf(
+        Triple("space_sharing", "Personal sharing", Icons.Outlined.Share),
+        Triple("privacy", "Privacy & security", Icons.Outlined.Security)
+    ).filter { routeVisible(it.first) }
+    val activityRows = listOf(
+        Triple("activity", "Family activity", Icons.Outlined.History),
+        Triple("approvals", "Pending approvals", Icons.Outlined.PanTool)
+    ).filter { routeVisible(it.first) }
+    val personalRows = listOf(
+        Triple("arrange_home", "Customize Home", Icons.Outlined.Dashboard),
+        Triple("arrange", "Customize All modules", Icons.Outlined.Apps),
+        Triple("app_design", "Accessibility", Icons.Outlined.Accessibility)
+    )
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -198,41 +249,22 @@ fun YouScreen(env: AppEnv) {
             Text(if (fam) "Home and App Hub show what your family shares." else "Home and App Hub show your own things (Only me).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
         }
+        item { YouGroup("Family Centre", familyRows, env.navigate) }
+        item { YouGroup("Privacy & Security", privacyRows, env.navigate) }
+        item { YouGroup("Activity & Approvals", activityRows, env.navigate) }
         item {
-            Button(onClick = { env.navigate(com.familyhub.app.ui.hub.Hubs.apps.route) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Outlined.Apps, null); Spacer(Modifier.width(8.dp)); Text("Open App Hub · all your tools")
-            }
-        }
-        if (familyRows.isNotEmpty()) item {
-            Text("Your family", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            GlassCard {
-                Column {
-                    familyRows.forEachIndexed { i, (r, t, ic) ->
-                        ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { env.navigate(r) })
-                        if (i < familyRows.size - 1) HorizontalDivider(Modifier.padding(start = 56.dp))
-                    }
-                }
+            YouGroup("Personalization", personalRows, env.navigate) {
+                ListItem(headlineContent = { Text("Language · भाषा") }, supportingContent = { Text(if (hi) "हिन्दी" else "English") },
+                    leadingContent = { Icon(Icons.Outlined.Translate, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { language = true })
             }
         }
         item {
-            Text("Account & privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            GlassCard {
-                Column {
-                    ACCOUNT_ROWS.forEachIndexed { i, (r, t, ic) ->
-                        ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { env.navigate(r) })
-                        if (i < ACCOUNT_ROWS.size - 1) HorizontalDivider(Modifier.padding(start = 56.dp))
-                    }
-                    HorizontalDivider(Modifier.padding(start = 56.dp))
-                    val ctxL = androidx.compose.ui.platform.LocalContext.current
-                    val hi by com.familyhub.app.core.theme.Lang.hindi
-                    ListItem(headlineContent = { Text("Language · भाषा") }, supportingContent = { Text(if (hi) "हिन्दी" else "English") },
-                        leadingContent = { Icon(Icons.Outlined.Translate, null) },
-                        trailingContent = { Switch(hi, { com.familyhub.app.core.theme.Lang.set(ctxL, it) }) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent))
-                }
-            }
+            YouGroup("Settings", listOf(Triple("settings", "Settings", Icons.Outlined.Settings)), env.navigate)
+        }
+        item {
+            Text("Help & About", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            com.familyhub.app.update.UpdateSection()
         }
         item {
             Text("${Brand.NAME} · ${Brand.TAGLINE}\n${Brand.FAMILY}", style = MaterialTheme.typography.bodySmall,
