@@ -30,14 +30,37 @@ object Recategorize {
     private val MISSING = setOf("", "none", "null", "undefined", "uncategorised", "uncategorized", "-", "n/a", "na")
 
     /**
-     * True for entries with no real category (D02): blank, a placeholder, or a category that was deleted
-     * ([deletedNames], normalised). "Other" is a category the person chose and is NOT uncategorised.
-     * Unknown names (for example from an import) are kept: they still mean something to the person.
+     * True for an entry that came from a bank SMS, email or statement import (not typed in by a person).
+     * Imports carry the bank reference or parser confidence, and the notes they write.
+     */
+    fun imported(r: Map<String, Any?>): Boolean {
+        val notes = (r["notes"] as? String).orEmpty()
+        return r.containsKey("refNo") || r.containsKey("confidence") ||
+            notes.startsWith("Added from bank") || notes.startsWith("From statement")
+    }
+
+    /**
+     * "Other" put there by an import because no category could be worked out, and never confirmed by a person
+     * (UAT of build 244: 1,191 imported bank debits sat in Other and were not offered as needing a category).
+     * Choosing any category for the entry, Other included, sets "categoryConfirmed".
+     */
+    fun autoOther(r: Map<String, Any?>): Boolean =
+        FinanceMonth.normName((r["category"] as? String).orEmpty()) == "other" && r["categoryConfirmed"] != true && imported(r)
+
+    /**
+     * True for entries with no resolved category (D02, one rule for the Accuracy check, the Transactions
+     * "No category" filter and their counts): blank, a placeholder, a category that was deleted ([deletedNames],
+     * normalised), or Other filled in automatically by an import and never confirmed. Other chosen by a person is a
+     * real category. Unknown names (for example from an import) are kept: they still mean something to the person.
      */
     fun uncategorised(r: Map<String, Any?>, deletedNames: Set<String> = emptySet()): Boolean {
         val c = FinanceMonth.normName((r["category"] as? String).orEmpty())
-        return c in MISSING || c in deletedNames
+        return c in MISSING || c in deletedNames || autoOther(r)
     }
+
+    /** Fields to write when a person picks [category] for an entry: it then counts as categorised (even as Other). */
+    fun chosen(category: String, now: Long = System.currentTimeMillis()): Map<String, Any?> =
+        mapOf("category" to category, "categoryConfirmed" to true, "updatedAt" to now)
 
     /** Names of deleted custom categories that no live category still uses (normalised). */
     fun deletedCategoryNames(items: List<Map<String, Any?>>): Set<String> {
@@ -49,7 +72,8 @@ object Recategorize {
 
     /**
      * True for money not linked to any saved account or card (D04), the same rule for the Accuracy check and the
-     * Transactions "Not tagged" filter: not cash, and no saved account, debit card or credit card matches it.
+     * Transactions "Not tagged" filter: not paid by cash, wallet or FASTag, and no saved account, debit card or credit
+     * card matches it.
      * With no accounts or cards saved, nothing can be linked, so nothing is "not tagged".
      */
     fun untagged(t: Map<String, Any?>, items: List<Map<String, Any?>>): Boolean {
@@ -58,7 +82,9 @@ object Recategorize {
         val cards = live.filter { it["type"] == "card" }
         if (accounts.isEmpty() && cards.isEmpty()) return false
         val debit = live.filter { it["type"] == "debit_card" }
-        if (((t["paymentMethod"] as? String).orEmpty()).equals("Cash", true)) return false
+        // Cash, a wallet or FASTag chosen as the way it was paid is a payment source too (UAT build 244, D04).
+        val method = (t["paymentMethod"] as? String).orEmpty().trim()
+        if (method.equals("Cash", true) || method.equals("Wallet", true) || method.equals("FASTag", true)) return false
         return accounts.none { Ledger.touchesAccount(t, it, debit) } && cards.none { Ledger.touchesCard(t, it) }
     }
 
@@ -67,10 +93,11 @@ object Recategorize {
     private fun change(r: Map<String, Any?>, category: String, now: Long): Change =
         Change(
             rec = r,
-            fields = mapOf("category" to category, "subcategory" to "None", "updatedAt" to now),
+            fields = mapOf("category" to category, "subcategory" to "None", "categoryConfirmed" to true, "updatedAt" to now),
             undo = mapOf(
                 "category" to (r["category"] as? String),
                 "subcategory" to (r["subcategory"] as? String),
+                "categoryConfirmed" to r["categoryConfirmed"],
                 "updatedAt" to now
             )
         )
@@ -82,7 +109,8 @@ object Recategorize {
         val out = ArrayList<Change>()
         var skipped = 0
         for (r in chosen) {
-            val already = (r["category"] as? String).orEmpty().isNotBlank() &&
+            // Confirming an automatic Other as Other is a real change (it stops needing a category).
+            val already = (r["category"] as? String).orEmpty().isNotBlank() && !autoOther(r) &&
                 FinanceMonth.normName(FinanceMonth.categoryOf(r)) == FinanceMonth.normName(target)
             if (target.isEmpty() || !categorisable(r) || already) { skipped++; continue }
             out += change(r, target, now)

@@ -301,7 +301,7 @@ fun ModuleScreen(
                     total = shown.size,
                     onClose = { selected = emptySet() },
                     onSelectAll = { selected = shown.map { com.familyhub.app.ui.money.recKey(it) }.toSet() },
-                    onCategory = { c -> selectedRecs().forEach { setFields(it, mapOf("category" to c)) }; selected = emptySet() },
+                    onCategory = { c -> selectedRecs().forEach { setFields(it, com.familyhub.app.money.Recategorize.chosen(c)) }; selected = emptySet() },
                     onNotExpense = { b -> selectedRecs().forEach { setFields(it, mapOf("notExpense" to b)) }; selected = emptySet() },
                     onPrivate = { b -> selectedRecs().forEach { setPrivate(it, b) }; selected = emptySet() },
                     onDelete = { selectedRecs().forEach { remove(it) }; selected = emptySet() },
@@ -482,6 +482,7 @@ fun ModuleScreen(
                 onDismiss = { sheetKey = null },
                 onEdit = { sheetKey = null; if (mayChange(sheetRec)) { editing = sheetRec; showForm = true } else error = VIEW_ONLY_TEXT },
                 onSet = { r, f -> setFields(r, f) },
+                onSetMany = if (!isFinance) null else { changes -> changes.forEach { (r, f) -> setFields(r, f) } },
                 onDelete = { sheetKey = null; remove(sheetRec) },
                 // Remembered merchant categories are the person's own private records (in their backup too).
                 onRemember = if (!isFinance) null else { merchant, category ->
