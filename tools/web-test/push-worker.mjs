@@ -36,8 +36,8 @@ function makeDeps() {
   const sent = [], deleted = [];
   const fetch = async (url, init = {}) => {
     const u = String(url);
-    if (u.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "AT" }));
-    if (u.includes("fcm.googleapis.com")) {
+    if (new URL(u).hostname === "oauth2.googleapis.com") return new Response(JSON.stringify({ access_token: "AT" }));
+    if (new URL(u).hostname === "fcm.googleapis.com") {
       const m = JSON.parse(init.body).message; sent.push(m);
       return new Response("{}", { status: m.token === "tok-dead" ? 404 : 200 });
     }
