@@ -766,6 +766,7 @@ fun LoansScreen(env: AppEnv) {
                         LinearProgressIndicator(progress = { if (l.tenure > 0) l.paidCount.toFloat() / l.tenure else 0f }, modifier = Modifier.fillMaxWidth())
                         Text("${l.paidCount} of ${l.tenure} EMIs paid • ${inr(l.emi)}/month • ${inr(l.outstandingPrincipal)} left" + (if (l.overdue > 0) " • ${l.overdue} overdue" else ""), style = MaterialTheme.typography.labelSmall, color = if (l.overdue > 0) Red else Color.Unspecified)
                         l.nextDue?.let { Text("Next: EMI ${it.no} on ${formatDate(it.dueMillis)}", style = MaterialTheme.typography.labelMedium) }
+                        if (l.historyProblem != null) Text("⚠ Check the EMIs already paid", color = Amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -783,14 +784,43 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
         val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, inst.status, null, "items", loanId, null, "Loan & EMI")
         DueSheet(env, d) { payFor = null }
     }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var fixing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = l.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // D08: "EMIs already paid" that cannot be a count of past EMIs is never applied; the person confirms instead.
+            l.historyProblem?.let { problem ->
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Check the EMIs already paid", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                l.suggestedPaidCount?.let { k ->
+                                    Button(enabled = !fixing, onClick = {
+                                        fixing = true
+                                        scope.launch {
+                                            try { env.repo.setFieldsScoped(env.familyId, env.uid, "items", loan, mapOf("paidInstallments" to k, "updatedAt" to System.currentTimeMillis())) }
+                                            catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+                                            finally { fixing = false }
+                                        }
+                                    }) { Text("Mark first $k EMIs paid") }
+                                }
+                                OutlinedButton(onClick = { env.navigate("loans") }) { Text("Edit loan") }
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 GlassCard(Modifier.fillMaxWidth(), strong = true) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row { Stat("Loan amount", inr(l.principal), Modifier.weight(1f)); Stat("Rate", "${l.rate}%", Modifier.weight(1f)); Stat("EMI", inr(l.emi), Modifier.weight(1f)) }
                         Row { Stat("Principal left", inr(l.outstandingPrincipal), Modifier.weight(1f)); Stat("Interest left", inr(l.interestPayable), Modifier.weight(1f), Amber); Stat("EMIs left", "${l.remaining}", Modifier.weight(1f)) }
+                        // Principal outstanding is not the same as the EMI money still to pay (principal + interest).
+                        Text("Still to repay on the schedule: ${inr(l.scheduledLeft)} (${l.remaining} EMIs, principal + interest)", style = MaterialTheme.typography.labelSmall)
                         Text("Total interest over the loan: ${inr(l.totalInterest)}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
