@@ -2,7 +2,9 @@
 
 Repository: https://github.com/jeetsisotia/family-hub
 Live PWA: https://jeetsisotia.github.io/family-hub/
-Installed Android baseline: build 214
+Installed Android baseline: build 214 (upgrade path); owner's installed build for UAT: 2.1.244 (5 Dec 2026)
+Addendum: `docs/SARAH_AI_UAT_BUILD_244_REQUIREMENTS_2026-12-05.md` (owner's consolidated UAT of build 244). It adds to
+this specification and replaces nothing approved here. Its matrix is `docs/UAT_244_VERIFICATION_MATRIX.md`.
 Implementation owner: Claude Code
 
 ## A. Ownership and source of truth
