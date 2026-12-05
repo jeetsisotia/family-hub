@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -1858,6 +1858,62 @@ async function copyThenRemove(source, destination, data, scope, tombstone = {}) 
   }
   assertMutationScope(scope);
 }
+// ---------- Merge categories (same rules as the phone; undo kept for this page session) ----------
+let lastCategoryMerge = null;
+function ownCategories() { return merged("items").filter((r) => r.type === "category" && !r.isDeleted && (r.title || "").trim()); }
+function fillCategoryMerge() {
+  const own = ownCategories();
+  const names = [...new Set([...CATEGORIES, ...own.map((r) => r.title.trim()), ...allExpenses().map((r) => (r.category || "").trim()).filter(Boolean)])]
+    .sort((a, b) => a.localeCompare(b));
+  const opts = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  $("catMergeFrom").innerHTML = opts; $("catMergeInto").innerHTML = opts;
+  if (names.length > 1) $("catMergeInto").selectedIndex = 1;
+  countCategoryMerge();
+}
+function countCategoryMerge() {
+  const plan = categoryMergePlan(allExpenses(), $("catMergeFrom").value, $("catMergeInto").value);
+  $("catMergeCount").textContent = plan === null ? "Pick two different categories." : `${plan.length} ${plan.length === 1 ? "entry moves" : "entries move"}.`;
+  $("catMergeGo").disabled = plan === null;
+}
+$("btnCatMerge").addEventListener("click", () => { fillCategoryMerge(); $("catMergeDialog").showModal(); });
+$("catMergeFrom").addEventListener("change", countCategoryMerge); $("catMergeInto").addEventListener("change", countCategoryMerge);
+$("catMergeGo").addEventListener("click", async () => {
+  const from = $("catMergeFrom").value, into = $("catMergeInto").value;
+  const plan = categoryMergePlan(allExpenses(), from, into); if (plan === null) return;
+  $("catMergeDialog").close();
+  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const scope = captureMutationScope();
+  const removed = ownCategories().filter((r) => normCategory(r.title) === normCategory(from));
+  const done = [];
+  try {
+    for (const c of plan) { await updateDoc(txRef(c.row, scope), { category: c.category, updatedAt: Date.now() }); done.push(c); }
+    for (const r of removed) {
+      assertMutationScope(scope);
+      const ref = r._private ? doc(db, "users", scope.session.uid, "items", r.id) : doc(db, "families", scope.familyId, "items", r.id);
+      await updateDoc(ref, { isDeleted: true, updatedAt: Date.now() });
+    }
+    lastCategoryMerge = { done, removed, scope, from, into };
+    $("btnCatMergeUndo").classList.remove("hidden");
+    toast(`${done.length} moved from ${from} to ${into}`);
+  } catch (e) {
+    lastCategoryMerge = { done, removed: [], scope, from, into };
+    $("btnCatMergeUndo").classList.toggle("hidden", !done.length);
+    toast(`Stopped after ${done.length} of ${plan.length}: ${mutationMessage(e)}`);
+  }
+});
+$("btnCatMergeUndo").addEventListener("click", async () => {
+  const m = lastCategoryMerge; if (!m) return;
+  try {
+    for (const c of m.done) await updateDoc(txRef(c.row, m.scope), { category: c.undo, updatedAt: Date.now() });
+    for (const r of m.removed) {
+      assertMutationScope(m.scope);
+      const ref = r._private ? doc(db, "users", m.scope.session.uid, "items", r.id) : doc(db, "families", m.scope.familyId, "items", r.id);
+      await updateDoc(ref, { isDeleted: false, updatedAt: Date.now() });
+    }
+    lastCategoryMerge = null; $("btnCatMergeUndo").classList.add("hidden");
+    toast(`Merge undone: back to ${m.from}`);
+  } catch (e) { toast("Could not undo: " + mutationMessage(e)); }
+});
 $("txDelete").addEventListener("click", async () => {
   const b = $("txDelete");
   if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
