@@ -113,6 +113,7 @@ fun main() {
     disappearingChecks()
     hinglishChecks()
     freeParseChecks()
+    statusChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }
@@ -291,4 +292,34 @@ fun freeParseChecks() {
     check("free: spending question is not currency", F.parseFx("how much did I spend in usd") == null)
     val h = F.parseRss("<item><title>Rain in Mumbai &amp; Pune - The Hindu</title><link>https://x/1</link><source url='a'>The Hindu</source></item>")
     check("free: RSS headline and source", h.size == 1 && h[0].title == "Rain in Mumbai & Pune" && h[0].source == "The Hindu")
+}
+
+/** Task-centre statuses (master spec §D.21) come from the stored state; blocking keeps the reason and resume clears it. */
+fun statusChecks() {
+    val S = AgentLogic.TaskStatus.values().map { it.label }
+    check("ten statuses", S.size == 10 && S.containsAll(listOf("Draft", "Awaiting information", "Queued", "Running", "Awaiting approval", "Paused", "Completed", "Failed", "Cancelled", "Blocked")))
+    val cab = Cab("Home", "Airport", "uber")
+    var t = Task("s1", "Cab", "cab", AgentLogic.cabSteps(cab))
+    check("new task is a draft", AgentLogic.status(t) == AgentLogic.TaskStatus.DRAFT)
+    t = t.copy(state = TaskState.RUNNING)
+    check("running with the next step not started is queued", AgentLogic.status(t) == AgentLogic.TaskStatus.QUEUED)
+    t = AgentLogic.advance(t, Mode.TRUSTED)
+    check("a step in progress is running", AgentLogic.status(t) == AgentLogic.TaskStatus.RUNNING)
+    t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED); t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
+    check("booking waits: awaiting approval", AgentLogic.status(t) == AgentLogic.TaskStatus.AWAITING_APPROVAL)
+    t = AgentLogic.approve(t)
+    check("approved booking in the other app: awaiting information", AgentLogic.status(t) == AgentLogic.TaskStatus.AWAITING_INFO)
+    val b = AgentLogic.block(t, "Uber is not installed")
+    check("blocked keeps the reason", AgentLogic.status(b) == AgentLogic.TaskStatus.BLOCKED && b.blocked == "Uber is not installed")
+    check("blank reason does not block", AgentLogic.block(t, "  ") == t)
+    val r = AgentLogic.resume(b)
+    check("resume clears the block", r.blocked.isEmpty() && AgentLogic.status(r) != AgentLogic.TaskStatus.BLOCKED)
+    check("plain pause is paused", AgentLogic.status(AgentLogic.pause(t)) == AgentLogic.TaskStatus.PAUSED)
+    val f = AgentLogic.fail(t, "No network")
+    check("failure is failed", AgentLogic.status(f) == AgentLogic.TaskStatus.FAILED)
+    check("finished task cannot be blocked", AgentLogic.block(t.copy(state = TaskState.DONE), "x").state == TaskState.DONE)
+    check("completed and cancelled", AgentLogic.status(t.copy(state = TaskState.DONE)) == AgentLogic.TaskStatus.COMPLETED &&
+        AgentLogic.status(AgentLogic.cancel(t)) == AgentLogic.TaskStatus.CANCELLED)
+    val counts = AgentLogic.counts(listOf(b, f, f.copy(id = "x")))
+    check("counts by status", counts[AgentLogic.TaskStatus.FAILED] == 2 && counts[AgentLogic.TaskStatus.BLOCKED] == 1)
 }
