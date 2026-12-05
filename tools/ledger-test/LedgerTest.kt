@@ -387,7 +387,8 @@ fun main() {
         check("delete: entries move to the chosen category", R.moveAll(rows, "Groceries", "Other").changes.single().fields["category"] == "Other")
         check("usage: counts live entries only", R.usage(rows, "other") == 1 && R.usage(rows, "Salary") == 1)
         val el = R.eligible(rows, KE, nov.from, nov.to, onlyUncategorised = true)
-        check("eligible: only uncategorised spending (no transfers or deleted)", el.map { it["id"] }.toSet() == setOf("r1", "r2"), el.map { it["id"] })
+        // D02 (master spec): "Other" is a real category, so only the blank one is uncategorised.
+        check("eligible: only uncategorised spending (no transfers, deleted or Other)", el.map { it["id"] }.toSet() == setOf("r2"), el.map { it["id"] })
         check("eligible: search narrows it", R.eligible(rows, KE, nov.from, nov.to, query = "swig").map { it["id"] } == listOf("r1"))
         check("eligible: leaves out the target category", R.eligible(rows, KE, nov.from, nov.to, exclude = "Groceries").none { it["id"] == "r3" })
         check("source: card wins over account, None ignored", R.sourceOf(rows[1]) == "Amex 1005" && R.sourceOf(rows[0]) == "HDFC" && R.sourceOf(rows[3]) == "")

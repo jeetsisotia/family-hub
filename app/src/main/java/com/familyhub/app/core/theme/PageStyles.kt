@@ -91,6 +91,8 @@ object PageStyles {
         if (raw.startsWith("acct:") || raw.startsWith("loan:") || raw.startsWith("ccard:")) return "money"
         if (raw.startsWith("browser:") || raw.startsWith("webagent:")) return "apps"
         if (raw.startsWith("tool:")) return "tools"
+        // Transactions, categories and Accuracy drill-downs are Money pages (recordings showed "App Hub" on them).
+        if (raw.startsWith("transactions") || raw == "categories" || raw == "duplicates" || raw == "recurring" || raw == "budget_planner" || raw == "reports") return "money"
         return aliases[raw] ?: raw.takeIf { it in accents } ?: when {
             raw.contains("health") || raw.contains("medical") -> "health"
             raw.contains("finance") || raw.contains("money") -> "money"
