@@ -214,6 +214,7 @@
           <button class="btn" id="btnSelect" type="button">Select</button>
           <button class="btn" id="btnCatMerge" type="button" title="Move every entry of one category into another">Merge categories</button>
           <button class="btn hidden" id="btnCatMergeUndo" type="button">Undo merge</button>
+          <button class="btn" id="btnCatOrder" type="button" title="Set the order of your own categories">Order categories</button>
           <span id="bulkBar" class="row hidden"><span id="bulkCount" class="small muted">0 selected</span>
             <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button>
             <button class="btn" id="btnBulkFamily" type="button" title="Share the selected entries with the family">Share with family</button>
@@ -543,6 +544,14 @@
     <div class="row"><button class="btn danger-btn hidden" type="button" id="recDelete">Delete</button><span class="grow"></span>
       <button class="btn" value="cancel" formnovalidate>Cancel</button><button id="recSave" class="btn primary" type="submit" value="save">Save</button></div>
   </form></dialog>
+  <dialog id="catOrderDialog" aria-labelledby="catOrderHead">
+    <form method="dialog" class="card">
+      <h3 id="catOrderHead">Order your categories</h3>
+      <p class="small muted">The same order shows on the phone and here.</p>
+      <ul id="catOrderList" class="list"></ul>
+      <div class="row"><button class="btn primary" value="done">Done</button></div>
+    </form>
+  </dialog>
   <dialog id="catMergeDialog" aria-labelledby="catMergeHead">
     <form method="dialog" class="card">
       <h3 id="catMergeHead">Merge categories</h3>
@@ -719,7 +728,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=219"></script>
+  <script type="module" src="app.js?v=220"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

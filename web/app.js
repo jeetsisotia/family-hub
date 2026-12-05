@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -1785,7 +1785,7 @@ $("qList").addEventListener("click", (e) => { const li = e.target.closest("[data
 // made a moment ago on either device is offered at once.
 const INCOME_ONLY = new Set(["Salary", "Gift"]);
 function customCategoryRows() {
-  return itemsOf(["category"]).filter((r) => !r.isDeleted && (!r.parent || r.parent === "None") && String(r.title || "").trim());
+  return orderCategories(itemsOf(["category"]).filter((r) => !r.isDeleted && (!r.parent || r.parent === "None") && String(r.title || "").trim()));
 }
 function categoryOptions(kind) {
   const income = kind === "INCOME";
@@ -1900,6 +1900,30 @@ function countCategoryMerge() {
   $("catMergeCount").textContent = plan === null ? "Pick two different categories." : `${plan.length} ${plan.length === 1 ? "entry moves" : "entries move"}.`;
   $("catMergeGo").disabled = plan === null;
 }
+// Order the family's own categories (same "order" field and rule as the phone).
+function renderCategoryOrder() {
+  const rows = customCategoryRows();
+  $("catOrderList").innerHTML = rows.map((r, i) => `<li><span class="grow">${esc(r.title)}</span>
+    <button class="btn" type="button" data-cat-move="-1" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(r.title)} up">↑</button>
+    <button class="btn" type="button" data-cat-move="1" data-i="${i}" ${i === rows.length - 1 ? "disabled" : ""} aria-label="Move ${esc(r.title)} down">↓</button></li>`).join("")
+    || `<li class="muted small">You have no categories of your own yet.</li>`;
+}
+$("btnCatOrder").addEventListener("click", () => { renderCategoryOrder(); $("catOrderDialog").showModal(); });
+$("catOrderList").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-cat-move]"); if (!b) return;
+  if (DEMO) { toast("Demo: nothing is saved"); return; }
+  const rows = customCategoryRows(), changes = reorderCategories(rows.map((r) => r.title), Number(b.dataset.i), Number(b.dataset.catMove));
+  const scope = captureMutationScope();
+  try {
+    for (const r of rows) {
+      if (!Object.hasOwn(changes, r.title)) continue;
+      assertMutationScope(scope);
+      const ref = r._private ? doc(db, "users", scope.session.uid, "items", r.id) : doc(db, "families", scope.familyId, "items", r.id);
+      await updateDoc(ref, { order: changes[r.title], updatedAt: Date.now() });
+    }
+  } catch (err) { toast("Could not save the order: " + mutationMessage(err)); }
+  setTimeout(renderCategoryOrder, 300);
+});
 $("btnCatMerge").addEventListener("click", () => { fillCategoryMerge(); $("catMergeDialog").showModal(); });
 $("catMergeFrom").addEventListener("change", countCategoryMerge); $("catMergeInto").addEventListener("change", countCategoryMerge);
 $("catMergeGo").addEventListener("click", async () => {
