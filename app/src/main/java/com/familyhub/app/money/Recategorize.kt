@@ -107,6 +107,22 @@ object Recategorize {
     fun moveAll(records: List<Map<String, Any?>>, fromName: String, moveTo: String, now: Long = System.currentTimeMillis()): Plan =
         rename(records, fromName, moveTo, now)
 
+    /** Merging [fromName] into [intoName]: every entry moves (undoable from Recent changes), then the old category is removed. */
+    fun merge(records: List<Map<String, Any?>>, fromName: String, intoName: String, now: Long = System.currentTimeMillis()): Plan? =
+        if (FinanceMonth.normName(fromName) == FinanceMonth.normName(intoName) || intoName.isBlank()) null
+        else rename(records, fromName, intoName, now)
+
+    /**
+     * Moving the category at [index] up (delta -1) or down (+1) in [names] (the order shown). Returns the new
+     * "order" value for each category whose position changed, so only those records are written.
+     */
+    fun reorder(names: List<String>, index: Int, delta: Int): Map<String, Int> {
+        val to = index + delta
+        if (index !in names.indices || to !in names.indices || delta == 0) return emptyMap()
+        val moved = names.toMutableList().also { val x = it.removeAt(index); it.add(to, x) }
+        return moved.withIndex().filter { (i, n) -> names.indexOf(n) != i }.associate { (i, n) -> n to (i + 1) * 10 }
+    }
+
     /** How many live entries use a category (for the confirmations). */
     fun usage(records: List<Map<String, Any?>>, name: String): Int {
         val n = FinanceMonth.normName(name)
