@@ -461,3 +461,14 @@ export function financePlan(intent, state) {
   }
   return finish("Payment recorded. No bank payment was sent.");
 }
+
+// ---------- Category merge (same rules as Android Recategorize.merge) ----------
+export const normCategory = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+/** Live entries filed under [from] that move to [into]; null when merging into itself or nowhere. Each change keeps its undo value. */
+export function categoryMergePlan(expenses, from, into) {
+  const f = normCategory(from), t = normCategory(into);
+  if (!f || !t || f === t) return null;
+  return (expenses || [])
+    .filter((r) => r && r.isDeleted !== true && !["TRANSFER", "CARD_PAYMENT"].includes(String(r.type || "").toUpperCase()) && normCategory(r.category) === f)
+    .map((row) => ({ row, category: String(into).trim(), undo: row.category ?? "" }));
+}
