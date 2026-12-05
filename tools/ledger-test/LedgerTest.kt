@@ -506,5 +506,24 @@ fun main() {
             plan.count == 1 && plan.changes[0].fields.keys == setOf("category", "subcategory", "updatedAt") && plan.changes[0].undo["category"] == "Dining")
     }
 
+    // ---------- D01 follow-up: merge and reorder categories ----------
+    run {
+        val R = com.familyhub.app.money.Recategorize
+        val rows = listOf(
+            mapOf("id" to "c1", "type" to "EXPENSE", "title" to "Petrol", "category" to "Fuel ", "amountInr" to 900.0, "dateMillis" to 1L, "isPaid" to true, "isDeleted" to false),
+            mapOf("id" to "c2", "type" to "EXPENSE", "title" to "Diesel", "category" to "fuel", "amountInr" to 800.0, "dateMillis" to 1L, "isPaid" to true, "isDeleted" to false),
+            mapOf("id" to "c3", "type" to "EXPENSE", "title" to "Bus", "category" to "Travel", "amountInr" to 50.0, "dateMillis" to 1L, "isPaid" to true, "isDeleted" to false),
+            mapOf("id" to "c4", "type" to "EXPENSE", "title" to "Old", "category" to "Fuel", "amountInr" to 10.0, "dateMillis" to 1L, "isPaid" to true, "isDeleted" to true))
+        val m = R.merge(rows, "Fuel", "Transport", 5L)
+        check("merge: every live entry of the old category moves, deleted ones untouched", m != null && m.changes.map { it.rec["id"] }.toSet() == setOf("c1", "c2"))
+        check("merge: undo keeps the old category", m!!.changes.all { it.undo["category"].toString().trim().equals("fuel", true) })
+        check("merge: into itself is refused", R.merge(rows, "Fuel", " fuel") == null && R.merge(rows, "Fuel", "") == null)
+        val names = listOf("A", "B", "C", "D")
+        check("reorder: move C up swaps only B and C", R.reorder(names, 2, -1) == mapOf("C" to 20, "B" to 30))
+        check("reorder: first item cannot move up", R.reorder(names, 0, -1).isEmpty())
+        check("reorder: last item cannot move down", R.reorder(names, 3, 1).isEmpty())
+        check("reorder: move A down", R.reorder(names, 0, 1) == mapOf("B" to 10, "A" to 20))
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }
