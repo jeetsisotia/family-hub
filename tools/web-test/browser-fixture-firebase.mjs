@@ -67,7 +67,9 @@ const localFetch = window.fetch.bind(window);
 window.fetch = async (input, options = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url, location.href);
   if (url.origin === location.origin) return localFetch(input, options);
-  const model = url.pathname.match(/^\/v1beta\/models\/([^/]+):generateContent$/)?.[1];
+  // The app streams (Gemini SSE); the fixture answers in the same event-stream format.
+  const model = url.pathname.match(/^\/v1beta\/models\/([^/]+):streamGenerateContent$/)?.[1];
+  if (model && url.searchParams.get("alt") !== "sse") { fixture.forbidden.push(url.href); throw new Error("Fixture expects alt=sse"); }
   if (url.origin !== "https://generativelanguage.googleapis.com" || !["gemini-3.5-flash-lite", "gemini-3.6-flash"].includes(model)) {
     fixture.forbidden.push(url.href);
     throw new Error("Fixture blocked an external request");
@@ -75,8 +77,9 @@ window.fetch = async (input, options = {}) => {
   const request = { uid: auth.currentUser?.uid, model, url: url.href, key: options.headers?.["x-goog-api-key"],
     body: JSON.parse(options.body || "{}"), redirect: options.redirect, signal: options.signal };
   fixture.requests.push(request);
-  const answer = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: `Fixture answer for ${users[request.uid]?.displayName || "signed out"}` }] } }] }),
-    { status: 200, headers: { "Content-Type": "application/json" } });
+  const answer = () => new Response("data: " + JSON.stringify({ candidates: [{ content: { parts: [{ text: "Fixture answer " }] } }] }) + "\n\n" +
+    "data: " + JSON.stringify({ candidates: [{ content: { parts: [{ text: `for ${users[request.uid]?.displayName || "signed out"}` }] } }] }) + "\n\n",
+    { status: 200, headers: { "Content-Type": "text/event-stream" } });
   if (fixture.quotaOnce) { fixture.quotaOnce = false; return new Response(JSON.stringify({ error: { message: "Fixture free quota exhausted" } }), { status: 429 }); }
   if (!fixture.holdReply) return answer();
   fixture.holdReply = false;

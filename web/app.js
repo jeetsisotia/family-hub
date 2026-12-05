@@ -2699,7 +2699,7 @@ $("aiForm").addEventListener("submit", async (e) => {
         if (!await vaultCurrent() || controller.signal.aborted) return;
         err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break;
       }
-      if (!r.body?.getReader) {
+      if (!r.body?.getReader || !/event-stream/i.test(r.headers?.get?.("content-type") || "text/event-stream")) {
         // No readable stream (old browser or a plain JSON reply): read the whole answer at once.
         const j = await r.json(); if (!await vaultCurrent() || controller.signal.aborted) return;
         const one = Array.isArray(j) ? j : [j];
