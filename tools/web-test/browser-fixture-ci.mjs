@@ -98,7 +98,7 @@ try {
   assert.equal(results.status, "PASS · 10 browser scenarios", results.output);
   assert.equal(results.scenarios.length, 10, "Expected exactly ten completed browser scenarios");
   assert.equal(new Set(results.scenarios).size, 10, "Each browser scenario must run exactly once");
-  assert.match(results.output, /^ALL PASSED \(9 browser scenarios\)\. No live Firebase or provider requests\.$/m);
+  assert.match(results.output, /^ALL PASSED \(10 browser scenarios\)\. No live Firebase or provider requests\.$/m);
   assert.doesNotMatch(results.output, /^FAIL ·/m);
   assert.deepEqual(results.runtimeErrors, [], "Browser runtime errors");
   assert.deepEqual(results.fixtureErrors, [], "Application fixture errors");
