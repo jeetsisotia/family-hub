@@ -43,6 +43,7 @@ object Notifier {
     const val CH_LOCATION = "location_sharing"
     const val CH_RING = "incoming_calls"
     const val CH_MISSED = "missed_calls"
+    const val CH_ACTIVITY = "family_activity"
 
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -71,6 +72,9 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(CH_MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT)
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ACTIVITY, "Family expenses and approvals", NotificationManager.IMPORTANCE_DEFAULT)
+        )
     }
 
     private const val RING_ID = 4310
@@ -84,7 +88,7 @@ object Notifier {
             .setContentTitle(title).setContentText(text)
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-            .setOngoing(true).setAutoCancel(true)
+            .setOngoing(true).setAutoCancel(true).setTimeoutAfter(60_000)
             .setContentIntent(openApp(ctx, "calls", 4311))
             .setFullScreenIntent(openApp(ctx, "calls", 4312), true)
             .build()

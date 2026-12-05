@@ -87,12 +87,15 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                 if (at <= since || d.getString("lastSenderUid") == uid ||
                     (ChatLocalKeys.conversation(familyId, d.id) in muted && !mentioned)) continue
                 newest = maxOf(newest, at)
+                val sos = d.getString("lastText").orEmpty().startsWith("🆘")
                 val title = when {
+                    sos -> "🆘 SOS: someone in your family needs help"
                     mentioned -> "You were mentioned"
                     d.id == ChatRepository.FAMILY_CHAT -> "Family chat"
                     else -> "New message"
                 }
-                val n = NotificationCompat.Builder(ctx, CHANNEL)
+                if (sos) Notifier.ensureChannels(ctx)
+                val n = NotificationCompat.Builder(ctx, if (sos) Notifier.CH_SAFETY else CHANNEL)
                     .setSmallIcon(android.R.drawable.sym_action_chat)
                     .setContentTitle(title)
                     .setContentText(com.familyhub.app.core.chat.Stickers.preview(d.getString("lastText").orEmpty()).take(120))
