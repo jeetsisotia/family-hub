@@ -1,6 +1,5 @@
 package com.familyhub.app.core.emoji
 
-import java.text.BreakIterator
 import java.util.Locale
 
 /**
@@ -64,16 +63,37 @@ object CategoryEmoji {
         return !textByDefault || cps.contains(0xFE0F)
     }
 
+    private fun isRegional(cp: Int) = cp in 0x1F1E6..0x1F1FF
+    private fun isModifier(cp: Int) = cp == 0xFE0F || cp == 0xFE0E || cp == 0x20E3 || cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F
+
+    /**
+     * Length (in chars) of the user-perceived character starting at [start]: a base code point plus its variation
+     * selectors, skin tones, keycap and tag marks, joined (ZWJ) parts, or a pair of flag letters. Done by hand so it
+     * behaves the same on every Java version and on Android.
+     */
+    private fun clusterEnd(text: String, start: Int): Int {
+        var i = start
+        val first = text.codePointAt(i); i += Character.charCount(first)
+        if (isRegional(first) && i < text.length && isRegional(text.codePointAt(i))) return i + Character.charCount(text.codePointAt(i))
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            when {
+                isModifier(cp) -> i += Character.charCount(cp)
+                cp == 0x200D && i + 1 < text.length -> { i += 1; val next = text.codePointAt(i); i += Character.charCount(next) }
+                else -> return i
+            }
+        }
+        return i
+    }
+
     /** The first emoji in [text], or null when it has none (D01: typing "smile" or "am" no longer sets an icon). */
     fun firstEmoji(text: String): String? {
-        val it = BreakIterator.getCharacterInstance(Locale.ROOT)
-        it.setText(text)
-        var start = it.first()
-        var end = it.next()
-        while (end != BreakIterator.DONE) {
-            val cluster = text.substring(start, end)
+        var i = 0
+        while (i < text.length) {
+            val end = clusterEnd(text, i)
+            val cluster = text.substring(i, end)
             if (isEmoji(cluster)) return cluster
-            start = end; end = it.next()
+            i = end
         }
         return null
     }

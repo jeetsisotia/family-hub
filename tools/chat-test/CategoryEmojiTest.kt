@@ -20,6 +20,8 @@ fun main() {
     ok(CategoryEmoji.firstEmoji("☕") == "☕", "BMP emoji")
     ok(CategoryEmoji.firstEmoji("1️⃣") == "1️⃣", "keycap")
     ok(CategoryEmoji.firstEmoji("🪔🎁") == "🪔", "only the first of two")
+    ok(CategoryEmoji.firstEmoji("🇮🇳🇺🇸") == "🇮🇳", "two flags split correctly")
+    ok(CategoryEmoji.firstEmoji("ab👩🏽‍💻cd") == "👩🏽‍💻", "skin-toned ZWJ inside text")
 
     // Keyword search for money and life categories.
     ok(CategoryEmoji.search("fuel").contains("⛽"), "fuel")
