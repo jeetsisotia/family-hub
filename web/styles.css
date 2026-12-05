@@ -581,3 +581,9 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 .agent-status { font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good); }
 .agent-limited { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .agent-planned { background: transparent; color: var(--fg); border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent); }
+
+/* First-run tour and What's new */
+.tour-card { text-align: center; max-width: 420px; }
+.tour-emoji { font-size: 3rem; line-height: 1.2; }
+ul.whats-new { list-style: none; padding: 0; margin: 4px 0 12px; }
+ul.whats-new li { margin: 6px 0; }
