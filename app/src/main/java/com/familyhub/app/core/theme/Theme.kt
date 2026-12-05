@@ -120,10 +120,16 @@ object ThemeChoice {
     val mode = androidx.compose.runtime.mutableStateOf(SYSTEM)
     private var loaded = false
 
+    /**
+     * UAT build 244: there is no manual Light / Dark switch any more; every page follows the phone's setting with its
+     * own colours. A choice saved by an earlier version is cleared once, so nobody is left stuck in one mode.
+     */
     fun load(ctx: android.content.Context) {
         if (loaded) return
         loaded = true
-        mode.value = ctx.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(KEY, SYSTEM) ?: SYSTEM
+        val p = ctx.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        if (p.contains(KEY)) p.edit().remove(KEY).apply()
+        mode.value = SYSTEM
     }
 
     fun set(ctx: android.content.Context, value: String) {

@@ -71,6 +71,8 @@ jobs:
 
           (cd tools/chat-test && kotlinc $A/ui/chat/Mentions.kt $A/data/remote/ChatMedia.kt $A/core/chat/Stickers.kt $A/core/chat/SharedGifs.kt ChatTest.kt ChatMediaTest.kt StickersTest.kt SharedGifsTest.kt -include-runtime -d $W/chat.jar 2>&1 | grep -v warning || true)
           run "Chat mentions and attachments (chat-test)" $W/chat.jar
+          (cd tools/nav-test && kotlinc $A/ui/navigation/ActiveTab.kt ActiveTabTest.kt -include-runtime -d $W/nav.jar 2>&1 | grep -v warning || true)
+          run "Highlighted bottom tab follows the page (nav-test)" $W/nav.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatEmojiLookup.kt EmojiSearchTest.kt -include-runtime -d $W/emojis.jar)
           run "Native emoji keyword search (chat-test)" $W/emojis.jar
           (cd tools/chat-test && kotlinc $A/core/emoji/CategoryEmoji.kt CategoryEmojiTest.kt -include-runtime -d $W/catemoji.jar)
