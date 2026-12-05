@@ -79,8 +79,6 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("more", "Everything A–Z", Icons.Outlined.GridView)))
 )
 
-)
-
 /**
  * App Hub: every tool in one place, searchable, grouped, with the Personal | Family filter.
  * (Owner recording, 4 Dec 2026: You and App Hub both listed tools; now App Hub is the one library.)
