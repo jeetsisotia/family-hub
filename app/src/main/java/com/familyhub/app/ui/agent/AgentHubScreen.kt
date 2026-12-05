@@ -156,6 +156,21 @@ fun AiHomeScreen(env: AppEnv) {
     val recent = remember(env.uid) { HubPrefs.recent(ctx, env.uid).mapNotNull { AgentHub.agent(it) } }
     var ask by remember { mutableStateOf("") }
     fun send() { val t = ask.trim(); if (t.isNotEmpty()) { AiDraft.open("Assistant", t); ask = ""; env.navigate("assistant") } }
+    // Photo: the phone's camera app takes it; it goes to the chat as an attachment and is not saved anywhere.
+    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp == null) return@rememberLauncherForActivityResult
+        val out = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        AiDraft.attachment = Triple("Photo", "image/jpeg", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
+        AiDraft.open("Assistant", ask.trim().ifEmpty { "What is in this photo?" }); ask = ""; env.navigate("assistant")
+    }
+    val cameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) takePhoto.launch(null) else android.widget.Toast.makeText(ctx, "Camera permission is needed to take a photo.", android.widget.Toast.LENGTH_LONG).show()
+    }
+    fun photo() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) takePhoto.launch(null) else cameraPermission.launch(android.Manifest.permission.CAMERA)
+    }
+    fun document() { AiDraft.pickRequest = arrayOf("image/*", "application/pdf", "text/plain"); if (ask.isNotBlank()) AiDraft.open("Assistant", ask.trim()); ask = ""; env.navigate("assistant") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val first = env.profile.name.substringBefore(' ').ifBlank { "there" }
         Text("Hi $first, what can SARAH do for you?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -169,6 +184,12 @@ fun AiHomeScreen(env: AppEnv) {
                     AssistChip(onClick = { env.navigate("assistant_voice") }, label = { Text("Voice") }, leadingIcon = { Icon(Icons.Outlined.Mic, null, Modifier.size(16.dp)) })
                     AssistChip(onClick = { env.navigate("research") }, label = { Text("Research") }, leadingIcon = { Icon(Icons.Outlined.TravelExplore, null, Modifier.size(16.dp)) })
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { photo() }, label = { Text("Photo") }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(16.dp)) })
+                    AssistChip(onClick = { document() }, label = { Text("Document or image") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp)) })
+                }
+                Text("Photos and files are sent only to the AI provider that answers this question, and are not saved. PDFs, images and text files up to 7 MB.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Text("Quick starts", fontWeight = FontWeight.Bold)
