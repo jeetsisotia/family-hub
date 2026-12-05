@@ -146,6 +146,13 @@ object Accuracy {
         return out
     }
 
+    /** Accounts that have a number on bank messages (savings, salary, current, joint). Wallets, FASTag, cash and the like don't. */
+    fun needsLast4(a: Map<String, Any?>): Boolean {
+        // The account type is saved in "category" (Savings, Salary, Current, Joint, Cash, Wallet, Other).
+        val kind = (a["category"] as? String).orEmpty().trim().lowercase()
+        return kind.isEmpty() || kind in setOf("savings", "salary", "current", "joint", "bank", "nre", "nro", "od", "overdraft")
+    }
+
     fun check(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Issue> {
         val out = ArrayList<Issue>()
         val live = items.filter { Ledger.live(it) }
@@ -154,7 +161,9 @@ object Accuracy {
         val debit = live.filter { it.s("type") == "debit_card" }
         val cards = live.filter { it.s("type") == "card" }
 
-        val noNumber = (accounts + cards + debit).filter { it.s("last4").isBlank() }
+        // D03: only bank accounts and cards have a number on the bank SMS. Wallets, FASTag, cash, UPI and prepaid
+        // sources never need last 4 digits.
+        val noNumber = (accounts.filter { needsLast4(it) } + cards + debit).filter { it.s("last4").isBlank() }
         if (noNumber.isNotEmpty()) out.add(Issue(2, "${noNumber.size} cards or accounts without their last 4 digits",
             noNumber.take(3).joinToString { it.s("title") } + (if (noNumber.size > 3) "…" else "") +
                 ". Add the last 4 digits (as on the bank SMS) so new entries link to them by themselves.",
@@ -187,11 +196,9 @@ object Accuracy {
                     "Bank alert: ${inr(lim - avail)} used; SARAH AI: ${inr(st.outstanding)}. Import the card statement to fill the gap.", "statement_import"))
             }
         }
-        val spendNoSource = if (accounts.isEmpty() && cards.isEmpty()) emptyList() else
-            tx.filter { t -> Ledger.isSpend(t) && accounts.none { Ledger.touchesAccount(t, it, debit) } && cards.none { Ledger.touchesCard(t, it) } &&
-                !t.s("paymentMethod").equals("Cash", true) }
+        val spendNoSource = tx.filter { t -> Ledger.isSpend(t) && Recategorize.untagged(t, live) }
         if (spendNoSource.isNotEmpty()) out.add(Issue(2, "${spendNoSource.size} spends with no account or card",
-            "They count as spending but don't change any balance. Set where each was paid from.", "transactions", spendNoSource.size))
+            "They count as spending but don't change any balance. Tap to see exactly these and set where each was paid from.", "transactions_untagged", spendNoSource.size))
         val transfersNoTo = tx.filter { Ledger.type(it) == "TRANSFER" && it.s("toAccountId").isBlank() && it.s("toAccount").isBlank() }
         if (transfersNoTo.isNotEmpty()) out.add(Issue(2, "${transfersNoTo.size} transfers with no destination",
             "Money leaves one account but never arrives. Pick the account it went to.", "transactions", transfersNoTo.size))
@@ -203,8 +210,14 @@ object Accuracy {
             "They mention a card or account number (ending 1234) you have saved. Fix automatically links them and sets the payment method.", "accuracy", links.size))
         val dups = runCatching { Duplicates.find(tx) }.getOrDefault(emptyList())
         if (dups.isNotEmpty()) out.add(Issue(1, "${dups.size} possible duplicate entries", "The same payment saved twice (for example from SMS and email). Review and keep one.", "duplicates", dups.size))
-        val uncategorised = tx.count { Ledger.isSpend(it) && (it.s("category").isBlank() || it.s("category") == "Other") }
-        if (uncategorised >= 5) out.add(Issue(3, "$uncategorised spends without a category", "Reports and budgets are clearer with categories.", "categories", uncategorised))
+        // D02: "uncategorised" means no real category; "Other" is a category the person chose and is counted apart.
+        val deleted = Recategorize.deletedCategoryNames(items)
+        val uncategorised = tx.count { Ledger.isSpend(it) && Recategorize.uncategorised(it, deleted) }
+        if (uncategorised > 0) out.add(Issue(2, "$uncategorised spends without a category",
+            "Tap to see exactly these and choose a category for each (or several at once).", "transactions_uncategorised", uncategorised))
+        val inOther = tx.count { Ledger.isSpend(it) && !Recategorize.uncategorised(it, deleted) && FinanceMonth.normName(it.s("category")) == "other" }
+        if (inOther >= 20) out.add(Issue(3, "$inOther spends filed under Other",
+            "Other is a real category, but reports are clearer with specific ones. Tap to review them.", "transactions_other", inOther))
         return out.sortedBy { it.severity }
     }
 }

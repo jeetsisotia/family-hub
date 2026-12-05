@@ -1,6 +1,7 @@
 package com.familyhub.app.money
 
 import java.util.Calendar
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -266,8 +267,41 @@ object Ledger {
     data class LoanStatus(
         val id: String, val title: String, val principal: Double, val rate: Double, val tenure: Int, val emi: Double,
         val paidCount: Int, val remaining: Int, val outstandingPrincipal: Double, val interestPayable: Double,
-        val totalInterest: Double, val nextDue: Installment?, val overdue: Int, val schedule: List<Installment>
+        val totalInterest: Double, val nextDue: Installment?, val overdue: Int, val schedule: List<Installment>,
+        /** EMI money still to pay on the schedule (EMIs left × EMI): not the same as principal outstanding. */
+        val scheduledLeft: Double = 0.0,
+        /** Set when "EMIs already paid" cannot be a count of past EMIs; nothing is marked paid from it. */
+        val historyProblem: String? = null,
+        /** A count the person can confirm (for example 24 when ₹4,95,840 was typed with a ₹20,660 EMI). */
+        val suggestedPaidCount: Int? = null
     )
+
+    /**
+     * "EMIs already paid before adding here" is a COUNT of EMIs that had already fallen due. It never marks a future
+     * EMI paid (only a recorded payment does), and a value that cannot be such a count is not applied at all: the
+     * person is asked to confirm instead (D08, owner recording 5 Dec 2026: ₹4,95,840 typed as a count marked all 84
+     * EMIs of a car loan paid through 2031).
+     */
+    data class DeclaredHistory(val count: Int, val problem: String?, val suggestion: Int?)
+
+    fun declaredHistory(raw: Double?, tenure: Int, dueSoFar: Int, emi: Double): DeclaredHistory {
+        if (raw == null || raw <= 0.0) return DeclaredHistory(0, null, null)
+        val whole = raw == kotlin.math.floor(raw)
+        if (!whole || raw > tenure) {
+            val k = if (emi > 0) (raw / emi).roundToLong().toInt() else 0
+            val looksLikeAmount = emi > 0 && k in 1..dueSoFar && abs(raw - k * emi) <= 0.01 * raw
+            val msg = if (looksLikeAmount) "\"EMIs already paid\" is ${fmtAmount(raw)}, which looks like an amount (= $k EMIs), not a count. No EMI was marked paid from it."
+                else "\"EMIs already paid\" is ${fmtAmount(raw)}, more than the $tenure-month tenure. No EMI was marked paid from it."
+            return DeclaredHistory(0, msg, if (looksLikeAmount) k else null)
+        }
+        val n = raw.toInt()
+        if (n > dueSoFar) return DeclaredHistory(dueSoFar,
+            "$n EMIs were entered as already paid, but only $dueSoFar have fallen due. Later EMIs stay unpaid until a payment is recorded.", null)
+        return DeclaredHistory(n, null, null)
+    }
+
+    private fun fmtAmount(v: Double): String =
+        if (v == kotlin.math.floor(v)) "%,d".format(java.util.Locale("en", "IN"), v.toLong()) else "%.2f".format(java.util.Locale.ROOT, v)
 
     /** EMI for a loan: P·r·(1+r)^n / ((1+r)^n − 1) with r the monthly rate. */
     fun emi(principal: Double, annualRatePct: Double, months: Int): Double {
@@ -305,10 +339,15 @@ object Ledger {
                 (it.s("loanId") == id(loan) || (it.s("loanId").isBlank() && it.s("loan") == loan.s("title")))
         }
         val byNo = payments.mapNotNull { pm -> pm.n("installmentNo")?.toInt() }.toMutableSet()
-        var unnumbered = payments.count { it.n("installmentNo") == null } + (loan.n("paidInstallments") ?: 0.0).toInt()
+        var unnumbered = payments.count { it.n("installmentNo") == null }
         val r = rate / 1200.0
         var bal = p
         val today = startOfDay(now)
+        val anchorDay = Calendar.getInstance().apply { timeInMillis = first }.get(Calendar.DAY_OF_MONTH)
+        val dueSoFar = (1..n).count { dayOfMonth(first, anchorDay, it - 1) < today + DAY }
+        val history = declaredHistory(loan.n("paidInstallments"), n, dueSoFar, e)
+        // Declared history covers the earliest EMIs that have already fallen due, never a future one.
+        var declared = history.count
         val list = ArrayList<Installment>(n)
         for (i in 1..n) {
             val due = dayOfMonth(first, Calendar.getInstance().apply { timeInMillis = first }.get(Calendar.DAY_OF_MONTH), i - 1)
@@ -316,7 +355,12 @@ object Ledger {
             var principalPart = e - interest
             if (i == n || principalPart > bal) principalPart = bal
             bal = max(0.0, bal - principalPart)
-            val paid = if (i in byNo) true else if (unnumbered > 0) { unnumbered--; true } else false
+            val paid = when {
+                i in byNo -> true
+                declared > 0 && due < today + DAY -> { declared--; true }
+                unnumbered > 0 -> { unnumbered--; true }
+                else -> false
+            }
             val status = when {
                 paid -> "PAID"
                 due < today -> "OVERDUE"
@@ -331,7 +375,9 @@ object Ledger {
         return LoanStatus(
             id(loan), loan.s("title"), p, rate, n, round2(e), paidCount, n - paidCount, round2(outstanding),
             round2(list.filter { it.status != "PAID" }.sumOf { it.interest }), round2(list.sumOf { it.interest }),
-            list.firstOrNull { it.status != "PAID" }, list.count { it.status == "OVERDUE" }, list
+            list.firstOrNull { it.status != "PAID" }, list.count { it.status == "OVERDUE" }, list,
+            scheduledLeft = round2(list.filter { it.status != "PAID" }.sumOf { it.emi }),
+            historyProblem = history.problem, suggestedPaidCount = history.suggestion
         ).also { if (lastPaid == null && list.isEmpty()) Unit }
     }
 

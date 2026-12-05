@@ -123,6 +123,22 @@ fun tripChecks() {
     check("trip valid", AgentLogic.tripProblems(trip).isEmpty())
     check("trip ending before start refused", AgentLogic.tripProblems(trip.copy(endMillis = 5 * day)).isNotEmpty())
     check("trip without destination refused", AgentLogic.tripProblems(trip.copy(destination = "")).isNotEmpty())
+    // D06 (owner recording 5 Dec 2026): Delhi → Dubai, 2–8 Feb 2027, 3 travellers. Only "2 Feb" used to be sent.
+    val ist = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+    fun noon(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance(ist).apply { clear(); set(y, m - 1, d, 12, 0) }.timeInMillis
+    val q = AgentLogic.flightQuery("Delhi", "Dubai", noon(2027, 2, 2), noon(2027, 2, 8), 3, ist)
+    check("D06: flight search keeps every field", q == "Flights from Delhi to Dubai on 2 Feb 2027 returning 8 Feb 2027 for 3 adults")
+    check("D06: one way when there is no return", AgentLogic.flightQuery("", "Goa", noon(2027, 2, 2), null, 1, ist) == "Flights to Goa on 2 Feb 2027 one way for 1 adult")
+    check("D06: no traveller count is invented", !AgentLogic.flightQuery("Delhi", "Dubai", noon(2027, 2, 2), noon(2027, 2, 8), null, ist).contains("adult"))
+    check("D06: summary shows the exact trip", AgentLogic.tripSummary("Delhi", "Dubai", noon(2027, 2, 2), noon(2027, 2, 8), 3, ist) == "Delhi → Dubai · 2 Feb 2027 – 8 Feb 2027 · 3 travellers")
+    check("D06: a trip with no travellers is refused", AgentLogic.tripProblems(trip.copy(people = 0)).isNotEmpty())
+    // D05: job searches go to each site's real search page with the visible keywords; nothing without keywords.
+    check("D05: LinkedIn search", AgentLogic.jobSearchUrl("linkedin", "Operations Manager", "Gurugram") == "https://www.linkedin.com/jobs/search/?keywords=Operations+Manager&location=Gurugram")
+    check("D05: Naukri search", AgentLogic.jobSearchUrl("naukri", "Operations Manager", "Gurugram") == "https://www.naukri.com/operations-manager-jobs-in-gurugram")
+    check("D05: Indeed India search", AgentLogic.jobSearchUrl("indeed", "Operations Manager", "") == "https://in.indeed.com/jobs?q=Operations+Manager")
+    check("D05: Google Jobs search", AgentLogic.jobSearchUrl("google", "Claims lead", "Noida")?.startsWith("https://www.google.com/search?q=Claims+lead+jobs+in+Noida") == true)
+    check("D05: no keywords, no search", AgentLogic.jobSearchUrl("linkedin", " ", "Gurugram") == null)
+    check("D05: every site builds an https link", AgentLogic.JOB_SITES.all { AgentLogic.jobSearchUrl(it.id, "x", "y")?.startsWith("https://") == true })
     val steps = AgentLogic.tripSteps(trip)
     check("trip has a booking step you do", steps.any { it.kind == AgentLogic.StepKind.BOOK })
     check("trip steps name their agents", steps.take(4).all { it.title.contains("agent:") })
