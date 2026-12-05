@@ -737,7 +737,7 @@ jobs:
           srch ai_memory none az_mem; seen 'remembers only what you add' az_mem "AI memory: only what you add"
           srch model_lab none az_lab; seen 'second opinion' az_lab "model lab: compare providers"
           srch plugins none az_plug; seen 'no code is downloaded' az_plug "plugins: declarative, no downloaded code"
-          srch agent_trip none az_trip; seen 'agents work together' az_trip "trip planner: agents work together"
+          srch agent_trip none az_trip; seen 'Only then is the trip added to the calendar' az_trip "trip planner: calendar and reminders only after booking (UAT 244, D06)"
           srch command_centre none az_cmd; seen 'Open tasks' az_cmd "family command centre"
           srch family_inbox none az_inbox; seen 'in one list' az_inbox "family inbox"
           srch decisions none az_dec; seen 'Propose something' az_dec "decision board"
