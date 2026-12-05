@@ -28,5 +28,18 @@ fun mediaTests(): Int {
     mcheck("typing allows a phone clock a little behind the server", ChatMedia.isTyping(20_000, 10_000) && !ChatMedia.isTyping(100_000, 10_000))
     mcheck("nothing typed, nothing shown", !ChatMedia.isTyping(0, 5_000))
     mcheck("typing line", ChatMedia.typingLine(listOf("Asha")) == "Asha is typing…" && ChatMedia.typingLine(listOf("Asha", "Ravi")) == "Asha and Ravi are typing…" && ChatMedia.typingLine(listOf("A", "B", "C")) == "3 people are typing…" && ChatMedia.typingLine(emptyList()) == "")
+    // UAT build 244: blurred photos. Standard fills a 1080 × 1920 screen; HD and Original keep more.
+    mcheck("UAT244: a 4000 × 3000 camera photo is 1920 × 1440 in Standard, 3072 × 2304 in HD",
+        ChatMedia.scaledSize(4000, 3000, ChatMedia.PhotoQuality.STANDARD.maxSide) == (1920 to 1440) && ChatMedia.scaledSize(4000, 3000, ChatMedia.PhotoQuality.HD.maxSide) == (3072 to 2304))
+    mcheck("UAT244: a 9:16 phone photo in Standard covers a 1080 × 1920 screen", ChatMedia.scaledSize(3024, 5376, ChatMedia.PhotoQuality.STANDARD.maxSide).let { it.first >= 1080 && it.second == 1920 })
+    mcheck("UAT244: a small photo is never enlarged", ChatMedia.scaledSize(640, 480, ChatMedia.PhotoQuality.HD.maxSide) == (640 to 480))
+    mcheck("UAT244: Standard is sharper than before (1280 at JPEG 78)", ChatMedia.PhotoQuality.STANDARD.maxSide > 1280 && ChatMedia.PhotoQuality.STANDARD.jpeg > 78 && ChatMedia.PhotoQuality.HD.jpeg >= 90)
+    mcheck("UAT244: the original file is kept only for JPEG, PNG or WebP within the chat limit",
+        ChatMedia.keepsOriginal("image/jpeg", 3_000_000) && !ChatMedia.keepsOriginal("image/heic", 3_000_000) &&
+            !ChatMedia.keepsOriginal("image/jpeg", ChatMedia.MAX_BYTES + 1L) && !ChatMedia.keepsOriginal("image/png", 0))
+    mcheck("UAT244: the HD badge shows only for photos above Standard size",
+        ChatMedia.qualityBadge(3072, 2304) == "HD" && ChatMedia.qualityBadge(1920, 1440) == null && ChatMedia.qualityBadge(0, 0) == null)
+    mcheck("UAT244: a saved quality name maps back, unknown means Standard", ChatMedia.PhotoQuality.of("HD") == ChatMedia.PhotoQuality.HD && ChatMedia.PhotoQuality.of("x") == ChatMedia.PhotoQuality.STANDARD && ChatMedia.PhotoQuality.of(null) == ChatMedia.PhotoQuality.STANDARD)
+    mcheck("UAT244: full screen decodes at most 2560 on the long side", ChatMedia.displaySize(4000, 3000, 2560) == (2560 to 1920))
     return mediaFailures
 }

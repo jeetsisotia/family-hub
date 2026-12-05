@@ -3076,7 +3076,9 @@ async function sendChatFile(f, scope) {
   if (problem) { toast(problem + " (maximum " + sizeText(MAX_BYTES) + ")"); return; }
   try {
     if (f.type.startsWith("image/") && !/gif|svg/.test(f.type)) {
-      const bmp = await createImageBitmap(f); const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+      // UAT build 244 (blurred photos): Standard is 1920 px on the long side, the same as the phone, so a photo fills
+      // a 1080 × 1920 screen; createImageBitmap applies the photo's EXIF rotation.
+      const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }); const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
       const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
       cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
       const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.85));
