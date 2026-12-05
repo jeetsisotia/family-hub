@@ -154,7 +154,7 @@ object AgentStore {
 
     private fun taskJson(t: Task) = JSONObject()
         .put("id", t.id).put("title", t.title).put("wf", t.workflow).put("state", t.state.name)
-        .put("c", t.createdAt).put("u", t.updatedAt).put("r", t.result)
+        .put("c", t.createdAt).put("u", t.updatedAt).put("r", t.result).put("b", t.blocked)
         .put("steps", JSONArray().also { array ->
             t.steps.forEach { step ->
                 array.put(JSONObject().put("k", step.kind.name).put("t", step.title).put("d", step.detail)
@@ -177,7 +177,7 @@ object AgentStore {
         return Task(
             o.optString("id"), o.optString("title"), o.optString("wf"), steps,
             runCatching { TaskState.valueOf(o.optString("state")) }.getOrDefault(TaskState.DRAFT),
-            o.optLong("c"), o.optLong("u"), o.optString("r")
+            o.optLong("c"), o.optLong("u"), o.optString("r"), o.optString("b", "")
         )
     }
 
