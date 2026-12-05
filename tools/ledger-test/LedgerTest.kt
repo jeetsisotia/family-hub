@@ -365,7 +365,8 @@ fun main() {
         val p = R.forIds(rows, setOf("r1", "r2", "r3", "r4", "r5", "gone"), "Dining", now = 1L)
         check("recat: changes only live, categorisable entries", p.changes.map { it.rec["id"] } == listOf("r1", "r2", "r3"), p.changes.map { it.rec["id"] })
         check("recat: transfer, deleted and missing ids are skipped and counted", p.skipped == 3, p.skipped)
-        check("recat: writes only category, subcategory and updatedAt", p.changes.all { it.fields.keys == setOf("category", "subcategory", "updatedAt") })
+        // UAT build 244: and marks the category as chosen by the person (so an import's Other no longer needs one).
+        check("recat: writes only category, subcategory, categoryConfirmed and updatedAt", p.changes.all { it.fields.keys == setOf("category", "subcategory", "categoryConfirmed", "updatedAt") })
         check("recat: subcategory of the old category is cleared", p.changes.first { it.rec["id"] == "r3" }.fields["subcategory"] == "None")
         check("recat: undo holds the old category and subcategory", p.changes.first { it.rec["id"] == "r3" }.undo.let { it["category"] == "Groceries" && it["subcategory"] == "Veg" })
         // Apply the plan the way the app does (update fields on the same record) and check nothing else changed.
@@ -502,8 +503,10 @@ fun main() {
         check("recat: near never offers deleted entries or transfers", F.near(recs, com.familyhub.app.money.TxnFinder.Request("swiggy wallet", "shopping")).none { it["id"] == "s4" || it["id"] == "s5" })
 
         val plan = com.familyhub.app.money.Recategorize.forIds(recs, setOf("s1"), "Shopping", 7L)
-        check("recat: the shared plan changes only category and subcategory, Undo keeps the old one",
-            plan.count == 1 && plan.changes[0].fields.keys == setOf("category", "subcategory", "updatedAt") && plan.changes[0].undo["category"] == "Dining")
+        // UAT build 244: a category chosen by a person is marked chosen ("categoryConfirmed"), and Undo puts that back too.
+        check("recat: the shared plan changes only the category fields, Undo keeps the old one",
+            plan.count == 1 && plan.changes[0].fields.keys == setOf("category", "subcategory", "categoryConfirmed", "updatedAt") &&
+                plan.changes[0].undo["category"] == "Dining" && plan.changes[0].undo.containsKey("categoryConfirmed"))
     }
 
     // ---------- D01 follow-up: merge and reorder categories ----------
@@ -525,5 +528,78 @@ fun main() {
         check("reorder: move A down", R.reorder(names, 0, 1) == mapOf("B" to 10, "A" to 20))
     }
 
+    emiLinkChecks()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+}
+
+// ---------- D08 follow-up (UAT of build 244): link a bank transaction to a loan EMI ----------
+fun emiLinkChecks() {
+    val L = com.familyhub.app.money.EmiLink
+    val now = at(2026, 12, 5) + 10 * 3600_000L
+    val kia = mapOf("id" to "kia", "type" to "loan", "title" to "KIA Seltos", "principal" to 1268000.0, "interestRate" to 9.4,
+        "tenureMonths" to 84.0, "startMillis" to at(2024, 12, 5), "emiAmount" to 20660.0, "paidInstallments" to 24.0, "account" to "HDFC Bank account")
+    // "Mark paid" on EMI 25 saved this entry; the bank's ACH debit for the same payment was imported separately.
+    val appEmi = mapOf<String, Any?>("id" to "app25", "type" to "EMI", "title" to "KIA Seltos EMI 25/84", "amountInr" to 20660.0, "dateMillis" to now,
+        "loanId" to "kia", "installmentNo" to 25.0, "isPaid" to true, "dueKey" to "loan:kia:25", "dueKind" to "emi", "category" to "Loan & EMI",
+        "account" to "HDFC Bank account", "isDeleted" to false)
+    val ach = mapOf<String, Any?>("id" to "ach", "type" to "EXPENSE", "title" to "ACH D- Racpc II Gurugram-no", "amountInr" to 20660.0,
+        "dateMillis" to now + 3600_000L, "category" to "EMI", "account" to "HDFC Bank account", "accountId" to "a1", "refNo" to "ach1",
+        "isPaid" to true, "isDeleted" to false, "notes" to "Added from bank SMS (ending 2855)")
+    val coffee = mapOf<String, Any?>("id" to "cof", "type" to "EXPENSE", "title" to "Cafe", "amountInr" to 220.0, "dateMillis" to now, "isDeleted" to false)
+    val salary = mapOf<String, Any?>("id" to "sal", "type" to "INCOME", "title" to "Salary", "amountInr" to 20660.0, "dateMillis" to now, "isDeleted" to false)
+    val txns = listOf(appEmi, ach, coffee, salary)
+    fun spent(list: List<Map<String, Any?>>) = list.filter { Ledger.isSpend(it) }.sumOf { Ledger.spendAmount(it) }
+    check("EMI link: before linking the same EMI counts twice (2 × ₹20,660 + ₹220)", near(spent(txns), 41540.0), spent(txns))
+
+    val st = Ledger.loanStatus(kia, txns, now)
+    val inst25 = st.schedule[24]
+    check("EMI link: EMI 25 is paid from the app entry", inst25.status == "PAID", inst25.status)
+    val sug = L.suggestions(kia, inst25.copy(status = "DUE"), txns)
+    check("EMI link: the bank debit is the first suggestion, the app's own entry and income are not offered",
+        sug.firstOrNull()?.txn?.get("id") == "ach" && sug.none { it.txn["id"] == "app25" || it.txn["id"] == "sal" || it.txn["id"] == "cof" }, sug.map { it.txn["id"] })
+    check("EMI link: the suggestion says why", sug.first().exactAmount && sug.first().reasons.any { it.contains("Same amount") })
+    check("EMI link: EMI 25 is suggested for the bank debit", L.instalmentFor(ach, Ledger.loanStatus(kia, listOf(ach), now))?.no == 25)
+
+    val plan = L.link(kia, inst25, ach, txns, now, "Jeet")
+    check("EMI link: nothing new is created (only the debit and the duplicate change)", plan.ok && plan.changes.map { it.rec["id"] } == listOf("ach", "app25"), plan)
+    val f = plan.changes[0].fields
+    check("EMI link: the debit becomes EMI 25 of the loan", f["type"] == "EMI" && f["loanId"] == "kia" && f["installmentNo"] == 25.0 && f["isPaid"] == true && f["dueKey"] == "loan:kia:25")
+    check("EMI link: an audit of who and when is kept", f["emiLinkedAt"] == now && f["emiLinkedBy"] == "Jeet")
+    check("EMI link: the debit keeps its own category EMI", !f.containsKey("category"))
+    check("EMI link: the duplicate is kept but merged", plan.changes[1].fields == mapOf("mergedInto" to "ach", "notExpense" to true, "updatedAt" to now))
+    val after = txns.map { r -> plan.changes.firstOrNull { it.rec["id"] == r["id"] }?.let { r + it.fields } ?: r }
+    check("EMI link: after linking the EMI counts once", near(spent(after), 20880.0), spent(after))
+    val st2 = Ledger.loanStatus(kia, after, now)
+    check("EMI link: EMI 25 still paid, by the bank debit; 59 left", st2.schedule[24].status == "PAID" && st2.remaining == 59, st2.remaining)
+    check("EMI link: the merged entry is not shown as a second due", Ledger.dues(mapOf("expenses" to after, "items" to listOf(kia)), at(2026, 12, 1), at(2026, 12, 31), now)
+        .count { it.key == "loan:kia:25" } == 1)
+    check("EMI link: the same debit cannot be linked again", !L.link(kia, inst25, after.first { it["id"] == "ach" }, after, now).ok)
+    check("EMI link: a linked debit is not suggested for another EMI", L.suggestions(kia, st2.schedule[25], after).none { it.txn["id"] == "ach" })
+    check("EMI link: income cannot be an EMI payment", !L.link(kia, inst25, salary, txns, now).ok)
+    check("EMI link: no double count is reported after linking", L.possibleDoubles(after).isEmpty() && L.possibleDoubles(txns).size == 1)
+
+    // Unlink restores both entries exactly.
+    val un = L.unlink(after.first { it["id"] == "ach" }, after, now + 1)
+    val back = after.map { r -> un.changes.firstOrNull { it.rec["id"] == r["id"] }?.let { (r + it.fields).filterValues { v -> v != null } } ?: r }
+    val achBack = back.first { it["id"] == "ach" }
+    check("EMI unlink: the debit gets its type and fields back", achBack["type"] == "EXPENSE" && achBack["loanId"] == null && achBack["installmentNo"] == null &&
+        achBack["dueKey"] == null && achBack["emiLinkedAt"] == null && achBack["category"] == "EMI", achBack)
+    check("EMI unlink: the merged entry counts again", back.first { it["id"] == "app25" }.let { it["mergedInto"] == null && it["notExpense"] == false })
+    check("EMI unlink: totals are as before linking", near(spent(back), spent(txns)), spent(back))
+
+    // Partial and several payments towards one EMI.
+    val part1 = ach + mapOf("id" to "p1", "amountInr" to 10000.0)
+    val part2 = ach + mapOf("id" to "p2", "amountInr" to 10660.0, "dateMillis" to now + 2 * 86_400_000L)
+    val kiaNoHistory = kia
+    val l1 = L.link(kiaNoHistory, inst25.copy(status = "DUE"), part1, listOf(part1, part2), now)
+    val s1 = listOf(part1 + l1.changes[0].fields, part2)
+    val stP = Ledger.loanStatus(kiaNoHistory, s1, now)
+    check("EMI link: a part payment leaves the EMI part paid, not paid", stP.schedule[24].status == "PARTIAL" && stP.paidCount == 24, stP.schedule[24].status)
+    val l2 = L.link(kiaNoHistory, stP.schedule[24], part2, s1, now)
+    val s2 = listOf(s1[0], part2 + l2.changes[0].fields)
+    check("EMI link: two part payments that add up to the EMI make it paid", Ledger.loanStatus(kiaNoHistory, s2, now).schedule[24].status == "PAID")
+    check("EMI link: an amount far from the EMI is not suggested", L.suggestions(kia, inst25.copy(status = "DUE"), listOf(coffee)).isEmpty())
+    val early = ach + mapOf("id" to "adv", "dateMillis" to inst25.dueMillis - 12 * 86_400_000L)
+    check("EMI link: an advance payment up to 20 days early is suggested", L.suggestions(kia, inst25.copy(status = "DUE"), listOf(early)).size == 1)
+    check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
 }

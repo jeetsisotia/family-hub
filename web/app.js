@@ -1779,7 +1779,32 @@ $("q").addEventListener("input", render);
 $("qList").addEventListener("click", (e) => { const li = e.target.closest("[data-go]"); if (li) show(li.dataset.go); });
 
 // ---------- add, edit and delete transactions ----------
-$("txCategory").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
+// D01 (UAT build 244): one category list for the form, bulk change and the phone: built-in categories that fit the
+// kind (an income-only Salary is never offered for a spend) plus the family's own categories ("Saloon"), so a category
+// made a moment ago on either device is offered at once.
+const INCOME_ONLY = new Set(["Salary", "Gift"]);
+function customCategoryRows() {
+  return itemsOf(["category"]).filter((r) => !r.isDeleted && (!r.parent || r.parent === "None") && String(r.title || "").trim());
+}
+function categoryOptions(kind) {
+  const income = kind === "INCOME";
+  const builtIn = income ? ["Salary", "Business", "Interest", "Rent received", "Gift", "Other"] : CATEGORIES.filter((c) => !INCOME_ONLY.has(c));
+  const own = customCategoryRows().filter((r) => { const k = String(r.kind || "Spending").toLowerCase(); return k === "both" || (income ? k === "income" : k !== "income"); })
+    .map((r) => String(r.title).trim());
+  const seen = new Set(), out = [];
+  for (const c of [...builtIn, ...own]) { const key = c.toLowerCase().replace(/\s+/g, " "); if (!seen.has(key)) { seen.add(key); out.push(c); } }
+  return out;
+}
+function fillCategorySelect(select, kind, current) {
+  const list = categoryOptions(kind);
+  if (current && !list.some((c) => c.toLowerCase() === String(current).toLowerCase())) list.push(current);
+  select.innerHTML = list.map((c) => `<option>${esc(c)}</option>`).join("");
+  if (current) select.value = list.find((c) => c.toLowerCase() === String(current).toLowerCase()) || current;
+}
+fillCategorySelect($("txCategory"), "EXPENSE", "");
+document.querySelectorAll('input[name="kind"]').forEach((radio) => radio.addEventListener("change", () => {
+  const kind = document.querySelector('input[name="kind"]:checked').value; fillCategorySelect($("txCategory"), kind, $("txCategory").value);
+}));
 let editing = null; // the transaction being edited, or null when adding
 function paidOptions() {
   return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
@@ -1788,7 +1813,6 @@ function paidOptions() {
 function openTx(rec) {
   editing = rec || null;
   $("txPaid").innerHTML = paidOptions();
-  const cats = new Set(CATEGORIES); if (rec && rec.category && !cats.has(rec.category)) $("txCategory").insertAdjacentHTML("beforeend", `<option>${esc(rec.category)}</option>`);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
@@ -1801,7 +1825,7 @@ function openTx(rec) {
   $("txAmount").value = rec ? num(rec.amountInr) : "";
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
-  $("txCategory").value = rec ? (rec.category || "Other") : "Groceries";
+  fillCategorySelect($("txCategory"), t === "INCOME" ? "INCOME" : "EXPENSE", rec ? (rec.category || "Other") : "Groceries");
   let paid = "UPI|";
   if (rec) {
     const item = itemsOf(FIN_TYPES).find((it) => touches(rec, it));
@@ -1936,7 +1960,7 @@ $("txForm").addEventListener("submit", async (e) => {
   const item = itemsOf(FIN_TYPES).find((r) => r.id === pref);
   const cat = $("txCategory").value;
   const data = {
-    title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, dateMillis: noon($("txDate").value), updatedAt: Date.now(),
+    title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, categoryConfirmed: true, dateMillis: noon($("txDate").value), updatedAt: Date.now(),
     account: "None", card: "None", accountId: "", cardId: "", paymentMethod: "UPI"
   };
   if (!editing || T(editing) === "EXPENSE" || T(editing) === "INCOME") data.type = kind;
@@ -2031,9 +2055,9 @@ $("btnBulkPrivate").addEventListener("click", () => bulkMove(true));
 
 // ---------- desktop tools: select and set category, export, print, shortcuts, reminder alerts ----------
 S.sel = new Set(); S.selecting = false;
-$("bulkCat").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
+fillCategorySelect($("bulkCat"), "EXPENSE", "");
 function updateBulk() { $("bulkBar").classList.toggle("hidden", !S.selecting); $("bulkCount").textContent = `${S.sel.size} selected`; $("btnSelect").textContent = S.selecting ? "Done" : "Select"; }
-$("btnSelect").addEventListener("click", () => { S.selecting = !S.selecting; S.sel.clear(); updateBulk(); render(); });
+$("btnSelect").addEventListener("click", () => { S.selecting = !S.selecting; S.sel.clear(); if (S.selecting) fillCategorySelect($("bulkCat"), "EXPENSE", $("bulkCat").value); updateBulk(); render(); });
 $("txList").addEventListener("click", (e) => {
   if (!S.selecting) return;
   const li = e.target.closest("li[data-id]"); if (!li) return;
@@ -2050,7 +2074,7 @@ $("btnBulkApply").addEventListener("click", async () => {
   const b = writeBatch(db);
   for (const k of S.sel) {
     const [id, p] = k.split("|");
-    b.update(p === "true" ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), { category: cat, updatedAt: Date.now() }); n++;
+    b.update(p === "true" ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), { category: cat, categoryConfirmed: true, updatedAt: Date.now() }); n++;
     if (n >= 450) break; // a batch holds 500 writes
   }
   try { await b.commit(); toast(`${n} set to ${cat}`); S.sel.clear(); S.selecting = false; updateBulk(); render(); } catch (err) { toast("Could not change: " + err.code); }

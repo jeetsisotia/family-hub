@@ -171,6 +171,7 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
 /** Opens the existing detail sheet (refunds, merchant rules, mark paid) and the shared form for editing. */
 @Composable
 internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) {
         GlassDialog(
@@ -193,6 +194,15 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         onDismiss = onDismiss,
         onEdit = { onDismiss(); onEdit(rec) },
         onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (_: Exception) { } } },
+        // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
+        onSetMany = { changes ->
+            env.scope.launch {
+                try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
+                catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not linked: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        },
+        categoryItems = env.data["items"].orEmpty(),
+        byName = env.profile.name,
         onDelete = { confirmDelete = true },
         onRemember = { merchant, category ->
             env.scope.launch {
@@ -368,8 +378,11 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
     var pickRange by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take("transactions")) }
     var category by rememberSaveable { mutableStateOf(if (preset == "other") "Other" else "") }
-    // D02: entries with no real category (blank, placeholder or a deleted category); "Other" is not one of them.
+    // D02: entries with no resolved category (Recategorize.uncategorised): blank, a deleted category, or Other filled
+    // in by an import and never chosen. Other that a person chose is not one of them.
     var onlyUncat by rememberSaveable { mutableStateOf(preset == "uncategorised") }
+    // D08: from the Accuracy check, only bank debits that may repeat an EMI saved here.
+    var onlyEmiDoubles by rememberSaveable { mutableStateOf(preset == "emi_doubles") }
     var showBreakdown by rememberSaveable { mutableStateOf(true) }
     var open by remember { mutableStateOf<Rec?>(null) }
     var editing by remember { mutableStateOf<Rec?>(null) }
@@ -402,13 +415,22 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
     // D04: the same rule as the Accuracy check (no saved account or card matches it, not cash).
     val untagged = remember(all, items) { all.count(isUntagged) }
     val uncatCount = remember(all, deletedCats) { all.count { com.familyhub.app.money.Recategorize.uncategorised(it, deletedCats) } }
-    val list = remember(expenses, kind, range, query, category, source, onlyUncat, items) {
-        FinanceMonth.list(expenses, kind, range.from, range.to, query, category)
+    val doubleIds = remember(expenses, onlyEmiDoubles) {
+        if (!onlyEmiDoubles) emptySet() else com.familyhub.app.money.EmiLink.possibleDoubles(expenses).flatMap { listOf(it.first.str("id"), it.second.str("id")) }.toSet()
+    }
+    // UAT build 244 (D02): one filtered set feeds the total, the entry count, the breakdown and the list, so the
+    // breakdown never shows categories the filter has left out. The category tap narrows the list only.
+    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds) {
+        FinanceMonth.list(expenses, kind, range.from, range.to, query)
             .filter { source.isBlank() || (if (source == UNTAGGED) isUntagged(it)
                 else com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true)) }
             .filter { !onlyUncat || com.familyhub.app.money.Recategorize.uncategorised(it, deletedCats) }
+            .filter { !onlyEmiDoubles || it.str("id") in doubleIds }
     }
-    val breakdown = remember(all, kind) { FinanceMonth.breakdown(all, kind) }
+    val list = remember(scoped, category) {
+        if (category.isBlank()) scoped else scoped.filter { FinanceMonth.normName(FinanceMonth.categoryOf(it)) == FinanceMonth.normName(category) }
+    }
+    val breakdown = remember(scoped, kind) { FinanceMonth.breakdown(scoped, kind) }
     val days = remember(list) { FinanceMonth.byDay(list) }
     val fmtDay = remember { SimpleDateFormat("EEE, d MMM", Locale.getDefault()) }
     val fmtShort = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
@@ -469,9 +491,21 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (onlyUncat || uncatCount > 0) item {
-                GlassFilterChip(selected = onlyUncat, onClick = { onlyUncat = !onlyUncat },
-                    label = { Text("No category ($uncatCount)") })
+            if (onlyUncat || uncatCount > 0 || onlyEmiDoubles) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    if (onlyUncat || uncatCount > 0) GlassFilterChip(selected = onlyUncat, onClick = { onlyUncat = !onlyUncat },
+                        label = { Text("Needs a category ($uncatCount)") })
+                    if (onlyEmiDoubles) GlassFilterChip(selected = true, onClick = { onlyEmiDoubles = false },
+                        label = { Text("EMI counted twice  ✕") })
+                }
+            }
+            if (onlyUncat && list.isNotEmpty()) item {
+                Text("Tap an entry and choose its category, or touch and hold to select several. Each one leaves this list as soon as it has a category.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            if (onlyEmiDoubles && list.isNotEmpty()) item {
+                Text("Open the bank debit and choose Link to loan EMI. It becomes the EMI payment and the entry saved in SARAH AI stops counting.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
             }
             if (sources.size > 1 || source.isNotBlank() || untagged > 0) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
