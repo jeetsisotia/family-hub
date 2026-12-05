@@ -58,7 +58,7 @@ if(trigger&&app){
     }
     try{
       const live=await navigator.mediaDevices.getUserMedia({
-        audio:false,video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:960}}
+        audio:false,video:{facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1440}}
       });
       if(generation!==opening||!dialog.open||app.classList.contains("hidden")){
         for(const track of live.getTracks())track.stop();return;
@@ -100,7 +100,7 @@ if(trigger&&app){
     const generation=opening;
     status("Preparing your photo…");
     try{
-      const scale=Math.min(1,1280/Math.max(preview.videoWidth,preview.videoHeight));
+      const scale=Math.min(1,1920/Math.max(preview.videoWidth,preview.videoHeight));
       const canvas=el("canvas");
       canvas.width=Math.max(1,Math.round(preview.videoWidth*scale));
       canvas.height=Math.max(1,Math.round(preview.videoHeight*scale));

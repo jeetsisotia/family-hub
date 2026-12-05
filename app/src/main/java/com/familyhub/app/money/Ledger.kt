@@ -334,11 +334,14 @@ object Ledger {
         if (e <= 0.0 && n > 0) e = emi(p, rate, n)
         n = n.coerceIn(0, 600)
         val first = loan.l("startMillis") ?: loan.l("nextDueMillis") ?: now
+        // Entries merged into a linked bank payment (EmiLink) are kept for the record but are not payments.
         val payments = txns.filter {
-            live(it) && type(it) == "EMI" && isPaidDue(it) &&
+            live(it) && type(it) == "EMI" && isPaidDue(it) && it.s("mergedInto").isBlank() &&
                 (it.s("loanId") == id(loan) || (it.s("loanId").isBlank() && it.s("loan") == loan.s("title")))
         }
-        val byNo = payments.mapNotNull { pm -> pm.n("installmentNo")?.toInt() }.toMutableSet()
+        // Money paid towards each numbered instalment, in paise (several part payments add up).
+        val paidByNo = HashMap<Int, Long>()
+        payments.forEach { pm -> pm.n("installmentNo")?.toInt()?.let { no -> paidByNo[no] = (paidByNo[no] ?: 0L) + paiseOf(pm) } }
         var unnumbered = payments.count { it.n("installmentNo") == null }
         val r = rate / 1200.0
         var bal = p
@@ -355,14 +358,21 @@ object Ledger {
             var principalPart = e - interest
             if (i == n || principalPart > bal) principalPart = bal
             bal = max(0.0, bal - principalPart)
+            val emiHere = principalPart + interest
+            val paidHere = paidByNo[i]
+            // Paid in full when the payments reach the EMI (a rupee or 2% short still counts, for rounding);
+            // less than that is a part payment and the instalment stays open.
+            val full = paidHere != null && paidHere + max(100L, paise(emiHere * 0.02)) >= paise(emiHere)
             val paid = when {
-                i in byNo -> true
+                full -> true
+                paidHere != null -> false
                 declared > 0 && due < today + DAY -> { declared--; true }
                 unnumbered > 0 -> { unnumbered--; true }
                 else -> false
             }
             val status = when {
                 paid -> "PAID"
+                paidHere != null && paidHere > 0 -> "PARTIAL"
                 due < today -> "OVERDUE"
                 due <= today + 7 * DAY -> "DUE"
                 else -> "UPCOMING"
@@ -375,7 +385,7 @@ object Ledger {
         return LoanStatus(
             id(loan), loan.s("title"), p, rate, n, round2(e), paidCount, n - paidCount, round2(outstanding),
             round2(list.filter { it.status != "PAID" }.sumOf { it.interest }), round2(list.sumOf { it.interest }),
-            list.firstOrNull { it.status != "PAID" }, list.count { it.status == "OVERDUE" }, list,
+            list.firstOrNull { it.status != "PAID" }, list.count { it.status == "OVERDUE" || (it.status == "PARTIAL" && it.dueMillis < today) }, list,
             scheduledLeft = round2(list.filter { it.status != "PAID" }.sumOf { it.emi }),
             historyProblem = history.problem, suggestedPaidCount = history.suggestion
         ).also { if (lastPaid == null && list.isEmpty()) Unit }
@@ -462,6 +472,8 @@ object Ledger {
             val dueKey = t.s("dueKey")
             if (dueKey.isNotBlank()) materialised.add(dueKey)
             if (!live(t)) continue
+            // Merged into the bank payment it duplicates (EmiLink): that payment shows the due instead.
+            if (t.s("mergedInto").isNotBlank()) continue
             if (ty != "BILL" && ty != "EMI" && dueKey.isBlank()) continue
             val due = t.l("dueDateMillis") ?: t.l("dateMillis") ?: continue
             if (due < from || due > to) continue
@@ -507,7 +519,11 @@ object Ledger {
                 if (inst.dueMillis < from || inst.dueMillis > to) continue
                 val key = "loan:${id(loan)}:${inst.no}"
                 if (key in materialised) continue
-                val st = when (inst.status) { "PAID" -> "PAID"; "OVERDUE" -> "OVERDUE"; else -> "UNPAID" }
+                val st = when {
+                    inst.status == "PAID" -> "PAID"
+                    inst.status == "OVERDUE" || (inst.status == "PARTIAL" && inst.dueMillis < startOfDay(now)) -> "OVERDUE"
+                    else -> "UNPAID"
+                }
                 out.add(Due(key, "emi", "${ls.title} EMI ${inst.no}/${ls.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", id(loan), null, "Loan & EMI"))
             }
         }

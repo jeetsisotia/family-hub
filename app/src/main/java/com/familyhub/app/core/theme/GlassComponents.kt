@@ -62,6 +62,10 @@ fun glassPanelColor(): Color {
     }
 }
 
+/** Solid background for bottom sheets, in light and dark. */
+@Composable
+fun glassSheetColor(): Color = if (LocalGlassDark.current) Color(0xFF1C1C1E) else Color(0xFFF9F9FB)
+
 @Composable
 private fun glassEdge(): Color = if (LocalGlassDark.current) Color(0x33FFFFFF) else Color(0x14000000)
 
@@ -135,7 +139,9 @@ fun GlassBottomSheet(
         modifier = modifier,
         sheetState = sheetState,
         shape = SheetShape,
-        containerColor = glassPanelColor(),
+        // UAT build 244: sheets are solid (transaction details and the chat attachment menu let the page behind show
+        // through and were hard to read). Glass stays on cards and bars.
+        containerColor = glassSheetColor(),
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = if (LocalGlassDark.current) 0.45f else 0.22f),
         content = content

@@ -780,12 +780,28 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val loan = env.data["items"].orEmpty().firstOrNull { it.str("id") == loanId } ?: run { Text("Loan not found"); return }
     val l = remember(env.data) { Ledger.loanStatus(loan, env.data["expenses"].orEmpty(), now) }
     var payFor by remember { mutableStateOf<Ledger.Installment?>(null) }
-    payFor?.let { inst ->
-        val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, inst.status, null, "items", loanId, null, "Loan & EMI")
-        DueSheet(env, d) { payFor = null }
-    }
+    var openInst by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    payFor?.let { inst ->
+        val st = if (inst.status == "PAID") "PAID" else if (inst.status == "OVERDUE") "OVERDUE" else "UNPAID"
+        val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", loanId, null, "Loan & EMI")
+        DueSheet(env, d) { payFor = null }
+    }
+    // D08: one EMI: its payment, bank payments that may be it (link, never a second entry), or record a payment.
+    openInst?.let { no -> l.schedule.firstOrNull { it.no == no } }?.let { inst ->
+        InstalmentSheet(
+            loan, l, inst, env.data["expenses"].orEmpty(), env.profile.name,
+            onDismiss = { openInst = null },
+            onMarkPaid = { openInst = null; payFor = inst }
+        ) { changes ->
+            openInst = null
+            scope.launch {
+                try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
+                catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
     var fixing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = l.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Edit") } }
@@ -825,18 +841,18 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                     }
                 }
             }
-            item { Text("EMI CALENDAR • tap an unpaid EMI to mark it paid", style = MaterialTheme.typography.labelMedium) }
+            item { Text("EMI CALENDAR • tap an EMI to link its bank payment or record one", style = MaterialTheme.typography.labelMedium) }
             items(l.schedule, key = { it.no }) { s ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = s.status != "PAID") { payFor = s }.padding(vertical = 6.dp, horizontal = 4.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable { openInst = s.no }.padding(vertical = 6.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("${s.no}", Modifier.width(30.dp), style = MaterialTheme.typography.labelMedium)
                     Text(formatDate(s.dueMillis), Modifier.weight(1.3f), maxLines = 1)
                     Text(inr(s.emi), Modifier.weight(1f), maxLines = 1)
                     Text(
-                        when (s.status) { "PAID" -> "Paid"; "OVERDUE" -> "Overdue"; "DUE" -> "Due soon"; else -> "Upcoming" },
-                        color = when (s.status) { "PAID" -> Green; "OVERDUE" -> Red; "DUE" -> Amber; else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) },
+                        when (s.status) { "PAID" -> "Paid"; "PARTIAL" -> "Part paid"; "OVERDUE" -> "Overdue"; "DUE" -> "Due soon"; else -> "Upcoming" },
+                        color = when (s.status) { "PAID" -> Green; "OVERDUE" -> Red; "DUE", "PARTIAL" -> Amber; else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) },
                         style = MaterialTheme.typography.labelMedium
                     )
                 }

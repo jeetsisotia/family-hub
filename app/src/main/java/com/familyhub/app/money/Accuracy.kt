@@ -210,11 +210,18 @@ object Accuracy {
             "They mention a card or account number (ending 1234) you have saved. Fix automatically links them and sets the payment method.", "accuracy", links.size))
         val dups = runCatching { Duplicates.find(tx) }.getOrDefault(emptyList())
         if (dups.isNotEmpty()) out.add(Issue(1, "${dups.size} possible duplicate entries", "The same payment saved twice (for example from SMS and email). Review and keep one.", "duplicates", dups.size))
-        // D02: "uncategorised" means no real category; "Other" is a category the person chose and is counted apart.
+        // D02: one rule (Recategorize.uncategorised): no category, a deleted one, or Other filled in by an import and
+        // never chosen. Other that a person chose is a real category and is counted apart.
         val deleted = Recategorize.deletedCategoryNames(items)
         val uncategorised = tx.count { Ledger.isSpend(it) && Recategorize.uncategorised(it, deleted) }
-        if (uncategorised > 0) out.add(Issue(2, "$uncategorised spends without a category",
-            "Tap to see exactly these and choose a category for each (or several at once).", "transactions_uncategorised", uncategorised))
+        if (uncategorised > 0) out.add(Issue(2, "$uncategorised spends need a category",
+            "No category yet, or put in Other by an import. Tap to see exactly these and choose a category for each (or several at once).",
+            "transactions_uncategorised", uncategorised))
+        // D08: an EMI saved in the app and the bank's own debit for the same payment both counting as spending.
+        val doubles = runCatching { EmiLink.possibleDoubles(tx) }.getOrDefault(emptyList())
+        if (doubles.isNotEmpty()) out.add(Issue(1, "${doubles.size} EMI ${if (doubles.size == 1) "payment" else "payments"} may be counted twice",
+            "An EMI saved here and a bank debit of the same amount within 3 days. Open the bank debit and choose Link to loan EMI: it becomes the payment and the other entry stops counting.",
+            "transactions_emi_doubles", doubles.size))
         val inOther = tx.count { Ledger.isSpend(it) && !Recategorize.uncategorised(it, deleted) && FinanceMonth.normName(it.s("category")) == "other" }
         if (inOther >= 20) out.add(Issue(3, "$inOther spends filed under Other",
             "Other is a real category, but reports are clearer with specific ones. Tap to review them.", "transactions_other", inOther))
