@@ -440,73 +440,38 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Settings", onBack = onBack)
         val ctx = LocalContext.current
+        // UAT build 244: searchable, in six groups, without what lives elsewhere (account and family on You, budget in
+        // Money Insights, invite code in Members and invitations, version and updates in You → Help & About). The page
+        // colours follow the page and the phone's light or dark setting automatically, so there is no theme switch.
+        var query by remember { mutableStateOf("") }
+        val q = query.trim().lowercase()
+        fun shows(vararg words: String) = q.isEmpty() || words.any { it.lowercase().contains(q) }
+        var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
+        var privateWidgets by remember { mutableStateOf(com.familyhub.app.widget.HomeWidgets.isPrivate(ctx)) }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             item {
-                com.familyhub.app.core.theme.GroupedSection(title = "Your account") {
-                    com.familyhub.app.core.theme.GroupedRow(
-                        title = user.name.ifBlank { "Signed in" },
-                        note = user.email,
-                        icon = Icons.Outlined.AccountCircle,
-                        tile = 0,
-                        divider = false,
-                        onClick = onOpen?.let { open -> { open("profile") } }
-                    )
-                    // Families are on the You page (one place).
-                }
+                com.familyhub.app.core.theme.GlassInputField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search settings") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") } },
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                )
             }
-            // Each page keeps its own accent; the owner chooses light, dark or the phone's setting (4 Dec 2026).
-            item {
-                com.familyhub.app.core.theme.GroupedSection(title = "Look and feel") {
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    val themes = listOf(com.familyhub.app.core.theme.ThemeChoice.SYSTEM to "Follow phone",
-                        com.familyhub.app.core.theme.ThemeChoice.LIGHT to "Light", com.familyhub.app.core.theme.ThemeChoice.DARK to "Dark")
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text("Appearance", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(8.dp))
-                        com.familyhub.app.core.theme.SegmentedControl(options = themes.map { it.second },
-                            selected = themes.firstOrNull { it.first == com.familyhub.app.core.theme.ThemeChoice.mode.value }?.second ?: "Follow phone",
-                            onSelect = { label -> com.familyhub.app.core.theme.ThemeChoice.set(ctx, themes.first { it.second == label }.first) })
-                    }
-                    com.familyhub.app.core.theme.GroupedRow("Accessibility & feedback",
-                        note = "Text size, welcome voice, haptics and accessibility",
-                        icon = Icons.Outlined.Tune, tile = 4) { onOpen?.invoke("app_design") }
-                }
-            }
-            if (onOpen != null) {
-                item {
-                    com.familyhub.app.core.theme.GroupedSection(title = "Layout") {
-                        com.familyhub.app.core.theme.GroupedRow("Arrange Home", note = "Move Home categories up or down, or hide them", icon = Icons.Outlined.Dashboard, tile = 1) { onOpen("arrange_home") }
-                        com.familyhub.app.core.theme.GroupedRow("Arrange More", note = "Order and hide the More icons", icon = Icons.Outlined.Tune, tile = 2, divider = false) { onOpen("arrange") }
-                    }
-                }
-                item {
-                    com.familyhub.app.core.theme.GroupedSection(title = "Data, privacy and AI") {
-                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6) { onOpen("data_tools") }
-                        com.familyhub.app.core.theme.GroupedRow("Privacy centre", note = "What's shared, emergency stop, activity", icon = Icons.Outlined.Security, tile = 3) { onOpen("privacy") }
-                        com.familyhub.app.core.theme.GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8, divider = false) { onOpen("ai_providers") }
-                    }
-                }
-            }
-            item {
-                var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
-                com.familyhub.app.core.theme.GroupedSection(title = "Notifications") {
+            if (shows("Notifications", "Morning brief", "Private widgets", "widget")) item {
+                com.familyhub.app.core.theme.GroupedSection(
+                    title = "Notifications",
+                    footer = "Add \"Family overview\" or \"Shopping list\" from your phone's widget picker. Health items are never shown. Private widgets show only counts, no names."
+                ) {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Morning brief at 7:30",
                         checked = brief,
                         onChange = { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, it) },
-                        divider = false
+                        divider = true
                     )
-                }
-            }
-            item {
-                var privateWidgets by remember { mutableStateOf(com.familyhub.app.widget.HomeWidgets.isPrivate(ctx)) }
-                com.familyhub.app.core.theme.GroupedSection(
-                    title = "Home screen widgets",
-                    footer = "Add \"Family overview\" or \"Shopping list\" from your phone's widget picker. Health items are never shown. Private widgets show only counts, no names."
-                ) {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Private widgets",
                         checked = privateWidgets,
@@ -515,9 +480,28 @@ fun SettingsScreen(
                     )
                 }
             }
-            item {
+            if (onOpen != null) {
+                if (shows("AI & Intelligence", "AI providers", "Gemini", "OpenRouter", "Groq", "AI settings", "AI memory")) item {
+                    com.familyhub.app.core.theme.GroupedSection(title = "AI & Intelligence") {
+                        com.familyhub.app.core.theme.GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
+                        com.familyhub.app.core.theme.GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
+                        com.familyhub.app.core.theme.GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
+                    }
+                }
+                if (shows("Connected Apps", "Gmail", "Calendar", "connectors")) item {
+                    com.familyhub.app.core.theme.GroupedSection(title = "Connected Apps") {
+                        com.familyhub.app.core.theme.GroupedRow("Connected apps", note = "Accounts SARAH AI may read with your permission", icon = Icons.Outlined.Link, tile = 5, divider = false) { onOpen("connectors") }
+                    }
+                }
+                if (shows("Data & Storage", "Data & backup", "backup", "restore", "recently deleted", "reset")) item {
+                    com.familyhub.app.core.theme.GroupedSection(title = "Data & Storage") {
+                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
+                    }
+                }
+            }
+            if (shows("Devices & Web", "web", "computer", "Send the link")) item {
                 com.familyhub.app.core.theme.GroupedSection(
-                    title = "On your computer",
+                    title = "Devices & Web",
                     footer = "Open it in Chrome or Edge on Windows, Linux or a Chromebook and sign in with the same Google account. Use the install icon in the address bar to keep it as an app."
                 ) {
                     com.familyhub.app.core.theme.GroupedRow("SARAH AI on the web", note = WEB_APP_URL.removePrefix("https://"), icon = Icons.Outlined.Computer, tile = 4, divider = true) {
@@ -529,34 +513,29 @@ fun SettingsScreen(
                     }
                 }
             }
-            item { com.familyhub.app.update.UpdateSection() }
-            item {
-                com.familyhub.app.core.theme.GroupedSection(title = "Family") {
-                    com.familyhub.app.core.theme.GroupedRow("Name", value = family.name, divider = true)
-                    com.familyhub.app.core.theme.GroupedRow("Invite code", value = family.inviteCode, divider = true)
-                    com.familyhub.app.core.theme.GroupedRow(
-                        "Monthly budget",
-                        value = money(family.monthlyBudget),
-                        note = if (isOwner) "Edit it in Finance" else null,
-                        divider = false
-                    )
-                }
-            }
-            item {
+            if (shows("Advanced", "Sign out", "switch Google account", "account", "Plugins")) item {
                 com.familyhub.app.core.theme.GroupedSection(
-                    title = "Sign out",
+                    title = "Advanced",
                     footer = "Your family's data lives in your own private Firebase project and is visible only to approved family members. " +
                         "Pictures stay on the phone that added them. Documents, health and other records store details only. " +
                         "Chats are protected by access rules and Google's encryption in transit and at rest; they are not end-to-end encrypted."
                 ) {
+                    if (onOpen != null) com.familyhub.app.core.theme.GroupedRow("Plugins", note = "Turn optional features on or off", icon = Icons.Outlined.Extension, tile = 7, divider = true) { onOpen("plugins") }
                     com.familyhub.app.core.theme.GroupedRow(
                         "Sign out / switch Google account",
+                        note = user.email,
                         icon = Icons.Outlined.Logout,
                         tile = 3,
                         divider = false,
                         onClick = { confirmSignOut = true }
                     )
                 }
+            }
+            if (q.isNotEmpty() && !shows("Notifications", "Morning brief", "Private widgets", "widget", "AI & Intelligence", "AI providers", "Gemini",
+                    "AI settings", "AI memory", "Connected Apps", "connectors", "Data & Storage", "Data & backup", "backup", "restore",
+                    "Devices & Web", "web", "computer", "Advanced", "Sign out", "account", "Plugins")) item {
+                Text("Nothing in Settings matches \"$query\". Language, accessibility, layout and privacy are on the You page.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
     }

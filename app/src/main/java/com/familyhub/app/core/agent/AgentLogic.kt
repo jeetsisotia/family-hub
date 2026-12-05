@@ -279,10 +279,16 @@ object AgentLogic {
     // ---------- Job search on the official sites ----------
 
     /** A job site, its search link, and the Android app that can open it (D05). */
-    data class JobSite(val id: String, val label: String, val pkg: String)
+    /**
+     * A job site, its Android app, and whether it opens inside SARAH AI's browser ([embeds]). UAT of build 244: job
+     * searches open in SARAH AI's own browser by default, so the search and the agent stay one Back away. LinkedIn
+     * refuses embedded browsers (it showed a blank page, D05), so it alone goes to the LinkedIn app or the phone's
+     * browser, with that reason shown. Nothing here gets around a site's sign-in or limits.
+     */
+    data class JobSite(val id: String, val label: String, val pkg: String, val embeds: Boolean = true)
 
     val JOB_SITES = listOf(
-        JobSite("linkedin", "LinkedIn", "com.linkedin.android"),
+        JobSite("linkedin", "LinkedIn", "com.linkedin.android", embeds = false),
         JobSite("naukri", "Naukri", "naukriApp.appModules.login"),
         JobSite("indeed", "Indeed", "com.indeed.android.jobsearch"),
         JobSite("glassdoor", "Glassdoor", "com.glassdoor.app"),
@@ -396,19 +402,63 @@ object AgentLogic {
         if (t.people < 1) add("At least one traveller")
     }
 
-    /** Each step names the agent that owns it, so the task centre shows who does what. */
+    /**
+     * The trip workflow in the order a person plans a trip (D06, UAT of build 244): understand and confirm the trip,
+     * compare flights, book on the site yourself, say what was booked, and only then add it to the calendar with a
+     * payment reminder and the packing list, in one step and one approval. Nothing booking-related is saved while the
+     * trip is only being planned (the recording asked to add the trip to the calendar and a budget reminder first).
+     */
     fun tripSteps(t: Trip): List<Step> = Orchestrator.toTask(
         Orchestrator.Plan("Plan ${t.destination}", "trip", listOf(
-            Orchestrator.Node("research", "travel", "Travel agent: plan ${t.destination}", StepKind.PREPARE, "${t.people} traveller(s)"),
-            Orchestrator.Node("calendar", "calendar", "Calendar agent: add the trip to the family calendar", StepKind.SAVE_RECORD, "trip", setOf("research")),
-            Orchestrator.Node("budget", "finance", "Finance agent: set a reminder for the trip budget", StepKind.SAVE_RECORD, if (t.budget != null) "budget" else "skip", setOf("research")),
-            Orchestrator.Node("documents", "documents", "Document agent: add a packing and documents checklist", StepKind.SAVE_RECORD, "checklist", setOf("research")),
-            Orchestrator.Node("compare", "travel", "Travel agent: compare flights and trains", StepKind.OPEN_PAGE, "flights", setOf("research")),
-            Orchestrator.Node("book", "travel", "You compare prices and book on the site", StepKind.BOOK, "SARAH AI never books or pays", setOf("calendar", "budget", "documents", "compare")),
-            Orchestrator.Node("confirm", "travel", "Tell SARAH AI what was booked", StepKind.CONFIRM_RESULT, "Only then is the trip marked booked", setOf("book"))
+            Orchestrator.Node("research", "travel", "Travel agent: check the trip details for ${t.destination}", StepKind.PREPARE, "${t.people} traveller(s)"),
+            Orchestrator.Node("compare", "travel", "Travel agent: compare flights", StepKind.OPEN_PAGE, "flights", setOf("research")),
+            Orchestrator.Node("book", "travel", "You compare prices and book on the site", StepKind.BOOK, "SARAH AI never books or pays", setOf("compare")),
+            Orchestrator.Node("confirm", "travel", "Tell SARAH AI what was booked", StepKind.CONFIRM_RESULT, "Only then is the trip marked booked", setOf("book")),
+            Orchestrator.Node("after", "calendar", "After booking: calendar, payment reminder and packing list", StepKind.SAVE_RECORD,
+                if (t.budget != null) "after_booking" else "after_booking_no_budget", setOf("confirm"))
         )),
         "trip-${t.startMillis}"
     ).steps
+
+    /** Places in India the trip planner knows (so a trip there is not suggested as international). */
+    private val INDIA = setOf(
+        "india", "delhi", "new delhi", "mumbai", "bombay", "bengaluru", "bangalore", "chennai", "kolkata", "hyderabad", "pune", "ahmedabad",
+        "jaipur", "goa", "kochi", "cochin", "kerala", "gurugram", "gurgaon", "noida", "chandigarh", "lucknow", "varanasi", "agra", "udaipur",
+        "jodhpur", "shimla", "manali", "leh", "ladakh", "srinagar", "kashmir", "rishikesh", "haridwar", "dehradun", "mussoorie", "nainital",
+        "amritsar", "mysuru", "mysore", "ooty", "coorg", "pondicherry", "puducherry", "andaman", "port blair", "darjeeling", "gangtok", "shillong",
+        "guwahati", "bhubaneswar", "puri", "indore", "bhopal", "nagpur", "surat", "vadodara", "visakhapatnam", "vizag", "tirupati", "madurai",
+        "coimbatore", "trivandrum", "thiruvananthapuram", "munnar", "alleppey", "hampi", "khajuraho", "rameswaram", "kanyakumari", "lonavala"
+    )
+
+    /** Common destinations outside India (countries and cities) people plan from India. */
+    private val ABROAD = setOf(
+        "dubai", "abu dhabi", "uae", "sharjah", "singapore", "bangkok", "phuket", "pattaya", "thailand", "bali", "indonesia", "maldives", "male",
+        "sri lanka", "colombo", "nepal", "kathmandu", "bhutan", "thimphu", "malaysia", "kuala lumpur", "vietnam", "hanoi", "ho chi minh",
+        "london", "uk", "england", "paris", "france", "switzerland", "zurich", "europe", "italy", "rome", "germany", "amsterdam", "spain",
+        "usa", "new york", "san francisco", "los angeles", "canada", "toronto", "australia", "sydney", "melbourne", "new zealand",
+        "japan", "tokyo", "korea", "seoul", "hong kong", "china", "doha", "qatar", "oman", "muscat", "saudi", "riyadh", "jeddah",
+        "mauritius", "seychelles", "egypt", "turkey", "istanbul", "baku", "azerbaijan", "georgia", "tbilisi", "almaty", "kazakhstan"
+    )
+
+    /**
+     * Whether a trip looks international, from where it starts and where it goes: true or false when the planner
+     * knows the place, null when it can't tell (then the person's own choice stands). Always correctable by hand.
+     */
+    fun suggestInternational(from: String, dest: String): Boolean? {
+        fun norm(s: String) = s.trim().lowercase().replace(Regex("[^a-z ]"), " ").replace(Regex("\\s+"), " ").trim()
+        val d = norm(dest); val f = norm(from)
+        if (d.isEmpty()) return null
+        fun known(set: Set<String>, x: String) = x.isNotEmpty() && (x in set || set.any { p -> x == p || x.startsWith("$p ") || x.endsWith(" $p") })
+        val dAbroad = known(ABROAD, d); val dIndia = known(INDIA, d)
+        val fAbroad = known(ABROAD, f); val fIndia = known(INDIA, f) || f.isEmpty()
+        return when {
+            dAbroad && (fIndia || f.isEmpty()) -> true
+            dIndia && fAbroad -> true
+            dIndia && fIndia -> false
+            dAbroad && fAbroad -> null
+            else -> null
+        }
+    }
 
     /** A checklist from the trip, without inventing anything about the person. */
     fun tripChecklist(t: Trip, international: Boolean): List<String> = buildList {

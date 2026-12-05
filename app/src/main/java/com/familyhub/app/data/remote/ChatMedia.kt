@@ -14,7 +14,43 @@ object ChatMedia {
     /** Largest file that can be sent (8 parts), about 4.5 MB. */
     const val MAX_BYTES = PART_BYTES * MAX_PARTS - 300_000
     const val MAX_VOICE_MS = 3 * 60_000L
-    const val PHOTO_MAX_SIDE = 1280
+    /**
+     * Photo quality chosen before sending (UAT build 244: photos looked blurred, including full screen). Photos were
+     * cut to 1280 pixels on the long side at JPEG 78, smaller than a phone screen, and "Camera photo" sent the camera
+     * app's small preview image. Standard now fills a 1080 × 1920 screen; HD keeps far more detail; Original keeps the
+     * file's own bytes when every phone and browser can show it and it fits the chat limit ([keepsOriginal]).
+     */
+    enum class PhotoQuality(val label: String, val maxSide: Int, val jpeg: Int, val hint: String) {
+        STANDARD("Standard", 1920, 82, "Sharp on a phone screen, quick to send"),
+        HD("HD", 3072, 90, "More detail for zooming, larger file"),
+        ORIGINAL("Original", Int.MAX_VALUE, 100, "The photo file as it is, when it fits (up to about 4.5 MB)");
+
+        companion object {
+            fun of(name: String?): PhotoQuality = values().firstOrNull { it.name == name } ?: STANDARD
+        }
+    }
+
+    const val PHOTO_MAX_SIDE = 1920
+
+    /** Width and height after fitting the long side into [maxSide], never enlarged, never 0. */
+    fun scaledSize(w: Int, h: Int, maxSide: Int): Pair<Int, Int> {
+        if (w <= 0 || h <= 0) return w to h
+        val scale = minOf(1.0, maxSide.toDouble() / maxOf(w, h))
+        return maxOf(1, (w * scale).toInt()) to maxOf(1, (h * scale).toInt())
+    }
+
+    /** Original bytes are kept only for formats every phone and browser shows, within the chat limit. */
+    fun keepsOriginal(mime: String, size: Long): Boolean =
+        mime.lowercase(Locale.ROOT) in setOf("image/jpeg", "image/jpg", "image/png", "image/webp") && size in 1..MAX_BYTES.toLong()
+
+    /** The badge shown on a photo: "HD" for photos well above Standard size, otherwise none. */
+    fun qualityBadge(w: Int, h: Int): String? = if (maxOf(w, h) > PhotoQuality.STANDARD.maxSide + 200) "HD" else null
+
+    /**
+     * How large to decode a photo for showing it: the screen's long side, at most [cap] (full screen: 2560, so
+     * zooming shows detail without a 48-megabyte bitmap on older phones).
+     */
+    fun displaySize(w: Int, h: Int, cap: Int): Pair<Int, Int> = scaledSize(w, h, cap)
     const val WAVE_BARS = 40
     val KINDS = setOf("photo", "voice", "file")
 

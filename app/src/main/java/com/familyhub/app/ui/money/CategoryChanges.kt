@@ -6,6 +6,7 @@ import com.familyhub.app.core.theme.GlassFilterChip
 import com.familyhub.app.core.theme.GlassInputField
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,6 +28,7 @@ import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.Recategorize
 import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.str
@@ -148,30 +151,98 @@ fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry) {
 @Composable
 fun CategoryPickerDialog(env: AppEnv, kind: FinanceMonth.Kind, title: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val items = env.data["items"].orEmpty()
-    val cats = remember(items, kind) { categoriesFor(items, kind) }
+    val expenses = env.data["expenses"].orEmpty()
     var adding by remember { mutableStateOf(false) }
-    GlassDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                items(cats) { c ->
-                    Row(Modifier.fillMaxWidth().clickable { onPick(c) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CategoryBadge(c, items, 30); Spacer(Modifier.width(10.dp)); Text(c)
+    CategoryPickerSheet(items, kind, title, current = "", recentFrom = expenses, onDismiss = onDismiss, onNew = { adding = true }, onPick = onPick)
+    if (adding) CategoryDialog(env, null, if (kind == FinanceMonth.Kind.INCOME) "Income" else "Spending", { adding = false }) { name ->
+        adding = false; onPick(name)
+    }
+}
+
+/**
+ * Categories most recently chosen for entries of [kind], newest first, only ones still offered for that kind
+ * (UAT build 244: the picker opens with the person's recent choices at the top).
+ */
+fun recentCategories(records: List<Rec>, allowed: List<String>, kind: FinanceMonth.Kind, max: Int = 6): List<String> {
+    val ok = allowed.associateBy { FinanceMonth.normName(it) }
+    return records.asSequence()
+        .filter { !it.bool("isDeleted") && (if (kind == FinanceMonth.Kind.INCOME) it.str("type") == "INCOME" else it.str("type") != "INCOME") }
+        .filter { it["categoryConfirmed"] == true || !Recategorize.imported(it) }
+        .sortedByDescending { (it["updatedAt"] as? Number)?.toLong() ?: it.lng("dateMillis") ?: 0L }
+        .mapNotNull { ok[FinanceMonth.normName(it.str("category"))] }
+        .distinct().take(max).toList()
+}
+
+/**
+ * The one category picker (D01, UAT build 244): a solid sheet with search, Recent, Built-in and the family's own
+ * categories, offering only categories that fit the entry ([kind]: an income-only category such as Salary is never
+ * offered for a spend). Built from [items], so a category created a moment ago is there at once.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CategoryPickerSheet(
+    items: List<Rec>,
+    kind: FinanceMonth.Kind,
+    title: String,
+    current: String,
+    recentFrom: List<Rec> = emptyList(),
+    onDismiss: () -> Unit,
+    onNew: (() -> Unit)? = null,
+    onPick: (String) -> Unit
+) {
+    val all = remember(items, kind) { categoriesFor(items, kind) }
+    val builtIn = if (kind == FinanceMonth.Kind.INCOME) incomeCategories else spendingCategories
+    val builtInNorm = remember(builtIn) { builtIn.map { FinanceMonth.normName(it) }.toSet() }
+    val own = remember(all) { all.filter { FinanceMonth.normName(it) !in builtInNorm } }
+    val recent = remember(recentFrom, all, kind) { recentCategories(recentFrom, all, kind) }
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    fun match(c: String) = q.isEmpty() || c.contains(q, ignoreCase = true)
+    GlassBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+            GlassInputField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Search categories") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") } },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+            )
+            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(top = 6.dp)) {
+                fun section(label: String, list: List<String>, keyPrefix: String) {
+                    val shown = list.filter { match(it) }
+                    if (shown.isEmpty()) return
+                    item(key = "h$keyPrefix") {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    }
+                    items(shown, key = { "$keyPrefix:$it" }) { c ->
+                        val sel = FinanceMonth.normName(c) == FinanceMonth.normName(current)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onPick(c) }
+                                .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else androidx.compose.ui.graphics.Color.Transparent)
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CategoryBadge(c, items, 30); Spacer(Modifier.width(12.dp))
+                            Text(c, modifier = Modifier.weight(1f))
+                            if (sel) Icon(Icons.Outlined.Check, contentDescription = "Current category", tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
-                item {
-                    Row(Modifier.fillMaxWidth().clickable { adding = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(10.dp)); Text("New category", fontWeight = FontWeight.SemiBold)
+                if (q.isEmpty()) section("Recent", recent, "r")
+                section("Your categories", own, "o")
+                section("Built in", builtIn, "b")
+                if (q.isNotEmpty() && all.none { match(it) }) item {
+                    Text("No category called \"$q\".", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                if (onNew != null) item {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onNew() }.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(12.dp)); Text("New category", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-    if (adding) CategoryDialog(env, null, if (kind == FinanceMonth.Kind.INCOME) "Income" else "Spending", { adding = false }) { name ->
-        adding = false; onPick(name)
+        }
     }
 }
 

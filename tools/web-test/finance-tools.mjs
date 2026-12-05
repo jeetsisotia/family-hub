@@ -295,3 +295,24 @@ test("D08: EMI history typed as an amount never marks EMIs paid", () => {
   const k4 = loanStatus({ ...kia, paidInstallments: 24 }, advance, now);
   assert.equal(k4.schedule[25].status, "PAID", "a recorded advance payment still counts");
 });
+
+// UAT of build 244 (5 Dec 2026): a bank debit linked as EMI 25 on the phone, the app's own entry merged into it.
+test("UAT244 D08: merged EMI entries are not payments or dues, part payments stay open", () => {
+  const now = new Date(2026, 11, 5, 10).getTime();
+  const kia = { id: "kia", type: "loan", title: "KIA Seltos", principal: 1268000, interestRate: 9.4, tenureMonths: 84,
+    startMillis: new Date(2024, 11, 5).getTime(), emiAmount: 20660, paidInstallments: 24 };
+  const app25 = { id: "app25", type: "EMI", title: "KIA Seltos EMI 25/84", amountInr: 20660, loanId: "kia", installmentNo: 25, isPaid: true,
+    dateMillis: now, dueKey: "loan:kia:25", mergedInto: "ach", notExpense: true };
+  const ach = { id: "ach", type: "EMI", title: "ACH D- Racpc II Gurugram", amountInr: 20660, loanId: "kia", installmentNo: 25, isPaid: true,
+    dateMillis: now, dueKey: "loan:kia:25", emiLinkedAt: now };
+  const linked = loanStatus(kia, [app25, ach], now);
+  assert.equal(linked.schedule[24].status, "PAID"); assert.equal(linked.paidCount, 25);
+  const [from, to] = range("2026-12");
+  assert.equal(dues({ items: [kia], expenses: [app25, ach] }, from, to, now).filter((d) => d.key === "loan:kia:25").length, 1, "one due, not two");
+  const onlyMerged = loanStatus(kia, [app25], now);
+  assert.equal(onlyMerged.schedule[24].status, "DUE", "a merged entry alone never pays the EMI");
+  const part = loanStatus(kia, [{ ...ach, amountInr: 10000 }], now);
+  assert.equal(part.schedule[24].status, "PARTIAL"); assert.equal(part.paidCount, 24);
+  const both = loanStatus(kia, [{ ...ach, amountInr: 10000 }, { ...ach, id: "ach2", amountInr: 10660 }], now);
+  assert.equal(both.schedule[24].status, "PAID", "two part payments that add up pay it");
+});
