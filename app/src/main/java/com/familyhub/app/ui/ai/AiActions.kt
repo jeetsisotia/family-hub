@@ -148,8 +148,10 @@ fun parseAiReply(text: String): ChatMsg {
 }
 
 /** Maps what the person said ("travel", "petrol", "swiggy") to one of the Finance categories. */
-fun normalizeCategory(raw: String, title: String = ""): String {
+fun normalizeCategory(raw: String, title: String = "", custom: List<String> = emptyList()): String {
     val r = raw.trim()
+    // D01: the family's own categories (for example "Saloon") are matched first, exactly as named.
+    custom.firstOrNull { it.equals(r, ignoreCase = true) }?.let { return it }
     financeCategories.firstOrNull { it.equals(r, ignoreCase = true) }?.let { return it }
     val x = "$r $title".lowercase(Locale.ROOT)
     val map = listOf(
@@ -397,7 +399,8 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                 "type" to when (a.kind) { "income" -> "INCOME"; "bill" -> "BILL"; else -> "EXPENSE" },
                 "title" to a.title,
                 "amountInr" to (a.amount ?: 0.0),
-                "category" to normalizeCategory(a.category, a.title + " " + a.payee),
+                "category" to normalizeCategory(a.category, a.title + " " + a.payee,
+                    com.familyhub.app.ui.money.customCategories(env.data["items"].orEmpty()).map { it.name }),
                 "dateMillis" to day,
                 "paymentMethod" to method,
                 "card" to (if (method == "Credit card") card?.str("title") ?: "None" else "None"),

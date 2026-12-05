@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.money.FinanceMonth
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -758,7 +759,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         if (isOpen) {
                             Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp, top = 4.dp))
                             ChoiceChips(
-                                financeCategories,
+                                categoriesFor(env.data["items"].orEmpty(), if (t.isCredit) FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE),
                                 category[t.key] ?: t.category,
                                 { c -> category[t.key] = c.ifBlank { "Other" } },
                                 modifier = Modifier.padding(start = 12.dp)

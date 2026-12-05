@@ -75,6 +75,47 @@ fun openingChecks() {
     check("same last 4 flagged", Accuracy.check(items, tx, now).any { it.title.contains("Ending 2855") })
 }
 
+// UAT of build 244 (owner recording 1000469132, 5 Dec 2026): 1,191 imported bank debits filed under Other by the
+// import were not offered as needing a category; an EMI saved in SARAH AI and its bank debit both counted.
+fun buildUatChecks() {
+    val now = 1_800_000_000_000L; val d = 86_400_000L
+    val R = com.familyhub.app.money.Recategorize
+    val items = listOf(mapOf("id" to "a1", "type" to "account", "title" to "HDFC Bank account", "last4" to "2855", "openingBalance" to 0.0))
+    fun t(id: String, extra: Map<String, Any?>) = mapOf<String, Any?>("id" to id, "type" to "EXPENSE", "title" to id, "amountInr" to 60.0,
+        "dateMillis" to now - 3 * d, "accountId" to "a1", "isPaid" to true, "isDeleted" to false) + extra
+    val tx = listOf(
+        t("smsOther", mapOf("category" to "Other", "notes" to "Added from bank SMS (ending 2855)", "confidence" to "HIGH")),
+        t("stmtOther", mapOf("category" to "Other", "notes" to "From statement: UPI/RAJVAHADUR", "refNo" to "123")),
+        t("confirmedOther", mapOf("category" to "Other", "notes" to "From statement: x", "refNo" to "9", "categoryConfirmed" to true)),
+        t("typedOther", mapOf("category" to "Other")),
+        t("importedDining", mapOf("category" to "Dining", "refNo" to "77")),
+        t("blank", mapOf("category" to "")),
+        t("transferOther", mapOf("type" to "TRANSFER", "category" to "Other", "refNo" to "5")))
+    val unc = tx.filter { com.familyhub.app.money.Ledger.isSpend(it) && R.uncategorised(it) }.map { it["id"] }.toSet()
+    check("UAT244 D02: Other put there by an import and never chosen needs a category", unc == setOf("smsOther", "stmtOther", "blank"))
+    check("UAT244 D02: Other chosen by a person (or typed in) is a real category", "confirmedOther" !in unc && "typedOther" !in unc)
+    check("UAT244 D02: an imported entry with a real category is not uncategorised", "importedDining" !in unc)
+    val issues = Accuracy.check(items, tx, now)
+    val card = issues.firstOrNull { it.title.contains("need a category") }
+    check("UAT244 D02: the card counts exactly the entries its list shows", card?.count == unc.size && card.route == "transactions_uncategorised")
+    val plan = R.forIds(tx, setOf("smsOther"), "Other", 5L)
+    check("UAT244 D02: confirming an automatic Other as Other is a change, and marks it chosen",
+        plan.count == 1 && plan.changes[0].fields["categoryConfirmed"] == true)
+    val after = tx.map { if (it["id"] == "smsOther") it + plan.changes[0].fields else it }
+    check("UAT244 D02: once chosen it leaves the list at once", after.none { it["id"] == "smsOther" && R.uncategorised(it) })
+    check("UAT244 D02: picking a category from the sheet marks it chosen", R.chosen("Saloon", 1L) == mapOf("category" to "Saloon", "categoryConfirmed" to true, "updatedAt" to 1L))
+
+    // D08: an EMI saved here plus the bank's ACH debit of the same amount on the same day.
+    val emi = mapOf<String, Any?>("id" to "emi25", "type" to "EMI", "title" to "KIA Seltos EMI 25/84", "amountInr" to 20660.0, "dateMillis" to now,
+        "loanId" to "kia", "installmentNo" to 25.0, "isPaid" to true, "dueKey" to "loan:kia:25", "isDeleted" to false)
+    val ach = t("ach", mapOf("title" to "ACH D- Racpc II Gurugram-no", "amountInr" to 20660.0, "dateMillis" to now + 3600_000L, "category" to "EMI", "refNo" to "ach1"))
+    val di = Accuracy.check(items, listOf(emi, ach), now).firstOrNull { it.title.contains("counted twice") }
+    check("UAT244 D08: the Accuracy check finds the EMI counted twice", di?.count == 1 && di.route == "transactions_emi_doubles")
+    val linked = listOf(emi + mapOf("mergedInto" to "ach", "notExpense" to true),
+        ach + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 25.0, "emiLinkedAt" to now))
+    check("UAT244 D08: after linking nothing is counted twice", Accuracy.check(items, linked, now).none { it.title.contains("counted twice") })
+}
+
 // Owner recordings 1000468831-833 (5 Dec 2026): D02 uncategorised, D03 last 4 digits, D04 untagged.
 fun recordingChecks() {
     val now = 1_800_000_000_000L; val d = 86_400_000L
@@ -99,8 +140,9 @@ fun recordingChecks() {
     check("D02: blank, None, missing, legacy and deleted categories are uncategorised", unc.toSet() == setOf("blank", "none", "missing", "legacy", "deleted"))
     check("D02: Other is a real category, not uncategorised", "other" !in unc)
     check("D02: an imported custom name is kept, not guessed", "imported" !in unc)
-    val uncIssue = issues.firstOrNull { it.title.contains("without a category") }
+    val uncIssue = issues.firstOrNull { it.title.contains("need a category") }
     check("D02: card counts exactly those and opens exactly those", uncIssue?.count == 5 && uncIssue.route == "transactions_uncategorised")
+    buildUatChecks()
     // D03
     val noLast4 = issues.firstOrNull { it.title.contains("last 4 digits") }
     check("D03: wallets and FASTag never need last 4 digits", noLast4 != null && !noLast4.detail.contains("Fastag") && !noLast4.detail.contains("Amazon Pay"))
@@ -110,6 +152,9 @@ fun recordingChecks() {
     val unt = tx.filter { com.familyhub.app.money.Ledger.isSpend(it) && com.familyhub.app.money.Recategorize.untagged(it, items) }.map { it["id"] }
     check("D04: one rule finds untagged spends, including a card that no longer exists", unt.toSet() == setOf("untagged", "oldcard"))
     check("D04: cash is never untagged", "cash" !in unt)
+    check("UAT244 D04: a spend paid by wallet or FASTag is not untagged",
+        !com.familyhub.app.money.Recategorize.untagged(spend("w", "Fuel", mapOf("accountId" to "", "paymentMethod" to "FASTag")), items) &&
+            !com.familyhub.app.money.Recategorize.untagged(spend("w2", "Shopping", mapOf("accountId" to "", "paymentMethod" to "Wallet")), items))
     val untIssue = issues.firstOrNull { it.title.contains("no account or card") }
     check("D04: card count equals the drill-down and opens it", untIssue?.count == 2 && untIssue.route == "transactions_untagged")
     check("D04: nothing is untagged when no account or card is saved", !com.familyhub.app.money.Recategorize.untagged(tx[8], emptyList()))
