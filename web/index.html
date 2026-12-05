@@ -212,6 +212,8 @@
         </div>
         <div class="row wrap tools">
           <button class="btn" id="btnSelect" type="button">Select</button>
+          <button class="btn" id="btnCatMerge" type="button" title="Move every entry of one category into another">Merge categories</button>
+          <button class="btn hidden" id="btnCatMergeUndo" type="button">Undo merge</button>
           <span id="bulkBar" class="row hidden"><span id="bulkCount" class="small muted">0 selected</span>
             <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button>
             <button class="btn" id="btnBulkFamily" type="button" title="Share the selected entries with the family">Share with family</button>
@@ -541,6 +543,16 @@
     <div class="row"><button class="btn danger-btn hidden" type="button" id="recDelete">Delete</button><span class="grow"></span>
       <button class="btn" value="cancel" formnovalidate>Cancel</button><button id="recSave" class="btn primary" type="submit" value="save">Save</button></div>
   </form></dialog>
+  <dialog id="catMergeDialog" aria-labelledby="catMergeHead">
+    <form method="dialog" class="card">
+      <h3 id="catMergeHead">Merge categories</h3>
+      <label>Move every entry of <select id="catMergeFrom" aria-label="Category to merge"></select></label>
+      <label>into <select id="catMergeInto" aria-label="Category to merge into"></select></label>
+      <p class="small" id="catMergeCount" aria-live="polite"></p>
+      <p class="small muted">If the first one is your family's own category, it is removed after the move. You can undo the move from this page until you reload it.</p>
+      <div class="row"><button class="btn primary" id="catMergeGo" type="button">Merge</button><button class="btn" value="cancel">Cancel</button></div>
+    </form>
+  </dialog>
   <dialog id="txDialog" aria-labelledby="txHead">
     <form id="txForm" method="dialog" class="stack">
       <h3 id="txHead">Add transaction</h3>
@@ -707,7 +719,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=216"></script>
+  <script type="module" src="app.js?v=217"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

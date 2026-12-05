@@ -171,9 +171,12 @@ export function loanStatus(loan, expenses, now = Date.now()) {
   if (payment <= 0 && tenure > 0) payment = emi(principal, rate, tenure);
   tenure = Math.max(0, Math.min(600, tenure));
   const first = n(loan, "startMillis", n(loan, "nextDueMillis", now));
-  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) &&
+  // D08 (UAT build 244): an entry merged into the bank payment it duplicates is kept but is not a payment.
+  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto &&
     (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)));
-  const byNumber = new Set(payments.filter((tx) => number(tx.installmentNo) !== null).map((tx) => Math.trunc(number(tx.installmentNo))));
+  // Money paid towards each numbered instalment, in paise (part payments add up).
+  const paidByNumber = new Map();
+  for (const tx of payments) { const no = number(tx.installmentNo); if (no !== null) { const k = Math.trunc(no); paidByNumber.set(k, (paidByNumber.get(k) || 0) + paise(n(tx, "amountInr"))); } }
   let unnumbered = payments.filter((tx) => number(tx.installmentNo) === null).length;
   let balance = principal;
   const today = startOfDay(now), schedule = [];
@@ -186,17 +189,18 @@ export function loanStatus(loan, expenses, now = Date.now()) {
     let principalPart = payment - interest;
     if (no === tenure || principalPart > balance) principalPart = balance;
     balance = Math.max(0, balance - principalPart);
-    let isPaid = byNumber.has(no);
-    if (!isPaid && declared > 0 && dueMillis < today + DAY) { declared--; isPaid = true; }
-    else if (!isPaid && unnumbered > 0) { unnumbered--; isPaid = true; }
-    const status = isPaid ? "PAID" : dueMillis < today ? "OVERDUE" : dueMillis <= today + 7 * DAY ? "DUE" : "UPCOMING";
+    const paidHere = paidByNumber.get(no), emiHere = principalPart + interest;
+    let isPaid = paidHere !== undefined && paidHere + Math.max(100, paise(emiHere * 0.02)) >= paise(emiHere);
+    if (paidHere === undefined && declared > 0 && dueMillis < today + DAY) { declared--; isPaid = true; }
+    else if (paidHere === undefined && !isPaid && unnumbered > 0) { unnumbered--; isPaid = true; }
+    const status = isPaid ? "PAID" : paidHere > 0 ? "PARTIAL" : dueMillis < today ? "OVERDUE" : dueMillis <= today + 7 * DAY ? "DUE" : "UPCOMING";
     schedule.push({ no, dueMillis, emi: round2(principalPart + interest), principal: round2(principalPart), interest: round2(interest), balanceAfter: round2(balance), status });
   }
   const unpaid = schedule.filter((row) => row.status !== "PAID"), paidCount = tenure - unpaid.length;
   return { id: loan.id, title: loan.title || "Loan", _private: !!loan._private, principal, rate, tenure, emi: round2(payment), paidCount,
     remaining: tenure - paidCount, outstandingPrincipal: schedule.length ? sum(unpaid, (row) => row.principal) : principal,
     interestPayable: sum(unpaid, (row) => row.interest), totalInterest: sum(schedule, (row) => row.interest), nextDue: unpaid[0] || null,
-    overdue: schedule.filter((row) => row.status === "OVERDUE").length, schedule,
+    overdue: schedule.filter((row) => row.status === "OVERDUE" || (row.status === "PARTIAL" && row.dueMillis < today)).length, schedule,
     scheduledLeft: sum(unpaid, (row) => row.emi), historyProblem: history.problem, suggestedPaidCount: history.suggestion,
     warning: principal < 0 || rate < 0 || !tenure || payment <= principal * monthlyRate ? "Confirm the loan amount, rate, EMI and tenure before recording instalments." : "" };
 }
@@ -207,7 +211,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
   const add = (row) => output.push({ ...row, _private: privateScope });
   for (const tx of expenses) {
     const kind = type(tx), key = str(tx, "dueKey"); if (key) materialised.add(key);
-    if (!live(tx) || (!key && !["BILL", "EMI"].includes(kind))) continue;
+    if (!live(tx) || tx.mergedInto || (!key && !["BILL", "EMI"].includes(kind))) continue;
     const at = number(tx.dueDateMillis) ?? number(tx.dateMillis); if (at === null || at < from || at > to) continue;
     const isPaid = ["BILL", "EMI"].includes(kind) ? paid(tx) : true;
     add({ key: key || `exp:${tx.id}`, kind: tx.dueKind || (kind === "EMI" ? "emi" : "bill"), title: tx.title || "Bill", amount: n(tx, "amountInr"),
@@ -237,7 +241,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
       const key = `loan:${loan.id}:${part.no}`;
       if (part.dueMillis < from || part.dueMillis > to || materialised.has(key)) continue;
       add({ key, kind: "emi", title: `${state.title} EMI ${part.no}/${state.tenure}`, amount: part.emi, minAmount: null, dueMillis: part.dueMillis,
-        status: part.status === "PAID" ? "PAID" : part.status === "OVERDUE" ? "OVERDUE" : "UNPAID", snoozedUntil: null,
+        status: part.status === "PAID" ? "PAID" : part.status === "OVERDUE" || (part.status === "PARTIAL" && part.dueMillis < today) ? "OVERDUE" : "UNPAID", snoozedUntil: null,
         sourceCollection: "items", sourceId: loan.id, paidTxnId: null, category: "Loan & EMI", warning: state.warning });
     }
   }
@@ -456,4 +460,15 @@ export function financePlan(intent, state) {
     }
   }
   return finish("Payment recorded. No bank payment was sent.");
+}
+
+// ---------- Category merge (same rules as Android Recategorize.merge) ----------
+export const normCategory = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+/** Live entries filed under [from] that move to [into]; null when merging into itself or nowhere. Each change keeps its undo value. */
+export function categoryMergePlan(expenses, from, into) {
+  const f = normCategory(from), t = normCategory(into);
+  if (!f || !t || f === t) return null;
+  return (expenses || [])
+    .filter((r) => r && r.isDeleted !== true && !["TRANSFER", "CARD_PAYMENT"].includes(String(r.type || "").toUpperCase()) && normCategory(r.category) === f)
+    .map((row) => ({ row, category: String(into).trim(), undo: row.category ?? "" }));
 }

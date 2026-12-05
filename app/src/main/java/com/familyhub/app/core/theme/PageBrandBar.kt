@@ -78,9 +78,8 @@ fun PageBrandBar(
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1
             )
-            if (!atHome) IconButton(onClick = onHome, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Home, contentDescription = "Go to Home", tint = accent)
-            }
+            // UAT build 244: one shortcut in the header, App Hub. Home is the first bottom tab (and the logo goes Home),
+            // so the header no longer repeats it on every page.
             IconButton(
                 onClick = onApps,
                 modifier = Modifier.size(48.dp).then(

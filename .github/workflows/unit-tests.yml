@@ -59,8 +59,8 @@ jobs:
           }
           W=$RUNNER_TEMP/w; mkdir -p $W
 
-          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $W/ && \
-            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt LedgerTest.kt -include-runtime -d $W/ledger.jar 2>&1 | grep -v warning || true)
+          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $W/ && \
+            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt LedgerTest.kt -include-runtime -d $W/ledger.jar 2>&1 | grep -v warning || true)
           run "Money engine (ledger-test)" $W/ledger.jar
 
           (cd tools/import-test && \
@@ -71,6 +71,8 @@ jobs:
 
           (cd tools/chat-test && kotlinc $A/ui/chat/Mentions.kt $A/data/remote/ChatMedia.kt $A/core/chat/Stickers.kt $A/core/chat/SharedGifs.kt ChatTest.kt ChatMediaTest.kt StickersTest.kt SharedGifsTest.kt -include-runtime -d $W/chat.jar 2>&1 | grep -v warning || true)
           run "Chat mentions and attachments (chat-test)" $W/chat.jar
+          (cd tools/nav-test && kotlinc $A/ui/navigation/ActiveTab.kt ActiveTabTest.kt -include-runtime -d $W/nav.jar 2>&1 | grep -v warning || true)
+          run "Highlighted bottom tab follows the page (nav-test)" $W/nav.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatEmojiLookup.kt EmojiSearchTest.kt -include-runtime -d $W/emojis.jar)
           run "Native emoji keyword search (chat-test)" $W/emojis.jar
           (cd tools/chat-test && kotlinc $A/core/emoji/CategoryEmoji.kt CategoryEmojiTest.kt -include-runtime -d $W/catemoji.jar)
@@ -148,7 +150,7 @@ jobs:
           (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
           run "ALZÉRA permission engine, gateway, automations and AI routing (platform-test)" $W/platform.jar
 
-          (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
+          (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/money/EmiLink.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
           kotlinc "$A/health/WaterSync.kt" tools/health-test/WaterSyncTest.kt -include-runtime -d "$W/water.jar"
