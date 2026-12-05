@@ -7,7 +7,7 @@ The original SUPER_APP_FREE_BLUEPRINT.md is still missing and is **not** claimed
 | Track | Scope (spec) | Current state on main | Status | Next |
 |---|---|---|---|---|
 | R0 audit | Repo, PRs, CI, #118, inventory, trackers | 18 stale PRs closed with evidence (4 Dec); defect + roadmap trackers created; capability matrix pending | In Progress | Agent/connector capability matrix |
-| R1 critical fixes | D01–D08 | All on main; D01–D06, D08 released in 2.1.242; D07 merged (#142) | Released (device checks pending) | Owner phone checks; category merge/reorder |
+| R1 critical fixes | D01–D08 | D01–D06, D08 released in 2.1.242; D07 released in 2.1.244 | Released (device checks pending) | Owner phone checks; category merge/reorder |
 | R2 AI interface | AI landing, searchable Agent Hub, tasks/approvals | AI home + searchable Agent Hub on Android and web (#142, 12 groups, honest status) | In Progress | Task-centre states (§D.21); multimodal inputs on the landing; capability matrix |
 | R3 assistant | Multimodal chat, free routing, citations | Gemini/Groq/OpenRouter free routing, local fallback exist (Android); web limited | Partial | Audit vs spec §D.16–17 |
 | R4 orchestration | Cross-module agents, approvals, recovery | Orchestrator + task centre for trip/cab/job | Partial | Input-preserving multi-agent flows (trip fixed in #137) |
