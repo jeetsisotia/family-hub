@@ -43,7 +43,7 @@ jobs:
           done
           python3 -c "import json; json.load(open('web/manifest.webmanifest'))"
           # shell.mjs verifies every cached asset, local import and version token.
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       # Inline the Pages archive step so its artifact upload can also be SHA-pinned.
       - name: Archive web app
         run: |
