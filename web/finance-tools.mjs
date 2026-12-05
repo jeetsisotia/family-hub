@@ -143,6 +143,24 @@ export function emi(principal, annualRate, months) {
   const factor = (1 + rate) ** months;
   return principal * rate * factor / (factor - 1);
 }
+// "EMIs already paid before adding here" is a COUNT of EMIs that had already fallen due (same rule as Android
+// Ledger.declaredHistory). It never marks a future EMI paid, and a value that cannot be such a count is not applied:
+// the person confirms a suggestion instead (D08: ₹4,95,840 typed as a count marked all 84 EMIs paid).
+export function declaredHistory(raw, tenure, dueSoFar, payment) {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return { count: 0, problem: null, suggestion: null };
+  const shown = Number.isInteger(value) ? value.toLocaleString("en-IN") : value.toFixed(2);
+  if (!Number.isInteger(value) || value > tenure) {
+    const k = payment > 0 ? Math.round(value / payment) : 0;
+    const amount = payment > 0 && k >= 1 && k <= dueSoFar && Math.abs(value - k * payment) <= 0.01 * value;
+    return { count: 0, suggestion: amount ? k : null, problem: amount
+      ? `"EMIs already paid" is ${shown}, which looks like an amount (= ${k} EMIs), not a count. No EMI was marked paid from it.`
+      : `"EMIs already paid" is ${shown}, more than the ${tenure}-month tenure. No EMI was marked paid from it.` };
+  }
+  if (value > dueSoFar) return { count: dueSoFar, suggestion: null,
+    problem: `${value} EMIs were entered as already paid, but only ${dueSoFar} have fallen due. Later EMIs stay unpaid until a payment is recorded.` };
+  return { count: value, problem: null, suggestion: null };
+}
 export function loanStatus(loan, expenses, now = Date.now()) {
   const principal = n(loan, "principal", n(loan, "amountInr")), rate = n(loan, "interestRate"), monthlyRate = rate / 1200;
   let tenure = Math.trunc(n(loan, "tenureMonths")), payment = n(loan, "emiAmount");
@@ -156,16 +174,21 @@ export function loanStatus(loan, expenses, now = Date.now()) {
   const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) &&
     (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)));
   const byNumber = new Set(payments.filter((tx) => number(tx.installmentNo) !== null).map((tx) => Math.trunc(number(tx.installmentNo))));
-  let unnumbered = payments.filter((tx) => number(tx.installmentNo) === null).length + Math.trunc(n(loan, "paidInstallments"));
+  let unnumbered = payments.filter((tx) => number(tx.installmentNo) === null).length;
   let balance = principal;
   const today = startOfDay(now), schedule = [];
+  const anchor = new Date(first).getDate();
+  let dueSoFar = 0; for (let no = 1; no <= tenure; no++) if (dayOfMonth(first, anchor, no - 1) < today + DAY) dueSoFar++;
+  const history = declaredHistory(loan.paidInstallments, tenure, dueSoFar, payment);
+  let declared = history.count;
   for (let no = 1; no <= tenure; no++) {
     const dueMillis = dayOfMonth(first, new Date(first).getDate(), no - 1), interest = balance * monthlyRate;
     let principalPart = payment - interest;
     if (no === tenure || principalPart > balance) principalPart = balance;
     balance = Math.max(0, balance - principalPart);
-    const isPaid = byNumber.has(no) || unnumbered > 0;
-    if (!byNumber.has(no) && unnumbered > 0) unnumbered--;
+    let isPaid = byNumber.has(no);
+    if (!isPaid && declared > 0 && dueMillis < today + DAY) { declared--; isPaid = true; }
+    else if (!isPaid && unnumbered > 0) { unnumbered--; isPaid = true; }
     const status = isPaid ? "PAID" : dueMillis < today ? "OVERDUE" : dueMillis <= today + 7 * DAY ? "DUE" : "UPCOMING";
     schedule.push({ no, dueMillis, emi: round2(principalPart + interest), principal: round2(principalPart), interest: round2(interest), balanceAfter: round2(balance), status });
   }
@@ -174,6 +197,7 @@ export function loanStatus(loan, expenses, now = Date.now()) {
     remaining: tenure - paidCount, outstandingPrincipal: schedule.length ? sum(unpaid, (row) => row.principal) : principal,
     interestPayable: sum(unpaid, (row) => row.interest), totalInterest: sum(schedule, (row) => row.interest), nextDue: unpaid[0] || null,
     overdue: schedule.filter((row) => row.status === "OVERDUE").length, schedule,
+    scheduledLeft: sum(unpaid, (row) => row.emi), historyProblem: history.problem, suggestedPaidCount: history.suggestion,
     warning: principal < 0 || rate < 0 || !tenure || payment <= principal * monthlyRate ? "Confirm the loan amount, rate, EMI and tenure before recording instalments." : "" };
 }
 

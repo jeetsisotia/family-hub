@@ -272,3 +272,26 @@ test("non-amortising loans show a warning and cannot silently create payment pla
   const status = loanStatus(state.items[1], [], now); assert.match(status.warning, /Confirm/);
   const due = dueFor(state, "loan:bad:1"); assert.throws(() => financePlan(pay(due, due.amount), state), /Confirm/);
 });
+
+// D08 (owner recording 5 Dec 2026): same KIA Seltos case as Android LedgerTest.
+test("D08: EMI history typed as an amount never marks EMIs paid", () => {
+  const now = new Date(2026, 11, 5, 10).getTime();
+  const kia = { id: "kia", type: "loan", title: "KIA Seltos", principal: 1268000, interestRate: 9.4, tenureMonths: 84,
+    startMillis: new Date(2024, 11, 5).getTime(), emiAmount: 20660, paidInstallments: 495840, amountInr: 1239600 };
+  const k1 = loanStatus(kia, [], now);
+  assert.equal(k1.paidCount, 0);
+  assert.ok(k1.schedule.every((row) => row.status !== "PAID"));
+  assert.match(k1.historyProblem, /looks like an amount/);
+  assert.equal(k1.suggestedPaidCount, 24);
+  assert.equal(k1.schedule[24].status, "DUE");
+  const k2 = loanStatus({ ...kia, paidInstallments: 24 }, [], now);
+  assert.equal(k2.paidCount, 24); assert.equal(k2.remaining, 60); assert.equal(k2.historyProblem, null);
+  assert.equal(k2.schedule[24].status, "DUE"); assert.equal(k2.schedule[25].status, "UPCOMING");
+  assert.ok(Math.abs(k2.scheduledLeft - 60 * 20660) < 200);
+  assert.ok(k2.outstandingPrincipal < k2.scheduledLeft && k2.outstandingPrincipal > 900000);
+  const k3 = loanStatus({ ...kia, paidInstallments: 30 }, [], now);
+  assert.equal(k3.paidCount, 25); assert.ok(k3.historyProblem);
+  const advance = [{ id: "adv", type: "EMI", title: "KIA EMI", amountInr: 20660, loanId: "kia", isPaid: true, installmentNo: 26, dateMillis: now }];
+  const k4 = loanStatus({ ...kia, paidInstallments: 24 }, advance, now);
+  assert.equal(k4.schedule[25].status, "PAID", "a recorded advance payment still counts");
+});
