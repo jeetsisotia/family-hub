@@ -73,6 +73,8 @@ jobs:
           run "Chat mentions and attachments (chat-test)" $W/chat.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatEmojiLookup.kt EmojiSearchTest.kt -include-runtime -d $W/emojis.jar)
           run "Native emoji keyword search (chat-test)" $W/emojis.jar
+          (cd tools/chat-test && kotlinc $A/core/emoji/CategoryEmoji.kt CategoryEmojiTest.kt -include-runtime -d $W/catemoji.jar)
+          run "Category emoji search and emoji-only entry, D01 (chat-test)" $W/catemoji.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatCacheNamespace.kt CacheNamespaceTest.kt -include-runtime -d $W/chatcache.jar)
           run "Native chat media account isolation (chat-test)" $W/chatcache.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatLocalKeys.kt LocalKeysTest.kt -include-runtime -d $W/chatlocal.jar)

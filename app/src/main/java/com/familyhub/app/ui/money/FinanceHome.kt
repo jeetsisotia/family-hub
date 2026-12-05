@@ -830,8 +830,20 @@ fun CategoryDialog(env: AppEnv, existing: CustomCategory?, defaultKind: String, 
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 SegmentedControl(listOf("Spending", "Income", "Both"), kind, { kind = it })
                 Text("Icon", style = MaterialTheme.typography.labelMedium)
+                // D01: search by word, quick picks, the full Unicode library (categories, recents, skin tones), or
+                // paste one. Only a real emoji can become the icon.
+                var emojiQuery by remember { mutableStateOf("") }
+                var typed by remember { mutableStateOf("") }
+                var showAll by remember { mutableStateOf(false) }
+                GlassInputField(value = emojiQuery, onValueChange = { emojiQuery = it.take(30) }, label = { Text("Search icons (e.g. fuel, salon, EMI)") },
+                    singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                val shown = remember(emojiQuery) {
+                    if (emojiQuery.isBlank()) EMOJI_CHOICES
+                    else (com.familyhub.app.core.emoji.CategoryEmoji.search(emojiQuery) + com.familyhub.app.ui.chat.ChatEmojiLookup.search(emojiQuery)).distinct().take(60)
+                }
+                if (shown.isEmpty()) Text("No icon matches \"${emojiQuery.trim()}\". Try another word or open all emoji.", style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    EMOJI_CHOICES.forEach { e ->
+                    shown.forEach { e ->
                         Box(
                             modifier = Modifier.size(36.dp).clip(CircleShape)
                                 .background(if (e == emoji) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent)
@@ -840,8 +852,25 @@ fun CategoryDialog(env: AppEnv, existing: CustomCategory?, defaultKind: String, 
                         ) { Text(e, fontSize = 18.sp) }
                     }
                 }
-                GlassInputField(value = emoji, onValueChange = { emoji = it.take(8) }, label = { Text("Or type any emoji") }, singleLine = true,
+                TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Hide all emoji" else "All emoji (categories, skin tones)") }
+                if (showAll) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx -> androidx.emoji2.emojipicker.EmojiPickerView(ctx).apply { setOnEmojiPickedListener { item -> emoji = item.emoji } } },
+                        modifier = Modifier.fillMaxWidth().height(300.dp)
+                    )
+                }
+                val typedEmoji = com.familyhub.app.core.emoji.CategoryEmoji.firstEmoji(typed)
+                GlassInputField(value = typed, onValueChange = { v ->
+                        typed = v.take(16)
+                        com.familyhub.app.core.emoji.CategoryEmoji.firstEmoji(typed)?.let { emoji = it }
+                    }, label = { Text("Or type or paste an emoji") }, singleLine = true,
+                    isError = typed.isNotBlank() && typedEmoji == null,
+                    supportingText = if (typed.isNotBlank() && typedEmoji == null) ({ Text("That isn't an emoji. Use the emoji keyboard or pick one above.") }) else null,
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                if (emoji.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Selected: $emoji", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { emoji = "" }) { Text("Clear") }
+                }
                 error?.let { Text(it, color = Red) }
             }
         },
@@ -852,7 +881,7 @@ fun CategoryDialog(env: AppEnv, existing: CustomCategory?, defaultKind: String, 
                 if (existing != null) data.putAll(existing.rec.filterKeys { it != "id" && it != PRIVATE_FLAG })
                 data["type"] = "category"
                 data["title"] = clean
-                data["emoji"] = emoji.trim()
+                data["emoji"] = com.familyhub.app.core.emoji.CategoryEmoji.firstEmoji(emoji).orEmpty()
                 data["kind"] = kind
                 data["parent"] = "None"
                 data["isDeleted"] = false
