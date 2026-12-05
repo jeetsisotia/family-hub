@@ -27,6 +27,7 @@ import { createFamilyService } from "./family-tools.mjs";
 import { mountFamilyPanel } from "./family-panel.mjs";
 import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
+import * as agentHub from "./agent-hub.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -2362,7 +2363,44 @@ function aiMsgEl(m) {
   if (!m.me && m.ac?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Action card: open on the phone to run or undo."; d.appendChild(s); }
   return d;
 }
+// ---------- Agent Hub (D07): same catalog and rules as Android; favourites and recents stay in this browser, per account ----------
+const agentKey = (k) => `sarah_agent_${k}_` + (S.user ? S.user.uid : "");
+const agentIds = (k) => agentHub.decode(localStorage.getItem(agentKey(k)));
+let agentGroup = "";
+function renderAgentHub() {
+  if (!$("agentList")) return;
+  const q = $("agentSearch").value; const fav = agentIds("fav");
+  $("agentGroups").innerHTML = [`<button type="button" class="agent-chip${agentGroup ? "" : " on"}" data-agent-group="" aria-pressed="${!agentGroup}">All</button>`]
+    .concat(agentHub.GROUPS.map((g) => `<button type="button" class="agent-chip${agentGroup === g.id ? " on" : ""}" data-agent-group="${g.id}" aria-pressed="${agentGroup === g.id}">${g.icon} ${esc(g.name)}</button>`)).join("");
+  const browsing = !q.trim() && !agentGroup;
+  const favs = fav.map(agentHub.agent);
+  const recent = agentIds("recent").filter((id) => !fav.includes(id)).map(agentHub.agent);
+  $("agentFavWrap").classList.toggle("hidden", !browsing || !favs.length);
+  $("agentRecentWrap").classList.toggle("hidden", !browsing || !recent.length);
+  $("agentFav").innerHTML = favs.map((a) => agentHub.cardHtml(a, esc, true)).join("");
+  $("agentRecent").innerHTML = recent.map((a) => agentHub.cardHtml(a, esc, false)).join("");
+  const list = agentHub.search(q, agentGroup);
+  $("agentList").innerHTML = list.map((a) => agentHub.cardHtml(a, esc, fav.includes(a.id))).join("")
+    || `<li class="muted small">No agent matches "${esc(q.trim())}". Try another word, or ask the assistant below.</li>`;
+  const c = agentHub.counts();
+  $("agentHubCount").textContent = `${c.Available} available · ${c.Limited} limited · ${c.Planned} planned`;
+}
+function openAgentById(id) {
+  const a = agentHub.agent(id); if (!agentHub.canOpen(a)) return;
+  localStorage.setItem(agentKey("recent"), agentHub.encode(agentHub.pushRecent(agentIds("recent"), id)));
+  if (a.route) { location.hash = a.route; return; }
+  $("aiText").value = a.prompt; $("aiText").focus(); renderAgentHub();
+}
+$("agentSearch").addEventListener("input", renderAgentHub);
+$("agentHub").addEventListener("click", (e) => {
+  const g = e.target.closest("[data-agent-group]"); if (g) { agentGroup = g.dataset.agentGroup; renderAgentHub(); return; }
+  const f = e.target.closest("[data-agent-fav]");
+  if (f) { localStorage.setItem(agentKey("fav"), agentHub.encode(agentHub.toggleFavourite(agentIds("fav"), f.dataset.agentFav))); renderAgentHub(); return; }
+  const o = e.target.closest("[data-agent-open]"); if (o) openAgentById(o.dataset.agentOpen);
+});
+
 function renderAi() {
+  renderAgentHub();
   if (!$("aiConvs")) return;
   const all = aiList(); const showAr = $("aiArchived").checked; const f = $("aiFind").value.trim().toLowerCase();
   if (S.aiCur) { const live = all.find((c) => c.id === S.aiCur.id); if (live && live.u > S.aiCur.u && !S.aiBusy) S.aiCur = live;

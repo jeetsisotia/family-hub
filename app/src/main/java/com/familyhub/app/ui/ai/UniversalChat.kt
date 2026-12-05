@@ -299,7 +299,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     // Deleted on this device in this session: keeps a late cloud copy from bringing them back.
     val deletedHere = remember { mutableStateMapOf<String, Long>() }
     var cloudState by remember { mutableStateOf("") }
-    var input by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf(AiDraft.takeText().orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     var activeRequest by remember { mutableStateOf("") }

@@ -675,7 +675,7 @@ class MainActivity : FragmentActivity() {
                                         }
                                     )
                                     PrimaryTab.FINANCE -> com.familyhub.app.ui.money.FinanceDashboard(envFor(currentFamily))
-                                    PrimaryTab.AI -> ExtraRoute(route = "assistant", env = envFor(currentFamily))
+                                    PrimaryTab.AI -> ExtraRoute(route = "ai_home", env = envFor(currentFamily))
                                     PrimaryTab.BROWSE -> ExtraRoute(route = "browser", env = envFor(currentFamily))
                                     PrimaryTab.YOU -> ExtraRoute(route = "you", env = envFor(currentFamily))
                                     PrimaryTab.MORE -> MoreHubGrid(

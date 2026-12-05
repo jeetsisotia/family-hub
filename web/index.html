@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=186">
+  <link rel="stylesheet" href="styles.css?v=187">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
   <link rel="stylesheet" href="sarah-next.css?v=1">
@@ -421,6 +421,14 @@
 
       <!-- Assistant -->
       <section data-view="ai" class="view hidden">
+        <details class="card agent-hub" id="agentHub" open>
+          <summary><strong>Agent Hub</strong> <span class="small muted" id="agentHubCount"></span></summary>
+          <input id="agentSearch" type="search" class="wide" placeholder="Search agents (e.g. EMI, flights, resume)" aria-label="Search agents">
+          <div class="agent-groups" id="agentGroups" role="group" aria-label="Agent groups"></div>
+          <div id="agentFavWrap" class="hidden"><h4>Favourites</h4><ul id="agentFav" class="list agent-list"></ul></div>
+          <div id="agentRecentWrap" class="hidden"><h4>Recent</h4><ul id="agentRecent" class="list agent-list"></ul></div>
+          <ul id="agentList" class="list agent-list" aria-live="polite"></ul>
+        </details>
         <div class="ai-wrap">
         <aside class="card ai-side" aria-label="Conversations">
           <div class="row"><button class="btn primary" id="aiNew" type="button">New conversation</button></div>
@@ -699,7 +707,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=215"></script>
+  <script type="module" src="app.js?v=216"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

@@ -142,6 +142,8 @@ jobs:
 
           (cd tools/agent-test && kotlinc $A/core/agent/AgentLogic.kt $A/core/agent/BrowserAgentLogic.kt $A/core/agent/AgentIntents.kt $A/core/agent/TaskSuggester.kt $A/core/chat/Disappearing.kt $A/core/connectors/FreeParse.kt $A/ui/tools/ToolMath.kt AgentTest.kt -include-runtime -d $W/agent.jar 2>&1 | grep -v warning || true)
           run "AI agent rules, calculator and converters (agent-test)" $W/agent.jar
+          (cd tools/agent-test && kotlinc $A/core/agent/AgentHub.kt AgentHubTest.kt -include-runtime -d $W/agenthub.jar 2>&1 | grep -v warning || true)
+          run "Agent Hub catalog, honest status and real routes, D07 (agent-test)" $W/agenthub.jar
 
           (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
           run "ALZÉRA permission engine, gateway, automations and AI routing (platform-test)" $W/platform.jar
