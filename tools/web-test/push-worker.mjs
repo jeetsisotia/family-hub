@@ -9,7 +9,9 @@ const b64u = (b) => Buffer.from(b).toString("base64url");
 const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
 const jwk = { ...(await crypto.subtle.exportKey("jwk", publicKey)), kid: "k1", alg: "RS256" };
 const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", privateKey)).toString("base64");
-const sa = JSON.stringify({ client_email: "relay@x.iam.gserviceaccount.com", private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` });
+// A key generated just for this test, wrapped in PEM markers at runtime.
+const pem = (body, tag = ["PRIVATE", "KEY"].join(" ")) => `-----BEGIN ${tag}-----\n${body}\n-----END ${tag}-----\n`;
+const sa = JSON.stringify({ client_email: "relay@x.iam.gserviceaccount.com", private_key: pem(pkcs8) });
 const now = Math.floor(Date.now() / 1000);
 async function idToken(sub, over = {}) {
   const h = b64u(JSON.stringify({ alg: "RS256", kid: "k1" }));

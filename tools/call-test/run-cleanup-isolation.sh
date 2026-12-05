@@ -11,6 +11,7 @@ trap 'rm -rf "$test_dir"' EXIT
 "$compiler" \
   "$repo_root/app/src/main/java/com/familyhub/app/calling/GroupCallMath.kt" \
   "$repo_root/app/src/main/java/com/familyhub/app/data/remote/CallRepository.kt" \
+  "$repo_root/app/src/main/java/com/familyhub/app/data/remote/PushHooks.kt" \
   "$repo_root/app/src/main/java/com/familyhub/app/data/remote/GroupCallRepository.kt" \
   "$repo_root/tools/call-test/cleanup-stubs/"*.kt \
   "$repo_root/tools/call-test/CleanupIsolationTest.kt" \

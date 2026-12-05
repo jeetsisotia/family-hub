@@ -265,7 +265,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(
             if (existing == null) "created" else "changed", collection, data["type"]?.toString().orEmpty(), ref.id,
             data["title"]?.toString().orEmpty(), data["source"]?.toString().orEmpty()))
-        if (announce && !private && collection == "expenses") com.familyhub.app.push.Push.announce(familyId, "expense", ref.id)
+        if (announce && !private && collection == "expenses") PushHooks.announce(familyId, "expense", ref.id)
     }
 
     suspend fun setFieldScoped(familyId: String, uid: String, collection: String, rec: Rec, key: String, value: Any?) {
@@ -378,7 +378,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     suspend fun addApproval(familyId: String, data: Map<String, Any?>) {
         val ref = col(familyId, "approvals").document()
         ref.set(data).await()
-        com.familyhub.app.push.Push.announce(familyId, "approval", ref.id)
+        PushHooks.announce(familyId, "approval", ref.id)
     }
 
     suspend fun updateApproval(familyId: String, id: String, fields: Map<String, Any?>) {

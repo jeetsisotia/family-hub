@@ -10,6 +10,7 @@ trap 'rm -rf "$test_dir"' EXIT
 
 "$compiler" \
   "$repo_root/app/src/main/java/com/familyhub/app/data/remote/AuthRepository.kt" \
+  "$repo_root/app/src/main/java/com/familyhub/app/data/remote/PushHooks.kt" \
   "$repo_root/app/src/main/java/com/familyhub/app/calling/CallSessionLifetime.kt" \
   "$repo_root/tools/call-test/auth-stubs/"*.kt \
   "$repo_root/tools/call-test/AuthIsolationTest.kt" \

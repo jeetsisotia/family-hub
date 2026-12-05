@@ -98,7 +98,7 @@ class CallRepository {
         batch.set(call.collection("signal").document("offer"), mapOf("from" to callerUid, "type" to "offer", "sdp" to offerSdp))
         batch.commit().await()
         // Rings the other phone even when SARAH is closed there.
-        com.familyhub.app.push.Push.announce(familyId, "call", callId)
+        PushHooks.announce(familyId, "call", callId)
     }
 
     suspend fun readSignal(familyId: String, callId: String, kind: String): String? =
