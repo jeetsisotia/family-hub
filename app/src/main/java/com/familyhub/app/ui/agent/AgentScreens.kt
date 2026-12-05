@@ -279,14 +279,21 @@ private fun reopen(ctx: Context, env: AppEnv, t: Task): String? {
             }
             "trip" -> {
                 val mm = AgentStore.meta(ctx, t.id, env.uid)
-                val q = ("Flights " + (if (mm["from"].isNullOrBlank()) "" else "from ${mm["from"]} ") + "to ${mm["dest"]} " +
-                    java.text.SimpleDateFormat("d MMM", Locale.US).format(Date(mm["start"]?.toLongOrNull() ?: System.currentTimeMillis()))).trim()
+                val start = mm["start"]?.toLongOrNull() ?: return@try "This trip has no departure date. Edit the trip first."
+                val end = mm["end"]?.toLongOrNull()
+                val people = mm["people"]?.trim()?.toIntOrNull()
+                val q = com.familyhub.app.core.agent.AgentLogic.flightQuery(mm["from"].orEmpty(), mm["dest"].orEmpty(), start, end, people)
+                // Say exactly what was searched, so a site that ignores part of it is easy to spot.
+                Toast.makeText(ctx, "Searching: " + com.familyhub.app.core.agent.AgentLogic.tripSummary(mm["from"].orEmpty(), mm["dest"].orEmpty(), start, end, people) +
+                    ". Check the site shows the same.", Toast.LENGTH_LONG).show()
                 env.navigate("browser:https://www.google.com/travel/flights?q=" + enc(q))
                 null
             }
             "job" -> {
                 val url = t.steps.getOrNull(2)?.detail.orEmpty()
-                env.navigate("browser:" + if (url.startsWith("http")) url else "https://www.linkedin.com/jobs/search/?keywords=" + enc(t.title.removePrefix("Apply: ")))
+                val target = if (url.startsWith("https://")) url else com.familyhub.app.core.agent.AgentLogic.jobSearchUrl("linkedin", t.title.removePrefix("Apply: "), "")
+                    ?: return@try "This job has no link or role to search for."
+                openOutside(ctx, target, if (target.contains("linkedin.com")) "com.linkedin.android" else "")
                 null
             }
             else -> null
@@ -362,7 +369,7 @@ private fun pkgOf(k: String) = when (k) { "uber" -> "com.ubercab"; "ola" -> "com
 
 // ---------- Jobs ----------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun JobsAgentScreen(env: AppEnv) {
     val ctx = LocalContext.current
@@ -385,12 +392,22 @@ fun JobsAgentScreen(env: AppEnv) {
                 }
             }
             item {
-                FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                    val k = profile["roles"].orEmpty().ifBlank { profile["headline"].orEmpty() }
-                    val l = profile["locations"].orEmpty().ifBlank { profile["location"].orEmpty() }
-                    env.navigate("browser:https://www.linkedin.com/jobs/search/?keywords=" + enc(k) + (if (l.isNotBlank()) "&location=" + enc(l) else ""))
-                }) { Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(6.dp)); Text("Search jobs on LinkedIn") }
-                Text("Sign in to LinkedIn yourself in the browser. SARAH AI does not get around LinkedIn's limits, CAPTCHAs or codes, and never applies by itself.",
+                // D05: job sites open in their own app or your browser, never inside SARAH AI's browser (LinkedIn shows a
+                // blank page there), and only with keywords you can see and change.
+                var keywords by remember(env.uid) { mutableStateOf(profile["roles"].orEmpty().ifBlank { profile["headline"].orEmpty() }) }
+                var where by remember(env.uid) { mutableStateOf(profile["locations"].orEmpty().ifBlank { profile["location"].orEmpty() }) }
+                OutlinedTextField(keywords, { keywords = it }, Modifier.fillMaxWidth(), label = { Text("Role or keywords") }, singleLine = true)
+                OutlinedTextField(where, { where = it }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text("Location (optional)") }, singleLine = true)
+                if (keywords.isBlank()) Text("Type a role or keywords to search.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    com.familyhub.app.core.agent.AgentLogic.JOB_SITES.forEach { site ->
+                        FilledTonalButton(enabled = keywords.isNotBlank(), onClick = {
+                            val url = com.familyhub.app.core.agent.AgentLogic.jobSearchUrl(site.id, keywords, where) ?: return@FilledTonalButton
+                            openOutside(ctx, url, site.pkg)
+                        }) { Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(4.dp)); Text(site.label) }
+                    }
+                }
+                Text("Opens in the site's app if you have it, otherwise in your browser. Sign in yourself. SARAH AI does not get around LinkedIn's limits, CAPTCHAs or codes, and never applies by itself.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
             item {
@@ -472,7 +489,7 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
     var dest by remember(env.uid, initialDest) { mutableStateOf(initialDest) }
     var from by remember(env.uid) { mutableStateOf("") }
     var budget by remember(env.uid) { mutableStateOf("") }
-    var people by remember(env.uid) { mutableStateOf("2") }
+    var people by remember(env.uid) { mutableStateOf("") } // no silent default (D06)
     var intl by remember(env.uid) { mutableStateOf(false) }
     val today = com.familyhub.app.ui.modules.noonToday()
     var start by remember(env.uid) { mutableLongStateOf(today + 7 * 86_400_000L) }
@@ -493,11 +510,14 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
                 OutlinedButton(onClick = { picking = "end" }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Back " + df.format(Date(end))) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(people, { people = it }, Modifier.weight(1f), label = { Text("Travellers") }, singleLine = true)
+                OutlinedTextField(people, { v -> people = v.filter { it.isDigit() }.take(2) }, Modifier.weight(1f), label = { Text("Travellers") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 OutlinedTextField(budget, { budget = it }, Modifier.weight(1f), label = { Text("Budget ₹ (optional)") }, singleLine = true)
             }
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(intl, { intl = it }); Text("Outside India") }
             problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (problems.isEmpty()) Text("You'll search: " + com.familyhub.app.core.agent.AgentLogic.tripSummary(from, dest, start, end, people.toIntOrNull()),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             Button(enabled = problems.isEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
                 val t = AgentStore.newTask(ctx, "Trip to $dest", "trip", AgentLogic.tripSteps(trip), env.uid)
                 AgentStore.saveMeta(ctx, t.id, mapOf("dest" to dest.trim(), "from" to from.trim(), "start" to start.toString(), "end" to end.toString(),
@@ -513,5 +533,26 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
                 st.selectedDateMillis?.let { v -> val n = com.familyhub.app.ui.modules.localNoon(v); if (which == "start") { start = n; if (end < n) end = n } else end = n }
                 picking = null }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } }) { DatePicker(st) }
+    }
+}
+
+/**
+ * Opens [url] in the site's own app when it is installed ([pkg]), otherwise in the phone's browser. Job sites and
+ * similar are not loaded in SARAH AI's browser: they block embedded browsers (D05: LinkedIn showed a blank page).
+ */
+fun openOutside(ctx: Context, url: String, pkg: String) {
+    val uri = Uri.parse(url)
+    if (uri.scheme != "https") { Toast.makeText(ctx, "That link is not secure, so it was not opened.", Toast.LENGTH_LONG).show(); return }
+    val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        if (pkg.isNotBlank() && installed(ctx, pkg)) { ctx.startActivity(Intent(view).setPackage(pkg)); return }
+    } catch (_: Exception) { /* the app could not take this link: use the browser */ }
+    try {
+        // Make sure SARAH AI itself is not chosen, so the page opens in a real browser.
+        val browsers = ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), 0)
+            .map { it.activityInfo.packageName }.filter { it != ctx.packageName }
+        ctx.startActivity(if (browsers.isNotEmpty()) Intent(view).setPackage(browsers.first()) else view)
+    } catch (e: Exception) {
+        Toast.makeText(ctx, "No browser could open the page. Try again, or open $url yourself.", Toast.LENGTH_LONG).show()
     }
 }
