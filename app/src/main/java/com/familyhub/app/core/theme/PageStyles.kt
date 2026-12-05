@@ -39,7 +39,7 @@ object PageStyles {
         "cards" to "money", "import" to "money",
         "accuracy" to "insights", "health_hub" to "health",
         "chats" to "chat", "family_inbox" to "inbox",
-        "assistant" to "ai", "assistant_family" to "ai",
+        "assistant" to "ai", "assistant_family" to "ai", "ai_home" to "ai", "agent_hub" to "ai",
         "assistant_voice" to "ai", "ai_tab" to "ai",
         "ai_settings" to "ai", "ai_providers" to "ai",
         "calendar" to "plan", "planner" to "plan",
@@ -91,6 +91,7 @@ object PageStyles {
         if (raw.startsWith("acct:") || raw.startsWith("loan:") || raw.startsWith("ccard:")) return "money"
         if (raw.startsWith("browser:") || raw.startsWith("webagent:")) return "apps"
         if (raw.startsWith("tool:")) return "tools"
+        if (raw.startsWith("agent_hub")) return "ai"
         return aliases[raw] ?: raw.takeIf { it in accents } ?: when {
             raw.contains("health") || raw.contains("medical") -> "health"
             raw.contains("finance") || raw.contains("money") -> "money"
