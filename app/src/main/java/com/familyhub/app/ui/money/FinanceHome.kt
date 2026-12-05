@@ -358,19 +358,21 @@ private fun changeText(pct: Int, than: String): String = when {
  * the arrows), search, a category filter, the category breakdown, and history grouped by day.
  */
 @Composable
-fun TransactionsScreen(env: AppEnv) {
+fun TransactionsScreen(env: AppEnv, preset: String = "") {
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
     var familyView by rememberSaveable { mutableStateOf(false) }
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var custom by remember { mutableStateOf<FinanceMonth.Range?>(null) }
     var pickRange by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take("transactions")) }
-    var category by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(if (preset == "other") "Other" else "") }
+    // D02: entries with no real category (blank, placeholder or a deleted category); "Other" is not one of them.
+    var onlyUncat by rememberSaveable { mutableStateOf(preset == "uncategorised") }
     var showBreakdown by rememberSaveable { mutableStateOf(true) }
     var open by remember { mutableStateOf<Rec?>(null) }
     var editing by remember { mutableStateOf<Rec?>(null) }
     var adding by remember { mutableStateOf(false) }
-    var source by rememberSaveable { mutableStateOf("") }
+    var source by rememberSaveable { mutableStateOf(if (preset == "untagged") UNTAGGED else "") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pickFor by remember { mutableStateOf(false) }
     var pickPaid by remember { mutableStateOf(false) }
@@ -380,17 +382,29 @@ fun TransactionsScreen(env: AppEnv) {
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
     val now = remember { System.currentTimeMillis() }
-    val range = custom ?: FinanceMonth.month(now, offset)
     val data = remember(env.data, familyView) { viewData(env, familyView) }
     val expenses = data["expenses"].orEmpty()
     val items = env.data["items"].orEmpty()
+    // From an Accuracy check card (D02/D04): open over all time, so the list is exactly what the card counted.
+    LaunchedEffect(preset) {
+        if (preset.isNotBlank() && custom == null) {
+            val first = env.data["expenses"].orEmpty().mapNotNull { (it["dateMillis"] as? Number)?.toLong() }.minOrNull() ?: now
+            custom = FinanceMonth.Range(Ledger.startOfDay(first), Ledger.endOfDay(now))
+        }
+    }
+    val range = custom ?: FinanceMonth.month(now, offset)
+    val deletedCats = remember(items) { com.familyhub.app.money.Recategorize.deletedCategoryNames(items) }
+    val isUntagged: (Rec) -> Boolean = { com.familyhub.app.money.Recategorize.untagged(it, items) }
     val all = remember(expenses, kind, range) { FinanceMonth.list(expenses, kind, range.from, range.to) }
     val sources = remember(all) { com.familyhub.app.money.Recategorize.sources(all).take(8) }
-    val untagged = remember(all) { all.count { com.familyhub.app.money.Recategorize.sourceOf(it).isEmpty() && !it.str("paymentMethod").equals("Cash", true) } }
-    val list = remember(expenses, kind, range, query, category, source) {
+    // D04: the same rule as the Accuracy check (no saved account or card matches it, not cash).
+    val untagged = remember(all, items) { all.count(isUntagged) }
+    val uncatCount = remember(all, deletedCats) { all.count { com.familyhub.app.money.Recategorize.uncategorised(it, deletedCats) } }
+    val list = remember(expenses, kind, range, query, category, source, onlyUncat, items) {
         FinanceMonth.list(expenses, kind, range.from, range.to, query, category)
-            .filter { source.isBlank() || (if (source == UNTAGGED) com.familyhub.app.money.Recategorize.sourceOf(it).isEmpty() && !it.str("paymentMethod").equals("Cash", true)
+            .filter { source.isBlank() || (if (source == UNTAGGED) isUntagged(it)
                 else com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true)) }
+            .filter { !onlyUncat || com.familyhub.app.money.Recategorize.uncategorised(it, deletedCats) }
     }
     val breakdown = remember(all, kind) { FinanceMonth.breakdown(all, kind) }
     val days = remember(list) { FinanceMonth.byDay(list) }
@@ -453,7 +467,11 @@ fun TransactionsScreen(env: AppEnv) {
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (sources.size > 1 || source.isNotBlank() || (untagged > 0 && sources.isNotEmpty())) item {
+            if (onlyUncat || uncatCount > 0) item {
+                GlassFilterChip(selected = onlyUncat, onClick = { onlyUncat = !onlyUncat },
+                    label = { Text("No category ($uncatCount)") })
+            }
+            if (sources.size > 1 || source.isNotBlank() || untagged > 0) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item { GlassFilterChip(selected = source.isBlank(), onClick = { source = "" }, label = { Text("All accounts") }) }
                     if (untagged > 0) item { GlassFilterChip(selected = source == UNTAGGED, onClick = { source = if (source == UNTAGGED) "" else UNTAGGED }, label = { Text("Not tagged ($untagged)") }) }
