@@ -308,7 +308,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     var web by remember { mutableStateOf(false) }
     var useFamily by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
-    var attachment by remember { mutableStateOf<Triple<String, String, String>?>(null) } // name, mime, base64
+    var attachment by remember { mutableStateOf(AiDraft.takeAttachment()) } // name, mime, base64; a photo from the AI home arrives here
     // The last email or document sent, kept in memory only, for "Find tasks and dates".
     var lastAttachment by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val listState = rememberLazyListState()
@@ -384,6 +384,8 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             Toast.makeText(context, "Could not read that file.", Toast.LENGTH_SHORT).show()
         }
     }
+    // The AI home's "Document" button: open the picker as soon as the chat opens.
+    LaunchedEffect(Unit) { AiDraft.takePickRequest()?.let { pick.launch(it) } }
 
     fun accountActive() = previewConnected || com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid
 

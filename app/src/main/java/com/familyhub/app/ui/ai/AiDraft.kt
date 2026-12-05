@@ -18,6 +18,14 @@ object AiDraft {
     }
 
     fun takeText(): String? = text.also { text = null }
+
+    /** A file the AI home asks the chat to pick when it opens (mime types for the system picker). */
+    var pickRequest by mutableStateOf<Array<String>?>(null)
+    fun takePickRequest(): Array<String>? = pickRequest.also { pickRequest = null }
+
+    /** A photo taken on the AI home, handed to the chat as an attachment: name, mime, base64. Kept only in memory. */
+    var attachment by mutableStateOf<Triple<String, String, String>?>(null)
+    fun takeAttachment(): Triple<String, String, String>? = attachment.also { attachment = null }
 }
 
 /** Set by the app shell: opens the assistant for the named page. Null on the assistant itself. */
