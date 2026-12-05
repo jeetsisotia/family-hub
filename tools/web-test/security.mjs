@@ -19,6 +19,7 @@ import { meetingDocument } from "../../web/meeting-docx.mjs";
 import * as shoppingTools from "../../web/shopping-tools.mjs";
 import * as familyTimeline from "../../web/family-timeline.mjs";
 import * as agentHub from "../../web/agent-hub.mjs";
+import * as aiStream from "../../web/ai-stream.mjs";
 import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
 import { buildFitnessPlan } from "../../web/fitness-coach.mjs";
 
@@ -106,7 +107,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, ...aiStream, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -1213,7 +1214,7 @@ test("PWA retries only pinned free-tier models without search tools or redirecti
   h.state.fetch = async (url, options) => { requests.push({ url, options }); return { ok: false, status: 429, json: async () => ({ error: { message: "fixture quota exhausted" } }) }; };
   await h.node("aiForm").handlers.get("submit")({ preventDefault() {} });
   assert.deepEqual(requests.map((r) => r.url), ["gemini-3.5-flash-lite", "gemini-3.6-flash"].map((model) =>
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`));
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`));
   for (const { options } of requests) {
     assert.equal(options.redirect, "error");
     assert.equal(JSON.parse(options.body).tools, undefined);

@@ -472,3 +472,21 @@ export function categoryMergePlan(expenses, from, into) {
     .filter((r) => r && r.isDeleted !== true && !["TRANSFER", "CARD_PAYMENT"].includes(String(r.type || "").toUpperCase()) && normCategory(r.category) === f)
     .map((row) => ({ row, category: String(into).trim(), undo: row.category ?? "" }));
 }
+
+// ---------- Category order (same as Android Recategorize.reorder and customCategories sorting) ----------
+/** The family's own categories in their saved order; never-moved ones keep their existing order after the moved ones. */
+export function orderCategories(rows) {
+  return (rows || []).map((r, i) => [r, i]).sort((a, b) => {
+    const oa = Number.isFinite(a[0]?.order) ? a[0].order : Infinity, ob = Number.isFinite(b[0]?.order) ? b[0].order : Infinity;
+    return oa === ob ? a[1] - b[1] : oa - ob;
+  }).map(([r]) => r);
+}
+/** New "order" values for the names whose position changes when [index] moves by [delta]. */
+export function reorderCategories(names, index, delta) {
+  const to = index + delta;
+  if (!delta || index < 0 || index >= names.length || to < 0 || to >= names.length) return {};
+  const moved = names.slice(); const [x] = moved.splice(index, 1); moved.splice(to, 0, x);
+  const out = {};
+  moved.forEach((n, i) => { if (names.indexOf(n) !== i) out[n] = (i + 1) * 10; });
+  return out;
+}
