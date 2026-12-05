@@ -31,7 +31,6 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.modules.bool
-import com.familyhub.app.ui.modules.financeCategories
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.str
@@ -229,9 +228,15 @@ fun TransactionSheet(
     onDelete: () -> Unit,
     onAskAi: (() -> Unit)? = null,
     onRemember: ((merchant: String, category: String) -> Unit)? = null,
-    sources: List<Rec> = emptyList()
+    sources: List<Rec> = emptyList(),
+    /** Money items (categories, loans, accounts): custom categories and loans come from here (D01, D08). */
+    categoryItems: List<Rec> = sources,
+    /** Writes several records in one batch (EMI link and unlink). Without it the EMI link action is hidden. */
+    onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
+    byName: String = ""
 ) {
     val type = rec.str("type").ifBlank { "EXPENSE" }
+    val kind = if (type == "INCOME") com.familyhub.app.money.FinanceMonth.Kind.INCOME else com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
     // After a category change: offer the same category for this merchant (like Axio).
     var askMerchant by remember { mutableStateOf<Pair<String, List<Rec>>?>(null) }
     var newCategory by remember { mutableStateOf("") }
@@ -265,7 +270,7 @@ fun TransactionSheet(
                 TextButton(
                     enabled = others.isNotEmpty() || (onRemember != null && rememberRule),
                     onClick = {
-                        others.take(cap).forEach { onSet(it, mapOf("category" to newCategory)) }
+                        others.take(cap).forEach { onSet(it, com.familyhub.app.money.Recategorize.chosen(newCategory)) }
                         if (rememberRule) onRemember?.invoke(merchant, newCategory)
                         askMerchant = null
                     }
@@ -295,25 +300,45 @@ fun TransactionSheet(
         )
     }
 
+    var linking by remember { mutableStateOf(false) }
+    val loans = remember(categoryItems) { categoryItems.filter { it.str("type") == "loan" && !it.bool("isDeleted") } }
+    if (showCategories) {
+        CategoryPickerSheet(
+            items = categoryItems, kind = kind, title = "Category for ${rec.str("title").ifBlank { "this entry" }.take(40)}",
+            current = rec.str("category"), recentFrom = all, onDismiss = { showCategories = false }
+        ) { c ->
+            val changed = !rec.str("category").equals(c, true) || com.familyhub.app.money.Recategorize.autoOther(rec)
+            onSet(rec, com.familyhub.app.money.Recategorize.chosen(c))
+            showCategories = false
+            val merchant = com.familyhub.app.money.MerchantRules.merchantOf(rec)
+            if (changed && type != "TRANSFER" && type != "CARD_PAYMENT" &&
+                com.familyhub.app.money.MerchantRules.key(merchant).isNotBlank()
+            ) {
+                newCategory = c
+                rememberRule = onRemember != null
+                askMerchant = merchant to com.familyhub.app.money.MerchantRules.matches(rec, all, c)
+            }
+        }
+    }
+    if (linking && onSetMany != null) {
+        EmiLinkSheet(rec, loans, all, byName, onDismiss = { linking = false }) { changes ->
+            onSetMany(changes); linking = false; onDismiss()
+        }
+    }
+
+    // UAT build 244: a solid, compact sheet (the old one let the list behind show through) with the facts first.
     GlassBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)
         ) {
+            val cat = rec.str("category").ifBlank { "Other" }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val cat = rec.str("category").ifBlank { "Other" }
-                Box(
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(categoryColor(cat)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(categoryIcon(cat), contentDescription = null, tint = Color.White) }
+                CategoryBadge(cat, categoryItems, 44)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(rec.str("title").ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        listOf(cat, rec.str("paymentMethod"), rec.str("card").takeIf { it != "None" }.orEmpty())
-                            .filter { it.isNotBlank() }.joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
+                    Text(rec.str("title").ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 }
                 Text(
                     (if (type == "INCOME") "+" else "") + rupee(amount),
@@ -321,46 +346,49 @@ fun TransactionSheet(
                     color = if (type == "INCOME") Color(0xFF1B8A3A) else MaterialTheme.colorScheme.onSurface
                 )
             }
-            Text(
-                listOf(date, rec.str("memberName").let { if (it.isBlank()) "" else "by $it" }, if (rec[PRIVATE_FLAG] == true) "Only me" else "Family")
-                    .filter { it.isNotBlank() }.joinToString(" • "),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 8.dp)
-            )
+            val source = (rec.str("card").takeIf { it.isNotBlank() && it != "None" } ?: rec.str("account")).let { s0 ->
+                listOf(s0, rec.str("paymentMethod")).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            }
+            val typeLabel = when (type) {
+                "INCOME" -> if (rec.bool("isRefund")) "Refund" else "Income"
+                "TRANSFER" -> "Transfer"; "CARD_PAYMENT" -> "Card payment"; "EMI" -> "Loan EMI"; "BILL" -> "Bill"; "SAVING" -> "Saving"
+                else -> "Expense"
+            }
+            val status = when {
+                rec.bool("notExpense") -> "Not counted"
+                (type == "BILL" || type == "EMI") && !rec.bool("isPaid") -> "Not paid yet"
+                else -> "Paid"
+            }
+            val needsCat = com.familyhub.app.money.Recategorize.categorisable(rec) && com.familyhub.app.money.Recategorize.uncategorised(rec)
+            GlassCard(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(16.dp), strong = true) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DetailRow("Type", typeLabel, "Status", status)
+                    DetailRow("Category", if (needsCat) "$cat (not chosen yet)" else cat, "Space", if (rec[PRIVATE_FLAG] == true) "Only me" else "Family")
+                    DetailRow("Paid from", source.ifBlank { "Not set" }, "Added by", rec.str("memberName").ifBlank { "—" })
+                    com.familyhub.app.money.EmiLink.linkOf(rec)?.let { (lid, no) ->
+                        val loanTitle = loans.firstOrNull { it.str("id") == lid }?.str("title") ?: rec.str("loan").ifBlank { "Loan" }
+                        Text("Payment of $loanTitle EMI $no", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (rec.str("mergedInto").isNotBlank()) Text("Merged into the bank payment for this EMI, so it is not counted again.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
             val notes = rec.str("notes")
-            if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-            Spacer(modifier = Modifier.height(12.dp))
+            if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+                maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+            Spacer(modifier = Modifier.height(8.dp))
 
             SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
-            SheetAction(Icons.Outlined.Category, "Change category") { showCategories = !showCategories }
-            if (showCategories) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(start = 40.dp, bottom = 8.dp)
-                ) {
-                    financeCategories.forEach { c ->
-                        GlassFilterChip(
-                            selected = rec.str("category") == c,
-                            onClick = {
-                                val changed = rec.str("category") != c
-                                onSet(rec, mapOf("category" to c))
-                                showCategories = false
-                                val merchant = com.familyhub.app.money.MerchantRules.merchantOf(rec)
-                                if (changed && type != "TRANSFER" && type != "CARD_PAYMENT" &&
-                                    com.familyhub.app.money.MerchantRules.key(merchant).isNotBlank()
-                                ) {
-                                    newCategory = c
-                                    rememberRule = onRemember != null
-                                    askMerchant = merchant to com.familyhub.app.money.MerchantRules.matches(rec, all, c)
-                                }
-                            },
-                            label = { Text(c) },
-                            leadingIcon = { Icon(categoryIcon(c), contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        )
-                    }
-                }
+            if (type != "TRANSFER" && type != "CARD_PAYMENT") {
+                SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
+            }
+            if (onSetMany != null && loans.isNotEmpty() && type != "INCOME" && type != "TRANSFER" && type != "CARD_PAYMENT" &&
+                rec.str("mergedInto").isBlank() && (com.familyhub.app.money.EmiLink.linkOf(rec) == null || com.familyhub.app.money.EmiLink.isBankLinked(rec))
+            ) {
+                val linked = com.familyhub.app.money.EmiLink.isBankLinked(rec)
+                SheetAction(Icons.Outlined.Link, if (linked) "Linked EMI" else "Link to loan EMI",
+                    note = if (linked) "Change or remove the link" else "This bank payment is an EMI: count it once, as that EMI") { linking = true }
             }
             if (type != "TRANSFER") {
                 var showPaid by remember { mutableStateOf(false) }
@@ -451,6 +479,21 @@ private fun RefundPicker(options: List<Rec>, empty: String, onPick: (Rec) -> Uni
     }
 }
 
+/** Two label/value pairs side by side in the transaction details card. */
+@Composable
+private fun DetailRow(l1: String, v1: String, l2: String, v2: String) {
+    Row(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(l1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            Text(v1, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(l2, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            Text(v2, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @Composable
 private fun SheetAction(
     icon: ImageVector,
@@ -485,7 +528,9 @@ fun BulkActionBar(
     onPrivate: (Boolean) -> Unit,
     onDelete: () -> Unit,
     sources: List<Rec> = emptyList(),
-    onPaidFrom: ((Map<String, Any?>) -> Unit)? = null
+    onPaidFrom: ((Map<String, Any?>) -> Unit)? = null,
+    categoryItems: List<Rec> = sources,
+    kind: com.familyhub.app.money.FinanceMonth.Kind = com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
 ) {
     var pickCategory by remember { mutableStateOf(false) }
     var pickPaid by remember { mutableStateOf(false) }
@@ -512,19 +557,10 @@ fun BulkActionBar(
         )
     }
     if (pickCategory) {
-        GlassDialog(
-            onDismissRequest = { pickCategory = false },
-            title = { Text("Category for $count entries") },
-            text = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    financeCategories.forEach { c ->
-                        AssistChip(onClick = { pickCategory = false; onCategory(c) }, label = { Text(c) },
-                            leadingIcon = { Icon(categoryIcon(c), contentDescription = null, modifier = Modifier.size(16.dp)) })
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pickCategory = false }) { Text("Cancel") } }
-        )
+        // D01: the same picker as one entry, with the family's own categories (bulk categorisation).
+        CategoryPickerSheet(categoryItems, kind, "Category for $count entries", current = "", onDismiss = { pickCategory = false }) { c ->
+            pickCategory = false; onCategory(c)
+        }
     }
     GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), shape = RoundedCornerShape(22.dp), strong = true) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {

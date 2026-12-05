@@ -217,8 +217,11 @@ private fun DoneInServiceCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mo
                 OutlinedTextField(said, { said = it }, Modifier.fillMaxWidth(), placeholder = { Text(if (t.workflow == "cab") "For example: driver Ravi, 6 min away" else "For example: Application submitted") })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     Button(onClick = {
-                        val note = "You confirmed: " + said.ifBlank { if (t.workflow == "cab") "ride booked" else "application submitted" }
-                        AgentStore.upsert(ctx, AgentLogic.complete(t, note, System.currentTimeMillis()), env.uid)
+                        val note = "You confirmed: " + said.ifBlank { if (t.workflow == "cab") "ride booked" else if (t.workflow == "trip") "trip booked" else "application submitted" }
+                        // A trip's own words about the booking go with it to the calendar entry made after booking.
+                        if (t.workflow == "trip") AgentStore.saveMeta(ctx, t.id, AgentStore.meta(ctx, t.id, env.uid) + ("booked" to said.trim()), env.uid)
+                        // Trips continue after booking (calendar, payment reminder, packing list), so the task moves on.
+                        AgentStore.upsert(ctx, AgentLogic.advance(AgentLogic.complete(t, note, System.currentTimeMillis()), mode, System.currentTimeMillis()), env.uid)
                         if (t.workflow == "job") markJob(ctx, t, "Applied", env.uid)
                     }) { Text(when (t.workflow) { "cab", "trip" -> "It's booked"; else -> "It was submitted" }) }
                     OutlinedButton(onClick = {
@@ -264,6 +267,20 @@ private suspend fun saveTripStep(ctx: Context, env: AppEnv, t: Task, s: AgentLog
             "checklist" -> env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "note", "title" to "Packing list: $dest", "category" to "Other",
                 "notes" to AgentLogic.tripChecklist(AgentLogic.Trip(dest, start, end, null, m["people"]?.toIntOrNull() ?: 1), m["intl"] == "true").joinToString("\n") { "☐ $it" },
                 "createdAt" to now, "createdByUid" to env.uid, "source" to "agent"), false)
+            // D06 (UAT build 244): only after the person says what was booked: the booked trip on the family calendar,
+            // a payment reminder (when a budget was given) and the packing list, in one approved step.
+            "after_booking", "after_booking_no_budget" -> {
+                val booked = m["booked"].orEmpty()
+                env.repo.saveScoped(env.familyId, env.uid, "events", null, mapOf("title" to "Trip: $dest (booked)", "startTimeMillis" to start, "endTimeMillis" to end + 20 * 3_600_000L,
+                    "description" to ("Booked: " + booked.ifBlank { "see your booking confirmation" }), "uid" to env.uid, "createdByName" to env.profile.name,
+                    "isDeleted" to false, "createdAt" to now, "source" to "agent"), false)
+                if (s.detail == "after_booking") env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "reminder",
+                    "title" to "Trip payments for $dest: check against the budget of ₹" + m["budget"].orEmpty(),
+                    "dateMillis" to (start - 3 * 86_400_000L).coerceAtLeast(now), "time" to "09:00", "repeat" to "Once", "createdAt" to now, "createdByUid" to env.uid, "source" to "agent"), true)
+                env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "note", "title" to "Packing list: $dest", "category" to "Other",
+                    "notes" to AgentLogic.tripChecklist(AgentLogic.Trip(dest, start, end, null, m["people"]?.toIntOrNull() ?: 1), m["intl"] == "true").joinToString("\n") { "☐ $it" },
+                    "createdAt" to now, "createdByUid" to env.uid, "source" to "agent"), false)
+            }
             else -> Unit
         }
         com.familyhub.app.core.platform.AuditLog.add(ctx, "Trip planner", s.title, if (s.detail == "skip") "Skipped" else "Saved")
@@ -410,10 +427,12 @@ fun JobsAgentScreen(env: AppEnv) {
                 }
             }
             item {
-                // D05: job sites open in their own app or your browser, never inside SARAH AI's browser (LinkedIn shows a
-                // blank page there), and only with keywords you can see and change.
-                var keywords by remember(env.uid) { mutableStateOf(profile["roles"].orEmpty().ifBlank { profile["headline"].orEmpty() }) }
-                var where by remember(env.uid) { mutableStateOf(profile["locations"].orEmpty().ifBlank { profile["location"].orEmpty() }) }
+                // D05 (UAT build 244): searches open in SARAH AI's browser, except LinkedIn (it refuses embedded browsers),
+                // with keywords you can see and change. The last search is kept on this phone, so it is still here after
+                // visiting a site and coming back.
+                val saved = remember(env.uid) { AgentStore.meta(ctx, "job_search", env.uid) }
+                var keywords by remember(env.uid) { mutableStateOf(saved["keywords"] ?: profile["roles"].orEmpty().ifBlank { profile["headline"].orEmpty() }) }
+                var where by remember(env.uid) { mutableStateOf(saved["where"] ?: profile["locations"].orEmpty().ifBlank { profile["location"].orEmpty() }) }
                 OutlinedTextField(keywords, { keywords = it }, Modifier.fillMaxWidth(), label = { Text("Role or keywords") }, singleLine = true)
                 OutlinedTextField(where, { where = it }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text("Location (optional)") }, singleLine = true)
                 if (keywords.isBlank()) Text("Type a role or keywords to search.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -421,11 +440,20 @@ fun JobsAgentScreen(env: AppEnv) {
                     com.familyhub.app.core.agent.AgentLogic.JOB_SITES.forEach { site ->
                         FilledTonalButton(enabled = keywords.isNotBlank(), onClick = {
                             val url = com.familyhub.app.core.agent.AgentLogic.jobSearchUrl(site.id, keywords, where) ?: return@FilledTonalButton
-                            openOutside(ctx, url, site.pkg)
-                        }) { Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(4.dp)); Text(site.label) }
+                            AgentStore.saveMeta(ctx, "job_search", mapOf("keywords" to keywords.trim(), "where" to where.trim()), env.uid)
+                            if (site.embeds) env.navigate("browser:$url")
+                            else {
+                                Toast.makeText(ctx, "${site.label} does not work inside other apps' browsers, so it opens in the ${site.label} app or your browser.", Toast.LENGTH_LONG).show()
+                                openOutside(ctx, url, site.pkg)
+                            }
+                        }) {
+                            Icon(if (site.embeds) Icons.Outlined.Search else Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(4.dp)); Text(site.label)
+                        }
                     }
                 }
-                Text("Opens in the site's app if you have it, otherwise in your browser. Sign in yourself. SARAH AI does not get around LinkedIn's limits, CAPTCHAs or codes, and never applies by itself.",
+                Text("Naukri, Indeed, Glassdoor, foundit and Google Jobs open here in SARAH AI's browser; Back brings you to this search. " +
+                    "LinkedIn opens in its app or your browser because it blocks other apps' browsers. These are the sites' own search pages, " +
+                    "not listings found or checked by SARAH AI. Sign in yourself; SARAH AI never applies by itself.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
             item {
@@ -519,7 +547,8 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Plan a trip", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("The travel, calendar, finance and document agents work together: the trip goes on the calendar, a budget reminder and a packing list are made, and flights open for you to compare. You book and pay on the site yourself.",
+            Text("1. Tell SARAH AI about the trip. 2. Compare flights (they open here with your dates and travellers). 3. Book and pay on the site yourself. " +
+                "4. Tell SARAH AI what was booked. Only then is the trip added to the calendar, with a payment reminder and a packing list.",
                 style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(dest, { dest = it }, Modifier.fillMaxWidth(), label = { Text("Destination") }, singleLine = true)
             OutlinedTextField(from, { from = it }, Modifier.fillMaxWidth(), label = { Text("From (optional)") }, singleLine = true)
@@ -532,12 +561,19 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 OutlinedTextField(budget, { budget = it }, Modifier.weight(1f), label = { Text("Budget ₹ (optional)") }, singleLine = true)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(intl, { intl = it }); Text("Outside India") }
+            // Suggested from where the trip starts and ends; a tick by hand always wins.
+            var intlTouched by remember(env.uid) { mutableStateOf(false) }
+            LaunchedEffect(from, dest) { if (!intlTouched) AgentLogic.suggestInternational(from, dest)?.let { intl = it } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(intl, { intl = it; intlTouched = true })
+                Text(if (!intlTouched && AgentLogic.suggestInternational(from, dest) == true) "Outside India (suggested from the places)" else "Outside India")
+            }
             problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             if (problems.isEmpty()) Text("You'll search: " + com.familyhub.app.core.agent.AgentLogic.tripSummary(from, dest, start, end, people.toIntOrNull()),
                 style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             Button(enabled = problems.isEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
-                val t = AgentStore.newTask(ctx, "Trip to $dest", "trip", AgentLogic.tripSteps(trip), env.uid)
+                val place = dest.trim().split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                val t = AgentStore.newTask(ctx, "Trip to $place", "trip", AgentLogic.tripSteps(trip.copy(destination = place)), env.uid)
                 AgentStore.saveMeta(ctx, t.id, mapOf("dest" to dest.trim(), "from" to from.trim(), "start" to start.toString(), "end" to end.toString(),
                     "budget" to budget.trim(), "people" to people.trim(), "intl" to intl.toString()), env.uid)
                 env.navigate("agent")

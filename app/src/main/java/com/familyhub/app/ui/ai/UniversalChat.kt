@@ -585,19 +585,37 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f) else Color(0xFFFF453A),
                 modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
-            AssistChip(onClick = { env.navigate("assistant_family") }, label = { Text("FamilyHub actions") },
+            AssistChip(onClick = { env.navigate("assistant_family") }, label = { Text("SARAH actions") },
                 leadingIcon = { Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(16.dp)) })
         }
         Box(modifier = Modifier.weight(1f)) {
             if (!connected) {
-                Column(modifier = Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Connect your own Gemini key", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("The assistant uses your own free Google Gemini API key, kept encrypted on this phone. It takes about two minutes in Google AI Studio.",
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(onClick = { env.navigate("ai_settings") }) { Text("Set up AI") }
-                    TextButton(onClick = { env.navigate("assistant_family") }) { Text("Money questions work without a key") }
+                // UAT build 244: without an AI key the page still works. What runs on this phone is listed first and
+                // opens directly; only open questions, writing and photo questions need a provider (set in AI settings).
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Works now, on this phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    listOf(
+                        Triple("assistant_family", "SARAH actions", "Money questions, expenses, reminders, lists and tasks, no key needed"),
+                        Triple("agent_hub", "Agent Hub", "Trips, jobs, cabs and other agents, with what each can do"),
+                        Triple("agent_tasks", "AI tasks", "Tasks in progress and what needs you"),
+                        Triple("omni", "Search everything", "Find any record, page or setting")
+                    ).forEach { (route, title, note) ->
+                        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate(route) }) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(title, fontWeight = FontWeight.SemiBold)
+                                Text(note, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Needs an AI provider", fontWeight = FontWeight.SemiBold)
+                            Text("Open questions, writing, translation and questions about photos or PDFs use an AI service. Add your own free Google Gemini key (kept encrypted on this phone) in AI settings; it takes about two minutes.",
+                                style = MaterialTheme.typography.bodySmall)
+                            FilledTonalButton(onClick = { env.navigate("ai_settings") }) { Text("Open AI settings") }
+                        }
+                    }
                 }
             } else if (messages.isEmpty()) {
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

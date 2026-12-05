@@ -25,6 +25,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +116,7 @@ object ChatFileCache {
 
 /** Reading what the person picked, and shrinking photos before they are sent. */
 object ChatPick {
-    data class Picked(val bytes: ByteArray, val name: String, val mime: String, val w: Int = 0, val h: Int = 0)
+    data class Picked(val bytes: ByteArray, val name: String, val mime: String, val w: Int = 0, val h: Int = 0, val note: String? = null)
 
     fun nameAndSize(ctx: Context, uri: Uri): Pair<String, Long> {
         var name = ""; var size = -1L
@@ -127,28 +129,71 @@ object ChatPick {
         return name to size
     }
 
-    /** A photo, at most [ChatMedia.PHOTO_MAX_SIDE] pixels on its long side, as JPEG (turned the right way up). */
-    fun photo(ctx: Context, uri: Uri): Picked {
+    /** EXIF rotation of a photo in degrees (0 when unknown); used to turn photos upright on Android 8. */
+    private fun exifDegrees(ctx: Context, uri: Uri): Int = runCatching {
+        ctx.contentResolver.openInputStream(uri)?.use { input ->
+            when (android.media.ExifInterface(input).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90, android.media.ExifInterface.ORIENTATION_TRANSPOSE -> 90
+                android.media.ExifInterface.ORIENTATION_ROTATE_180, android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180
+                android.media.ExifInterface.ORIENTATION_ROTATE_270, android.media.ExifInterface.ORIENTATION_TRANSVERSE -> 270
+                else -> 0
+            }
+        } ?: 0
+    }.getOrDefault(0)
+
+    /**
+     * A photo for chat in the chosen [quality] (UAT build 244: photos looked blurred). Standard and HD are decoded
+     * once, straight to the target size, turned upright, and saved as JPEG once (no repeated compression). Original
+     * keeps the file's own bytes when it is a JPEG, PNG or WebP within the chat limit and already upright; otherwise it
+     * is sent as HD and [Picked.note] says why.
+     */
+    fun photo(ctx: Context, uri: Uri, quality: ChatMedia.PhotoQuality = ChatMedia.PhotoQuality.STANDARD): Picked {
+        if (quality == ChatMedia.PhotoQuality.ORIGINAL) {
+            val mime = ctx.contentResolver.getType(uri).orEmpty()
+            val (name, size) = nameAndSize(ctx, uri)
+            if (ChatMedia.keepsOriginal(mime, size) && exifDegrees(ctx, uri) == 0) {
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read this photo")
+                if (bytes.size <= ChatMedia.MAX_BYTES) {
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                    return Picked(bytes, name.ifBlank { "photo.jpg" }, if (mime == "image/jpg") "image/jpeg" else mime, o.outWidth, o.outHeight)
+                }
+            }
+            return encode(ctx, uri, ChatMedia.PhotoQuality.HD).copy(note = "Sent in HD: the original was too large for chat or in a format other phones may not show.")
+        }
+        return encode(ctx, uri, quality)
+    }
+
+    private fun encode(ctx: Context, uri: Uri, quality: ChatMedia.PhotoQuality): Picked {
+        val maxSide = quality.maxSide
         val bmp: Bitmap = if (Build.VERSION.SDK_INT >= 28) {
+            // ImageDecoder applies the EXIF rotation itself.
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
-                val s = info.size
-                val scale = minOf(1.0, ChatMedia.PHOTO_MAX_SIDE.toDouble() / maxOf(s.width, s.height))
-                d.setTargetSize((s.width * scale).toInt().coerceAtLeast(1), (s.height * scale).toInt().coerceAtLeast(1))
+                val (tw, th) = ChatMedia.scaledSize(info.size.width, info.size.height, maxSide)
+                d.setTargetSize(tw, th)
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         } else {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
             var sample = 1
-            while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= ChatMedia.PHOTO_MAX_SIDE) sample *= 2
+            while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= maxSide) sample *= 2
             val raw = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
                 ?: error("Could not read this photo")
-            val scale = minOf(1.0, ChatMedia.PHOTO_MAX_SIDE.toDouble() / maxOf(raw.width, raw.height))
-            if (scale < 1.0) Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true) else raw
+            val (tw, th) = ChatMedia.scaledSize(raw.width, raw.height, maxSide)
+            val scaled = if (tw != raw.width || th != raw.height) Bitmap.createScaledBitmap(raw, tw, th, true) else raw
+            val deg = exifDegrees(ctx, uri)
+            if (deg == 0) scaled else Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, android.graphics.Matrix().apply { postRotate(deg.toFloat()) }, true)
         }
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
-        return Picked(out.toByteArray(), "photo.jpg", "image/jpeg", bmp.width, bmp.height)
+        bmp.compress(Bitmap.CompressFormat.JPEG, quality.jpeg, out)
+        var bytes = out.toByteArray()
+        // A very detailed HD photo can pass the chat limit: step the JPEG quality down rather than refuse it.
+        var q = quality.jpeg
+        while (bytes.size > ChatMedia.MAX_BYTES && q > 60) {
+            q -= 10; out.reset(); bmp.compress(Bitmap.CompressFormat.JPEG, q, out); bytes = out.toByteArray()
+        }
+        return Picked(bytes, "photo.jpg", "image/jpeg", bmp.width, bmp.height)
     }
 
     /** Send one bundled reaction GIF without network, storage or gallery permission. */
@@ -238,12 +283,25 @@ private fun rememberAttachmentFile(familyId: String, chatId: String, a: Attachme
     }
 }
 
+/**
+ * A photo decoded for showing at most [maxSide] pixels on its long side. On Android 9 and later it is decoded straight
+ * to that size and turned by its EXIF rotation; earlier, by powers of two. The full-screen viewer asks for 2560, so
+ * zooming shows the detail an HD photo carries (UAT build 244), while the chat list asks for small thumbnails.
+ */
 private fun thumbnail(f: File, maxSide: Int): ImageBitmap? = runCatching {
-    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(f.path, o)
-    var s = 1
-    while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxSide) s *= 2
-    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+    if (Build.VERSION.SDK_INT >= 28) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, info, _ ->
+            val (tw, th) = ChatMedia.displaySize(info.size.width, info.size.height, maxSide)
+            d.setTargetSize(tw, th)
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }.asImageBitmap()
+    } else {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        var s = 1
+        while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxSide) s *= 2
+        BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+    }
 }.getOrNull()
 
 /** What a message shows for its attachment. */
@@ -281,7 +339,14 @@ private fun PhotoView(familyId: String, chatId: String, a: Attachment, onOpen: (
                 update = { view -> view.setImageDrawable(animated) },
                 modifier = Modifier.fillMaxSize()
             )
-            img != null -> Image(img, contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            img != null -> Box(Modifier.fillMaxSize()) {
+                Image(img, contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                ChatMedia.qualityBadge(a.w, a.h)?.let { badge ->
+                    Text(badge, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 5.dp, vertical = 1.dp))
+                }
+            }
             file?.isFailure == true -> Text("Photo not available", style = MaterialTheme.typography.labelMedium)
             else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
@@ -293,7 +358,10 @@ private fun PhotoView(familyId: String, chatId: String, a: Attachment, onOpen: (
 fun PhotoViewer(familyId: String, chatId: String, a: Attachment, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val file by rememberAttachmentFile(familyId, chatId, a)
-    val img = remember(file) { file?.getOrNull()?.let { thumbnail(it, 2048) } }
+    // UAT build 244: the full photo at up to 2560 px (never the bubble's thumbnail), decoded off the main thread.
+    val img by produceState<ImageBitmap?>(null, file) {
+        value = file?.getOrNull()?.let { f -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { thumbnail(f, 2560) } }
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val state = rememberTransformableState { z, pan, _ ->
@@ -302,11 +370,31 @@ fun PhotoViewer(familyId: String, chatId: String, a: Attachment, onClose: () -> 
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (img != null) Image(
-                img, contentDescription = "Photo", contentScale = ContentScale.Fit,
+            val shown = img
+            if (shown != null) Image(
+                shown, contentDescription = "Photo", contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().transformable(state)
+                    .pointerInput(Unit) {
+                        // Double tap zooms in on that spot, or back out.
+                        detectTapGestures(onDoubleTap = { at ->
+                            if (scale > 1f) { scale = 1f; offset = Offset.Zero }
+                            else { scale = 2.5f; offset = Offset((size.width / 2f - at.x) * 1.5f, (size.height / 2f - at.y) * 1.5f) }
+                        })
+                    }
                     .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
-            ) else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            ) else if (file?.isFailure == true) Text("Photo not available. Check your connection and open it again.", color = Color.White,
+                modifier = Modifier.align(Alignment.Center).padding(24.dp))
+            else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            // Media information: size, dimensions and quality.
+            Text(
+                listOfNotNull(
+                    ChatMedia.qualityBadge(a.w, a.h),
+                    if (a.w > 0 && a.h > 0) "${a.w} × ${a.h}" else null,
+                    ChatMedia.sizeText(a.size)
+                ).joinToString(" · "),
+                color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)
+            )
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
                 IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
                 Spacer(Modifier.weight(1f))

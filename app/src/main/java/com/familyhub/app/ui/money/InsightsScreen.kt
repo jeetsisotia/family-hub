@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.core.theme.GlassDialog
 import android.content.Context
 import android.content.Intent
@@ -150,6 +151,7 @@ fun InsightsScreen(env: AppEnv) {
         BudgetSettingsDialog(
             startDay = startDay,
             budgets = budgets,
+            categories = categoriesFor(env.data["items"].orEmpty(), FinanceMonth.Kind.EXPENSE),
             onDismiss = { showSettings = false },
             onSave = { d, map ->
                 env.repo.updateUserDoc(env.uid, mapOf("monthStartDay" to d, "categoryBudgets" to map))
@@ -426,6 +428,8 @@ fun InsightsScreen(env: AppEnv) {
 private fun BudgetSettingsDialog(
     startDay: Int,
     budgets: Map<String, Double>,
+    /** Spending categories, built-in and the family's own (D01: custom categories can have budgets too). */
+    categories: List<String>,
     onDismiss: () -> Unit,
     onSave: (Int, Map<String, Double>) -> Unit
 ) {
@@ -450,7 +454,7 @@ private fun BudgetSettingsDialog(
                 )
                 ChoiceChips(listOf("1", "5", "7", "10", "15", "20", "25", "28"), day.toString(), { d -> d.toIntOrNull()?.let { day = it } })
                 Text("Monthly budget per category (₹)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                com.familyhub.app.ui.modules.financeCategories.filter { it != "Salary" }.forEach { c ->
+                categories.forEach { c ->
                     TextInput(
                         c, values[c].orEmpty(), { v -> values[c] = v.filter { ch -> ch.isDigit() || ch == '.' } },
                         keyboard = androidx.compose.ui.text.input.KeyboardType.Number
@@ -461,7 +465,9 @@ private fun BudgetSettingsDialog(
         confirmButton = {
             TextButton(onClick = {
                 val map = HashMap<String, Double>()
-                com.familyhub.app.ui.modules.financeCategories.forEach { c -> map[c] = parseNumber(values[c].orEmpty()) ?: 0.0 }
+                categories.forEach { c -> map[c] = parseNumber(values[c].orEmpty()) ?: 0.0 }
+                // Budgets for categories no longer listed (renamed or removed) are kept as they were.
+                budgets.forEach { (k, v) -> if (k !in map) map[k] = v }
                 onSave(day, map)
             }) { Text("Save") }
         },

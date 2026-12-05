@@ -695,9 +695,9 @@ jobs:
           srch places none sa_places; seen 'Saved Places' sa_places "saved places screen opens"
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
-          srch you none az_you; seen 'Open App Hub' az_you "you: opens App Hub for tools"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
+          srch you none az_you; seen 'Family Centre' az_you "you: grouped (Family Centre first)"; notseen 'Open App Hub' az_you "you: no second App Hub button (UAT 244)"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
           srch apps_hub none az_hub; seen 'MONEY' az_hub "apps: App Hub groups every tool by area"; seen 'Find anything in' az_hub "apps: App Hub search"
-          srch settings none az_appearance; seen 'Follow phone' az_appearance "settings: Light, Dark or Follow phone"; notseen 'Titanium' az_appearance "settings: page accents stay fixed (no palette picker)"
+          srch settings none az_appearance; seen 'Search settings' az_appearance "settings: searchable (UAT 244)"; notseen 'Follow phone' az_appearance "settings: no manual theme switch, themes are automatic (UAT 244)"; notseen 'Invite code' az_appearance "settings: family details are not repeated"; notseen 'Titanium' az_appearance "settings: page accents stay fixed (no palette picker)"
           # The signed-in top bar must start below the status bar so signal, time and battery stay visible.
           adb shell am start -W -n $PKG/.DemoActivity --es route brandbar >/dev/null 2>&1; sleep 6; screen_text brandbar >/dev/null
           dens=$(adb shell wm density | tr -d '\r' | grep -o '[0-9]*$' | tail -1); logo_top=$(grep -o 'content-desc="SARAH AI logo[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/brandbar.xml | grep -o '\[[0-9]*,[0-9]*\]$' | tr -d '[]' | cut -d, -f2)
@@ -709,13 +709,14 @@ jobs:
           for pair in YOU:You BROWSE:Browser CHATS:Chat AI:Assistant; do
             tab=${pair%%:*}; want=${pair#*:}
             adb shell am start -W -n $PKG/.DemoActivity --es route brandbar --es tab $tab >/dev/null 2>&1; sleep 4; screen_text "brandbar-$tab" >/dev/null
-            if grep -q "text=\"$want\"" "shots/brandbar-$tab.xml" && grep -q 'content-desc="Go to Home"' "shots/brandbar-$tab.xml"; then r=PASS; else r=FAIL; fi
-            echo "CHECK top bar: $tab tab is titled $want with a Home button: $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
+            # UAT build 244: one header shortcut (App Hub); Home is the bottom tab, never repeated in the header.
+            if grep -q "text=\"$want\"" "shots/brandbar-$tab.xml" && grep -q 'content-desc="Open app library"' "shots/brandbar-$tab.xml" && ! grep -q 'content-desc="Go to Home"' "shots/brandbar-$tab.xml"; then r=PASS; else r=FAIL; fi
+            echo "CHECK top bar: $tab tab is titled $want with only the App Hub shortcut: $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
           done
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
-          srch pal:peacock:you none th_peacock_you; seen 'Open App Hub' th_peacock_you "theme: Peacock on You"
-          srch dark:pal:ruby:you none th_ruby_you; seen 'Open App Hub' th_ruby_you "theme: Obsidian Ruby on You (dark)"
+          srch pal:peacock:you none th_peacock_you; seen 'Family Centre' th_peacock_you "theme: Peacock on You"
+          srch dark:pal:ruby:you none th_ruby_you; seen 'Family Centre' th_ruby_you "theme: Obsidian Ruby on You (dark)"
           srch dark:pal:emerald:finance none th_emerald_fin; seen 'Finance' th_emerald_fin "theme: Emerald on Money (dark)"
           srch pal:sakura:insights none th_sakura_ins; seen 'Insights' th_sakura_ins "theme: Sakura on Insights"
           srch pal:titanium:home none th_reset; seen 'Search or ask' th_reset "theme: back to Titanium"
@@ -737,7 +738,7 @@ jobs:
           srch ai_memory none az_mem; seen 'remembers only what you add' az_mem "AI memory: only what you add"
           srch model_lab none az_lab; seen 'second opinion' az_lab "model lab: compare providers"
           srch plugins none az_plug; seen 'no code is downloaded' az_plug "plugins: declarative, no downloaded code"
-          srch agent_trip none az_trip; seen 'agents work together' az_trip "trip planner: agents work together"
+          srch agent_trip none az_trip; seen 'Only then is the trip added to the calendar' az_trip "trip planner: calendar and reminders only after booking (UAT 244, D06)"
           srch command_centre none az_cmd; seen 'Open tasks' az_cmd "family command centre"
           srch family_inbox none az_inbox; seen 'in one list' az_inbox "family inbox"
           srch decisions none az_dec; seen 'Propose something' az_dec "decision board"

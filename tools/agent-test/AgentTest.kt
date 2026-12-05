@@ -142,7 +142,22 @@ fun tripChecks() {
     check("D05: every site builds an https link", AgentLogic.JOB_SITES.all { AgentLogic.jobSearchUrl(it.id, "x", "y")?.startsWith("https://") == true })
     val steps = AgentLogic.tripSteps(trip)
     check("trip has a booking step you do", steps.any { it.kind == AgentLogic.StepKind.BOOK })
-    check("trip steps name their agents", steps.take(4).all { it.title.contains("agent:") })
+    check("trip steps name their agents", steps.take(2).all { it.title.contains("agent:") })
+    // D06 (UAT build 244, recording 1000469142): the calendar and budget steps came before booking. Now the order is
+    // details → compare → book → confirm → (calendar, payment reminder, packing list) in one step.
+    val kinds = steps.map { it.kind }
+    val book = kinds.indexOf(AgentLogic.StepKind.BOOK); val confirm = kinds.indexOf(AgentLogic.StepKind.CONFIRM_RESULT)
+    check("UAT244 D06: flights are compared before booking", kinds.indexOf(AgentLogic.StepKind.OPEN_PAGE) in 0 until book)
+    check("UAT244 D06: nothing is saved before the booking is confirmed", kinds.withIndex().none { (i, k) -> k == AgentLogic.StepKind.SAVE_RECORD && i < confirm })
+    check("UAT244 D06: calendar, reminder and checklist come after confirmation, in one step",
+        steps.count { it.kind == AgentLogic.StepKind.SAVE_RECORD } == 1 && steps.last().kind == AgentLogic.StepKind.SAVE_RECORD && steps.last().detail == "after_booking")
+    check("UAT244 D06: no budget, no payment reminder", AgentLogic.tripSteps(trip.copy(budget = null)).last().detail == "after_booking_no_budget")
+    check("UAT244 D06: Delhi → Dubai is suggested as international", AgentLogic.suggestInternational("Delhi", "Dubai") == true)
+    check("UAT244 D06: Delhi → Goa is domestic", AgentLogic.suggestInternational("Delhi", "Goa") == false && AgentLogic.suggestInternational("", "goa") == false)
+    check("UAT244 D06: London → Mumbai is international", AgentLogic.suggestInternational("London", "Mumbai") == true)
+    check("UAT244 D06: an unknown place gives no suggestion", AgentLogic.suggestInternational("Delhi", "Xyzzy") == null && AgentLogic.suggestInternational("", "") == null)
+    check("UAT244 D05: job sites open in SARAH AI's browser except LinkedIn",
+        AgentLogic.JOB_SITES.filter { !it.embeds }.map { it.id } == listOf("linkedin") && AgentLogic.JOB_SITES.count { it.embeds } == 5)
     check("saving records needs approval in approval mode", AgentLogic.needsApproval(AgentLogic.StepKind.SAVE_RECORD, AgentLogic.Mode.APPROVAL))
     check("saving records runs in trusted mode", !AgentLogic.needsApproval(AgentLogic.StepKind.SAVE_RECORD, AgentLogic.Mode.TRUSTED))
     check("international checklist has passports", AgentLogic.tripChecklist(trip, true).any { it.contains("Passport") })

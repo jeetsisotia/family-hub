@@ -90,6 +90,9 @@ object ChatPrefs {
         prefs(ctx).edit().putStringSet(key, s).apply()
         seenTick.intValue++
     }
+    /** The photo quality last chosen when sending (Standard, HD or Original). */
+    fun photoQuality(ctx: Context): String = prefs(ctx).getString("photo_quality", "STANDARD") ?: "STANDARD"
+    fun setPhotoQuality(ctx: Context, q: String) = prefs(ctx).edit().putString("photo_quality", q).apply()
     fun pinned(ctx: Context) = set(ctx, "pinned")
     fun muted(ctx: Context) = set(ctx, "muted")
     fun archived(ctx: Context) = set(ctx, "archived")
@@ -463,6 +466,10 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var showGallery by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     var showAttach by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     var showGifLibrary by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    // UAT build 244: chosen photos and videos wait in a preview (quality, caption) until Send.
+    var pendingMedia by remember(env.uid, env.familyId, chatId) { mutableStateOf<List<Uri>>(emptyList()) }
+    var cameraChoice by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var capturedPhoto by remember(chatId, env.uid, env.familyId) { mutableStateOf<Pair<Uri, File>?>(null) }
     var showLocationConsent by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     val activeShare = remember(chatId, env.uid, env.familyId) { AtomicBoolean(true) }
     var capturedVideo by remember(chatId, env.uid, env.familyId) { mutableStateOf<Pair<Uri, File>?>(null) }
@@ -589,8 +596,39 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             if (activeShare.get()) r.onSuccess { sendPicked(it, kind()) }.onFailure { Toast.makeText(context, it.message ?: "Could not read it", Toast.LENGTH_LONG).show() }
         }
     }
-    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.photo(context, uri) }, { "photo" })
+    // Gallery: photos and videos together, several at once, shown in the preview before sending.
+    val galleryPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris -> if (uris.isNotEmpty() && activeShare.get()) pendingMedia = uris }
+    /** Sends the previewed photos and videos in order, then the caption as a message. */
+    fun sendPending(list: List<Uri>, quality: com.familyhub.app.data.remote.ChatMedia.PhotoQuality, caption: String) {
+        pendingMedia = emptyList()
+        com.familyhub.app.ui.chat.ChatPrefs.setPhotoQuality(context, quality.name)
+        val photoFile = capturedPhoto
+        sendingFile = true
+        scope.launch {
+            val notes = ArrayList<String>()
+            for (uri in list) {
+                if (!activeShare.get()) break
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        if (mime.startsWith("image/") && !mime.contains("gif")) ChatPick.photo(context, uri, quality) to "photo"
+                        else if (mime.contains("gif")) ChatPick.file(context, uri) to "photo"
+                        else ChatPick.file(context, uri) to "file"
+                    }
+                }
+                r.onSuccess { (picked, kind) -> picked.note?.let { notes += it }; sendPicked(picked, kind) }
+                    .onFailure { Toast.makeText(context, it.message ?: "Could not read it", Toast.LENGTH_LONG).show() }
+            }
+            sendingFile = false
+            if (photoFile != null && list.any { it == photoFile.first }) { photoFile.second.delete(); capturedPhoto = null }
+            notes.distinct().forEach { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            val c = caption.trim()
+            if (c.isNotEmpty() && activeShare.get()) {
+                runCatching { ChatRepository.send(env.familyId, chatId, env.uid, myName, c.take(ChatRepository.MAX_TEXT), null) { } }
+            }
+        }
     }
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && activeShare.get()) {
@@ -599,20 +637,56 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             else pickAndSend({ ChatPick.file(context, uri) }, { "file" })
         }
     }
+    // UAT build 244 root cause: "Camera photo" used the camera app's preview thumbnail (a few hundred pixels), so the
+    // photo was blurred before it was ever sent. The camera now saves the full photo to a private file first.
     val cameraPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()
-    ) { image ->
-        if (image != null && activeShare.get()) {
-            val output = ByteArrayOutputStream()
-            image.compress(Bitmap.CompressFormat.JPEG, 85, output)
-            sendPicked(ChatPick.Picked(output.toByteArray(), "camera-photo.jpg", "image/jpeg", image.width, image.height), "photo")
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val shot = capturedPhoto
+        if (saved && shot != null && activeShare.get() && shot.second.length() > 0) pendingMedia = listOf(shot.first)
+        else { shot?.second?.delete(); capturedPhoto = null }
+    }
+    fun launchCamera() {
+        if (!activeShare.get()) return
+        try {
+            val local = File(context.cacheDir, "sarah-chat-photo-${UUID.randomUUID()}.jpg")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", local)
+            capturedPhoto?.second?.delete()
+            capturedPhoto = uri to local
+            cameraPicker.launch(uri)
+        } catch (e: Exception) {
+            capturedPhoto?.second?.delete(); capturedPhoto = null
+            Toast.makeText(context, "Cannot open the camera: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
     val cameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && activeShare.get()) cameraPicker.launch(null)
-        else if (!granted) Toast.makeText(context, "Camera permission denied. Use the photo picker instead.", Toast.LENGTH_LONG).show()
+        if (granted && activeShare.get()) launchCamera()
+        else if (!granted) Toast.makeText(context, "Camera permission denied. Use the gallery instead.", Toast.LENGTH_LONG).show()
+    }
+    // Audio files (recordings, songs you own) go as files; voice messages stay on the mic button.
+    val audioPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" }) }
+    // Contact: the phone's own picker grants access to the one number chosen (no contacts permission). It is put in
+    // the message box so it can be checked before sending.
+    val contactPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        if (!activeShare.get()) return@rememberLauncherForActivityResult
+        val picked = runCatching {
+            context.contentResolver.query(uri, arrayOf(
+                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+            ), null, null, null)?.use { c -> if (c.moveToFirst()) (c.getString(0).orEmpty() to c.getString(1).orEmpty()) else null }
+        }.getOrNull()
+        if (picked == null || picked.second.isBlank()) Toast.makeText(context, "Could not read that contact.", Toast.LENGTH_LONG).show()
+        else {
+            val card = "👤 ${picked.first.ifBlank { "Contact" }}: ${picked.second}"
+            text = if (text.isBlank()) card else text.trimEnd() + "\n" + card
+        }
     }
     val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -657,7 +731,8 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     val gifPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "file" })
+        // A GIF from the phone is sent as a picture, so it plays in the chat like the bundled ones.
+        if (uri != null && activeShare.get()) pickAndSend({ ChatPick.file(context, uri) }, { "photo" })
     }
     fun requestOneTimeLocation() {
         if (!activeShare.get()) return
@@ -957,34 +1032,57 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
     }
 
-    if (showAttach) com.familyhub.app.core.theme.GlassActionSheet(
-        title = "Send",
+    if (showAttach) AttachmentGridSheet(
+        onDismiss = { showAttach = false },
+        onPick = { option ->
+            showAttach = false
+            when (option) {
+                AttachOption.GALLERY -> galleryPicker.launch(androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                AttachOption.CAMERA -> cameraChoice = true
+                AttachOption.DOCUMENT -> filePicker.launch(arrayOf("*/*"))
+                AttachOption.LOCATION -> showLocationConsent = true
+                AttachOption.CONTACT -> runCatching {
+                    contactPicker.launch(Intent(Intent.ACTION_PICK).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE))
+                }.onFailure { Toast.makeText(context, "No contacts app found.", Toast.LENGTH_LONG).show() }
+                AttachOption.AUDIO -> audioPicker.launch(arrayOf("audio/*"))
+                AttachOption.POLL -> showPoll = true
+                AttachOption.GIF -> showGifLibrary = true
+            }
+        }
+    )
+    if (cameraChoice) com.familyhub.app.core.theme.GlassActionSheet(
+        title = "Camera",
         actions = listOf(
-            com.familyhub.app.core.theme.GlassAction("Camera photo", icon = Icons.Outlined.PhotoCamera) {
+            com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Outlined.PhotoCamera) {
+                cameraChoice = false
                 if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED) cameraPicker.launch(null)
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) launchCamera()
                 else cameraPermission.launch(android.Manifest.permission.CAMERA)
             },
-            com.familyhub.app.core.theme.GlassAction("Photo", icon = Icons.Outlined.Image) {
-                photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
             com.familyhub.app.core.theme.GlassAction("Video", icon = Icons.Outlined.Videocam) {
-                videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly))
-            },
-            com.familyhub.app.core.theme.GlassAction("Record short video", icon = Icons.Outlined.Videocam) {
+                cameraChoice = false
                 if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
                     android.content.pm.PackageManager.PERMISSION_GRANTED) launchVideoRecorder()
                 else videoCameraPermission.launch(android.Manifest.permission.CAMERA)
-            },
-            com.familyhub.app.core.theme.GlassAction("Search GIFs", icon = Icons.Outlined.GifBox) { showGifLibrary = true },
-            com.familyhub.app.core.theme.GlassAction("GIF", icon = Icons.Outlined.GifBox) { gifPicker.launch(arrayOf("image/gif")) },
-            com.familyhub.app.core.theme.GlassAction("Location (one time)", icon = Icons.Outlined.LocationOn) { showLocationConsent = true },
-            com.familyhub.app.core.theme.GlassAction("Document or file", icon = Icons.Outlined.AttachFile) { filePicker.launch(arrayOf("*/*")) },
-            com.familyhub.app.core.theme.GlassAction("Poll", icon = Icons.Outlined.Poll) { showPoll = true }
+            }
         ),
-        onDismiss = { showAttach = false }
+        onDismiss = { cameraChoice = false }
+    )
+    if (pendingMedia.isNotEmpty()) MediaSendSheet(
+        uris = pendingMedia,
+        initialQuality = com.familyhub.app.data.remote.ChatMedia.PhotoQuality.of(ChatPrefs.photoQuality(context)),
+        onDismiss = {
+            capturedPhoto?.let { shot -> if (pendingMedia.any { it == shot.first }) { shot.second.delete(); capturedPhoto = null } }
+            pendingMedia = emptyList()
+        },
+        onSend = { list, quality, caption -> sendPending(list, quality, caption) }
     )
     if (showGifLibrary) GlassBottomSheet(onDismissRequest = { showGifLibrary = false }) {
+        // One GIF picker: the bundled library, or a GIF saved on the phone.
+        TextButton(onClick = { showGifLibrary = false; gifPicker.launch(arrayOf("image/gif")) }, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Icon(Icons.Outlined.Folder, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Choose a GIF from this phone")
+        }
         LocalGifLibrary(onSend = { id ->
             showGifLibrary = false
             if (activeShare.get()) pickAndSend({ ChatPick.bundledGif(context, id) }, { "photo" })

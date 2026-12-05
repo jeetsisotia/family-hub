@@ -164,6 +164,20 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
                 Box(Modifier.padding(top = 6.dp).width(28.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
                     .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0f)))))
             }
+            // UAT build 244: SOS is always on Home, above the fold, in both spaces. It is part of the header, so arranging
+            // Home or quick actions can never hide it. It opens the existing SOS screen with its own safeguards
+            // (hold or count down, cancel, test mode) and works without AI or internet.
+            Row(
+                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFFD32F2F))
+                    .clickable(onClickLabel = "Open SOS", role = androidx.compose.ui.semantics.Role.Button) { env.navigate("sos") }
+                    .semantics { contentDescription = "SOS emergency" }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("SOS", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+            }
             IconButton(onClick = { env.navigate("notifications") }) {
                 BadgedBox(badge = { if (alertCount > 0) Badge { Text("$alertCount") } }) { Icon(Icons.Outlined.NotificationsNone, "Notifications") }
             }
@@ -180,7 +194,9 @@ private fun Header(env: AppEnv, family: Boolean, accent: Color, alertCount: Int,
             Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
             Spacer(Modifier.width(8.dp))
             Text(com.familyhub.app.core.theme.Lang.t("Search or ask…", "खोजें, पूछें या काम दें…"), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clickable { env.navigate("ai_tab") })
+            Icon(Icons.Outlined.Mic, "Talk to SARAH", tint = accent, modifier = Modifier.clip(CircleShape).clickable { env.navigate("assistant_voice") }.padding(6.dp))
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Outlined.AutoAwesome, "Ask AI", tint = accent, modifier = Modifier.clip(CircleShape).clickable { env.navigate("ai_tab") }.padding(6.dp))
         }
         Spacer(Modifier.height(12.dp))
         SpaceSwitch(family, accent, env.family.name.ifBlank { "Family" }, onSwitch) { env.navigate("families") }
