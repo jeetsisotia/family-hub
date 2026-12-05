@@ -214,6 +214,23 @@ async function run() {
     check(fixture().requests.at(-1).key === "fixture-alice-key", "Alice's request used another account's key");
     pass("A → B → A restores only the owning account's private history and key");
 
+    // An attachment goes with one question only, as inline data, and is never saved with the conversation.
+    show("ai");
+    const dt = new frame.contentWindow.DataTransfer(); dt.items.add(new frame.contentWindow.File(["fixture attachment text"], "fixture-note.txt", { type: "text/plain" }));
+    el("aiFile").files = dt.files; change(el("aiFile"), "change");
+    await until(() => !el("aiAttached").classList.contains("hidden"), "The attachment was not shown");
+    ask("What does the attached note say?"); await answered();
+    const sent = fixture().requests.at(-1).body.contents.at(-1).parts;
+    check(sent.some((p) => p.inline_data?.mime_type === "text/plain" && p.inline_data.data === btoa("fixture attachment text")), "The attachment was not sent with the question");
+    check(el("aiAttached").classList.contains("hidden"), "The attachment stayed after sending");
+    check(!JSON.stringify(fixture().requests.at(-1).body.contents.slice(0, -1)).includes("inline_data"), "An earlier turn carried file data");
+    const dt2 = new frame.contentWindow.DataTransfer(); dt2.items.add(new frame.contentWindow.File(["x"], "carry.txt", { type: "text/plain" }));
+    el("aiFile").files = dt2.files; change(el("aiFile"), "change");
+    await until(() => !el("aiAttached").classList.contains("hidden"), "The second attachment was not shown");
+    await select("bob"); await select("alice");
+    check(el("aiAttached").classList.contains("hidden"), "An attachment survived an account switch");
+    pass("Attachments go with one question only and never survive an account switch");
+
     fixture().holdReply = true;
     ask("Please write Alice's delayed fixture lighthouse story");
     await until(() => fixture().heldReply, "The delayed reply was not captured");
