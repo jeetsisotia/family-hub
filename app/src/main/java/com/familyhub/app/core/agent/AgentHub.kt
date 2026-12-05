@@ -109,7 +109,8 @@ object AgentHub {
         Agent("documents", "office", "Documents", "Your saved documents.", "documents files pdf", route = "documents"),
         Agent("notes", "office", "Notes and meetings", "Notes and meeting minutes.", "notes meeting minutes", route = "notes"),
         Agent("tools", "office", "Tools", "Calculator, converters and file tools.", "calculator convert tools", route = "tools"),
-        Agent("email", "office", "Email", "Read and draft email.", "email gmail outlook", Status.PLANNED, note = "Needs a connected mail account."),
+        Agent("email", "office", "Email", "Search your Gmail or Outlook mail for the assistant (read-only).", "email gmail outlook mail",
+            Status.SETUP_REQUIRED, route = "connectors", note = "Connect Gmail or Microsoft 365 in Connected apps. Read-only; SARAH never sends mail."),
         // Research
         Agent("research", "research", "Research", "Research a topic and keep the sources.", "research sources compare", route = "research"),
         Agent("browser", "research", "Browser agent", "Read a page safely and fill forms with approval.", "browser web page read", route = "browser"),
@@ -130,7 +131,8 @@ object AgentHub {
             prompt = "Help me with code. Ask for the language and what I'm trying to do.", note = AI_ONLY),
         Agent("plugins", "developer", "Plugins", "Signed declarative plugins.", "plugin extension", route = "plugins"),
         Agent("app_design", "developer", "App design", "Themes and the look of SARAH.", "theme design colours", route = "app_design"),
-        Agent("github", "developer", "GitHub", "Issues and pull requests.", "github repo issues", Status.PLANNED, note = "Needs a connected GitHub account."),
+        Agent("github", "developer", "GitHub", "Your assigned issues and pull requests; search them.", "github repo issues pull requests",
+            Status.SETUP_REQUIRED, route = "connectors", note = "Add your GitHub token in Connected apps (kept encrypted on this phone)."),
         // Creative
         Agent("writing", "creative", "Writing", "Drafts, captions and messages.", "write draft caption post", Status.LIMITED,
             prompt = "Help me write something. Ask what it is for and the tone.", note = AI_ONLY),

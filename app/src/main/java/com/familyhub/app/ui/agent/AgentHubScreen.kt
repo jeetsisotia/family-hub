@@ -138,7 +138,7 @@ fun AgentHubScreen(env: AppEnv, initialGroup: String = "") {
             if (results.isEmpty()) Text("No agent matches \"${query.trim()}\". Try another word, or ask the assistant.")
             results.forEach { a -> AgentCard(env, a, a.id in favourites) { toggle(a.id) } }
             val c = AgentHub.counts()
-            Text("${c[AgentHub.Status.AVAILABLE]} available · ${c[AgentHub.Status.LIMITED]} limited · ${c[AgentHub.Status.PLANNED]} planned. Planned agents show what's coming; they can't be opened yet.",
+            Text("${c[AgentHub.Status.AVAILABLE]} available · ${c[AgentHub.Status.LIMITED]} limited · ${c[AgentHub.Status.SETUP_REQUIRED]} need setup · ${c[AgentHub.Status.PLANNED]} planned. Planned agents show what's coming; they can't be opened yet.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
