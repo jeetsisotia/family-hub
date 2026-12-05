@@ -17,6 +17,7 @@
     "@grpc/grpc-js@~1.9.0": "1.14.7",
     "gaxios@6.7.1": {
       "uuid": "11.1.1"
-    }
+    },
+    "websocket-driver": "0.8.3"
   }
 }
