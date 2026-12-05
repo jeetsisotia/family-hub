@@ -2529,7 +2529,9 @@ function renderAi() {
   const log = $("aiLog"); const key = JSON.stringify(S.aiCur?.msgs || []) + (S.aiPending || "");
   if (log.dataset.key === key) return; log.dataset.key = key; log.innerHTML = "";
   (S.aiCur?.msgs || []).forEach((m) => log.appendChild(aiMsgEl(m)));
-  if (S.aiPending) log.appendChild(aiMsgEl({ me: false, x: S.aiPending }));
+  // While an answer is still arriving it is marked pending (screen readers hear the log as busy).
+  if (S.aiPending) { const p = aiMsgEl({ me: false, x: S.aiPending }); p.classList.add("pending"); log.appendChild(p); }
+  log.setAttribute("aria-busy", S.aiPending ? "true" : "false");
   log.scrollTop = 1e9;
 }
 $("aiConvs").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return; S.aiCur = aiList().find((c) => c.id === li.dataset.id) || null; renderAi(); });

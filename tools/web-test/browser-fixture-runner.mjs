@@ -46,7 +46,8 @@ async function confirmKey(name, confirmed) {
 function ask(text) {
   show("ai"); el("aiNew").click(); el("aiText").value = text; el("aiForm").requestSubmit();
 }
-const answered = () => until(() => el("aiLog").textContent.includes("Fixture answer for"), "Fixture answer did not reach the UI");
+// The answer streams in; it counts as answered once it is saved (no pending, still-arriving message).
+const answered = () => until(() => el("aiLog").textContent.includes("Fixture answer for") && !el("aiLog").querySelector(".pending"), "Fixture answer did not reach the UI");
 async function vaultRecord(uid) {
   const db = await new Promise((resolve, reject) => { const request = indexedDB.open("sarah-ai-credentials", 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
   try {
