@@ -51,8 +51,10 @@ fun AgentCentreScreen(env: AppEnv) {
     LaunchedEffect(env.uid) { AgentStore.load(ctx, env.uid) }
     val tasks by AgentStore.tasks(env.uid).collectAsState()
     var mode by remember(env.uid) { mutableStateOf(AgentStore.mode(ctx, env.uid)) }
-    val active = tasks.filter { it.state !in setOf(TaskState.DONE, TaskState.CANCELLED) }
-    val history = tasks.filter { it.state in setOf(TaskState.DONE, TaskState.CANCELLED) }
+    var statusFilter by remember { mutableStateOf<AgentLogic.TaskStatus?>(null) }
+    val matching = tasks.filter { statusFilter == null || AgentLogic.status(it) == statusFilter }
+    val shown = matching.filter { it.state !in setOf(TaskState.DONE, TaskState.CANCELLED) }
+    val history = matching.filter { it.state in setOf(TaskState.DONE, TaskState.CANCELLED) }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("AI tasks", env.onBack)
@@ -82,8 +84,18 @@ fun AgentCentreScreen(env: AppEnv) {
                     OutlinedButton(onClick = { env.navigate("career_profile") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Career profile", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 }
             }
-            item { Text(if (active.isEmpty()) "Nothing running" else "Running and waiting for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            items(active, key = { it.id }) { t -> TaskCard(env, t, mode) }
+            item {
+                // Task statuses (master spec §D.21): only statuses that have tasks are offered as filters.
+                val counts = AgentLogic.counts(tasks)
+                if (counts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = statusFilter == null, onClick = { statusFilter = null }, label = { Text("All (${tasks.size})") })
+                    AgentLogic.TaskStatus.values().filter { (counts[it] ?: 0) > 0 }.forEach { st ->
+                        FilterChip(selected = statusFilter == st, onClick = { statusFilter = if (statusFilter == st) null else st }, label = { Text("${st.label} (${counts[st]})") })
+                    }
+                }
+            }
+            item { Text(if (shown.isEmpty()) "Nothing running" else "Running and waiting for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            items(shown, key = { it.id }) { t -> TaskCard(env, t, mode) }
             if (history.isNotEmpty()) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,8 +121,13 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
         if (t.state == TaskState.RUNNING && s.state == StepState.WAITING) save(AgentLogic.advance(t, mode, System.currentTimeMillis()))
         if (t.state == TaskState.RUNNING && s.state == StepState.RUNNING && (s.kind == StepKind.PREPARE || s.kind == StepKind.OPEN_PAGE || s.kind == StepKind.SAVE_RECORD)) {
             val r = runStep(ctx, env, t, s)
-            save(if (r == null) AgentLogic.advance(AgentLogic.complete(t, "", System.currentTimeMillis()), mode, System.currentTimeMillis())
-                 else AgentLogic.fail(t, r, System.currentTimeMillis()))
+            val now = System.currentTimeMillis()
+            save(when {
+                r == null -> AgentLogic.advance(AgentLogic.complete(t, "", now), mode, now)
+                // Something outside the task stops it (emergency stop, agent turned off): Blocked, not Failed.
+                r in BLOCKING_REASONS -> AgentLogic.block(t, r, now)
+                else -> AgentLogic.fail(t, r, now)
+            })
         }
     }
     GlassCard {
@@ -143,6 +160,8 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
                 }
             }
             if (t.result.isNotBlank()) Text(t.result, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            if (t.blocked.isNotBlank()) Text("Blocked: ${t.blocked}. Fix this, then tap Resume.", Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             val s = t.currentStep
             if (t.state == TaskState.NEEDS_YOU && s != null) ApprovalCard(env, t, s, mode)
             if (t.state == TaskState.RUNNING && s?.state == StepState.RUNNING && s.kind.sensitive) DoneInServiceCard(env, t, s, mode)
@@ -161,10 +180,9 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
     }
 }
 
-private fun stateLabel(t: Task) = when (t.state) {
-    TaskState.DRAFT -> "Draft"; TaskState.RUNNING -> "Working"; TaskState.PAUSED -> "Paused"; TaskState.NEEDS_YOU -> "Waiting for you"
-    TaskState.DONE -> "Done"; TaskState.CANCELLED -> "Stopped"; TaskState.FAILED -> "Failed"
-}
+private val BLOCKING_REASONS = setOf("Paused by the emergency stop", "This agent is turned off in Plugins")
+
+private fun stateLabel(t: Task) = AgentLogic.status(t).label
 
 /** The approval card: what will happen, and Approve or Skip. */
 @Composable
