@@ -2529,7 +2529,9 @@ function renderAi() {
   const log = $("aiLog"); const key = JSON.stringify(S.aiCur?.msgs || []) + (S.aiPending || "");
   if (log.dataset.key === key) return; log.dataset.key = key; log.innerHTML = "";
   (S.aiCur?.msgs || []).forEach((m) => log.appendChild(aiMsgEl(m)));
-  if (S.aiPending) log.appendChild(aiMsgEl({ me: false, x: S.aiPending }));
+  // While an answer is still arriving it is marked pending (screen readers hear the log as busy).
+  if (S.aiPending) { const p = aiMsgEl({ me: false, x: S.aiPending }); p.classList.add("pending"); log.appendChild(p); }
+  log.setAttribute("aria-busy", S.aiPending ? "true" : "false");
   log.scrollTop = 1e9;
 }
 $("aiConvs").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return; S.aiCur = aiList().find((c) => c.id === li.dataset.id) || null; renderAi(); });
@@ -2699,7 +2701,7 @@ $("aiForm").addEventListener("submit", async (e) => {
         if (!await vaultCurrent() || controller.signal.aborted) return;
         err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break;
       }
-      if (!r.body?.getReader) {
+      if (!r.body?.getReader || !/event-stream/i.test(r.headers?.get?.("content-type") || "text/event-stream")) {
         // No readable stream (old browser or a plain JSON reply): read the whole answer at once.
         const j = await r.json(); if (!await vaultCurrent() || controller.signal.aborted) return;
         const one = Array.isArray(j) ? j : [j];
