@@ -568,3 +568,16 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 #timelineList li { align-items: flex-start; gap: 10px; }
 #timelineList a { color: var(--accent); text-decoration: none; white-space: nowrap; flex: none; font-weight: 600; }
 #timelineList a:hover, #timelineList a:focus-visible { text-decoration: underline; }
+/* Agent Hub (D07) */
+.agent-hub summary { cursor: pointer; padding: 4px 0; }
+.agent-groups { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
+.agent-chip { border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; white-space: nowrap; cursor: pointer; font: inherit; }
+.agent-chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); }
+.agent-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.agent-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 14px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.agent-icon { font-size: 1.4rem; line-height: 1; }
+.agent-body { flex: 1; min-width: 0; }
+.agent-body p { margin: 4px 0; }
+.agent-status { font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good); }
+.agent-limited { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.agent-planned { background: transparent; color: var(--fg); border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent); }
