@@ -146,7 +146,7 @@ jobs:
           (cd tools/platform-test && kotlinc $A/core/platform/PlatformLogic.kt PlatformTest.kt -include-runtime -d $W/platform.jar 2>&1 | grep -v warning || true)
           run "ALZÉRA permission engine, gateway, automations and AI routing (platform-test)" $W/platform.jar
 
-          (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
+          (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
           kotlinc "$A/health/WaterSync.kt" tools/health-test/WaterSyncTest.kt -include-runtime -d "$W/water.jar"

@@ -58,7 +58,7 @@ val ExtraRouteIds: Set<String> = setOf(
     "profile", "families", "arrange", "assistant", "assistant_voice", "health_hub", "periods", "insights", "cards", "import", "sos",
     "home_hub", "life_hub", "reminders_hub", "arrange_home",
     "accounts_home", "loans_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
-    "transactions", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
+    "transactions", "transactions_untagged", "transactions_uncategorised", "transactions_other", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
     "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
     "you", "notifications", "omni", "agent_tasks", "app_design", "accuracy", "command_centre", "family_inbox", "decisions", "study", "research", "capture_inbox", "plugins", "ai_memory", "model_lab", "agent_trip", "agent_hub", "ai_home"
@@ -144,6 +144,10 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "sos" -> com.familyhub.app.ui.sos.SosScreen(env)
         "safety" -> com.familyhub.app.ui.sos.SafetyScreen(env)
         "transactions" -> com.familyhub.app.ui.money.TransactionsScreen(env)
+        // Accuracy check drill-downs (D02/D04): exactly the entries each card counted, over all time.
+        "transactions_untagged" -> com.familyhub.app.ui.money.TransactionsScreen(env, preset = "untagged")
+        "transactions_uncategorised" -> com.familyhub.app.ui.money.TransactionsScreen(env, preset = "uncategorised")
+        "transactions_other" -> com.familyhub.app.ui.money.TransactionsScreen(env, preset = "other")
         "search" -> com.familyhub.app.ui.search.UniversalSearchScreen(env)
         "categories" -> com.familyhub.app.ui.money.CategoriesScreen(env)
         "duplicates" -> com.familyhub.app.ui.money.DuplicatesScreen(env)

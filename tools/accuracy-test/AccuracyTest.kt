@@ -42,6 +42,7 @@ fun main() {
     check("not linked flagged", issues.any { it.title.contains("not linked") })
     onlyAccountChecks()
     openingChecks()
+    recordingChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
 }
 
@@ -72,4 +73,44 @@ fun openingChecks() {
     val after = items.map { if (it["id"] == "a1") it + f[0].fields else it }
     check("balance then equals the bank's", com.familyhub.app.money.Ledger.accountBalance(after[0], tx, emptyList(), day + 15 * 3_600_000L).balance == 85279.0)
     check("same last 4 flagged", Accuracy.check(items, tx, now).any { it.title.contains("Ending 2855") })
+}
+
+// Owner recordings 1000468831-833 (5 Dec 2026): D02 uncategorised, D03 last 4 digits, D04 untagged.
+fun recordingChecks() {
+    val now = 1_800_000_000_000L; val d = 86_400_000L
+    val items = listOf(
+        mapOf("id" to "a1", "type" to "account", "title" to "HDFC Bank account", "category" to "Savings", "last4" to "2855", "openingBalance" to 0.0, "openingDateMillis" to now - 400 * d),
+        mapOf("id" to "w1", "type" to "account", "title" to "ICICI Fastag HR26FP1827", "category" to "Wallet", "openingBalance" to 185.0, "openingDateMillis" to now - 2 * d),
+        mapOf("id" to "w2", "type" to "account", "title" to "Amazon Pay Balance", "category" to "Wallet", "openingBalance" to 0.0, "openingDateMillis" to now - 2 * d),
+        mapOf("id" to "a3", "type" to "account", "title" to "Axis Bank account", "category" to "Savings", "openingBalance" to 0.0, "openingDateMillis" to now - 2 * d),
+        mapOf("id" to "c1", "type" to "card", "title" to "ICICI Bank card", "last4" to "9007", "creditLimit" to 100000.0),
+        mapOf("id" to "cat1", "type" to "category", "title" to "Saloon", "isDeleted" to true))
+    fun spend(id: String, cat: String?, extra: Map<String, Any?> = emptyMap()) =
+        mapOf<String, Any?>("id" to id, "type" to "EXPENSE", "title" to id, "amountInr" to 100.0, "dateMillis" to now - 3 * d, "accountId" to "a1") +
+            (if (cat == null) emptyMap() else mapOf("category" to cat)) + extra
+    val tx = listOf(spend("blank", ""), spend("none", "None"), spend("missing", null), spend("legacy", "Uncategorized"), spend("deleted", "Saloon"),
+        spend("other", "Other"), spend("dining", "Dining"), spend("imported", "Software"),
+        spend("untagged", "Dining", mapOf("accountId" to "", "account" to "")), spend("oldcard", "Dining", mapOf("accountId" to "", "card" to "Old closed card")),
+        spend("cash", "Dining", mapOf("accountId" to "", "paymentMethod" to "Cash")))
+    val issues = Accuracy.check(items, tx, now)
+    val deleted = com.familyhub.app.money.Recategorize.deletedCategoryNames(items)
+    // D02
+    val unc = tx.filter { com.familyhub.app.money.Ledger.isSpend(it) && com.familyhub.app.money.Recategorize.uncategorised(it, deleted) }.map { it["id"] }
+    check("D02: blank, None, missing, legacy and deleted categories are uncategorised", unc.toSet() == setOf("blank", "none", "missing", "legacy", "deleted"))
+    check("D02: Other is a real category, not uncategorised", "other" !in unc)
+    check("D02: an imported custom name is kept, not guessed", "imported" !in unc)
+    val uncIssue = issues.firstOrNull { it.title.contains("without a category") }
+    check("D02: card counts exactly those and opens exactly those", uncIssue?.count == 5 && uncIssue.route == "transactions_uncategorised")
+    // D03
+    val noLast4 = issues.firstOrNull { it.title.contains("last 4 digits") }
+    check("D03: wallets and FASTag never need last 4 digits", noLast4 != null && !noLast4.detail.contains("Fastag") && !noLast4.detail.contains("Amazon Pay"))
+    check("D03: a savings account still does", noLast4?.detail?.contains("Axis Bank account") == true && noLast4.count == 1)
+    check("D03: wallet types by name", !Accuracy.needsLast4(mapOf("category" to "Wallet")) && !Accuracy.needsLast4(mapOf("category" to "Cash")) && Accuracy.needsLast4(mapOf("category" to "Current")))
+    // D04
+    val unt = tx.filter { com.familyhub.app.money.Ledger.isSpend(it) && com.familyhub.app.money.Recategorize.untagged(it, items) }.map { it["id"] }
+    check("D04: one rule finds untagged spends, including a card that no longer exists", unt.toSet() == setOf("untagged", "oldcard"))
+    check("D04: cash is never untagged", "cash" !in unt)
+    val untIssue = issues.firstOrNull { it.title.contains("no account or card") }
+    check("D04: card count equals the drill-down and opens it", untIssue?.count == 2 && untIssue.route == "transactions_untagged")
+    check("D04: nothing is untagged when no account or card is saved", !com.familyhub.app.money.Recategorize.untagged(tx[8], emptyList()))
 }

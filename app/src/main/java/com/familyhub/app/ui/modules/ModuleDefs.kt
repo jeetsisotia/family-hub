@@ -403,8 +403,8 @@ val LoansModule = ModuleDef(
         FieldDef("tenureMonths", "Tenure (months)", FieldType.NUMBER),
         FieldDef("startMillis", "First EMI date", FieldType.DATE),
         FieldDef("emiAmount", "Monthly EMI (₹, empty = work it out)", FieldType.NUMBER),
-        FieldDef("paidInstallments", "EMIs already paid before adding here", FieldType.NUMBER),
-        FieldDef("amountInr", "Outstanding today (₹, if known)", FieldType.NUMBER),
+        FieldDef("paidInstallments", "Number of EMIs already paid (count, not ₹)", FieldType.NUMBER),
+        FieldDef("amountInr", "Principal outstanding today (₹, if known)", FieldType.NUMBER),
         FieldDef("nextDueMillis", "Next EMI due (if no first EMI date)", FieldType.DATE),
         FieldDef("account", "EMI paid from", FieldType.CHOICE, listOf("None"), dynamic = "accounts"),
         FieldDef("notes", "Loan account number, notes", FieldType.MULTILINE)

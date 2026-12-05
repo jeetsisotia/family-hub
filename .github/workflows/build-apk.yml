@@ -661,7 +661,7 @@ jobs:
           srch services none sa_services; seen 'ChatGPT' sa_services "services: AI assistants listed"; seen 'Claude' sa_services "services: own-account AI apps"
           srch agent none sa_agent; seen 'Agent mode' sa_agent "AI tasks: mode chooser"; seen 'Trusted automation' sa_agent "AI tasks: three modes"
           srch agent_cab none sa_cab; seen 'tap Book there' sa_cab "cab: you tap Book yourself"; seen 'Prepare the ride' sa_cab "cab: prepare button"
-          srch agent_jobs none sa_jobs; seen 'never applies by itself' sa_jobs "jobs: never applies by itself"; seen 'Track a job' sa_jobs "jobs: tracker"
+          srch agent_jobs none sa_jobs; seen 'never applies by itself' sa_jobs "jobs: never applies by itself"; seen 'Track a job' sa_jobs "jobs: tracker"; seen 'Role or keywords' sa_jobs "jobs: search keywords are visible and editable (D05)"
           srch career_profile none sa_career; seen 'encrypted on this phone' sa_career "career profile: stays encrypted on the phone"
           # Keep the gym activity alive across navigation; srch() stops it after taking its initial screenshot.
           adb shell cmd statusbar collapse >/dev/null 2>&1
@@ -722,7 +722,7 @@ jobs:
           srch agent_tasks none az_tasks; seen 'Give me a task' az_tasks "tasks: agent does tasks for you"; seen 'always stops before paying' az_tasks "tasks: stops before paying"
           srch ai_home none ai_home; seen 'Ask SARAH anything' ai_home "AI home: one prominent ask box (D07)"; seen 'Quick starts' ai_home "AI home: quick starts"
           srch agent_hub none ai_hub; seen 'Search agents' ai_hub "Agent Hub: agents are searchable (D07)"; seen 'Daily planner' ai_hub "Agent Hub: agent cards listed"
-          srch agent_hub:finance none ai_hub_fin; seen 'Loans and EMIs' ai_hub_fin "Agent Hub: Finance group opens its agents"
+          srch agent_hub:finance none ai_hub_fin; seen 'Expenses' ai_hub_fin "Agent Hub: Finance group opens its agents"
           srch omni none az_omni; seen 'Search or ask' az_omni "search or ask: one box"; seen 'book cab to office' az_omni "search or ask: task examples"
           srch notifications none az_notif; seen 'Notifications' az_notif "notification centre opens"
           srch profile_hub none az_profile; seen 'Approvals' az_profile "profile: approvals listed"; seen 'Families' az_profile "profile: families listed"

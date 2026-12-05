@@ -70,6 +70,30 @@ fun main() {
     val os = Ledger.loanStatus(old, emptyList(), now)
     check("old loan months", os.tenure == 6, os.tenure)
 
+    // D08 (owner recording 5 Dec 2026): KIA Seltos ₹12,68,000 at 9.4% for 84 months from 5 Dec 2024, EMI ₹20,660,
+    // "EMIs already paid" typed as the amount ₹4,95,840. Before the fix every EMI to Nov 2031 showed Paid.
+    val kiaNow = at(2026, 12, 5) + 10 * 3600_000L
+    val kia = mapOf("id" to "kia", "type" to "loan", "title" to "KIA Seltos", "principal" to 1268000.0, "interestRate" to 9.4,
+        "tenureMonths" to 84.0, "startMillis" to at(2024, 12, 5), "emiAmount" to 20660.0, "paidInstallments" to 495840.0, "amountInr" to 1239600.0)
+    val k1 = Ledger.loanStatus(kia, emptyList(), kiaNow)
+    check("D08: an amount typed as a count marks nothing paid", k1.paidCount == 0, k1.paidCount)
+    check("D08: no future EMI is ever paid from declared history", k1.schedule.none { it.status == "PAID" }, k1.schedule.count { it.status == "PAID" })
+    check("D08: the problem is explained", k1.historyProblem?.contains("looks like an amount") == true, k1.historyProblem)
+    check("D08: 24 EMIs suggested (4,95,840 / 20,660)", k1.suggestedPaidCount == 24, k1.suggestedPaidCount)
+    check("D08: EMI 25 due today is not paid", k1.schedule[24].status == "DUE", k1.schedule[24])
+    val k2 = Ledger.loanStatus(kia + ("paidInstallments" to 24.0), emptyList(), kiaNow)
+    check("D08: confirming 24 marks EMIs 1-24 paid", k2.paidCount == 24 && k2.schedule.take(24).all { it.status == "PAID" }, k2.paidCount)
+    check("D08: EMI 25 (today) due, 26 upcoming", k2.schedule[24].status == "DUE" && k2.schedule[25].status == "UPCOMING", k2.schedule[24].status + "/" + k2.schedule[25].status)
+    check("D08: 60 EMIs left", k2.remaining == 60 && k2.historyProblem == null, k2.remaining)
+    check("D08: scheduled repayments left ≈ 60 × EMI", near(k2.scheduledLeft, 60 * 20660.0, 200.0), k2.scheduledLeft)
+    check("D08: principal outstanding is less than scheduled repayments", k2.outstandingPrincipal < k2.scheduledLeft && k2.outstandingPrincipal > 900000.0, k2.outstandingPrincipal)
+    val k3 = Ledger.loanStatus(kia + ("paidInstallments" to 30.0), emptyList(), kiaNow)
+    check("D08: more declared than due is capped at the 25 due", k3.paidCount == 25 && k3.historyProblem != null, k3.paidCount)
+    check("D08: a non-amount large value gives no suggestion", Ledger.declaredHistory(500.0, 84, 25, 20660.0).let { it.count == 0 && it.suggestion == null && it.problem != null }, "")
+    val advance = listOf(mapOf("id" to "adv", "type" to "EMI", "title" to "KIA EMI", "amountInr" to 20660.0, "loanId" to "kia", "isPaid" to true, "installmentNo" to 26.0, "dateMillis" to kiaNow))
+    val k4 = Ledger.loanStatus(kia + ("paidInstallments" to 24.0), advance, kiaNow)
+    check("D08: a recorded advance payment still marks a future EMI paid", k4.schedule[25].status == "PAID" && k4.schedule[24].status == "DUE", k4.schedule[25].status)
+
     val data = mapOf("expenses" to tx, "items" to listOf(acct, cash, card, debit, loan))
     val from = at(2026, 11, 1) - 12 * 3600_000L
     val to = Ledger.endOfDay(at(2026, 11, 30))
@@ -363,7 +387,8 @@ fun main() {
         check("delete: entries move to the chosen category", R.moveAll(rows, "Groceries", "Other").changes.single().fields["category"] == "Other")
         check("usage: counts live entries only", R.usage(rows, "other") == 1 && R.usage(rows, "Salary") == 1)
         val el = R.eligible(rows, KE, nov.from, nov.to, onlyUncategorised = true)
-        check("eligible: only uncategorised spending (no transfers or deleted)", el.map { it["id"] }.toSet() == setOf("r1", "r2"), el.map { it["id"] })
+        // D02 (master spec): "Other" is a real category, so only the blank one is uncategorised.
+        check("eligible: only uncategorised spending (no transfers, deleted or Other)", el.map { it["id"] }.toSet() == setOf("r2"), el.map { it["id"] })
         check("eligible: search narrows it", R.eligible(rows, KE, nov.from, nov.to, query = "swig").map { it["id"] } == listOf("r1"))
         check("eligible: leaves out the target category", R.eligible(rows, KE, nov.from, nov.to, exclude = "Groceries").none { it["id"] == "r3" })
         check("source: card wins over account, None ignored", R.sourceOf(rows[1]) == "Amex 1005" && R.sourceOf(rows[0]) == "HDFC" && R.sourceOf(rows[3]) == "")
