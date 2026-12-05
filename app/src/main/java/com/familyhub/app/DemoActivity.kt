@@ -160,6 +160,11 @@ class DemoActivity : FragmentActivity() {
                                 }
                                 Column(Modifier.fillMaxSize().padding(16.dp)) { com.familyhub.app.update.UpdateSection() }
                             }
+                            // The first-run tour as a new member sees it.
+                            route == "tour" -> {
+                                androidx.compose.runtime.LaunchedEffect(Unit) { com.familyhub.app.onboarding.OnboardingState.replayTour = true }
+                                com.familyhub.app.onboarding.OnboardingHost("demo-tour-user")
+                            }
                             route.startsWith("memory:") -> {
                                 androidx.compose.runtime.LaunchedEffect(route) { com.familyhub.app.data.remote.MemoryRepository.seedDemo(route.removePrefix("memory:")) }
                                 com.familyhub.app.ui.modules.MemoryDetailScreen(env, route.removePrefix("memory:"))

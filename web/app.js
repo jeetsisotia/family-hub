@@ -28,6 +28,7 @@ import { mountFamilyPanel } from "./family-panel.mjs";
 import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
+import * as whatsNew from "./whats-new.mjs";
 import { parseSse, chunkText, groundingSources, searched as gSearched, safeSourceUrl, attachmentProblem, attachmentName, inlinePart } from "./ai-stream.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
@@ -555,6 +556,7 @@ onAuthStateChanged(auth, async (user) => {
   }
   if (!accountSession.isCurrent(session)) return;
   hideSplash(); $("app").classList.remove("hidden");
+  void showOnboarding(session);
   const name = (S.profile.name || user.displayName || "").split(" ")[0];
   const h = new Date().getHours();
   $("greet").textContent = (h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening") + (name ? ", " + name : "");
@@ -2480,6 +2482,57 @@ $("aiFile").addEventListener("change", () => {
   reader.onerror = () => { toast("Could not read that file."); clearAiAttachment(); };
   reader.readAsDataURL(file);
 });
+// ---------- First-run tour and What's new (same content file as the phone: whats-new.json) ----------
+let whatsNewContent = null, tourPage = 0;
+const onboardKey = (k) => `sarah_onboarding_${k}_` + (S.user ? S.user.uid : "");
+async function loadWhatsNew() {
+  if (whatsNewContent) return whatsNewContent;
+  try { const r = await fetch("whats-new.json", { cache: "no-cache" }); whatsNewContent = r.ok ? await r.json() : { tour: [], releases: [] }; }
+  catch { whatsNewContent = { tour: [], releases: [] }; }
+  return whatsNewContent;
+}
+function releaseHtml(r) {
+  return `<h4>${esc(r.title)}</h4><ul class="whats-new">${(r.items || []).map((i) => `<li><span aria-hidden="true">${esc(i.emoji)}</span> ${esc(i.text)}</li>`).join("")}</ul>`;
+}
+function markOnboardingSeen() {
+  localStorage.setItem(onboardKey("tour"), "1");
+  localStorage.setItem(onboardKey("release"), String(whatsNew.seenUpTo(whatsNewContent)));
+}
+function renderTour() {
+  const pages = whatsNewContent.tour, p = pages[tourPage]; if (!p) return;
+  $("tourStep").textContent = `${tourPage + 1} of ${pages.length}`;
+  $("tourEmoji").textContent = p.emoji; $("tourTitle").textContent = p.title; $("tourText").textContent = p.text;
+  $("tourNext").textContent = tourPage < pages.length - 1 ? "Next" : "Start using SARAH";
+  $("tourSkip").classList.toggle("hidden", tourPage >= pages.length - 1);
+}
+async function showTour() { await loadWhatsNew(); if (!whatsNewContent.tour.length) return; tourPage = 0; renderTour(); if (!$("tourDialog").open) $("tourDialog").showModal(); }
+async function showOnboarding(session) {
+  if (DEMO) return;
+  await loadWhatsNew();
+  if (!accountSession.isCurrent(session)) return;
+  const d = whatsNew.decide(whatsNewContent, localStorage.getItem(onboardKey("tour")) === "1", localStorage.getItem(onboardKey("release")));
+  renderVersionNotes();
+  if (!d) return;
+  if (d.show === "tour") { await showTour(); return; }
+  $("newsBody").innerHTML = d.releases.map(releaseHtml).join("");
+  $("newsDialog").showModal();
+}
+function renderVersionNotes() {
+  if (!whatsNewContent) return;
+  const list = whatsNew.webReleases(whatsNewContent);
+  $("versionNotes").innerHTML = (list[0] ? `<p><b>New in this version</b></p>${releaseHtml(list[0])}` : "") +
+    (list.length > 1 ? `<details><summary>Earlier updates (${list.length - 1})</summary>${list.slice(1).map(releaseHtml).join("")}</details>` : "");
+}
+$("tourNext").addEventListener("click", () => {
+  if (tourPage < whatsNewContent.tour.length - 1) { tourPage++; renderTour(); return; }
+  $("tourDialog").close(); markOnboardingSeen();
+});
+$("tourSkip").addEventListener("click", () => { $("tourDialog").close(); markOnboardingSeen(); });
+$("tourDialog").addEventListener("cancel", () => markOnboardingSeen());
+$("newsOk").addEventListener("click", () => { $("newsDialog").close(); markOnboardingSeen(); });
+$("newsDialog").addEventListener("cancel", () => markOnboardingSeen());
+$("btnTourAgain").addEventListener("click", () => { void showTour(); });
+void loadWhatsNew().then(renderVersionNotes);
 function aiMsgEl(m) {
   const d = document.createElement("div"); d.className = "msg " + (m.me ? "me" : ""); d.textContent = m.x || "";
   if (m.me && m.a) { const s = document.createElement("div"); s.className = "src"; s.textContent = "📎 " + m.a; d.appendChild(s); }

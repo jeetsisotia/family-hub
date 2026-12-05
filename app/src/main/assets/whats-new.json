@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "tour": [
+    {"id": "welcome", "emoji": "👋", "title": "Welcome to SARAH AI", "text": "One private app for your family's money, plans, chats and health. This short tour shows you around. You can skip it and see it again any time from You → App updates."},
+    {"id": "home", "emoji": "🏠", "title": "Home", "text": "Home shows what needs you today: bills due, reminders and family updates. The red SOS button at the top alerts your family in an emergency."},
+    {"id": "money", "emoji": "💰", "title": "Money", "text": "Add spends, accounts, cards and loans. SARAH shows where the money goes, which EMIs are paid and which are coming up. Tap any number to see the entries behind it."},
+    {"id": "family", "emoji": "👨‍👩‍👧", "title": "Family and chat", "text": "Chat, call and share with your family. Anything you mark Only me stays private to you."},
+    {"id": "ai", "emoji": "✨", "title": "Ask SARAH", "text": "Open the AI tab and type, speak, or add a photo or document. The Agent Hub has helpers for travel, jobs, money and more."},
+    {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
+  ],
+  "releases": [
+    {"id": 5, "build": 255, "web": true, "date": "5 Dec 2026", "title": "A guided tour and What's new", "items": [
+      {"emoji": "🧭", "text": "New users get a short tour of the app. You can see it again any time from You → App updates."},
+      {"emoji": "🆕", "text": "After each update, SARAH shows what's new in plain words. Earlier updates are listed under App version."},
+      {"emoji": "💬", "text": "On the web, the assistant's answer appears as it is written, and you can attach a photo, PDF or text file to your question."},
+      {"emoji": "↕️", "text": "On the web, you can now set the order of your own categories. The phone uses the same order."}
+    ]},
+    {"id": 4, "build": 253, "web": false, "date": "5 Dec 2026", "title": "Sharper photos and easier navigation", "items": [
+      {"emoji": "📷", "text": "Photos in chat are sharp. Choose Standard, HD or Original when you send one."},
+      {"emoji": "🆘", "text": "SOS is always on the Home screen."},
+      {"emoji": "🧭", "text": "The bottom bar always shows which tab you are on. Settings has a search box."},
+      {"emoji": "✈️", "text": "The trip planner follows the order you book in: compare flights, book, then save the trip."},
+      {"emoji": "🤖", "text": "The AI tab works even before you add an AI key."}
+    ]},
+    {"id": 3, "build": 249, "web": false, "date": "5 Dec 2026", "title": "Tidier categories and smarter AI tasks", "items": [
+      {"emoji": "🗂️", "text": "Merge two categories into one, or move your own categories up and down. You can undo a merge from Recent changes."},
+      {"emoji": "📋", "text": "AI tasks show a clear status: waiting for you, running, blocked and the reason, or done."},
+      {"emoji": "📸", "text": "On the AI home you can take a photo or attach a document and ask about it."},
+      {"emoji": "🎞️", "text": "GIFs move in the chat GIF picker."}
+    ]},
+    {"id": 2, "build": 244, "web": true, "date": "5 Dec 2026", "title": "A new AI home and Agent Hub", "items": [
+      {"emoji": "✨", "text": "The AI tab opens a new home: ask anything, start quickly, and see tasks waiting for you."},
+      {"emoji": "🧩", "text": "The Agent Hub lists every helper in 12 groups. Search them, star your favourites, and see which ones are ready to use."}
+    ]},
+    {"id": 1, "build": 242, "web": true, "date": "5 Dec 2026", "title": "Fixes from your testing", "items": [
+      {"emoji": "🏦", "text": "Loan EMIs are correct: future EMIs are no longer shown as paid. If a past-EMI count looks wrong, SARAH asks you to confirm it."},
+      {"emoji": "🔢", "text": "Money checks such as \"spends without a category\" now open exactly the entries they count."},
+      {"emoji": "💳", "text": "Wallets and FASTag no longer ask for the last 4 digits."},
+      {"emoji": "💼", "text": "Job search opens LinkedIn, Naukri and other sites with your keywords."},
+      {"emoji": "🛫", "text": "Flight searches keep your return date and the number of travellers."},
+      {"emoji": "😀", "text": "Pick a category icon from every emoji, or search for one by name."}
+    ]}
+  ]
+}

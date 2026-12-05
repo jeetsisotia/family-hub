@@ -559,6 +559,8 @@ jobs:
           srch subscriptions none acc_full; seen 'content-desc="Add"' acc_full "access: full access keeps the Add button"
           # ---- Update checker (28 Nov) ----
           srch update_available none upd_new; seen 'Update available: SARAH AI 2.1.999' upd_new "updates: newer release shown with its version"
+          seen 'New in this version' upd_new "version: what's new in plain words"; seen 'Take the app tour again' upd_new "version: the tour can be replayed"
+          srch tour none tour; seen 'Welcome to SARAH AI' tour "tour: first page for a new member"; seen 'Skip' tour "tour: can be skipped"
           seen 's new' upd_new "updates: release notes shown"
           seen 'Download update' upd_new "updates: Download update button (person starts it)"
           seen 'same key as this app' upd_new "updates: says Android checks the signature"
@@ -1138,7 +1140,9 @@ jobs:
           {
             echo "SARAH AI 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
-            echo "Changes:"
+            # Plain-language notes for people (the same text the app shows under What's new).
+            N="$N" python3 -c 'import json,os; n=int(os.environ["N"]); d=json.load(open("app/src/main/assets/whats-new.json")); r=[x for x in d["releases"] if 0<x["build"]<=n]; r=max(r,key=lambda x:x["id"]) if r else None; print("What is new: "+r["title"]) if r else None; [print("- "+i["text"]) for i in (r["items"] if r else [])]; print() if r else None' || true
+            echo "Technical changes:"
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."

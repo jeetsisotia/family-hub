@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-48.png" type="image/png" sizes="48x48">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=187">
+  <link rel="stylesheet" href="styles.css?v=188">
   <link rel="stylesheet" href="luxury.css?v=1">
   <link rel="stylesheet" href="signature-suite.css?v=1">
   <link rel="stylesheet" href="sarah-next.css?v=1">
@@ -469,6 +469,11 @@
 
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
+        <div class="card" id="versionCard">
+          <h3>App version and what's new</h3>
+          <div id="versionNotes" class="small"></div>
+          <div class="row"><button class="btn" type="button" id="btnTourAgain">Take the app tour again</button></div>
+        </div>
         <div class="card appearance-card" id="appearanceCard">
           <h3>Appearance</h3>
           <div class="appearance-choice" role="group" aria-label="Appearance">
@@ -548,6 +553,22 @@
     <div class="row"><button class="btn danger-btn hidden" type="button" id="recDelete">Delete</button><span class="grow"></span>
       <button class="btn" value="cancel" formnovalidate>Cancel</button><button id="recSave" class="btn primary" type="submit" value="save">Save</button></div>
   </form></dialog>
+  <dialog id="tourDialog" aria-labelledby="tourTitle" class="tour-dialog">
+    <div class="card tour-card">
+      <p class="small muted" id="tourStep"></p>
+      <div class="tour-emoji" id="tourEmoji" aria-hidden="true"></div>
+      <h3 id="tourTitle"></h3>
+      <p id="tourText"></p>
+      <div class="row"><button class="btn" type="button" id="tourSkip">Skip</button><span class="grow"></span><button class="btn primary" type="button" id="tourNext">Next</button></div>
+    </div>
+  </dialog>
+  <dialog id="newsDialog" aria-labelledby="newsTitle">
+    <div class="card">
+      <h3 id="newsTitle">What's new in SARAH AI</h3>
+      <div id="newsBody"></div>
+      <div class="row"><button class="btn primary" type="button" id="newsOk">Got it</button></div>
+    </div>
+  </dialog>
   <dialog id="catOrderDialog" aria-labelledby="catOrderHead">
     <form method="dialog" class="card">
       <h3 id="catOrderHead">Order your categories</h3>
@@ -732,7 +753,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=223"></script>
+  <script type="module" src="app.js?v=224"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

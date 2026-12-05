@@ -24,6 +24,7 @@ fun UpdateSection() {
             "asks before installing, and refuses it unless it is signed with the same key as this app."
     ) {
         GroupedRow("This version", value = "${UpdateChecker.currentVersionName} (build ${UpdateChecker.currentVersionCode})", divider = true)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { com.familyhub.app.onboarding.VersionWhatsNew() }
         when (val s = st) {
             is UpdateChecker.State.Available -> ReleaseCard(s.release, newer = true) { UpdateChecker.download(ctx, s.release) }
             is UpdateChecker.State.UpToDate -> GroupedRow(
