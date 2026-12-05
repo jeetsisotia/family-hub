@@ -265,6 +265,10 @@ fun YouScreen(env: AppEnv) {
             com.familyhub.app.update.UpdateSection()
         }
         item {
+            // What's new in plain words, and the app tour again.
+            com.familyhub.app.core.theme.GlassCard { Column(Modifier.padding(16.dp)) { com.familyhub.app.onboarding.VersionWhatsNew() } }
+        }
+        item {
             Text("${Brand.NAME} · ${Brand.TAGLINE}\n${Brand.FAMILY}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, start = 4.dp))
         }
