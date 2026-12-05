@@ -28,6 +28,7 @@ import { mountFamilyPanel } from "./family-panel.mjs";
 import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
+import { parseSse, chunkText, groundingSources, searched as gSearched, safeSourceUrl } from "./ai-stream.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -2439,7 +2440,17 @@ function aiDelete(id, session) {
 }
 function aiMsgEl(m) {
   const d = document.createElement("div"); d.className = "msg " + (m.me ? "me" : ""); d.textContent = m.x || "";
-  if (!m.me && m.s?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Sources: " + m.s.map((x) => x.t || x.u).join(" · "); d.appendChild(s); }
+  if (!m.me && m.s?.length) {
+    // Sources from Google's search results only; each opens in a new tab and only https links are made.
+    const s = document.createElement("div"); s.className = "src"; s.append("Sources: ");
+    m.s.slice(0, 8).forEach((x, i) => {
+      if (i) s.append(" · ");
+      const url = safeSourceUrl(x.u);
+      if (!url) { s.append(x.t || ""); return; }
+      const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = x.t || url; s.appendChild(a);
+    });
+    d.appendChild(s);
+  } else if (!m.me && m.w) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Searched the web; no sources returned."; d.appendChild(s); }
   if (!m.me && m.ac?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Action card: open on the phone to run or undo."; d.appendChild(s); }
   return d;
 }
@@ -2649,24 +2660,50 @@ $("aiForm").addEventListener("submit", async (e) => {
   // The conversation so far (not answers made without AI, not errors), so follow-up questions keep their context.
   const turns = c.msgs.filter((m) => !m.l && !m.e).slice(-12);
   const contents = turns.map((m, i) => ({ role: m.me ? "user" : "model", parts: [{ text: i === turns.length - 1 ? context() + "\n\nQuestion: " + m.x : m.x }] }));
+  // Search grounding stays off (zero-cost policy: it can be billed); sources are shown only if Google ever returns them.
   const body = { systemInstruction: { parts: [{ text: "You are SARAH AI, a warm, concise family assistant. Use the family data given. Use ₹ and Indian number format. Never invent transactions." }] }, contents };
-  let answer = null, model = "", err = "";
+  let answer = null, model = "", err = "", sources = [], didSearch = false;
   for (const m of ["gemini-3.5-flash-lite", "gemini-3.6-flash"]) {
     if (!await vaultCurrent() || controller.signal.aborted) return;
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      // Streamed like the phone (§D.16): the answer appears as it is written.
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:streamGenerateContent?alt=sse`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: controller.signal, redirect: "error"
       });
-      const j = await r.json();
-      if (!await vaultCurrent() || controller.signal.aborted) return;
-      if (!r.ok) { err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break; }
-      answer = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim() || "No answer."; model = m; break;
-    } catch (ex) { err = "Could not reach Gemini: " + ex.message; }
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        if (!await vaultCurrent() || controller.signal.aborted) return;
+        err = "Gemini: " + (j.error?.message || r.status); if (r.status === 429 || r.status === 404 || r.status >= 500) continue; break;
+      }
+      if (!r.body?.getReader) {
+        // No readable stream (old browser or a plain JSON reply): read the whole answer at once.
+        const j = await r.json(); if (!await vaultCurrent() || controller.signal.aborted) return;
+        const one = Array.isArray(j) ? j : [j];
+        answer = one.map(chunkText).join("").trim() || "No answer."; model = m;
+        for (const x of one) { const f = groundingSources(x); if (f.length) sources = f; if (gSearched(x)) didSearch = true; }
+        break;
+      }
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let buf = "", text = "", last = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!await vaultCurrent() || controller.signal.aborted) { try { reader.cancel(); } catch { /* already closed */ } return; }
+        const parsed = parseSse(buf + dec.decode(value, { stream: true })); buf = parsed.rest;
+        for (const j of parsed.events) {
+          text += chunkText(j);
+          const found = groundingSources(j); if (found.length) sources = found;
+          if (gSearched(j)) didSearch = true;
+        }
+        if (text && Date.now() - last > 120) { last = Date.now(); S.aiPending = text; renderAi(); }
+      }
+      answer = text.trim() || "No answer."; model = m; break;
+    } catch (ex) { if (controller.signal.aborted) return; err = "Could not reach Gemini: " + ex.message; }
   }
   if (!await vaultCurrent() || controller.signal.aborted) return;
   if (aiRequestController === controller) aiRequestController = null;
   S.aiBusy = false; S.aiPending = "";
-  if (answer) c.msgs.push({ me: false, x: answer, md: model });
+  if (answer) c.msgs.push({ me: false, x: answer, md: model, s: sources, w: didSearch });
   else c.msgs.push({ me: false, x: local || err || "Gemini is busy right now. Try again in a minute.", e: !local, l: !!local });
   await aiSave(c, session); if (cloudCurrent()) renderAi();
 });
