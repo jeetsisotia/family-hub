@@ -189,6 +189,8 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun signOutAndSwitchAccount(context: Context) {
+        // This phone stops getting the old account's notifications before the account changes.
+        com.familyhub.app.push.Push.unregister(context)
         CallSessions.invalidateAccount()
         try {
             CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())

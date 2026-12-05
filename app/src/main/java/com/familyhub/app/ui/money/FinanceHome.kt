@@ -733,7 +733,7 @@ fun TransactionForm(env: AppEnv, existing: Rec?, initialKind: FinanceMonth.Kind,
         onDismiss()
         env.scope.launch {
             try {
-                env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, onlyMe)
+                env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, onlyMe, announce = existing == null)
             } catch (e: Exception) {
                 android.widget.Toast.makeText(appContext, "Could not save the transaction: ${e.message?.take(80)}", android.widget.Toast.LENGTH_LONG).show()
             }
