@@ -279,7 +279,7 @@ private fun reopen(ctx: Context, env: AppEnv, t: Task): String? {
             }
             "trip" -> {
                 val mm = AgentStore.meta(ctx, t.id, env.uid)
-                val start = mm["start"]?.toLongOrNull() ?: return@try "This trip has no departure date. Edit the trip first."
+                val start = mm["start"]?.toLongOrNull() ?: return "This trip has no departure date. Edit the trip first."
                 val end = mm["end"]?.toLongOrNull()
                 val people = mm["people"]?.trim()?.toIntOrNull()
                 val q = com.familyhub.app.core.agent.AgentLogic.flightQuery(mm["from"].orEmpty(), mm["dest"].orEmpty(), start, end, people)
@@ -292,7 +292,7 @@ private fun reopen(ctx: Context, env: AppEnv, t: Task): String? {
             "job" -> {
                 val url = t.steps.getOrNull(2)?.detail.orEmpty()
                 val target = if (url.startsWith("https://")) url else com.familyhub.app.core.agent.AgentLogic.jobSearchUrl("linkedin", t.title.removePrefix("Apply: "), "")
-                    ?: return@try "This job has no link or role to search for."
+                    ?: return "This job has no link or role to search for."
                 openOutside(ctx, target, if (target.contains("linkedin.com")) "com.linkedin.android" else "")
                 null
             }
