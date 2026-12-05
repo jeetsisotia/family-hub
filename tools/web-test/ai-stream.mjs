@@ -31,3 +31,15 @@ test("only https URLs become links", () => {
   assert.equal(safeSourceUrl("javascript:alert(1)"), null);
   assert.equal(safeSourceUrl("https://x\" onmouseover=1"), null);
 });
+
+import { attachmentProblem, attachmentName, inlinePart, MAX_ATTACHMENT_BYTES } from "../../web/ai-stream.mjs";
+test("attachments: image, PDF or text up to 7 MB, like the phone", () => {
+  assert.equal(attachmentProblem("image/jpeg", 1000), "");
+  assert.equal(attachmentProblem("application/pdf", MAX_ATTACHMENT_BYTES), "");
+  assert.equal(attachmentProblem("text/plain", 10), "");
+  assert.match(attachmentProblem("application/zip", 10), /image, a PDF or a text/);
+  assert.match(attachmentProblem("image/png", MAX_ATTACHMENT_BYTES + 1), /too large/);
+  assert.match(attachmentProblem("image/png", 0), /empty/);
+  assert.equal(attachmentName("C:\\fakepath\\bill.pdf"), "bill.pdf");
+  assert.deepEqual(inlinePart({ mime: "image/png", b64: "AAAA" }), { inline_data: { mime_type: "image/png", data: "AAAA" } });
+});

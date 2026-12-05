@@ -449,9 +449,13 @@
             <button type="button" data-act="delete" role="menuitem" class="danger">Delete</button></div>
           <div id="aiLog" class="msgs"></div>
           <form id="aiForm" class="row">
+            <button class="btn" type="button" id="aiAttach" aria-label="Attach an image, PDF or text file">📎</button>
+            <input id="aiFile" type="file" class="hidden" accept="image/*,application/pdf,text/plain" aria-hidden="true" tabindex="-1">
             <input id="aiText" autocomplete="off" placeholder="Ask about your money, reminders or anything" aria-label="Ask the assistant">
             <button class="btn primary" type="submit">Ask</button>
           </form>
+          <p class="small hidden" id="aiAttached"><span id="aiAttachedName"></span> <button class="btn" type="button" id="aiAttachClear">Remove</button>
+            <span class="muted">Sent only to Gemini for this question; not saved.</span></p>
           <p class="small muted" id="aiNote"></p>
         </div>
         </div>
@@ -728,7 +732,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=222"></script>
+  <script type="module" src="app.js?v=223"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
