@@ -160,6 +160,7 @@ class DemoActivity : FragmentActivity() {
                                 }
                                 Column(Modifier.fillMaxSize().padding(16.dp)) { com.familyhub.app.update.UpdateSection() }
                             }
+                            route == "version_notes" -> Column(Modifier.fillMaxSize().padding(16.dp)) { com.familyhub.app.onboarding.VersionWhatsNew() }
                             // The first-run tour as a new member sees it.
                             route == "tour" -> {
                                 androidx.compose.runtime.LaunchedEffect(Unit) { com.familyhub.app.onboarding.OnboardingState.replayTour = true }

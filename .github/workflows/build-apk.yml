@@ -559,7 +559,7 @@ jobs:
           srch subscriptions none acc_full; seen 'content-desc="Add"' acc_full "access: full access keeps the Add button"
           # ---- Update checker (28 Nov) ----
           srch update_available none upd_new; seen 'Update available: SARAH AI 2.1.999' upd_new "updates: newer release shown with its version"
-          seen 'New in this version' upd_new "version: what's new in plain words"; seen 'Take the app tour again' upd_new "version: the tour can be replayed"
+          srch version_notes none ver_notes; seen 'New in this version' ver_notes "version: what's new in plain words"; seen 'Take the app tour again' ver_notes "version: the tour can be replayed"
           srch tour none tour; seen 'Welcome to SARAH AI' tour "tour: first page for a new member"; seen 'Skip' tour "tour: can be skipped"
           seen 's new' upd_new "updates: release notes shown"
           seen 'Download update' upd_new "updates: Download update button (person starts it)"
