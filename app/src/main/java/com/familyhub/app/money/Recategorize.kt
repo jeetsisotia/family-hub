@@ -26,10 +26,40 @@ object Recategorize {
     fun categorisable(r: Map<String, Any?>): Boolean =
         Ledger.live(r) && Ledger.type(r) !in setOf("TRANSFER", "CARD_PAYMENT")
 
-    /** True for entries with no real category yet (blank, "None" or "Other"). */
-    fun uncategorised(r: Map<String, Any?>): Boolean {
-        val c = (r["category"] as? String).orEmpty().trim()
-        return c.isEmpty() || c.equals("None", true) || c.equals("Other", true)
+    /** Values that mean "no category" (blank, placeholders and legacy markers). "Other" is a real category. */
+    private val MISSING = setOf("", "none", "null", "undefined", "uncategorised", "uncategorized", "-", "n/a", "na")
+
+    /**
+     * True for entries with no real category (D02): blank, a placeholder, or a category that was deleted
+     * ([deletedNames], normalised). "Other" is a category the person chose and is NOT uncategorised.
+     * Unknown names (for example from an import) are kept: they still mean something to the person.
+     */
+    fun uncategorised(r: Map<String, Any?>, deletedNames: Set<String> = emptySet()): Boolean {
+        val c = FinanceMonth.normName((r["category"] as? String).orEmpty())
+        return c in MISSING || c in deletedNames
+    }
+
+    /** Names of deleted custom categories that no live category still uses (normalised). */
+    fun deletedCategoryNames(items: List<Map<String, Any?>>): Set<String> {
+        val cats = items.filter { it["type"] == "category" }
+        val live = cats.filter { it["isDeleted"] != true }.map { FinanceMonth.normName((it["title"] as? String).orEmpty()) }.toSet()
+        return cats.filter { it["isDeleted"] == true }.map { FinanceMonth.normName((it["title"] as? String).orEmpty()) }
+            .filter { it.isNotEmpty() && it !in live && it != "other" }.toSet()
+    }
+
+    /**
+     * True for money not linked to any saved account or card (D04), the same rule for the Accuracy check and the
+     * Transactions "Not tagged" filter: not cash, and no saved account, debit card or credit card matches it.
+     * With no accounts or cards saved, nothing can be linked, so nothing is "not tagged".
+     */
+    fun untagged(t: Map<String, Any?>, items: List<Map<String, Any?>>): Boolean {
+        val live = items.filter { Ledger.live(it) }
+        val accounts = live.filter { it["type"] == "account" }
+        val cards = live.filter { it["type"] == "card" }
+        if (accounts.isEmpty() && cards.isEmpty()) return false
+        val debit = live.filter { it["type"] == "debit_card" }
+        if (((t["paymentMethod"] as? String).orEmpty()).equals("Cash", true)) return false
+        return accounts.none { Ledger.touchesAccount(t, it, debit) } && cards.none { Ledger.touchesCard(t, it) }
     }
 
     private fun id(r: Map<String, Any?>): String? = r["id"] as? String
