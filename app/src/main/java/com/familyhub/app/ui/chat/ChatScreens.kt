@@ -1301,8 +1301,25 @@ private fun LocalGifLibrary(onSend: (String) -> Unit) {
                 }
                 Column(Modifier.clip(RoundedCornerShape(12.dp))
                     .clickable { onSend(gif.id) }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (bitmap != null) Image(bitmap, gif.label, Modifier.height(68.dp).fillMaxWidth(), contentScale = ContentScale.Fit)
-                    else Text("🎞", fontSize = 32.sp)
+                    // Bundled GIFs play in the picker (Android 9+), from the app itself: no network, nothing shared.
+                    val animated = remember(gif.id) {
+                        if (android.os.Build.VERSION.SDK_INT >= 28) runCatching {
+                            android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(context.assets, "chat-gifs/${gif.id}.gif"))
+                        }.getOrNull() else null
+                    }
+                    DisposableEffect(animated) {
+                        (animated as? android.graphics.drawable.Animatable)?.start()
+                        onDispose { (animated as? android.graphics.drawable.Animatable)?.stop() }
+                    }
+                    when {
+                        animated != null -> androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { c -> android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; contentDescription = gif.label } },
+                            update = { v -> v.setImageDrawable(animated) },
+                            modifier = Modifier.height(68.dp).fillMaxWidth()
+                        )
+                        bitmap != null -> Image(bitmap, gif.label, Modifier.height(68.dp).fillMaxWidth(), contentScale = ContentScale.Fit)
+                        else -> Text("🎞", fontSize = 32.sp)
+                    }
                     Text(gif.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
