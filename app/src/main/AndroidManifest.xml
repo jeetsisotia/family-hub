@@ -95,6 +95,16 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Job sites open in their own app when installed (D05), otherwise in the phone's browser. -->
+        <package android:name="naukriApp.appModules.login" />
+        <package android:name="com.indeed.android.jobsearch" />
+        <package android:name="com.glassdoor.app" />
+        <package android:name="com.monsterindia.seeker.views" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <uses-feature

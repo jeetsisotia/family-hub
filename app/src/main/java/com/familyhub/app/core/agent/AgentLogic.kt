@@ -237,6 +237,38 @@ object AgentLogic {
         Step(StepKind.CONFIRM_RESULT, "Tell SARAH AI what the app showed", "Only then is the ride marked booked", agentId = "cab")
     )
 
+    // ---------- Job search on the official sites ----------
+
+    /** A job site, its search link, and the Android app that can open it (D05). */
+    data class JobSite(val id: String, val label: String, val pkg: String)
+
+    val JOB_SITES = listOf(
+        JobSite("linkedin", "LinkedIn", "com.linkedin.android"),
+        JobSite("naukri", "Naukri", "naukriApp.appModules.login"),
+        JobSite("indeed", "Indeed", "com.indeed.android.jobsearch"),
+        JobSite("glassdoor", "Glassdoor", "com.glassdoor.app"),
+        JobSite("foundit", "foundit", "com.monsterindia.seeker.views"),
+        JobSite("google", "Google Jobs", "")
+    )
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s.trim(), "UTF-8")
+    private fun slug(s: String) = s.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+    /** The search page for [keywords] in [location] on a site, or null when there is nothing to search for. */
+    fun jobSearchUrl(site: String, keywords: String, location: String): String? {
+        val k = keywords.trim(); val l = location.trim()
+        if (k.isBlank()) return null
+        return when (site) {
+            "linkedin" -> "https://www.linkedin.com/jobs/search/?keywords=${enc(k)}" + (if (l.isNotBlank()) "&location=${enc(l)}" else "")
+            "naukri" -> "https://www.naukri.com/${slug(k)}-jobs" + (if (l.isNotBlank()) "-in-${slug(l)}" else "")
+            "indeed" -> "https://in.indeed.com/jobs?q=${enc(k)}" + (if (l.isNotBlank()) "&l=${enc(l)}" else "")
+            "glassdoor" -> "https://www.glassdoor.co.in/Job/jobs.htm?sc.keyword=${enc(k)}" + (if (l.isNotBlank()) "&locKeyword=${enc(l)}" else "")
+            "foundit" -> "https://www.foundit.in/srp/results?query=${enc(k)}" + (if (l.isNotBlank()) "&locations=${enc(l)}" else "")
+            "google" -> "https://www.google.com/search?q=${enc(k + " jobs" + if (l.isNotBlank()) " in $l" else "")}&ibp=htl;jobs"
+            else -> null
+        }
+    }
+
     // ---------- Job applications ----------
 
     data class Job(val company: String, val role: String, val url: String = "", val status: String = "Saved", val appliedAt: Long = 0L)
@@ -291,6 +323,32 @@ object AgentLogic {
     // ---------- Trip planner: several agents on one task ----------
 
     data class Trip(val destination: String, val startMillis: Long, val endMillis: Long, val budget: Double?, val people: Int)
+
+    /**
+     * The flight search sent to Google Flights. Every trip field the person entered goes in: from, to, departure,
+     * return and the number of travellers (D06, owner recording 5 Dec 2026: only the departure date was sent, so
+     * Google chose a 4-day return and 1 adult). Dates are written with the year so they are never re-guessed.
+     */
+    fun flightQuery(from: String, dest: String, startMillis: Long, endMillis: Long?, people: Int?, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        val df = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US).apply { timeZone = zone }
+        return buildString {
+            append("Flights")
+            if (from.isNotBlank()) append(" from ").append(from.trim())
+            append(" to ").append(dest.trim())
+            append(" on ").append(df.format(java.util.Date(startMillis)))
+            if (endMillis != null && endMillis > startMillis) append(" returning ").append(df.format(java.util.Date(endMillis)))
+            else append(" one way")
+            if (people != null && people > 0) append(" for ").append(people).append(if (people == 1) " adult" else " adults")
+        }
+    }
+
+    /** Plain summary shown before the search opens, so the person can compare it with what the site shows. */
+    fun tripSummary(from: String, dest: String, startMillis: Long, endMillis: Long?, people: Int?, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        val df = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US).apply { timeZone = zone }
+        val route = (if (from.isNotBlank()) from.trim() + " → " else "") + dest.trim()
+        val dates = df.format(java.util.Date(startMillis)) + (if (endMillis != null && endMillis > startMillis) " – " + df.format(java.util.Date(endMillis)) else " (one way)")
+        return "$route · $dates" + (if (people != null && people > 0) " · $people traveller" + (if (people == 1) "" else "s") else "")
+    }
 
     fun tripProblems(t: Trip): List<String> = buildList {
         if (t.destination.isBlank()) add("Where to?")
