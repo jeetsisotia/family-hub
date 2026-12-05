@@ -69,6 +69,8 @@ fun customCategories(items: List<Rec>): List<CustomCategory> =
     items.filter { it.str("type") == "category" && !it.bool("isDeleted") && it.str("parent").let { p -> p.isBlank() || p == "None" } }
         .map { CustomCategory(it, it.str("title").trim(), it.str("emoji").trim(), it.str("kind").ifBlank { "Spending" }) }
         .filter { it.name.isNotBlank() }
+        // The family's own order (set with the arrows in Categories); categories never moved keep their old order.
+        .withIndex().sortedWith(compareBy({ (it.value.rec["order"] as? Number)?.toInt() ?: Int.MAX_VALUE }, { it.index })).map { it.value }
 
 /** Categories offered for a kind: built-in first, then the family's own. */
 fun categoriesFor(items: List<Rec>, kind: FinanceMonth.Kind): List<String> {
@@ -923,6 +925,19 @@ fun CategoryDialog(env: AppEnv, existing: CustomCategory?, defaultKind: String, 
     )
 }
 
+/** Saves a new order for the family's categories after an up/down tap; only moved categories are written. */
+private fun reorderOwn(env: AppEnv, own: List<CustomCategory>, index: Int, delta: Int) {
+    val changes = com.familyhub.app.money.Recategorize.reorder(own.map { it.name }, index, delta)
+    if (changes.isEmpty()) return
+    env.scope.launch {
+        changes.forEach { (name, order) ->
+            own.firstOrNull { it.name == name }?.let { c ->
+                try { env.repo.setFieldsScoped(env.familyId, env.uid, "items", c.rec, mapOf("order" to order, "updatedAt" to System.currentTimeMillis())) } catch (_: Exception) { }
+            }
+        }
+    }
+}
+
 /**
  * Categories: built-in ones (always there) and the family's own, for spending or income. "Apply to existing"
  * moves chosen past transactions into a category. Renaming offers to rename it on past transactions too, and
@@ -942,6 +957,9 @@ fun CategoriesScreen(env: AppEnv) {
     var moveTo by remember { mutableStateOf("Other") }
     var pickMove by remember { mutableStateOf(false) }
     var changesTick by remember { mutableIntStateOf(0) }
+    var merging by remember { mutableStateOf<CustomCategory?>(null) }
+    var pickMerge by remember { mutableStateOf(false) }
+    var mergeInto by remember { mutableStateOf<String?>(null) }
     val expenses = env.data["expenses"].orEmpty()
     val tabKind = if (tab == "Income") FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE
     val own = remember(items, tab) {
@@ -974,8 +992,21 @@ fun CategoriesScreen(env: AppEnv) {
                                     Text(c.name, fontWeight = FontWeight.Medium)
                                     Text(c.kind + " · used ${used[FinanceMonth.normName(c.name)] ?: 0} times", style = MaterialTheme.typography.bodySmall)
                                 }
+                                val pos = own.indexOf(c)
                                 IconButton(onClick = { applyTo = c.name }) { Icon(Icons.Outlined.PlaylistAddCheck, contentDescription = "Apply ${c.name} to existing transactions") }
                                 IconButton(onClick = { editing = c }) { Icon(Icons.Outlined.Edit, contentDescription = "Edit ${c.name}") }
+                                Box {
+                                    var menu by remember { mutableStateOf(false) }
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More for ${c.name}: move up, move down, merge") }
+                                    com.familyhub.app.core.theme.GlassDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        DropdownMenuItem(text = { Text("Move up") }, enabled = pos > 0, leadingIcon = { Icon(Icons.Outlined.KeyboardArrowUp, null) },
+                                            onClick = { menu = false; reorderOwn(env, own, pos, -1) })
+                                        DropdownMenuItem(text = { Text("Move down") }, enabled = pos < own.size - 1, leadingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, null) },
+                                            onClick = { menu = false; reorderOwn(env, own, pos, 1) })
+                                        DropdownMenuItem(text = { Text("Merge into…") }, leadingIcon = { Icon(Icons.Outlined.CallMerge, null) },
+                                            onClick = { menu = false; merging = c; pickMerge = true })
+                                    }
+                                }
                                 IconButton(onClick = { deleting = c; moveTo = "Other" }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete ${c.name}") }
                             }
                         }
@@ -1071,4 +1102,27 @@ fun CategoriesScreen(env: AppEnv) {
         if (pickMove) CategoryPickerDialog(env, tabKind, "Move to…", { pickMove = false }) { moveTo = it; pickMove = false }
     }
     applyTo?.let { cat -> ApplyToExistingSheet(env, cat, tabKind) { applyTo = null; changesTick++ } }
+    merging?.let { c ->
+        if (pickMerge) CategoryPickerDialog(env, tabKind, "Merge \"${c.name}\" into…", { pickMerge = false; merging = null }) { mergeInto = it; pickMerge = false }
+        mergeInto?.let { into ->
+            val plan = remember(c.name, into, expenses) { com.familyhub.app.money.Recategorize.merge(expenses, c.name, into) }
+            GlassDialog(
+                onDismissRequest = { merging = null; mergeInto = null },
+                title = { Text("Merge \"${c.name}\" into \"$into\"?") },
+                text = { Text(if (plan == null) "Pick a different category to merge into."
+                    else "${plan.count} ${if (plan.count == 1) "transaction moves" else "transactions move"} to \"$into\" and \"${c.name}\" is removed. " +
+                        "You can undo the move from Recent changes on this phone.") },
+                confirmButton = {
+                    TextButton(enabled = plan != null, onClick = {
+                        merging = null; mergeInto = null
+                        if (plan != null) {
+                            if (plan.count > 0) applyCategoryPlan(env, ctx, plan, "${plan.count} from ${c.name} to $into (merge)") { changesTick++ }
+                            env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                        }
+                    }) { Text("Merge", fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = { TextButton(onClick = { merging = null; mergeInto = null }) { Text("Cancel") } }
+            )
+        }
+    }
 }
