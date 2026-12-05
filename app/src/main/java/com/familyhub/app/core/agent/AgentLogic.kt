@@ -48,7 +48,9 @@ object AgentLogic {
         val state: TaskState = TaskState.DRAFT,
         val createdAt: Long = 0L,
         val updatedAt: Long = 0L,
-        val result: String = ""
+        val result: String = "",
+        /** Why the task cannot go on until something outside it changes (an app missing, a permission refused). */
+        val blocked: String = ""
     ) {
         val current: Int get() = steps.indexOfFirst { it.state !in setOf(StepState.DONE, StepState.SKIPPED) }
         val currentStep: Step? get() = steps.getOrNull(current)
@@ -112,8 +114,45 @@ object AgentLogic {
     }
 
     fun pause(t: Task, now: Long = 0L) = if (t.state in setOf(TaskState.RUNNING, TaskState.NEEDS_YOU, TaskState.DRAFT)) t.copy(state = TaskState.PAUSED, updatedAt = now) else t
-    fun resume(t: Task, now: Long = 0L) = if (t.state == TaskState.PAUSED) t.copy(state = TaskState.RUNNING, updatedAt = now) else t
+    fun resume(t: Task, now: Long = 0L) = if (t.state == TaskState.PAUSED) t.copy(state = TaskState.RUNNING, blocked = "", updatedAt = now) else t
     fun cancel(t: Task, now: Long = 0L) = if (t.state == TaskState.DONE) t else t.copy(state = TaskState.CANCELLED, updatedAt = now)
+
+    /** The ten task-centre statuses from the master spec (§D.21), derived from the stored state; nothing is invented. */
+    enum class TaskStatus(val label: String) {
+        DRAFT("Draft"), AWAITING_INFO("Awaiting information"), QUEUED("Queued"), RUNNING("Running"),
+        AWAITING_APPROVAL("Awaiting approval"), PAUSED("Paused"), COMPLETED("Completed"), FAILED("Failed"),
+        CANCELLED("Cancelled"), BLOCKED("Blocked")
+    }
+
+    fun status(t: Task): TaskStatus {
+        val s = t.currentStep
+        return when (t.state) {
+            TaskState.DRAFT -> TaskStatus.DRAFT
+            TaskState.DONE -> TaskStatus.COMPLETED
+            TaskState.CANCELLED -> TaskStatus.CANCELLED
+            TaskState.FAILED -> TaskStatus.FAILED
+            TaskState.PAUSED -> if (t.blocked.isNotBlank()) TaskStatus.BLOCKED else TaskStatus.PAUSED
+            TaskState.NEEDS_YOU -> if (s?.state == StepState.NEEDS_APPROVAL) TaskStatus.AWAITING_APPROVAL else TaskStatus.AWAITING_INFO
+            TaskState.RUNNING -> when {
+                s == null -> TaskStatus.RUNNING
+                s.state == StepState.WAITING || s.state == StepState.APPROVED -> TaskStatus.QUEUED
+                // A booking, payment or application happens in the other service: SARAH waits for the person to say how it went.
+                s.state == StepState.RUNNING && s.kind.sensitive -> TaskStatus.AWAITING_INFO
+                else -> TaskStatus.RUNNING
+            }
+        }
+    }
+
+    /** Stops a task until [why] is fixed. Only an open task can be blocked; resuming clears the reason. */
+    fun block(t: Task, why: String, now: Long = 0L): Task =
+        if (t.state in setOf(TaskState.DONE, TaskState.CANCELLED) || why.isBlank()) t
+        else t.copy(state = TaskState.PAUSED, blocked = why.trim().take(200), updatedAt = now)
+
+    /** Statuses that still need something: shown first in the task centre. */
+    val OPEN_STATUSES = setOf(TaskStatus.DRAFT, TaskStatus.AWAITING_INFO, TaskStatus.QUEUED, TaskStatus.RUNNING,
+        TaskStatus.AWAITING_APPROVAL, TaskStatus.PAUSED, TaskStatus.FAILED, TaskStatus.BLOCKED)
+
+    fun counts(tasks: List<Task>): Map<TaskStatus, Int> = tasks.groupingBy { status(it) }.eachCount()
 
     /** Words that only count as a booking or application result when the person says the service showed them. */
     fun claimsSuccess(text: String): Boolean =
