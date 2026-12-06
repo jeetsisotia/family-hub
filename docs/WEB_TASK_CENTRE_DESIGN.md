@@ -1,0 +1,21 @@
+# Web task centre: privacy design (decided 6 Dec 2026)
+
+AI tasks live only on the phone, encrypted per account (`AgentStore`, `KeyVault`). Nothing is in Firestore.
+
+**Decision:** a read-only web task centre fed by an **opt-in encrypted summary**. Plain Firestore task records are not used, because task titles and notes would be readable on Firebase.
+
+## Design
+- Off by default. The owner turns it on in the phone's AI Tasks screen and chooses a passphrase (at least 10 characters). The passphrase is never stored or sent.
+- The phone encrypts the task list (id, title, status, updated time, blocked reason; at most 200 tasks and 200 KB) with AES-GCM. The key comes from the passphrase through PBKDF2-SHA-256 (310,000 rounds, random salt). The ciphertext is bound to the owner's uid.
+- It uploads one blob to `users/{uid}/private/taskSummary`. The existing owner-only rules cover it, and the family cannot read it.
+- The web asks for the passphrase, decrypts in the browser, shows the 10 statuses with filters, and keeps the plain text only in memory. Turning the feature off on the phone deletes the blob.
+- The web never writes tasks. The phone stays the source of truth.
+
+## Done
+- `web/task-summary.mjs` (seal/open) with `tools/web-test/task-summary.mjs`.
+
+## Remaining
+1. Phone: opt-in switch, passphrase prompt, upload on task change, delete when off (Kotlin crypto using the same format; cross-check with a shared test vector).
+2. Firestore rules test for `users/{uid}/private/taskSummary` (owner only).
+3. Web: Assistant page task centre that asks for the passphrase and renders the list.
+4. A what's-new entry once users can see it.
