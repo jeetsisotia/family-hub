@@ -12,10 +12,11 @@ AI tasks live only on the phone, encrypted per account (`AgentStore`, `KeyVault`
 - The web never writes tasks. The phone stays the source of truth.
 
 ## Done
+- `core/agent/TaskSummaryCrypto.kt` (phone seal/open, no Android dependency) with `tools/tasksummary-test`. It reads an envelope made by the web module and the other way round (a fixed test vector).
 - `web/task-summary.mjs` (seal/open) with `tools/web-test/task-summary.mjs`.
 
 ## Remaining
-1. Phone: opt-in switch, passphrase prompt, upload on task change, delete when off (Kotlin crypto using the same format; cross-check with a shared test vector).
+1. Phone: opt-in switch, passphrase prompt, upload on task change, delete when off.
 2. Firestore rules test for `users/{uid}/private/taskSummary` (owner only).
 3. Web: Assistant page task centre that asks for the passphrase and renders the list.
 4. A what's-new entry once users can see it.
