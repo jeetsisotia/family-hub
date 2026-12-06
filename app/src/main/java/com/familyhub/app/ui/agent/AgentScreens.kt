@@ -28,6 +28,8 @@ import com.familyhub.app.core.agent.AgentLogic.StepState
 import com.familyhub.app.core.agent.AgentLogic.Task
 import com.familyhub.app.core.agent.AgentLogic.TaskState
 import com.familyhub.app.core.agent.AgentStore
+import com.familyhub.app.core.agent.TaskSummarySync
+import kotlinx.coroutines.launch
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.browser.installed
@@ -72,6 +74,7 @@ fun AgentCentreScreen(env: AppEnv) {
                     }
                 }
             }
+            item { WebTasksCard(env) }
             item {
                 Text("Start a task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -105,6 +108,37 @@ fun AgentCentreScreen(env: AppEnv) {
                 }
                 items(history, key = { it.id }) { t -> TaskCard(env, t, mode) }
             }
+        }
+    }
+}
+
+/** Opt-in: see these tasks on the web, encrypted with a passphrase only you know. Off by default. */
+@Composable
+private fun WebTasksCard(env: AppEnv) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember(env.uid) { mutableStateOf(TaskSummarySync.enabled(ctx, env.uid)) }
+    var phrase by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    GlassCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Show tasks on the web", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (on) "On. Your task titles and statuses are locked with your passphrase before they leave this phone. Open SARAH on the web, then Assistant, and enter the same passphrase."
+                else "Off. Tasks stay only on this phone. Turn this on to read them on the web. They are locked with a passphrase you choose, so nobody else can read them, including us.",
+                style = MaterialTheme.typography.bodySmall)
+            if (!on) OutlinedTextField(value = phrase, onValueChange = { phrase = it; message = "" }, label = { Text("Passphrase (10+ characters)") }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Button(enabled = !busy && (on || phrase.isNotBlank()), onClick = {
+                busy = true; message = ""
+                scope.launch {
+                    if (on) { if (TaskSummarySync.disable(ctx, env.uid)) on = false else message = "Could not turn this off. Check your connection and try again." }
+                    else { val problem = TaskSummarySync.enable(ctx, env.uid, phrase); if (problem == null) { on = true; phrase = "" } else message = problem }
+                    busy = false
+                }
+            }) { Text(if (on) "Turn off and remove from the web" else "Turn on") }
+            Text("Remember the passphrase: it cannot be recovered. If you forget it, turn this off and on again with a new one.", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
