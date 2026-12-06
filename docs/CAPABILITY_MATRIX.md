@@ -95,7 +95,7 @@ Reviewed in code on 5 Dec 2026. A "gap" is a difference from the spec, not a bug
 | Attachments | Images, PDFs and text up to 7 MB. A photo from the AI home is held in memory only. | Text only | `UniversalChat` picker, `AiDraft` | Web: attachments |
 | Prompt injection | Text in files, emails and pages is treated as data, not instructions | Context built from your own records | `UniversalChat` system line | — |
 | History | Per account, and synced to web | Same conversations as Android | `aiSave`/`aiList` | Search/folders: partly done |
-| Agents | AI home + Agent Hub; task centre with the 10 spec statuses | Agent Hub on the Assistant page; no task centre (tasks stay on the phone, encrypted) | #142, #145 | Web task centre only if tasks are ever synced (privacy review first) |
+| Agents | AI home + Agent Hub; task centre with the 10 spec statuses | Agent Hub on the Assistant page; no task centre (tasks stay on the phone, encrypted) | #142, #145 | Web task centre: privacy design decided (docs/WEB_TASK_CENTRE_DESIGN.md); crypto module done, phone upload and web screen next |
 
 ## Connectors (spec §D.24)
 Android's Connected apps screen (`core/connectors`) has these connectors:
