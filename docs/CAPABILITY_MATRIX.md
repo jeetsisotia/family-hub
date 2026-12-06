@@ -61,7 +61,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Office | Documents | Available | screen `documents` | Available | screen `docs` |
 | Office | Notes and meetings | Available | screen `notes` | Available | screen `records/meeting_note` |
 | Office | Tools | Available | screen `tools` | Available | screen `tools` |
-| Office | Email | Setup required | screen `connectors` (connect first) | Planned | Not built: Connect it in the Android app's Connected apps; not on the web yet. |
+| Office | Email | Setup required | screen `connectors` (connect first) | Planned | Not built: Connect it in the Android app's Connected apps; not on the web. |
 | Research | Research | Available | screen `research` | Limited | assistant prompt |
 | Research | Browser agent | Available | screen `browser` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
 | Research | Search everything | Available | screen `search` | Available | screen `search` |
@@ -75,7 +75,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Developer | Code helper | Limited | assistant prompt | Limited | assistant prompt |
 | Developer | Plugins | Available | screen `plugins` | — | — |
 | Developer | App design | Available | screen `app_design` | Available | screen `settings` |
-| Developer | GitHub | Setup required | screen `connectors` (connect first) | Planned | Not built: Connect it in the Android app's Connected apps; not on the web yet. |
+| Developer | GitHub | Setup required | screen `connectors` (connect first) | Planned | Not built: Connect it in the Android app's Connected apps; not on the web. |
 | Creative | Writing | Limited | assistant prompt | Limited | assistant prompt |
 | Creative | Memories | Available | screen `memories` | Available | screen `memories` |
 | Creative | Image generation | Planned | Not built: Needs a verified free image provider. | Planned | Not built: Needs a verified free image provider. |
@@ -104,4 +104,4 @@ Android's Connected apps screen (`core/connectors`) has these connectors:
 - **Token connectors:** GitHub, Todoist, Notion and Trello. Tokens are kept encrypted on the phone.
 - **Built in, no key:** weather (Open-Meteo), news, currency (Frankfurter) and Wikipedia.
 
-Results go to the chat as data. Travel, shopping, smart-home and Health Connect connectors are **Planned**. The web app has no connectors yet.
+Results go to the chat as data. Travel, shopping, smart-home and Health Connect connectors are **Planned**. The web app has the built-in ones that work from a browser: weather, currency and Wikipedia, with no key (`web/free-data.mjs`). News needs the phone (browsers cannot read Google News). The web has no Google, Microsoft or token connectors: those need secure token storage and CORS-friendly APIs, so they stay on the phone.

@@ -29,6 +29,7 @@ import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
 import * as taskCentre from "./task-centre.mjs";
+import { quickAnswer } from "./free-data.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
 import { announce as pushAnnounce } from "./push.mjs";
@@ -2805,6 +2806,15 @@ $("aiForm").addEventListener("submit", async (e) => {
   const g = await gatewayRun(q).catch((err) => "Could not change reminders: " + (err.code || err.message));
   if (!current()) return;
   if (g) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: g, l: true }); await aiSave(c, session); if (current()) renderAi(); return; }
+  // Built-in free connectors (weather, currency, "wiki …"): no key needed; only the city, currency pair or topic typed is sent.
+  if (!attached) {
+    const cityKey = "sarah_city_" + session.uid, quickController = new AbortController();
+    let remembered = ""; try { remembered = localStorage.getItem(cityKey) || ""; } catch { /* storage unavailable */ }
+    const quick = await quickAnswer(q, { fetchFn: (u, o) => fetch(u, o), signal: quickController.signal, remembered,
+      remember: (c) => { try { localStorage.setItem(cityKey, c); } catch { /* storage unavailable */ } } }).catch(() => null);
+    if (!current()) return;
+    if (quick) { c.msgs.push({ me: true, x: q, l: true }, { me: false, x: quick, l: true }); await aiSave(c, session); if (current()) renderAi(); return; }
+  }
   const cloud = accountSession.captureCloud(), key = cloud.key, provider = aiProvider, providerInfo = PROVIDERS[provider] || PROVIDERS.gemini;
   const cloudCurrent = () => current() && !aiCredentialBusy && accountSession.isCloudCurrent(cloud);
   const vaultCurrent = async () => {
