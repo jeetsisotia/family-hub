@@ -28,6 +28,8 @@ import { mountFamilyPanel } from "./family-panel.mjs";
 import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
+import * as taskCentre from "./task-centre.mjs";
+import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
 import { announce as pushAnnounce } from "./push.mjs";
 import { PROVIDERS, compatBody, compatChunkText, acceptsAttachment, isProvider } from "./ai-providers.mjs";
@@ -268,6 +270,7 @@ $("btnSignIn").addEventListener("click", async () => {
 });
 $("btnSignOut").addEventListener("click", async () => {
   accountSession.begin(null);
+  lockTaskCentre();
   aiRequestController?.abort();
   syncKeyUi();
   try { await signOut(auth); }
@@ -2576,6 +2579,52 @@ function aiMsgEl(m) {
   if (!m.me && m.ac?.length) { const s = document.createElement("div"); s.className = "src"; s.textContent = "Action card: open on the phone to run or undo."; d.appendChild(s); }
   return d;
 }
+// ---------- Task centre: the phone's AI tasks, read-only, unlocked in this browser with the owner's passphrase ----------
+// Only ciphertext is stored in the account (users/{uid}/private/taskSummary). Decrypted tasks live in this variable
+// only, are dropped on Lock, sign-out or an account change, and the passphrase is never kept.
+let taskView = null, taskFilter = "";
+function lockTaskCentre() { taskView = null; taskFilter = ""; $("taskCentrePass").value = ""; renderTaskCentre(); }
+function renderTaskCentre() {
+  if (taskView && taskView.uid !== S.user?.uid) taskView = null;
+  const tasks = taskView?.tasks || [];
+  $("taskCentreLock").classList.toggle("hidden", !taskView);
+  $("taskCentreUnlock").classList.toggle("hidden", !!taskView); $("taskCentrePass").classList.toggle("hidden", !!taskView);
+  $("taskCentreCount").textContent = taskView ? `(${tasks.length})` : "";
+  const chips = taskView ? taskCentre.counts(tasks) : [];
+  $("taskCentreChips").innerHTML = chips.length ? [`<button type="button" class="agent-chip${taskFilter ? "" : " on"}" data-task-filter="" aria-pressed="${!taskFilter}">All (${tasks.length})</button>`]
+    .concat(chips.map((c) => `<button type="button" class="agent-chip${taskFilter === c.id ? " on" : ""}" data-task-filter="${esc(c.id)}" aria-pressed="${taskFilter === c.id}">${esc(c.name)} (${c.n})</button>`)).join("") : "";
+  const when = (ms) => new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const { open, done } = taskCentre.arrange(tasks, taskFilter);
+  const html = open.map((t) => taskCentre.taskHtml(t, esc, when)).join("") + (done.length ? `<li class="small muted">Finished</li>` + done.map((t) => taskCentre.taskHtml(t, esc, when)).join("") : "");
+  $("taskCentreList").innerHTML = taskView && !html ? `<li class="small muted">No tasks on the phone right now.</li>` : html;
+}
+$("taskCentreChips").addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-task-filter]"); if (!b) return;
+  taskFilter = b.dataset.taskFilter || ""; renderTaskCentre();
+});
+$("taskCentreLock").addEventListener("click", () => { lockTaskCentre(); $("taskCentreStatus").textContent = "Locked."; });
+$("taskCentreForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const session = accountSession.capture(), uid = S.user?.uid, pass = $("taskCentrePass").value;
+  const say = (m) => { if (accountSession.isCurrent(session)) $("taskCentreStatus").textContent = m; };
+  if (!uid || DEMO) return say("Sign in to see your phone's tasks.");
+  if (!pass) return say("Enter the passphrase you chose on the phone.");
+  $("taskCentreUnlock").disabled = true; say("Unlocking…");
+  try {
+    const snap = await getDocFromServer(doc(db, "users", uid, "private", "taskSummary"));
+    if (!accountSession.isCurrent(session)) return;
+    if (!snap.exists()) return say("Nothing uploaded yet. On the phone, open AI tasks and turn on Show tasks on the web.");
+    const d = snap.data();
+    const tasks = await openTasks(uid, pass, { v: d.v, i: d.i, s: d.s, n: d.n, c: d.c });
+    if (!accountSession.isCurrent(session)) return;
+    taskView = { uid, tasks, at: d.updatedAt || 0 }; taskFilter = ""; $("taskCentrePass").value = "";
+    renderTaskCentre();
+    say(d.updatedAt ? "Updated " + new Date(d.updatedAt).toLocaleString() + ". Read-only: manage tasks on the phone." : "Unlocked. Read-only: manage tasks on the phone.");
+  } catch (err) {
+    say(err?.message === "wrong" ? "That passphrase does not unlock these tasks. Check it matches the one on the phone." : "Could not read your tasks. Check your connection and try again.");
+  } finally { $("taskCentreUnlock").disabled = false; }
+});
+renderTaskCentre();
 // ---------- Agent Hub (D07): same catalog and rules as Android; favourites and recents stay in this browser, per account ----------
 const agentKey = (k) => `sarah_agent_${k}_` + (S.user ? S.user.uid : "");
 const agentIds = (k) => agentHub.decode(localStorage.getItem(agentKey(k)));
