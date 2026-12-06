@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_reviewed": "2026-12-04",
+  "last_reviewed": "2026-12-06",
   "issue": "https://github.com/jeetsisotia/family-hub/issues/91",
   "coverage": "complete",
   "roadmap_source": "https://github.com/jeetsisotia/family-hub/pull/89",
@@ -598,6 +598,38 @@
       ],
       "disabled_reason": "No code in this build calls any service for these items; every external host the code contacts is assigned to another path (coverage_note).",
       "remaining_verification": "Each item needs its own cost review before it is built."
+    },
+    {
+      "id": "push-relay",
+      "name": "Instant notifications relay (Cloudflare Workers free plan + Firebase Cloud Messaging)",
+      "surfaces": [
+        "android"
+      ],
+      "status": "verified_zero",
+      "billing_required": false,
+      "payment_method_required": false,
+      "free_limits": "Cloudflare Workers Free: 100,000 requests a day, 10 ms CPU and 50 subrequests per request; over the daily limit requests fail with error 1027, nothing is billed. FCM is no-cost on Spark.",
+      "expected_usage": "One relay call per chat message, call, shared expense or approval: a few hundred a day for a family.",
+      "hard_stop": "Workers Free plan with no paid plan or card: over-limit requests are refused, not charged. The relay is off (blank RELAY_URL) until the owner creates it.",
+      "fallback": "The 15-minute background chat check and the daily due-date check keep working without the relay.",
+      "evidence": [
+        "tools/push-worker/worker.js",
+        "tools/push-worker/SETUP.md",
+        "app/src/main/java/com/familyhub/app/push/Push.kt",
+        "https://developers.cloudflare.com/workers/platform/limits",
+        "https://developers.cloudflare.com/workers/platform/pricing/",
+        "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans"
+      ],
+      "automatic_overage": false,
+      "paid_fallback": false,
+      "last_reviewed": "2026-12-06",
+      "scope": "A content-free wake-up {kind, family id, record id} sent through FCM to family members' phones; each phone reads the record itself under Firestore rules.",
+      "source_sdk": "Cloudflare Workers (owner's free account), FCM HTTP v1, Firebase Messaging Android SDK.",
+      "license_or_terms": "Cloudflare Self-Serve Subscription Agreement (free plan); Firebase terms.",
+      "depends_on": [
+        "firebase-services",
+        "firebase-firestore"
+      ]
     }
   ],
   "roadmap": [

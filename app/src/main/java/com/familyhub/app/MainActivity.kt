@@ -234,6 +234,8 @@ class MainActivity : FragmentActivity() {
                         }
                         // Best-effort chat notifications (about every 15 minutes; see ChatWorker).
                         try { com.familyhub.app.work.ChatWorker.schedule(context) } catch (e: Exception) { }
+                        // Instant notifications when SARAH is closed (works once the push relay is set up).
+                        com.familyhub.app.push.Push.register(context)
                     }
 
                     val callAccount = authState?.callAccount

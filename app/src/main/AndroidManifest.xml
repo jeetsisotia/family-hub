@@ -239,6 +239,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Instant notifications: the push relay wakes the app with only {kind, family, id}; see push/Push.kt. -->
+        <service
+            android:name=".push.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <service
             android:name=".calling.CallService"
             android:exported="false"

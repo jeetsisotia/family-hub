@@ -29,6 +29,7 @@ import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
 import * as whatsNew from "./whats-new.mjs";
+import { announce as pushAnnounce } from "./push.mjs";
 import { parseSse, chunkText, groundingSources, searched as gSearched, safeSourceUrl, attachmentProblem, attachmentName, inlinePart } from "./ai-stream.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
@@ -1131,6 +1132,7 @@ $("chatForm").addEventListener("submit", async (e) => {
     b.set(doc(chatRef, "reads", uid), { at: serverTimestamp() });
     if (!current()) return;
     await b.commit();
+    void pushAnnounce(S.user, f, "chat", selected);
   } catch (err) {
     if (!current()) return;
     toast("Not sent: " + (err.code || err.message));
@@ -2011,8 +2013,10 @@ $("txForm").addEventListener("submit", async (e) => {
     });
     const priv = $("txPrivate").checked || !S.familyId;
     const id = newId();
-    await setDoc(priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), data);
+    const fam = S.familyId;
+    await setDoc(priv ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", fam, "expenses", id), data);
     toast("Saved");
+    if (!priv) void pushAnnounce(S.user, fam, "expense", id);
   } catch (err) { toast("Could not save: " + mutationMessage(err)); }
 });
 
@@ -3279,7 +3283,7 @@ async function sendAttachment(bytes, kind, name, mime, extra = {}, scope = captu
   b.set(doc(cref, "reads", uid), { at: serverTimestamp() });
   mediaCache.set(mediaChatCacheKey(uid, scope.familyId, scope.chatId, fileId), URL.createObjectURL(new Blob([bytes], { type: attachmentMime(att) })));
   toast("Sending…");
-  try { await b.commit(); toast("Sent"); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
+  try { await b.commit(); toast("Sent"); void pushAnnounce(S.user, scope.familyId, "chat", scope.chatId); } catch (err) { toast("Not sent: " + (err.code || err.message)); }
 }
 document.addEventListener("sarah:send-gif", async (event) => {
   const name = event.detail;
@@ -3459,6 +3463,7 @@ async function startCall(peerUid, peerName, video) {
       memberUids: [uid, peerUid], type: video ? "video" : "audio", state: "ringing", clientAt: Date.now() });
     b.set(doc(cref, "signal", "offer"), { from: uid, type: "offer", sdp: pc.localDescription.sdp });
     await b.commit();
+    void pushAnnounce(S.user, f, "call", id);
     if (!isCallCurrent(scope)) return;
     callUi("Ringing…");
     CALL.unsub.push(onSnapshot(doc(cref, "signal", "answer"), { includeMetadataChanges: true }, async (d) => {

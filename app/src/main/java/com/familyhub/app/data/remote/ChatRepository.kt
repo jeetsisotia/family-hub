@@ -249,6 +249,7 @@ object ChatRepository {
         )
         batch.set(chat(familyId, chatId).collection("reads").document(uid), mapOf("at" to FieldValue.serverTimestamp()))
         batch.commit().addOnFailureListener { onFailed?.invoke(id) }
+            .addOnSuccessListener { PushHooks.announce(familyId, "chat", chatId) }
         return id
     }
 
@@ -291,6 +292,7 @@ object ChatRepository {
         batch.set(chat(familyId, chatId), mapOf("lastText" to label, "lastSenderUid" to uid, "lastAt" to FieldValue.serverTimestamp()), SetOptions.merge())
         batch.set(chat(familyId, chatId).collection("reads").document(uid), mapOf("at" to FieldValue.serverTimestamp()))
         batch.commit().addOnFailureListener { onFailed?.invoke(id) }
+            .addOnSuccessListener { PushHooks.announce(familyId, "chat", chatId) }
         return id
     }
 

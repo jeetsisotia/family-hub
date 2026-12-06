@@ -412,7 +412,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                 "createdAt" to now
             )
             if (a.kind == "bill") data["dueDateMillis"] = day
-            repo.saveScoped(env.familyId, env.uid, "expenses", null, data, a.private)
+            repo.saveScoped(env.familyId, env.uid, "expenses", null, data, a.private, announce = true)
         }
         "note" -> repo.saveScoped(env.familyId, env.uid, "items", null,
             mapOf("type" to "note", "title" to a.title, "category" to a.category.ifBlank { "General" },

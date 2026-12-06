@@ -11,6 +11,9 @@ import dagger.hilt.android.HiltAndroidApp
 class FamilyHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Instant notifications: the data layer announces new records; sign-out removes this phone's token.
+        com.familyhub.app.data.remote.PushHooks.announce = { f, k, id -> com.familyhub.app.push.Push.announce(f, k, id) }
+        com.familyhub.app.data.remote.PushHooks.beforeSignOut = { com.familyhub.app.push.Push.unregister(this) }
         CrashLog.install(this)
         FirebaseApp.initializeApp(this)
         com.familyhub.app.core.security.BrowserSessions.install(this)

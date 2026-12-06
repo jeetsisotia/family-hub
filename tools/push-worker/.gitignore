@@ -1,0 +1,5 @@
+# Never commit the Firebase service-account key or Cloudflare settings with secrets.
+*.json
+!package.json
+.dev.vars
+.wrangler/
