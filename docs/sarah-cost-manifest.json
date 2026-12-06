@@ -610,7 +610,7 @@
       "payment_method_required": false,
       "free_limits": "Cloudflare Workers Free: 100,000 requests a day, 10 ms CPU and 50 subrequests per request; over the daily limit requests fail with error 1027, nothing is billed. FCM is no-cost on Spark.",
       "expected_usage": "One relay call per chat message, call, shared expense or approval: a few hundred a day for a family.",
-      "hard_stop": "Workers Free plan with no paid plan or card: over-limit requests are refused, not charged. The relay is off (blank RELAY_URL) until the owner creates it.",
+      "hard_stop": "Workers Free plan with no paid plan or card (owner account jeetsisotia, Worker sarah-push): over-limit requests are refused, not charged.",
       "fallback": "The 15-minute background chat check and the daily due-date check keep working without the relay.",
       "evidence": [
         "tools/push-worker/worker.js",
