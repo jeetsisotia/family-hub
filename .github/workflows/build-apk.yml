@@ -1141,7 +1141,7 @@ jobs:
             echo "SARAH AI 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
             # Plain-language notes for people (the same text the app shows under What's new).
-            N="$N" python3 -c 'import json,os; n=int(os.environ["N"]); d=json.load(open("app/src/main/assets/whats-new.json")); r=[x for x in d["releases"] if 0<x["build"]<=n]; r=max(r,key=lambda x:x["id"]) if r else None; print("What is new: "+r["title"]) if r else None; [print("- "+i["text"]) for i in (r["items"] if r else [])]; print() if r else None' || true
+            N="$N" python3 -c 'import json,os; n=int(os.environ["N"]); d=json.load(open("app/src/main/assets/whats-new.json")); r=[x for x in d["releases"] if x["build"]==n] or [max([x for x in d["releases"] if 0<x["build"]<=n],key=lambda x:x["id"],default=None)]; r=[x for x in r if x]; [print("What is new: "+x["title"]+"\n"+"\n".join("- "+i["text"] for i in x["items"])+"\n") for x in sorted(r,key=lambda x:-x["id"])]' || true
             echo "Technical changes:"
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
