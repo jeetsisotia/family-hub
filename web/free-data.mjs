@@ -74,7 +74,7 @@ export async function quickAnswer(text, { fetchFn, signal, remembered = "", reme
     try {
       const s = await getJson(fetchFn, `https://en.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&origin=*&search=${q(topic)}`, signal);
       const title = s?.[1]?.[0]; if (!title) return `Wikipedia has no page for “${topic}”.`;
-      const o = await getJson(fetchFn, "https://en.wikipedia.org/api/rest_v1/page/summary/" + q(title).replace(/%20/g, "%20"), signal);
+      const o = await getJson(fetchFn, "https://en.wikipedia.org/api/rest_v1/page/summary/" + q(title), signal);
       const url = /^https:\/\/en\.(m\.)?wikipedia\.org\//.test(o.content_urls?.desktop?.page || "") ? o.content_urls.desktop.page : "https://en.wikipedia.org/wiki/" + q(title);
       return `**${o.title || title}**\n\n${String(o.extract || "").slice(0, 700)}\n\n${url}`;
     } catch { return "Could not reach Wikipedia right now. Try again in a moment."; }
