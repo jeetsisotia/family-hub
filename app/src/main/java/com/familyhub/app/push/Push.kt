@@ -76,5 +76,5 @@ object Push {
 
 object PushConfig {
     /** The owner's free Cloudflare Worker (tools/push-worker/SETUP.md). Not a secret; blank = instant push off. */
-    const val RELAY_URL = ""
+    const val RELAY_URL = "https://sarah-push.jeetsisotia.workers.dev/"
 }

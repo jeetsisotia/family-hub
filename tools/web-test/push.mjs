@@ -4,8 +4,8 @@ import test from "node:test";
 import { announce, pushBody, RELAY_URL } from "../../web/push.mjs";
 
 const user = { getIdToken: async () => "ID" };
-test("off until the owner sets the relay address", async () => {
-  assert.equal(RELAY_URL, "");
+test("the relay is the owner's Cloudflare Worker over https; a blank address sends nothing", async () => {
+  assert.equal(RELAY_URL, "https://sarah-push.jeetsisotia.workers.dev/");
   let called = false; assert.equal(await announce(user, "fam1", "chat", "family", "", () => { called = true; }), false); assert.ok(!called);
 });
 test("only kinds and plain ids; no content", async () => {
