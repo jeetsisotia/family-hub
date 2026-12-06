@@ -432,6 +432,18 @@
           <div id="agentRecentWrap" class="hidden"><h4>Recent</h4><ul id="agentRecent" class="list agent-list"></ul></div>
           <ul id="agentList" class="list agent-list" aria-live="polite"></ul>
         </details>
+        <details class="card" id="taskCentre">
+          <summary><strong>AI tasks from your phone</strong> <span class="small muted" id="taskCentreCount"></span></summary>
+          <p class="small muted" id="taskCentreNote">Turn on “Show tasks on the web” in the phone app (AI tasks), then enter the same passphrase here. Your tasks are unlocked in this browser only and are never stored here.</p>
+          <form id="taskCentreForm" class="row wrap" autocomplete="off">
+            <input id="taskCentrePass" type="password" placeholder="Passphrase from the phone" aria-label="Task passphrase" autocomplete="off">
+            <button class="btn" id="taskCentreUnlock" type="submit">Unlock</button>
+            <button class="btn hidden" id="taskCentreLock" type="button">Lock</button>
+          </form>
+          <p class="small" id="taskCentreStatus" role="status" aria-live="polite"></p>
+          <div class="agent-groups" id="taskCentreChips" role="group" aria-label="Task status filter"></div>
+          <ul id="taskCentreList" class="list"></ul>
+        </details>
         <div class="ai-wrap">
         <aside class="card ai-side" aria-label="Conversations">
           <div class="row"><button class="btn primary" id="aiNew" type="button">New conversation</button></div>
@@ -755,7 +767,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=226"></script>
+  <script type="module" src="app.js?v=227"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

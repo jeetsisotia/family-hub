@@ -18,5 +18,5 @@ AI tasks live only on the phone, encrypted per account (`AgentStore`, `KeyVault`
 ## Remaining
 1. (done in this slice) Phone: opt-in switch on AI tasks, upload 3 s after any change, delete when off. The passphrase is kept in the phone's encrypted store so uploads can happen without asking again; Firebase never gets it.
 2. (done) Firestore rules test for `users/{uid}/private/taskSummary` (owner only).
-3. Web: Assistant page task centre that asks for the passphrase and renders the list.
-4. A what's-new entry once users can see it.
+3. (done) Web: Assistant page task centre that asks for the passphrase and renders the list read-only (`web/task-centre.mjs`).
+4. (done) What's new entry id 8.

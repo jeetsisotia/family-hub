@@ -21,6 +21,8 @@ import * as familyTimeline from "../../web/family-timeline.mjs";
 import * as agentHub from "../../web/agent-hub.mjs";
 import * as aiStream from "../../web/ai-stream.mjs";
 import * as aiProviders from "../../web/ai-providers.mjs";
+import * as taskCentreModule from "../../web/task-centre.mjs";
+import * as taskSummaryModule from "../../web/task-summary.mjs";
 import * as whatsNewModule from "../../web/whats-new.mjs";
 import { announce as pushAnnounce } from "../../web/push.mjs";
 import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
@@ -110,7 +112,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -1256,6 +1258,24 @@ test("a stored credential for another provider stops a request before it is sent
   await askFixture(h);
   assert.equal(requests.length, 0);
   assert.equal(h.run("accountSession.getCloudKey()"), "");
+});
+
+test("task centre: unlocks with the right passphrase, refuses a wrong one, and drops the tasks on sign-out", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  const env = await taskSummaryModule.sealTasks("alice", "correct horse battery", [{ id: "a", t: "Book <b>flights</b>", s: "BLOCKED", u: 5, b: "Needs OTP" }], 100000);
+  let reads = 0;
+  h.state.readServer = async (ref) => { reads++; assert.deepEqual([].concat(ref.path), ["users", "alice", "private", "taskSummary"]); return { exists: () => true, data: () => ({ ...env, updatedAt: 7 }) }; };
+  const submit = () => h.node("taskCentreForm").handlers.get("submit")({ preventDefault() {} });
+  h.node("taskCentrePass").value = "wrong passphrase!"; await submit();
+  assert.match(h.node("taskCentreStatus").textContent, /does not unlock/);
+  assert.equal(h.node("taskCentreList").innerHTML, "");
+  h.node("taskCentrePass").value = "correct horse battery"; await submit();
+  assert.equal(reads, 2);
+  assert.ok(h.node("taskCentreList").innerHTML.includes("Blocked") && h.node("taskCentreList").innerHTML.includes("&lt;b&gt;flights"));
+  assert.equal(h.node("taskCentrePass").value, "", "the passphrase is not kept");
+  await h.node("btnSignOut").handlers.get("click")();
+  assert.equal(h.node("taskCentreList").innerHTML, "");
 });
 
 test("PWA retries only pinned free-tier models without search tools or redirecting credentials", async () => {
