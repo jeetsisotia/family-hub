@@ -67,6 +67,18 @@ test('assistant history: family roles cannot read, list, overwrite or delete ano
   await assertFails(deleteDoc(doc(as('owner'), path)));
 });
 
+test('encrypted task summary: only its owner can write, read or delete it; family admins, owners and strangers cannot', async () => {
+  const path = 'users/member/private/taskSummary';
+  await assertSucceeds(setDoc(doc(as('member'), path), { v: 1, i: 310000, s: 'c2FsdA==', n: 'bm9uY2U=', c: 'Y2lwaGVy', updatedAt: 1 }));
+  await assertSucceeds(getDoc(doc(as('member'), path)));
+  await assertFails(getDoc(doc(anon(), path)));
+  await assertFails(getDoc(doc(as('admin'), path)));
+  await assertFails(getDoc(doc(as('owner'), path)));
+  await assertFails(setDoc(doc(as('admin'), path), { v: 1 }));
+  await assertFails(deleteDoc(doc(as('owner'), path)));
+  await assertSucceeds(deleteDoc(doc(as('member'), path)));
+});
+
 // ---------- families ----------
 test('signed out: cannot read a family', async () => {
   await assertFails(getDoc(doc(anon(), `families/${F}`)));

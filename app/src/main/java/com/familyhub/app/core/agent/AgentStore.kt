@@ -196,7 +196,7 @@ object AgentStore {
             val next = account.tasks.value.toMutableList()
             val index = next.indexOfFirst { it.id == t.id }
             if (index >= 0) next[index] = t else next.add(0, t)
-            if (persist(ctx, uid, account, tasks = next)) account.tasks.value = next
+            if (persist(ctx, uid, account, tasks = next)) { account.tasks.value = next; TaskSummarySync.changed(ctx, uid) }
         }
     }
 
@@ -205,7 +205,7 @@ object AgentStore {
         load(ctx, uid)
         synchronized(account) {
             val next = account.tasks.value.filterNot { it.id == id }
-            if (persist(ctx, uid, account, tasks = next)) account.tasks.value = next
+            if (persist(ctx, uid, account, tasks = next)) { account.tasks.value = next; TaskSummarySync.changed(ctx, uid) }
         }
     }
 
@@ -214,7 +214,7 @@ object AgentStore {
         load(ctx, uid)
         synchronized(account) {
             val next = account.tasks.value.filterNot { it.state in setOf(TaskState.DONE, TaskState.CANCELLED) }
-            if (persist(ctx, uid, account, tasks = next)) account.tasks.value = next
+            if (persist(ctx, uid, account, tasks = next)) { account.tasks.value = next; TaskSummarySync.changed(ctx, uid) }
         }
     }
 
