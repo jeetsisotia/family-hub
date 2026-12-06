@@ -20,6 +20,7 @@ import * as shoppingTools from "../../web/shopping-tools.mjs";
 import * as familyTimeline from "../../web/family-timeline.mjs";
 import * as agentHub from "../../web/agent-hub.mjs";
 import * as aiStream from "../../web/ai-stream.mjs";
+import * as aiProviders from "../../web/ai-providers.mjs";
 import * as whatsNewModule from "../../web/whats-new.mjs";
 import { announce as pushAnnounce } from "../../web/push.mjs";
 import { sharedGif, gifLabel, normalizeGifText, reactions as gifReactions } from "../../web/chat-gifs.mjs";
@@ -109,7 +110,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -134,8 +135,8 @@ function appHarness(credentialStore = new Map()) {
       return typeof value === "string" ? { key: value, freeTierConfirmed: false, revision: "" } : value || { key: "", freeTierConfirmed: false, revision: "" };
     },
     observeGeminiCredentialChanges: (listener) => { state.credentialChanged = listener; return () => {}; },
-    saveGeminiKey: async (uid, key, freeTierConfirmed = false) => {
-      const credential = { key, freeTierConfirmed, revision: key ? crypto.randomUUID() : "" };
+    saveGeminiKey: async (uid, key, freeTierConfirmed = false, provider = "gemini") => {
+      const credential = { key, freeTierConfirmed, revision: key ? crypto.randomUUID() : "", provider };
       await state.writeKey(uid, key, freeTierConfirmed);
       if (key) credentials.set(uid, credential); else credentials.delete(uid);
       return credential;
@@ -1205,6 +1206,55 @@ test("a pending credential save stays in its owner's vault and cannot replace th
   assert.deepEqual(credentialConfiguration(h.credentials.get("alice")), { key: "alice-key", freeTierConfirmed: true });
   assert.equal(h.credentials.get("bob"), "bob-key");
   assert.equal(h.run("accountSession.getKey()"), "bob-key");
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+});
+
+test("Groq and OpenRouter keys use one pinned free model, bearer auth and no redirects", async () => {
+  for (const [provider, url, model] of [["groq", "https://api.groq.com/openai/v1/chat/completions", "qwen/qwen3.8-27b"],
+    ["openrouter", "https://openrouter.ai/api/v1/chat/completions", "openrouter/free"]]) {
+    const h = appHarness(), requests = [];
+    await h.state.authCallback(user("alice")); await tick();
+    h.node("aiProvider").value = provider; h.node("aiProvider").handlers.get("change")();
+    await saveFixtureKey(h, provider + "-key", true);
+    assert.equal(h.credentials.get("alice").provider, provider);
+    h.state.fetch = async (u, options) => { requests.push({ u, options }); return { ok: false, status: 429, json: async () => ({ error: { message: "fixture quota" } }) }; };
+    await askFixture(h);
+    assert.deepEqual(requests.map((r) => r.u), [url], provider);
+    const { options } = requests[0], sent = JSON.parse(options.body);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.Authorization, "Bearer " + provider + "-key");
+    assert.equal(options.headers["x-goog-api-key"], undefined);
+    assert.equal(sent.model, model); assert.equal(sent.tools, undefined);
+    if (provider === "openrouter") {
+      assert.equal(sent.provider.allow_fallbacks, false);
+      assert.deepEqual(sent.provider.max_price, { prompt: 0, completion: 0, request: 0, image: 0 });
+    }
+  }
+});
+
+test("switching provider pauses cloud AI and needs a new key and confirmation", async () => {
+  const h = appHarness(), requests = [];
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "gemini-key", true);
+  assert.equal(h.run("accountSession.getCloudKey()"), "gemini-key");
+  h.node("aiProvider").value = "groq"; h.node("aiProvider").handlers.get("change")();
+  assert.equal(h.run("accountSession.getCloudKey()"), "");
+  assert.equal(h.node("geminiKey").value, "");
+  assert.equal(h.node("geminiFreeTierConfirmed").checked, false);
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("paused"); };
+  await askFixture(h);
+  assert.equal(requests.length, 0);
+});
+
+test("a stored credential for another provider stops a request before it is sent", async () => {
+  const h = appHarness(), requests = [];
+  await h.state.authCallback(user("alice")); await tick();
+  await saveFixtureKey(h, "same-key", true);
+  // Another tab re-labels the same key and revision for a different provider: the vault check must fail closed.
+  const stored = h.credentials.get("alice"); h.credentials.set("alice", { ...stored, provider: "groq" });
+  h.state.fetch = async (...args) => { requests.push(args); throw new Error("must not send"); };
+  await askFixture(h);
+  assert.equal(requests.length, 0);
   assert.equal(h.run("accountSession.getCloudKey()"), "");
 });
 

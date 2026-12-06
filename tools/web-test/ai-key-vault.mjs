@@ -77,13 +77,13 @@ async function legacy(uid, value) {
 test("new vault keys default to unconfirmed and explicit confirmation is encrypted with the exact owner key", async (t) => {
   const records = vault(t);
   const unconfirmed = await saveGeminiKey("alice", "alice-key");
-  assert.deepEqual(await loadGeminiCredential("alice"), { key: "alice-key", freeTierConfirmed: false, revision: unconfirmed.revision });
+  assert.deepEqual(await loadGeminiCredential("alice"), { key: "alice-key", freeTierConfirmed: false, revision: unconfirmed.revision, provider: "gemini" });
   const confirmed = await saveGeminiKey("alice", "alice-key", true);
-  assert.deepEqual(await loadGeminiCredential("alice"), { key: "alice-key", freeTierConfirmed: true, revision: confirmed.revision });
+  assert.deepEqual(await loadGeminiCredential("alice"), { key: "alice-key", freeTierConfirmed: true, revision: confirmed.revision, provider: "gemini" });
   assert.notEqual(confirmed.revision, unconfirmed.revision, "every saved configuration has a new opaque revision");
   assert.match(confirmed.revision, /^[a-f0-9-]{36}$/);
   assert.equal(await loadGeminiKey("alice"), "alice-key");
-  assert.deepEqual(await loadGeminiCredential("bob"), { key: "", freeTierConfirmed: false, revision: "" });
+  assert.deepEqual(await loadGeminiCredential("bob"), { key: "", freeTierConfirmed: false, revision: "", provider: "gemini" });
   const stored = records.get("alice");
   assert.equal(stored.version, 2);
   assert.equal(stored.key.extractable, false);
@@ -96,7 +96,7 @@ test("new vault keys default to unconfirmed and explicit confirmation is encrypt
 test("legacy ciphertext always loads unconfirmed and metadata cannot promote or downgrade it", async (t) => {
   const records = vault(t), old = await legacy("alice", "legacy-key");
   records.set("alice", { ...old, freeTierConfirmed: true });
-  assert.deepEqual(await loadGeminiCredential("alice"), { key: "legacy-key", freeTierConfirmed: false, revision: "" });
+  assert.deepEqual(await loadGeminiCredential("alice"), { key: "legacy-key", freeTierConfirmed: false, revision: "", provider: "gemini" });
   records.set("alice", { ...old, version: 2, freeTierConfirmed: true });
   await assert.rejects(loadGeminiCredential("alice"), /operation failed|decrypt/i);
   await saveGeminiKey("alice", "confirmed-key", true);
@@ -110,15 +110,15 @@ test("replacement, revocation and removal never inherit another credential's con
   await saveGeminiKey("alice", "first", true);
   const bob = await saveGeminiKey("bob", "bob-key", true);
   const replacement = await saveGeminiKey("alice", "replacement");
-  assert.deepEqual(await loadGeminiCredential("alice"), { key: "replacement", freeTierConfirmed: false, revision: replacement.revision });
+  assert.deepEqual(await loadGeminiCredential("alice"), { key: "replacement", freeTierConfirmed: false, revision: replacement.revision, provider: "gemini" });
   const confirmed = await saveGeminiKey("alice", "replacement", true);
   const revoked = await saveGeminiKey("alice", "replacement", false);
-  assert.deepEqual(await loadGeminiCredential("alice"), { key: "replacement", freeTierConfirmed: false, revision: revoked.revision });
+  assert.deepEqual(await loadGeminiCredential("alice"), { key: "replacement", freeTierConfirmed: false, revision: revoked.revision, provider: "gemini" });
   const reconfirmed = await saveGeminiKey("alice", "replacement", true);
   assert.notEqual(reconfirmed.revision, confirmed.revision, "same-key revoke/reconfirm never revives a stored revision");
   await saveGeminiKey("alice", "");
-  assert.deepEqual(await loadGeminiCredential("alice"), { key: "", freeTierConfirmed: false, revision: "" });
-  assert.deepEqual(await loadGeminiCredential("bob"), { key: "bob-key", freeTierConfirmed: true, revision: bob.revision });
+  assert.deepEqual(await loadGeminiCredential("alice"), { key: "", freeTierConfirmed: false, revision: "", provider: "gemini" });
+  assert.deepEqual(await loadGeminiCredential("bob"), { key: "bob-key", freeTierConfirmed: true, revision: bob.revision, provider: "gemini" });
 });
 
 test("concurrent same-owner saves preserve revocation order before a subsequent load", async (t) => {
@@ -127,7 +127,7 @@ test("concurrent same-owner saves preserve revocation order before a subsequent 
   const revoking = saveGeminiKey("alice", "key", false);
   const completions = Promise.allSettled([confirming, revoking]);
   const loaded = await loadGeminiCredential("alice");
-  assert.deepEqual(loaded, { key: "key", freeTierConfirmed: false, revision: (await revoking).revision });
+  assert.deepEqual(loaded, { key: "key", freeTierConfirmed: false, revision: (await revoking).revision, provider: "gemini" });
   assert.equal((await completions)[1].status, "fulfilled");
 });
 
@@ -171,7 +171,7 @@ for (const recreate of [false, true]) test(`an older confirmation cannot resurre
   const result = Promise.allSettled([older]);
   await held.entered;
   await second.saveGeminiKey("alice", "");
-  const expected = recreate ? await second.saveGeminiKey("alice", "new-key", true) : { key: "", freeTierConfirmed: false, revision: "" };
+  const expected = recreate ? await second.saveGeminiKey("alice", "new-key", true) : { key: "", freeTierConfirmed: false, revision: "", provider: "gemini" };
   held.release();
   assert.equal((await result)[0].status, "rejected");
   assert.deepEqual(await second.loadGeminiCredential("alice"), expected);
@@ -193,4 +193,14 @@ test("a pending or failed encryption leaves the previous saved key unconfirmed f
   assert.equal((await second.loadGeminiCredential("alice")).freeTierConfirmed, false);
   const confirmed = await second.saveGeminiKey("alice", "saved-key", true);
   assert.deepEqual(await second.loadGeminiCredential("alice"), confirmed, "a later explicit successful save replaces the failed intent");
+});
+
+test("the chosen free provider is saved encrypted with the key; unknown providers are refused", async (t) => {
+  vault(t);
+  const groq = await saveGeminiKey("pat", "gsk-key", true, "groq");
+  assert.deepEqual(await loadGeminiCredential("pat"), { key: "gsk-key", freeTierConfirmed: true, revision: groq.revision, provider: "groq" });
+  await assert.rejects(saveGeminiKey("pat", "x", true, "openai"));
+  assert.equal((await loadGeminiCredential("pat")).provider, "groq", "a refused save changes nothing");
+  const or = await saveGeminiKey("pat", "sk-or-key", false, "openrouter");
+  assert.deepEqual(await loadGeminiCredential("pat"), { key: "sk-or-key", freeTierConfirmed: false, revision: or.revision, provider: "openrouter" });
 });

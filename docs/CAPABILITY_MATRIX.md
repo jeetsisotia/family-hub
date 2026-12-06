@@ -87,7 +87,7 @@ Reviewed in code on 5 Dec 2026. A "gap" is a difference from the spec, not a bug
 
 | Area | Android | Web | Evidence | Gap / next step |
 |---|---|---|---|---|
-| Free-only routing | Gemini, Groq, OpenRouter. OpenAI and Anthropic are refused in free-only mode. OpenRouter requests set `allow_fallbacks: false`, and a saved custom model can't switch to a paid one. | Gemini only | `Providers.kt` `AiRouter`, `freeOnlyOptions` | Web: add Groq and OpenRouter (optional) |
+| Free-only routing | Gemini, Groq, OpenRouter. OpenAI and Anthropic are refused in free-only mode. OpenRouter requests set `allow_fallbacks: false`, and a saved custom model can't switch to a paid one. | Gemini, Groq, OpenRouter (pick one in Settings; one pinned free model each, OpenRouter with paid fallbacks and prices off; Groq/OpenRouter take pictures only) | `Providers.kt` `AiRouter`, `freeOnlyOptions`; `web/ai-providers.mjs` | Done |
 | Fallback | Only to providers you allowed. Each fallback is written to the audit log. | None | `AiRouter` + `AuditLog` | — |
 | Free-tier confirmation | You confirm per provider. The app says plainly that it cannot verify billing. | — | `FreeTierConfirmation.kt` | — |
 | Streaming | Yes. Gemini uses SSE `streamGenerateContent`; the OpenAI-compatible providers use `stream=true`. | Yes. Gemini SSE through `web/ai-stream.mjs`, falling back to reading the whole reply. | `GeminiClient.stream`, `OpenAiCompat`, web `aiForm` | — |

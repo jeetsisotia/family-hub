@@ -38,7 +38,8 @@ const writes = new Map();
 const sender = crypto.randomUUID();
 const channelName = "sarah-ai-credential-changes";
 const credentialData = (uid) => new TextEncoder().encode(JSON.stringify(["sarah-ai-credentials", 2, uid]));
-const emptyCredential = () => ({ key: "", freeTierConfirmed: false, revision: "" });
+const PROVIDER_IDS = new Set(["gemini", "groq", "openrouter"]);
+const emptyCredential = () => ({ key: "", freeTierConfirmed: false, revision: "", provider: "gemini" });
 
 export function observeGeminiCredentialChanges(listener) {
   if (typeof BroadcastChannel !== "function") return () => {};
@@ -73,21 +74,25 @@ export async function loadGeminiCredential(uid) {
     record.key, record.ciphertext);
   const value = new TextDecoder().decode(bytes);
   // Legacy ciphertext contains only a key. No unauthenticated metadata may promote it.
-  if (legacy) return { key: value.trim(), freeTierConfirmed: false, revision: "" };
+  if (legacy) return { key: value.trim(), freeTierConfirmed: false, revision: "", provider: "gemini" };
   const payload = JSON.parse(value);
   if (!payload || typeof payload.key !== "string" || typeof payload.freeTierConfirmed !== "boolean" ||
       typeof payload.revision !== "string" || !payload.revision) throw new Error("Invalid AI credential payload");
+  // Older records have no provider: they are Gemini keys. Anything else unknown fails closed.
+  const provider = payload.provider === undefined ? "gemini" : payload.provider;
+  if (!PROVIDER_IDS.has(provider)) throw new Error("Invalid AI credential provider");
   const key = payload.key.trim();
-  return { key, freeTierConfirmed: !!key && payload.freeTierConfirmed === true && !record.pendingRevision, revision: payload.revision };
+  return { key, freeTierConfirmed: !!key && payload.freeTierConfirmed === true && !record.pendingRevision, revision: payload.revision, provider };
 }
 
 export async function loadGeminiKey(uid) { return (await loadGeminiCredential(uid)).key; }
 
-export async function saveGeminiKey(uid, value, freeTierConfirmed = false) {
+export async function saveGeminiKey(uid, value, freeTierConfirmed = false, provider = "gemini") {
   if (!uid) throw new Error("Sign in to save an AI key");
+  if (!PROVIDER_IDS.has(provider)) throw new Error("Choose Gemini, Groq or OpenRouter");
   const raw = String(value || "").trim(), confirmed = !!raw && freeTierConfirmed === true;
   const revision = crypto.randomUUID();
-  const credential = raw ? { key: raw, freeTierConfirmed: confirmed, revision } : emptyCredential();
+  const credential = raw ? { key: raw, freeTierConfirmed: confirmed, revision, provider } : emptyCredential();
   notifyCredentialChange(uid);
   const pending = (async () => {
     // Reserve this intent now, before slow encryption and without waiting for

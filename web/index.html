@@ -511,9 +511,11 @@
         </div>
         <div class="card">
           <h3>Assistant</h3>
-          <p class="small muted">Your Gemini key stays encrypted in this browser for your signed-in account. Saving a key alone does not enable cloud requests. Existing saved keys also need your confirmation below.</p>
+          <p class="small muted">Your key stays encrypted in this browser for your signed-in account. Saving a key alone does not enable cloud requests. Existing saved keys also need your confirmation below. Only free plans are offered; paid models are never used.</p>
+          <label class="row small" for="aiProvider">AI provider
+            <select id="aiProvider"><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free plan)</option><option value="openrouter">OpenRouter (free models only)</option></select></label>
           <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key" autocomplete="off"><button class="btn" id="btnSaveKey">Save key and confirmation</button></div>
-          <label class="row small"><input id="geminiFreeTierConfirmed" type="checkbox">I confirm this saved key's Gemini project uses the Free tier and has billing disabled.</label>
+          <label class="row small"><input id="geminiFreeTierConfirmed" type="checkbox"><span id="aiConfirmText">I confirm this saved key's Gemini project uses the Free tier and has billing disabled.</span></label>
           <p class="small muted">This records your account configuration. The app cannot verify provider billing or guarantee a zero bill. Clear the checkbox before enabling billing or paid account features; clearing it pauses cloud AI immediately. Editing a key requires a new confirmation. Local assistance remains available.</p>
           <p class="small" id="geminiKeyStatus" role="status" aria-live="polite">Cloud AI paused.</p>
         </div>
@@ -753,7 +755,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=225"></script>
+  <script type="module" src="app.js?v=226"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
