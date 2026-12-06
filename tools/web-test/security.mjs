@@ -21,6 +21,7 @@ import * as familyTimeline from "../../web/family-timeline.mjs";
 import * as agentHub from "../../web/agent-hub.mjs";
 import * as aiStream from "../../web/ai-stream.mjs";
 import * as aiProviders from "../../web/ai-providers.mjs";
+import * as freeData from "../../web/free-data.mjs";
 import * as taskCentreModule from "../../web/task-centre.mjs";
 import * as taskSummaryModule from "../../web/task-summary.mjs";
 import * as whatsNewModule from "../../web/whats-new.mjs";
@@ -112,7 +113,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -1276,6 +1277,16 @@ test("task centre: unlocks with the right passphrase, refuses a wrong one, and d
   assert.equal(h.node("taskCentrePass").value, "", "the passphrase is not kept");
   await h.node("btnSignOut").handlers.get("click")();
   assert.equal(h.node("taskCentreList").innerHTML, "");
+});
+
+test("built-in free connectors answer without any AI key and send only the typed pair, never family data", async () => {
+  const h = appHarness(), urls = [];
+  await h.state.authCallback(user("alice")); await tick();
+  h.state.fetch = async (url, options) => { urls.push(url); assert.equal(options.credentials, "omit"); assert.equal(options.headers, undefined); return { ok: true, json: async () => ({ rate: 80 }) }; };
+  await askFixture(h, "10 usd to inr");
+  assert.deepEqual(urls, ["https://api.frankfurter.dev/v2/rate/USD/INR"]);
+  const chat = JSON.parse(JSON.stringify(h.run("S.aiCur.msgs")));
+  assert.match(chat.at(-1).x, /800\.00 INR/); assert.equal(chat.at(-1).l, true);
 });
 
 test("PWA retries only pinned free-tier models without search tools or redirecting credentials", async () => {
