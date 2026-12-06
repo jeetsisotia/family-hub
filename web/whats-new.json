@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 7, "build": 262, "web": true, "date": "6 Dec 2026", "title": "More free AI choices on the web", "items": [
+      {"emoji": "🤖", "text": "On the web, the assistant can now use a free Groq or OpenRouter key as well as Gemini. Pick one in Settings, then confirm it is on a free plan."},
+      {"emoji": "🖼️", "text": "With Groq or OpenRouter you can still attach a photo. For PDFs and text files, choose Gemini."}
+    ]},
     {"id": 6, "build": 261, "web": false, "date": "6 Dec 2026", "title": "Notifications even when SARAH is closed", "items": [
       {"emoji": "🔔", "text": "Family chats, calls and SOS now reach your phone straight away, even when SARAH is closed."},
       {"emoji": "💸", "text": "You get a note when someone in the family adds a shared expense or asks for approval. Entries marked Only me never notify anyone."},
