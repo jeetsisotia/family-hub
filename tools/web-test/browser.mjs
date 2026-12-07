@@ -245,6 +245,14 @@ try {
   assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#chat"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#money"]').count(), 1);
+  const moreTools = page.locator("#appDirectory .app-directory-more").first();
+  assert.equal(await moreTools.locator('a[href="#tasks"]').isVisible(), false, "extra tools start collapsed");
+  await moreTools.locator("summary").click();
+  assert.equal(await moreTools.locator('a[href="#tasks"]').isVisible(), true, "extra tools remain reachable");
+  await moreTools.locator("summary").click();
+  await page.locator("#appSearch").fill("tasks");
+  assert.equal(await page.locator('#appDirectory a[href="#tasks"]').isVisible(), true, "search reveals collapsed tools");
+  await page.locator("#appSearch").fill("");
   await noOverflow("Categorized desktop App Hub");
   await screenshot("desktop-organized-app-hub");
 
