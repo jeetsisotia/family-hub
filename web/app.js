@@ -197,8 +197,8 @@ function renderAppDirectory() {
     return matches.length ? [[title, matches]] : [];
   });
   $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
-    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${tabs.map((tab) =>
-      `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></section>`).join("");
+    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${(words.length ? tabs : tabs.slice(0, 4)).map((tab) =>
+      `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div>${!words.length && tabs.length > 4 ? `<details class="app-directory-more"><summary>Show ${tabs.length - 4} more</summary><div class="app-links">${tabs.slice(4).map(tab => `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></details>` : ""}</section>`).join("");
   const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
   $("recordDirectory").innerHTML = catalog;
   const recordIntro = document.querySelector('[data-view="apps"] .directory-intro');
