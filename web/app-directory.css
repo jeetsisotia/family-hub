@@ -82,7 +82,7 @@
   [data-view="apps"] * { scroll-behavior: auto; }
 }
 
-/* A04: neutral, opaque directory surfaces and colorful category accents.
+/* A04: neutral, opaque directory surfaces.
  * Keep the existing links, keyboard focus, and record directory intact. */
 [data-view="apps"] {
   --directory-panel: #181818;
