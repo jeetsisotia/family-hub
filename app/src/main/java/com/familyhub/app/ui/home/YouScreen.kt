@@ -84,7 +84,7 @@ val LIBRARY: List<LibCategory> = listOf(
  */
 @Composable
 fun AppHubScreen(env: AppEnv) {
-    var q by remember { mutableStateOf("") }
+    var q by remember(env.uid, env.family.name) { mutableStateOf("") }
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
@@ -108,18 +108,21 @@ fun AppHubScreen(env: AppEnv) {
             }
         }
         if (cats.isEmpty()) item { Text("Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(cats, key = { it.title }) { c -> LibraryCategory(c, env) }
+        items(cats, key = { it.title }) { c -> LibraryCategory(c, env, searching = q.isNotBlank(), familySpace = fam) }
     }
 }
 
 @Composable
-private fun LibraryCategory(c: LibCategory, env: AppEnv) {
+private fun LibraryCategory(c: LibCategory, env: AppEnv, searching: Boolean, familySpace: Boolean) {
+    // Keep expansion local to this account, category and active space. Search always shows all matches.
+    var expanded by remember(env.uid, env.family.name, familySpace, c.title) { mutableStateOf(false) }
+    val shown = if (searching || expanded) c.items else c.items.take(4)
     Column {
         Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
         GlassCard {
             Column(Modifier.padding(vertical = 8.dp)) {
-                c.items.chunked(4).forEach { row ->
+                shown.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                         row.forEach { it2 ->
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
@@ -140,6 +143,11 @@ private fun LibraryCategory(c: LibCategory, env: AppEnv) {
                             }
                         }
                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                if (!searching && c.items.size > 4) {
+                    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if (expanded) "Show less" else "Show ${c.items.size - 4} more")
                     }
                 }
             }
