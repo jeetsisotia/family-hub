@@ -144,6 +144,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         )
     }
     val week = remember(steps, today) { StepTracker.lastDays(context, 7) }
+    var selectedStepDay by remember(today) { mutableStateOf(6) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
@@ -307,12 +308,16 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Last 7 days", style = MaterialTheme.typography.labelLarge)
                             BarChart(
-                                labels = week.map { shortDate(it.first).take(2) },
+                                labels = week.map { shortDate(it.first).take(2) + " " + fmt.format(it.second) },
                                 values = week.map { it.second.toDouble() },
-                                selected = week.size - 1,
+                                selected = selectedStepDay,
                                 color = Color(0xFF34C759),
-                                goal = goal.toDouble()
+                                goal = goal.toDouble(),
+                                onClick = { selectedStepDay = it }
                             )
+                            week.getOrNull(selectedStepDay)?.let { (date, count) ->
+                                Text("${formatDate(date)} • ${fmt.format(count)} steps", style = MaterialTheme.typography.titleSmall)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Daily goal: ${fmt.format(goal)} steps", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { editSteps = true }) { Text("Change") }
