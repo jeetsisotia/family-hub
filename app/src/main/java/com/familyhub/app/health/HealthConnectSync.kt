@@ -191,7 +191,10 @@ object HealthConnectSync {
         val keys = store.keys().asSequence().toList().sorted()
         keys.dropLast(124).forEach { store.remove(it) }
         prefs(ctx).edit().putString(KEY_DAILY, store.toString()).putLong(KEY_SYNCED, System.currentTimeMillis()).apply()
-        StepTracker.setExternal(ctx, totals)
+        val refreshedDays = (0 until days).map { offset ->
+            dayKey(start.toLocalDate().plusDays(offset.toLong()).atTime(12, 0).atZone(zone).toInstant().toEpochMilli())
+        }.toSet()
+        StepTracker.setExternal(ctx, totals, refreshedDays)
         setConnected(ctx, true)
         return totals[dayKey()]
     }
