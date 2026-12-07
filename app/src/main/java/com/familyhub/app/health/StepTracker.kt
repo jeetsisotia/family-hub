@@ -8,7 +8,6 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.util.Log
 import com.familyhub.app.ui.common.dayKey
-import com.familyhub.app.ui.modules.DAY_MS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.google.firebase.auth.FirebaseAuth
@@ -83,9 +82,11 @@ object StepTracker {
      * Daily totals from Health Connect (Google Fit and other apps write there). Kept apart from the phone's own count,
      * and each day shows whichever is higher, so the same steps are never added twice.
      */
-    fun setExternal(ctx: Context, totals: Map<String, Long>) {
+    @Synchronized
+    fun setExternal(ctx: Context, totals: Map<String, Long>, refreshedDays: Set<String> = totals.keys) {
         val ext = external(ctx)
-        totals.forEach { (day, steps) -> ext.put(day, steps) }
+        refreshedDays.forEach { ext.remove(it) }
+        totals.forEach { (day, steps) -> if (steps >= 0) ext.put(day, steps) }
         trim(ext)
         prefs(ctx).edit().putString(KEY_EXTERNAL, ext.toString()).apply()
         today(ctx)
@@ -123,7 +124,7 @@ object StepTracker {
         }
         val last = p.getLong(KEY_LAST, -1L)
         val delta = when {
-            last < 0 -> 0L
+            last < 0 || savedDay != today -> 0L
             counter >= last -> counter - last
             else -> counter // phone restarted, counter began again from zero
         }
@@ -136,7 +137,7 @@ object StepTracker {
             .putLong(KEY_TODAY, steps)
             .putString(KEY_HISTORY, hist.toString())
             .apply()
-        _today.value = steps
+        _today.value = maxOf(steps, external(ctx).optLong(today, 0L))
     }
 
     private fun trim(hist: JSONObject) {
@@ -158,7 +159,8 @@ object StepTracker {
         val ext = external(ctx)
         val todayKey = dayKey(now)
         return (days - 1 downTo 0).map { back ->
-            val t = now - back * DAY_MS
+            val t = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate().minusDays(back.toLong()).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val key = dayKey(t)
             val v = if (key == todayKey) today(ctx) else maxOf(hist.optLong(key, 0L), ext.optLong(key, 0L))
             com.familyhub.app.ui.modules.startOfDay(t) to v
