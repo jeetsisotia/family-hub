@@ -511,12 +511,8 @@ body.sarah-v2 .home-columns{max-width:var(--s2-max);margin-inline:auto}
 body.sarah-v2 .quick-tools{max-width:var(--s2-max);margin-inline:auto}
 body.sarah-v2 .page-intro h3{font-size:clamp(28px,3.7vw,52px);letter-spacing:-.06em}
 body.sarah-v2 .page-intro{margin-bottom:24px}
-body.sarah-v2 .app-category-card{
-  border:1px solid var(--s2-hair)!important;border-radius:25px!important;
-  background:var(--s2-panel)!important;
-  box-shadow:none!important;transition:transform .2s,border-color .2s
-}
-body.sarah-v2 .app-category-card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 37%,transparent)!important}
+/* Directory surfaces are owned by app-directory.css (A04); do not override
+   its neutral theme tokens or animate whole groups on hover. */
 body.sarah-v2 .module-link{
   border-radius:14px!important;transition:background .2s,transform .2s;
 }
