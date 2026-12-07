@@ -47,6 +47,7 @@ import com.familyhub.app.ui.money.chartColor
 import com.familyhub.app.ui.stringList
 import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 
 private val GOALS = listOf(5000, 8000, 10000, 12000)
@@ -72,8 +73,15 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val scope = rememberCoroutineScope()
     val fmt = remember { NumberFormat.getIntegerInstance() }
     val items = env.data["items"].orEmpty()
-    val now = remember { System.currentTimeMillis() }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val today = dayKey(now)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val current = System.currentTimeMillis()
+            if (dayKey(current) != dayKey(now)) now = current
+            delay(15_000L)
+        }
+    }
 
     val supported = remember { StepTracker.isSupported(context) }
     var enabled by remember { mutableStateOf(StepTracker.isEnabled(context)) }
@@ -111,7 +119,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         else Toast.makeText(context, "Allow Steps in Health Connect to sync with Google Fit.", Toast.LENGTH_LONG).show()
         scope.launch { hcMissing = com.familyhub.app.health.HealthConnectSync.missingExtras(context) }
     }
-    LaunchedEffect(env.uid) {
+    LaunchedEffect(env.uid, today) {
+        hcToday = null
         StepTracker.today(context)
         StepTracker.syncWater(context)
         StepTracker.setFamilies(context, env.familyIds)
@@ -134,7 +143,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             onSave = { g -> StepTracker.setWaterGoal(context, g); waterGoal = g; editWater = false; com.familyhub.app.health.HealthNotification.refresh(context) }
         )
     }
-    val week = remember(steps) { StepTracker.lastDays(context, 7) }
+    val week = remember(steps, today) { StepTracker.lastDays(context, 7) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
