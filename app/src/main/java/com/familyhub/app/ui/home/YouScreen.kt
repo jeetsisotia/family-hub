@@ -84,7 +84,7 @@ val LIBRARY: List<LibCategory> = listOf(
  */
 @Composable
 fun AppHubScreen(env: AppEnv) {
-    var q by remember(env.uid, env.family.name) { mutableStateOf("") }
+    var q by remember(env.uid, env.familyId) { mutableStateOf("") }
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
@@ -115,7 +115,7 @@ fun AppHubScreen(env: AppEnv) {
 @Composable
 private fun LibraryCategory(c: LibCategory, env: AppEnv, searching: Boolean, familySpace: Boolean) {
     // Keep expansion local to this account, category and active space. Search always shows all matches.
-    var expanded by remember(env.uid, env.family.name, familySpace, c.title) { mutableStateOf(false) }
+    var expanded by remember(env.uid, env.familyId, familySpace, c.title) { mutableStateOf(false) }
     val shown = if (searching || expanded) c.items else c.items.take(4)
     Column {
         Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
