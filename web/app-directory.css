@@ -125,3 +125,25 @@ body.sarah-v2 [data-view="apps"] #appDirectory .app-links a,
   outline: 2px solid var(--directory-ink);
   outline-offset: 2px;
 }
+
+/* A05: native disclosure keeps hidden tools keyboard-inaccessible until expanded. */
+[data-view="apps"] #appDirectory .app-directory-more {
+  margin-top: 8px;
+}
+[data-view="apps"] #appDirectory .app-directory-more > summary {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 13px 10px;
+  color: var(--directory-ink);
+  font-size: .86rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 10px;
+}
+[data-view="apps"] #appDirectory .app-directory-more > summary:focus-visible {
+  outline: 2px solid var(--directory-ink);
+  outline-offset: 2px;
+}
+[data-view="apps"] #appDirectory .app-directory-more[open] > summary {
+  margin-bottom: 8px;
+}
