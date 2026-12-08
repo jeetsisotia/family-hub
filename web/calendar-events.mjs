@@ -114,3 +114,16 @@ export function occasionsFromItems(items) {
   }
   return out;
 }
+
+/** Existing Calendar events shown in Birthdays. The caller supplies only authorized events. */
+export function occasionsFromCalendar(events, now = Date.now()) {
+  const today = startOfDay(now);
+  return (events || []).flatMap(event => {
+    if (event?.isDeleted || typeof event?.startTimeMillis !== "number" || !Number.isFinite(event.startTimeMillis)) return [];
+    const kind = String(event.category || "").trim().toLowerCase();
+    const category = kind === "birthday" ? "Birthday" : kind === "anniversary" ? "Anniversary" : null;
+    const title = typeof event.title === "string" ? event.title.trim() : "";
+    if (!category || !title) return [];
+    return [{ title, category, date: nextOccurrence(event.startTimeMillis, event.recurrence, today), _private: event._private === true }];
+  }).sort((a, b) => Number(a.date < today) - Number(b.date < today) || a.date - b.date);
+}

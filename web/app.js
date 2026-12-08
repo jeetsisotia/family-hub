@@ -1650,15 +1650,17 @@ $("space").addEventListener("change", (e) => { S.space = e.target.value; localSt
 $("evDate").value = todayStr();
 $("evForm").addEventListener("submit", async (e) => {
   e.preventDefault(); if (DEMO) return toast("Demo: nothing is saved");
-  const title = $("evTitle").value.trim(); if (!title) return;
-  const [y, m, d] = $("evDate").value.split("-").map(Number); const [hh, mm] = ($("evTime").value || "09:00").split(":").map(Number);
-  const mins = Number($("evDur").value); const start = mins >= 1440 ? new Date(y, m - 1, d, 0, 0).getTime() : new Date(y, m - 1, d, hh, mm).getTime();
+  const event = eventFromForm({
+    title: $("evTitle").value, date: $("evDate").value, time: $("evTime").value,
+    minutes: $("evDur").value, repeat: $("evRepeat").value, category: $("evCat").value, reminder: 30,
+  });
+  if (event.error) return toast(event.error);
   const priv = $("evPrivate").checked || !S.familyId || S.space === "personal";
-  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: normRepeat($("evRepeat").value), isDeleted: false,
-    reminderMinutesBefore: 30, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
+  const data = { ...event.value, familyId: priv ? "" : S.familyId, isDeleted: false,
+    createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
   const id = newId(); const ref = priv ? doc(db, "users", S.user.uid, "events", id) : doc(db, "families", S.familyId, "events", id);
   $("evTitle").value = "";
-  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); showMonthOf(start); } catch (err) { toast("Could not add: " + err.code); }
+  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); showMonthOf(data.startTimeMillis); } catch (err) { toast("Could not add: " + err.code); }
 });
 
 // ---------- calendar: month view, next occurrences, edit and delete (same records and fields as the phone) ----------
@@ -4231,7 +4233,7 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
   assertMutationScope(scope); return result;
 }
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
-  getState: () => ({ items: allItems() }), canWrite: canWriteRecord, onEdit: openRecord,
+  getState: () => ({ items: allItems() }), getCalendarEvents: allEvents, canWrite: canWriteRecord, onEdit: openRecord,
   captureScope: captureMutationScope,
   // Meeting notes as a Word document, built on this device (nothing is uploaded). Bound to the account, family,
   // space and read access that rendered the button.
