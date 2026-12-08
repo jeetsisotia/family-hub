@@ -47,6 +47,26 @@ fun main() {
     check("calendar: people for the member filter", CalendarMath.people(ev[1]) == setOf("ravi", "asha"))
     check("calendar: time parsing", CalendarMath.minutes("18:30") == 1110 && CalendarMath.minutes("") == null && CalendarMath.minutes("25:00") == null)
 
+    val oldDaily = mapOf("title" to "Daily walk", "startTimeMillis" to at(2016, 3, 1), "time" to "07:00", "recurrence" to "DAILY")
+    val webQuarterly = mapOf("title" to "Quarterly check-in", "startTimeMillis" to at(2026, 1, 31), "recurrence" to "QUARTERLY")
+    val leapBirthday = mapOf("title" to "Leap birthday", "startTimeMillis" to at(2000, 2, 29), "recurrence" to "YEARLY")
+    val oldDailyDates = CalendarMath.occurrences(listOf(oldDaily), at(2026, 12, 1), at(2026, 12, 2, 23, 59)).map { it.start }
+    check("calendar: older daily series still appears at its saved time",
+        oldDailyDates == listOf(at(2026, 12, 1, 7), at(2026, 12, 2, 7)), oldDailyDates)
+    val quarterlyDates = CalendarMath.occurrences(listOf(webQuarterly), at(2026, 4, 1), at(2026, 7, 31, 23, 59)).map { it.start }
+    check("calendar: quarterly Web repeats use the original day", quarterlyDates == listOf(at(2026, 4, 30), at(2026, 7, 31)), quarterlyDates)
+    val leapDates = CalendarMath.occurrences(listOf(leapBirthday), at(2027, 2, 1), at(2028, 3, 1)).map { it.start }
+    check("calendar: yearly birthdays return to leap day", leapDates == listOf(at(2027, 2, 28), at(2028, 2, 29)), leapDates)
+
+    val eastern = TimeZone.getTimeZone("America/New_York")
+    fun easternAt(day: Int, hour: Int = 0) = Calendar.getInstance(eastern).apply {
+        clear(); set(2026, Calendar.MARCH, day, hour, 0)
+    }.timeInMillis
+    val dstDaily = oldDaily + ("startTimeMillis" to easternAt(7))
+    val afterShift = CalendarMath.occurrences(listOf(dstDaily), easternAt(8), easternAt(9) - 1, Calendar.getInstance(eastern))
+    check("calendar: recurring events keep their wall-clock time after a DST shift",
+        afterShift.singleOrNull()?.start == easternAt(8, 7), afterShift)
+
     // ---------- subscriptions ----------
     val subs = listOf(
         mapOf("title" to "Netflix", "amountInr" to 649.0, "cycle" to "Monthly"),

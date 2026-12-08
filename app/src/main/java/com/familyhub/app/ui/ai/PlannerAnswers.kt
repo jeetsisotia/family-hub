@@ -3,6 +3,7 @@ package com.familyhub.app.ui.ai
 import android.content.Context
 import com.familyhub.app.family.CalendarMath
 import com.familyhub.app.family.DocExpiry
+import com.familyhub.app.family.OccasionProjection
 import com.familyhub.app.family.Planner
 import com.familyhub.app.family.Subscriptions
 import com.familyhub.app.family.Timeline
@@ -38,13 +39,14 @@ object PlannerAnswers {
         }
     }
 
+    private fun calendarOccurrences(env: AppEnv, from: Long, to: Long): List<CalendarMath.Occurrence> {
+        val occasions = OccasionProjection.fromItems(env.data["items"].orEmpty()).map { it - "ownerName" }
+        return CalendarMath.occurrences(env.data["events"].orEmpty() + occasions, from, to)
+    }
+
     private fun schedule(text: String, env: AppEnv, now: Long): AppCommands.Result {
         val (from, to, label) = Planner.range(text, now)
-        val birthdays = env.data["items"].orEmpty().filter { it["type"] == "birthday" }.mapNotNull { b ->
-            val d = (b["dateMillis"] as? Number ?: b["dobMillis"] as? Number)?.toLong() ?: return@mapNotNull null
-            mapOf("title" to "🎂 " + (b["title"] as? String).orEmpty(), "startTimeMillis" to d, "recurrence" to "YEARLY")
-        }
-        val occ = CalendarMath.occurrences(env.data["events"].orEmpty() + birthdays, from, to)
+        val occ = calendarOccurrences(env, from, to)
         val tasks = env.data["tasks"].orEmpty().filter { it["type"] == "TASK" && it["isCompleted"] != true && ((it["dueDateMillis"] as? Number)?.toLong() ?: -1L) in from..to }
         if (occ.isEmpty() && tasks.isEmpty()) return AppCommands.Result("Nothing is planned for $label in SARAH AI.", emptyList())
         val clashes = CalendarMath.conflicts(occ)
@@ -124,7 +126,7 @@ object PlannerAnswers {
         val out = ArrayList<String>()
         val week = now + 7 * DAY
         if ("Events" in on) {
-            val occ = CalendarMath.occurrences(env.data["events"].orEmpty(), now, week)
+            val occ = calendarOccurrences(env, now, week)
             out += "📅 Next 7 days: " + if (occ.isEmpty()) "nothing planned." else occ.take(6).joinToString("; ") { "${day.format(Date(it.start))} ${it.rec["title"]}" } +
                 CalendarMath.conflicts(occ).let { if (it.isNotEmpty()) " (⚠️ ${it.size} clash)" else "" }
         }
