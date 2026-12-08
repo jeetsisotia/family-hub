@@ -42,6 +42,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.glass
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.hub.homeSpaceRecords
@@ -388,7 +389,10 @@ private fun MoneyBlock(env: AppEnv, mine: (Rec) -> Boolean, family: Boolean, ale
     val monthStart = FinanceMonth.month(System.currentTimeMillis()).from
     val view = remember(expenses, family, monthStart) { FinanceMonth.view(expenses, monthStart, mine) }
     val months = remember(expenses, family, monthStart) {
-        (5 downTo 1).map { k -> FinanceMonth.view(expenses, FinanceMonth.month(monthStart, -k).from, mine).spent } + view.spent
+        (5 downTo 1).map { offset ->
+            val range = FinanceMonth.month(monthStart, -offset)
+            Ledger.totals(expenses, range.from, range.to, mine).spent
+        } + view.spent
     }
     val next = if (family) alerts.firstOrNull { !it.overdue } else null
     GlassCard(onClick = { env.navigate("finance") }) {
