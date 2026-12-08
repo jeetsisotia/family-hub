@@ -3,13 +3,15 @@
 # Android installs an update in place only with the same package and signing certificate and a higher
 # versionCode. The signer is also the SHA-1 registered for Google sign-in in Firebase.
 #
-#   tools/family-apk/check-identity.sh <baseline.apk> <candidate.apk> [baseline-build] [edition]
+#   tools/family-apk/check-identity.sh <baseline.apk> <candidate.apk> [baseline-build] [baseline-edition] [candidate-edition]
 set -euo pipefail
 
 PACKAGE=com.familyhub.app
 base=$1 cand=$2
 BASELINE_VERSION=${3:-214}
 EDITION=${4:-standard}
+CANDIDATE_EDITION=${5:-$EDITION}
+case "$CANDIDATE_EDITION" in standard|sms) ;; *) echo "::error::Unsupported candidate edition"; exit 2 ;; esac
 # GitHub Release asset digests for the supported upgrade paths.
 case "$BASELINE_VERSION:$EDITION" in
   214:standard) BASELINE_SHA256=d41c0e6caba78ce1796f7822830a050ae9d70dfaf2f71a99aa9a8639a8611b21 ;;
@@ -43,11 +45,13 @@ for apk in "$base" "$cand"; do
   certs=$(certificates "$apk") || fail "$(basename "$apk") signature does not verify"
   [ "$(digests "$certs" SHA-256)" = "$SIGNER_SHA256" ] || fail "$(basename "$apk") is not signed only with the established certificate"
   [ "$(digests "$certs" SHA-1)" = "$SIGNER_SHA1" ] || fail "$(basename "$apk") SHA-1 differs from the Firebase-registered signer"
+  expected_edition=$EDITION
+  if [ "$apk" = "$cand" ]; then expected_edition=$CANDIDATE_EDITION; fi
   permissions=$("$bt/aapt2" dump permissions "$apk")
   if grep -q 'android.permission.READ_SMS' <<<"$permissions"; then
-    [ "$EDITION" = sms ] || fail "$(basename "$apk") unexpectedly declares READ_SMS"
+    [ "$expected_edition" = sms ] || fail "$(basename "$apk") unexpectedly declares READ_SMS"
   else
-    [ "$EDITION" = standard ] || fail "$(basename "$apk") is missing READ_SMS for the SMS edition"
+    [ "$expected_edition" = standard ] || fail "$(basename "$apk") is missing READ_SMS for the SMS edition"
   fi
 done
 
