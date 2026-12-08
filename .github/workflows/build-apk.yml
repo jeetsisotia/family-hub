@@ -299,6 +299,14 @@ jobs:
           for r in home finance transactions insights cards import; do demo "$r" "" 6 scroll; done
           for r in dark:home dark:finance dark:transactions; do demo "$r" "" 6 scroll; done
           for r in dark:more dark:settings dark:categories dark:duplicates dark:safety dark:health_hub solid:home; do demo "$r" "" 6 no; done
+          # Confirm the dark surface is actually drawn under the light text.
+          if light_luma=$(convert shots/demo_settings.jpg -colorspace Gray -format '%[fx:mean]' info:) &&
+             dark_luma=$(convert shots/demo_dark_settings.jpg -colorspace Gray -format '%[fx:mean]' info:) &&
+             awk -v light="$light_luma" -v dark="$dark_luma" 'BEGIN { exit !(light >= 0.6 && dark <= 0.4) }'; then
+            echo "CHECK Settings backgrounds are readable in Light and Dark: PASS" | tee -a shots/checks.txt
+          else
+            echo "CHECK Settings backgrounds are readable in Light and Dark: FAIL" | tee -a shots/checks.txt
+          fi
           for r in form_expense form_edit_expense sheet_transaction dark:form_expense dark:sheet_transaction; do demo "$r" "" 7 no; done
           for r in home_scrolled dark:home_scrolled; do demo "$r" "" 8 no; done
           demo assistant "Find_duplicate_transactions" 60 up
