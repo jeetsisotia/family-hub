@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -85,7 +84,7 @@ val LIBRARY: List<LibCategory> = listOf(
  */
 @Composable
 fun AppHubScreen(env: AppEnv) {
-    var q by remember { mutableStateOf("") }
+    var q by remember(env.uid, env.familyId) { mutableStateOf("") }
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
@@ -109,29 +108,33 @@ fun AppHubScreen(env: AppEnv) {
             }
         }
         if (cats.isEmpty()) item { Text("Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(cats, key = { it.title }) { c -> LibraryCategory(c, env) }
+        items(cats, key = { it.title }) { c -> LibraryCategory(c, env, searching = q.isNotBlank(), familySpace = fam) }
     }
 }
 
 @Composable
-private fun LibraryCategory(c: LibCategory, env: AppEnv) {
+private fun LibraryCategory(c: LibCategory, env: AppEnv, searching: Boolean, familySpace: Boolean) {
+    // Keep expansion local to this account, category and active space. Search always shows all matches.
+    var expanded by remember(env.uid, env.familyId, familySpace, c.title) { mutableStateOf(false) }
+    val shown = if (searching || expanded) c.items else c.items.take(4)
     Column {
         Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
         GlassCard {
             Column(Modifier.padding(vertical = 8.dp)) {
-                c.items.chunked(4).forEach { row ->
+                shown.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                         row.forEach { it2 ->
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                // App-icon style: a jewel-tone squircle with a soft sheen and a white symbol.
-                                val tone = com.familyhub.app.core.theme.Palettes.themed(c.color, 0.45f)
-                                Box(Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = tone.copy(alpha = 0.35f), spotColor = tone.copy(alpha = 0.45f))
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tone, Color.White, 0.22f), tone))),
+                                // Flat, colorful icons on neutral surfaces in both system themes.
+                                val dark = com.familyhub.app.core.theme.LocalGlassDark.current
+                                val tone = androidx.compose.ui.graphics.lerp(c.color, if (dark) Color.White else Color.Black, if (dark) 0.32f else 0.18f)
+                                Box(Modifier.size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (dark) Color(0xFF242424) else Color(0xFFF3F3F3)),
                                     contentAlignment = Alignment.Center) {
-                                    Icon(it2.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    Icon(it2.icon, null, tint = tone, modifier = Modifier.size(26.dp))
                                 }
                                 // A long single word ("Subscriptions") gets slightly smaller type instead of breaking mid-word.
                                 Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
@@ -140,6 +143,11 @@ private fun LibraryCategory(c: LibCategory, env: AppEnv) {
                             }
                         }
                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                if (!searching && c.items.size > 4) {
+                    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if (expanded) "Show less" else "Show ${c.items.size - 4} more")
                     }
                 }
             }

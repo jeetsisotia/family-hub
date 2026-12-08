@@ -51,15 +51,14 @@ private fun manualVital(items: List<Rec>, kindStarts: String, since: Long): Pair
 
 /** Three rings like a fitness watch: Move (active calories), Steps and Exercise minutes, plus today's numbers. */
 @Composable
-fun HealthToday(env: AppEnv, steps: Long, stepGoal: Int, refreshKey: Any?) {
+fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: Long) {
     val context = LocalContext.current
     val waterCount by StepTracker.waterFlow.collectAsState()
     val waterOwner by StepTracker.waterOwnerFlow.collectAsState()
     val water = if (waterOwner == env.uid) waterCount else 0
     val fmt = remember { NumberFormat.getIntegerInstance() }
     val items = env.data["items"].orEmpty()
-    val now = remember(refreshKey) { System.currentTimeMillis() }
-    val today = remember(refreshKey) { HealthConnectSync.day(context, dayKey(now)) }
+    val today = remember(env.uid, now, revision) { HealthConnectSync.day(context, dayKey(now), env.uid) }
     val moveGoal = 400.0
     val exerciseGoal = 30
     val manualExercise = items.filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= startOfDay(now) }
@@ -72,7 +71,7 @@ fun HealthToday(env: AppEnv, steps: Long, stepGoal: Int, refreshKey: Any?) {
         ?: manualVital(items, "Sleep", now - 2 * DAY_MS)?.let { (h, _) -> Reading("%.1f h".format(h), "your log") }
     val heart: Reading? = (today.restingHr ?: today.avgHr)?.let { Reading("$it bpm", if (today.restingHr != null) "resting" else "average") }
         ?: manualVital(items, "Heart", now - 7 * DAY_MS)?.let { (v, _) -> Reading("${v.toInt()} bpm", "your log") }
-    val hcWeight = remember(refreshKey) { HealthConnectSync.latestWeight(context) }
+    val hcWeight = remember(env.uid, now, revision) { HealthConnectSync.latestWeight(context, env.uid) }
     val logged = manualVital(items, "Weight", 0L)
     val weight: Pair<Double, Long>? = listOfNotNull(hcWeight, logged).maxByOrNull { it.second }
         ?: (env.userDoc["weightKg"] as? Number)?.toDouble()?.let { it to 0L }
@@ -86,7 +85,7 @@ fun HealthToday(env: AppEnv, steps: Long, stepGoal: Int, refreshKey: Any?) {
                 Rings(
                     listOf(
                         (kcal ?: 0.0) / moveGoal to MoveRed,
-                        steps.toDouble() / stepGoal.coerceAtLeast(1) to StepGreen,
+                        (steps ?: 0).toDouble() / stepGoal.coerceAtLeast(1) to StepGreen,
                         (exercise ?: 0).toDouble() / exerciseGoal to ExerciseBlue
                     ),
                     Modifier.size(120.dp)
@@ -94,7 +93,7 @@ fun HealthToday(env: AppEnv, steps: Long, stepGoal: Int, refreshKey: Any?) {
                 Spacer(Modifier.width(16.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RingLegend(MoveRed, "Move", kcal?.let { "${it.toInt()} / ${moveGoal.toInt()} kcal" } ?: "— no data")
-                    RingLegend(StepGreen, "Steps", "${fmt.format(steps)} / ${fmt.format(stepGoal)}")
+                    RingLegend(StepGreen, "Steps", steps?.let { "${fmt.format(it)} / ${fmt.format(stepGoal)}" } ?: "— no reading")
                     RingLegend(ExerciseBlue, "Exercise", exercise?.let { "$it / $exerciseGoal min" } ?: "— none yet")
                 }
             }
@@ -172,25 +171,33 @@ fun Rings(rings: List<Pair<Double, Color>>, modifier: Modifier = Modifier) {
 
 /** Steps, sleep and active calories over a week, a month or a year. */
 @Composable
-fun HealthTrends(stepGoal: Int, refreshKey: Any?) {
+fun HealthTrends(uid: String, stepGoal: Int, now: Long, revision: Long) {
     val context = LocalContext.current
     var span by remember { mutableStateOf("Week") }
     var what by remember { mutableStateOf("Steps") }
-    val now = remember(refreshKey) { System.currentTimeMillis() }
     val dayFmt = remember { SimpleDateFormat("d", Locale.getDefault()) }
     val wkFmt = remember { SimpleDateFormat("EE", Locale.getDefault()) }
-    val data: List<Pair<String, Double>> = remember(span, what, refreshKey) {
+    val data: List<Pair<String, Double>> = remember(uid, now, span, what, revision) {
         if (span == "Year") {
             if (what != "Steps") emptyList()
-            else HealthConnectSync.monthlySteps(context).map { (k, v) ->
-                SimpleDateFormat("MMM", Locale.getDefault()).format(SimpleDateFormat("yyyy-MM", Locale.US).parse(k) ?: Date()).take(1) to v.toDouble()
+            else {
+                val zone = java.time.ZoneId.systemDefault()
+                val month = java.time.YearMonth.from(java.time.Instant.ofEpochMilli(now).atZone(zone))
+                val totals = StepTracker.lastDays(context, 366, now, uid).groupingBy { (time, _) ->
+                    java.time.YearMonth.from(java.time.Instant.ofEpochMilli(time).atZone(zone))
+                }.fold(0L) { sum, reading -> sum + reading.second }
+                val labels = java.time.format.DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
+                (11 downTo 0).map { offset ->
+                    val current = month.minusMonths(offset.toLong())
+                    current.format(labels) to (totals[current] ?: 0).toDouble()
+                }
             }
         } else {
             val n = if (span == "Week") 7 else 30
-            val steps = StepTracker.lastDays(context, n, now)
+            val steps = StepTracker.lastDays(context, n, now, uid)
             steps.map { (t, s) ->
                 val label = if (n == 7) wkFmt.format(Date(t)).take(2) else dayFmt.format(Date(t)).let { if (it == "1" || it.toInt() % 5 == 0) it else "" }
-                val d = HealthConnectSync.day(context, dayKey(t + 12 * 3_600_000L))
+                val d = HealthConnectSync.day(context, dayKey(t), uid)
                 label to when (what) {
                     "Sleep" -> (d.sleepMin ?: 0) / 60.0
                     "Calories" -> d.activeKcal ?: 0.0
@@ -208,7 +215,7 @@ fun HealthTrends(stepGoal: Int, refreshKey: Any?) {
             ChoiceChips(if (span == "Year") listOf("Steps") else listOf("Steps", "Sleep", "Calories"), what, { what = it.ifBlank { "Steps" } })
             if (data.isEmpty() || counted == 0) {
                 Text(
-                    if (span == "Year") "Connect Health Connect to see steps by month." else "No ${what.lowercase()} data for this period yet.",
+                    "No ${what.lowercase()} data for this period yet.",
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {

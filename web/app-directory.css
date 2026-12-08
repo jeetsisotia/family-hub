@@ -81,3 +81,69 @@
 @media (prefers-reduced-motion: reduce) {
   [data-view="apps"] * { scroll-behavior: auto; }
 }
+
+/* A04: neutral, opaque directory surfaces.
+ * Keep the existing links, keyboard focus, and record directory intact. */
+[data-view="apps"] {
+  --directory-panel: #181818;
+  --directory-tile: #242424;
+  --directory-ink: #f5f5f5;
+  --directory-line: #414141;
+}
+html[data-theme="light"] [data-view="apps"] {
+  --directory-panel: #ffffff;
+  --directory-tile: #f3f3f3;
+  --directory-ink: #111111;
+  --directory-line: #d5d5d5;
+}
+body.sarah-v2 [data-view="apps"] #appDirectory .app-category-card,
+[data-view="apps"] #appDirectory .app-category-card {
+  background: var(--directory-panel);
+  color: var(--directory-ink);
+  border: 1px solid var(--directory-line);
+  border-radius: 14px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.sarah-v2 [data-view="apps"] #appDirectory .app-links a,
+[data-view="apps"] #appDirectory .app-links a {
+  background: var(--directory-tile);
+  color: var(--directory-ink);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  box-shadow: none;
+  min-height: 48px;
+  padding: 10px 12px;
+  gap: 8px;
+  text-decoration: none;
+}
+[data-view="apps"] #appDirectory .app-links a:hover {
+  border-color: var(--directory-line);
+}
+[data-view="apps"] #appDirectory .app-links a:focus-visible {
+  outline: 2px solid var(--directory-ink);
+  outline-offset: 2px;
+}
+
+/* A05: native disclosure keeps hidden tools keyboard-inaccessible until expanded. */
+[data-view="apps"] #appDirectory .app-directory-more {
+  margin-top: 8px;
+}
+[data-view="apps"] #appDirectory .app-directory-more > summary {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 13px 10px;
+  color: var(--directory-ink);
+  font-size: .86rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 10px;
+}
+[data-view="apps"] #appDirectory .app-directory-more > summary:focus-visible {
+  outline: 2px solid var(--directory-ink);
+  outline-offset: 2px;
+}
+[data-view="apps"] #appDirectory .app-directory-more[open] > summary {
+  margin-bottom: 8px;
+}

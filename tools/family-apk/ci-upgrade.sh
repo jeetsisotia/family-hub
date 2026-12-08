@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# In-place update over the published build 214 on a fresh emulator (handover AR-03, FR-01).
+# In-place update over the published baseline on a fresh emulator (handover AR-03, FR-01).
 #
-# Installs build 214, opens it so it creates its own databases and preferences, writes an app-private
+# Installs the baseline, opens it so it creates its own databases and preferences, writes an app-private
 # marker, installs the candidate with `adb install -r` (never uninstall, never clear data), opens it, and
 # checks that the update kept the install, the marker and every database and preference file, and that
 # the app did not crash. This proves on-device data retention for the package, not real sign-in, family
 # membership or records: those need the owner's phone (docs/PHONE_TEST_CHECKLIST.md).
 #
-#   tools/family-apk/ci-upgrade.sh <baseline-214.apk> <candidate.apk> <out-dir>
+#   tools/family-apk/ci-upgrade.sh <baseline.apk> <candidate.apk> <out-dir> [baseline-build]
 # No pipefail: every check below captures command output first, so an early-exiting grep cannot turn a
 # found crash into a pass through SIGPIPE.
 set -eu
 
 PKG=com.familyhub.app
-base=$1 cand=$2 out=$3
+base=$1 cand=$2 out=$3 baseline_build=${4:-214}
+[[ "$baseline_build" =~ ^[0-9]+$ ]] || exit 2
 mkdir -p "$out"; : > "$out/checks.txt"
 adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done
@@ -43,21 +44,35 @@ packages=$(adb shell pm list packages | tr -d '\r')
 if grep -qx "package:$PKG" <<<"$packages"; then result "fresh emulator" FAIL; exit 1; fi
 
 adb install "$base" >/dev/null
-[ "$(field versionCode | cut -d' ' -f1)" = "214" ] && result "build 214 installs" PASS || { result "build 214 installs" FAIL; exit 1; }
-launch 25 baseline-opened && result "build 214 opens" PASS || { result "build 214 opens" FAIL; exit 1; }
+[ "$(field versionCode | cut -d' ' -f1)" = "$baseline_build" ] && result "build $baseline_build installs" PASS || { result "build $baseline_build installs" FAIL; exit 1; }
+launch 25 baseline-opened && result "build $baseline_build opens" PASS || { result "build $baseline_build opens" FAIL; exit 1; }
 adb shell am force-stop "$PKG"
 first_install=$(field firstInstallTime)
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 adb shell "run-as $PKG sh -c 'mkdir -p files && printf %s $token > files/upgrade-marker'"
+if [ "$baseline_build" = 262 ]; then
+  # Synthetic Build 262 preferences exercise retention without accessing a real account.
+  legacy=shared_prefs/family_hub_steps.xml
+  cat > "$out/legacy-fixture.xml" <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+  <long name="today" value="395128" />
+  <string name="history">{"20261201":3100,"20261202":395128}</string>
+  <string name="water_queue_fixture">[{"id":"fixture","uid":"fixture","day":"20261202","delta":1,"at":1796212800000}]</string>
+</map>
+XML
+  adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs'"
+  adb shell -T "run-as $PKG sh -c 'cat > $legacy'" < "$out/legacy-fixture.xml"
+fi
 app_files > "$out/files-before.txt"
-echo "App files kept by build 214:"; cat "$out/files-before.txt"
-[ -s "$out/files-before.txt" ] && result "build 214 created local data" PASS || result "build 214 created local data" FAIL
+echo "App files kept by build $baseline_build:"; cat "$out/files-before.txt"
+[ -s "$out/files-before.txt" ] && result "build $baseline_build created local data" PASS || result "build $baseline_build created local data" FAIL
 
 # The update itself. -r keeps data; nothing here uninstalls, downgrades or clears the app.
-if adb install -r "$cand" > "$out/install.txt" 2>&1; then result "candidate installs over build 214" PASS
-else cat "$out/install.txt"; result "candidate installs over build 214" FAIL; exit 1; fi
+if adb install -r "$cand" > "$out/install.txt" 2>&1; then result "candidate installs over build $baseline_build" PASS
+else cat "$out/install.txt"; result "candidate installs over build $baseline_build" FAIL; exit 1; fi
 new_version=$(field versionCode | cut -d' ' -f1)
-[ "$new_version" -gt 214 ] && result "versionCode 214 -> $new_version" PASS || result "versionCode 214 -> $new_version" FAIL
+[ "$new_version" -gt "$baseline_build" ] && result "versionCode $baseline_build -> $new_version" PASS || result "versionCode $baseline_build -> $new_version" FAIL
 [ "$(field firstInstallTime)" = "$first_install" ] && result "same installation (first install time kept)" PASS \
   || result "same installation (first install time kept)" FAIL
 [ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
@@ -72,4 +87,13 @@ missing=$(comm -23 "$out/files-before.txt" "$out/files-after-launch.txt" || true
 [ -z "$missing" ] && result "local data still present after first launch" PASS || { echo "Removed on first launch: $missing"; result "local data still present after first launch" FAIL; }
 [ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
   && result "marker still present after first launch" PASS || result "marker still present after first launch" FAIL
+if [ "$baseline_build" = 262 ]; then
+  retained=$(adb shell run-as "$PKG" cat "$legacy" | tr -d '\r')
+  grep -Fq '"20261201":3100' <<< "$retained" &&
+    result "legacy step history retained after first launch" PASS ||
+    result "legacy step history retained after first launch" FAIL
+  grep -Fq 'name="water_queue_fixture"' <<< "$retained" &&
+    result "account water queue retained after first launch" PASS ||
+    result "account water queue retained after first launch" FAIL
+fi
 echo "RESULT: upgrade check finished on API $api"

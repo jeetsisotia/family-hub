@@ -2,6 +2,10 @@ name: Build APK
 
 
 on:
+  # Health fixes and deliberate workflow edits on the integration branch trigger validation only.
+  push:
+    branches: ['integration/sarah-next']
+    paths: ['.github/workflows/build-apk.yml', 'app/src/main/java/com/familyhub/app/health/**', 'tools/health-test/DailyStepsTest.kt']
   workflow_dispatch:
     inputs:
       publish_release:
@@ -20,7 +24,7 @@ jobs:
   # create a tag for the current default-branch HEAD; it may not tag an older
   # commit after main advances while the emulator is running.
   prepare-release-tag:
-    if: ${{ inputs.publish_release && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,7 +70,7 @@ jobs:
   build:
     needs: prepare-release-tag
     # A deliberately skipped tag job must not skip validation. A failed tag job still blocks release builds.
-    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || (!inputs.publish_release && needs.prepare-release-tag.result == 'skipped')) }}
+    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || ((github.event_name == 'push' || !inputs.publish_release) && needs.prepare-release-tag.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -75,6 +79,9 @@ jobs:
         with:
           persist-credentials: false
 
+
+      - name: Enforce full zero-cost gate for candidate validation
+        run: python3 tools/cost-audit/check.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -643,11 +650,25 @@ jobs:
           if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
              timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
             sleep 8
-            # App Hub is the whole library: Money is the FIRST section and the
-            # Browser is in the LAST (Apps & tools). Walk forward through the
-            # actual UI order so this asserts visibility, not reverse scrolling.
+            # Finance remains visible initially; Browser is reachable via search
+            # even when its category has additional shortcuts collapsed (A05).
             hub_seen 'Finance' sa_hub_ai_tasks "apps: hub lists the library from its first section"
-            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+            if timeout --kill-after=5s 15s adb shell am force-stop "$PKG" &&
+               timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
+              sleep 5
+              if hub_capture hub_search &&
+                 coords=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; nodes=E.parse(sys.argv[1]).iter("node"); n=next(n for n in nodes if n.get("class")=="android.widget.EditText"); a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print((a+c)//2,(b+d)//2)' shots/hub_search.xml) &&
+                 read -r x y <<< "$coords" &&
+                 timeout --kill-after=5s 15s adb shell input tap "$x" "$y" &&
+                 timeout --kill-after=5s 15s adb shell input text Browser; then
+                sleep 2
+                hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+              else
+                echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
+              fi
+            else
+              echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
+            fi
           else
             echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
             echo "CHECK apps: hub lists the library from its first section: FAIL" | tee -a shots/checks.txt
@@ -1026,7 +1047,7 @@ jobs:
           name: android9-results
           path: a9
 
-  # In-place update over the published build 214 on fresh API 34 and API 28 emulators (AR-03, FR-01):
+  # In-place update over the published Builds 214 and 262 on fresh API 34 and API 28 emulators (AR-03, FR-01):
   # same package and signer, higher versionCode, installed with `adb install -r`, app-private data kept,
   # no crash. Real sign-in, family membership and records are checked on the owner's phone, not here.
   upgrade-check:
@@ -1038,6 +1059,12 @@ jobs:
       fail-fast: false
       matrix:
         api: [34, 28]
+        baseline: [214, 262]
+        edition: [standard]
+        include:
+          - api: 34
+            baseline: 262
+            edition: sms
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -1051,20 +1078,34 @@ jobs:
           name: sarah-ai-apk-sealed
           path: sealed
 
-      - name: Unseal APK
+      - name: Unseal candidate edition
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
+          EDITION: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          apk=app-debug.apk
+          if [ "$EDITION" = sms ]; then apk=app-smsDebug.apk; fi
+          bash tools/family-apk/seal.sh unseal sealed apk "$apk"
+          mv "apk/$apk" candidate.apk
 
-      - name: Download the published build 214
+      - name: Download the published baseline edition
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download build-214 --repo "$GITHUB_REPOSITORY" --pattern "SARAH-AI-2.1.214.apk" --dir baseline
+          BASELINE: ${{ matrix.baseline }}
+          EDITION: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "$EDITION" = sms ]; then suffix="-sms"; fi
+          asset="SARAH-AI-2.1.$BASELINE$suffix.apk"
+          gh release download "build-$BASELINE" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir baseline
+          mv "baseline/$asset" baseline.apk
 
-      - name: Compare package, version and signer with build 214
+      - name: Compare package, version and signer
         # Explicit bash runs with pipefail, so a failed check cannot pass through tee.
         shell: bash
-        run: bash tools/family-apk/check-identity.sh baseline/SARAH-AI-2.1.214.apk apk/app-debug.apk | tee identity.txt
+        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk ${{ matrix.baseline }} ${{ matrix.edition }} | tee identity.txt
 
       - name: Enable KVM
         run: |
@@ -1072,7 +1113,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install over build 214 on the emulator
+      - name: Install over the published baseline
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}
@@ -1080,7 +1121,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/family-apk/ci-upgrade.sh baseline/SARAH-AI-2.1.214.apk apk/app-debug.apk upgrade
+          script: bash tools/family-apk/ci-upgrade.sh baseline.apk candidate.apk upgrade ${{ matrix.baseline }}
 
       - name: Check the upgrade results
         if: ${{ !cancelled() }}
@@ -1090,15 +1131,16 @@ jobs:
           cat identity.txt upgrade/checks.txt
           # 3 identity checks (package, version, signer) and 11 on the emulator.
           expected=14
+          if [ "${{ matrix.baseline }}" = "262" ]; then expected=16; fi
           pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
-          echo "Upgrade checks on API ${{ matrix.api }}: $pass passed, $fail failed"
+          echo "Upgrade from Build ${{ matrix.baseline }} on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }
 
       - name: Upload upgrade evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: upgrade-check-api${{ matrix.api }}
+          name: upgrade-from-${{ matrix.baseline }}-api${{ matrix.api }}-${{ matrix.edition }}
           path: |
             identity.txt
             upgrade
@@ -1108,7 +1150,7 @@ jobs:
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
     needs: [smoke-test, android9-check, upgrade-check]
-    if: ${{ !cancelled() && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' && needs.upgrade-check.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' && needs.upgrade-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

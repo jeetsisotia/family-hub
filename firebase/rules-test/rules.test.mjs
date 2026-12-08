@@ -79,6 +79,33 @@ test('encrypted task summary: only its owner can write, read or delete it; famil
   await assertSucceeds(deleteDoc(doc(as('member'), path)));
 });
 
+test('daily steps remain private to their owner and merging them preserves legacy activity and water', async () => {
+  const path = 'users/member/activity/20261208';
+  const own = doc(as('member'), path);
+  await assertSucceeds(setDoc(own, { day: '20261208', steps: 395128, water: 4 }));
+  await assertSucceeds(setDoc(own, { dailyStepCount: 1234, dailyStepGoal: 8000, stepsUpdatedAt: 1796716800000 }, { merge: true }));
+  const row = (await assertSucceeds(getDoc(own))).data();
+  if (row.steps !== 395128 || row.water !== 4 || row.dailyStepCount !== 1234) throw new Error('Activity fields were lost or mixed');
+  for (const uid of ['admin', 'owner', 'stranger']) {
+    const db = as(uid);
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(getDocs(collection(db, 'users/member/activity')));
+    await assertFails(setDoc(doc(db, path), { dailyStepCount: 9999 }, { merge: true }));
+  }
+  await assertFails(getDoc(doc(anon(), path)));
+});
+
+test('step sharing updates the selected member card only and other families cannot read it', async () => {
+  const path = `families/${F}/members/member`;
+  const count = { dailyStepCount: 1234, dailyStepDate: '20261208', weeklyStepCount: 4321 };
+  await assertSucceeds(updateDoc(doc(as('member'), path), count));
+  await assertSucceeds(getDoc(doc(as('owner'), path)));
+  await assertFails(getDoc(doc(as('stranger'), path)));
+  await assertFails(updateDoc(doc(as('stranger'), path), count));
+  const other = await assertSucceeds(getDoc(doc(as('stranger'), 'families/other/members/stranger')));
+  if (other.data().dailyStepCount !== undefined) throw new Error('Steps leaked into another family');
+});
+
 // ---------- families ----------
 test('signed out: cannot read a family', async () => {
   await assertFails(getDoc(doc(anon(), `families/${F}`)));
