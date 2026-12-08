@@ -128,8 +128,8 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           FH_BUILD_NUMBER: ${{ github.run_number }}
-        # The standard APK, and the opt-in "with SMS reading" edition (same app and key, plus READ_SMS).
-        run: gradle assembleDebug assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+        # Single family APK: SMS reading remains optional at runtime.
+        run: gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
 
 
       - name: Verify signing key and Web client ID
@@ -140,7 +140,7 @@ jobs:
           export ANDROID_HOME=/usr/local/lib/android/sdk
           EXPECTED_SHA1="a07fc102a4b6c6258b7336cf5365ff4bdb82140d"
           EXPECTED_WEB="1070062203046-pfg9qe1rj4nd3u35od3vvqbb3f7cp3lp.apps.googleusercontent.com"
-          APK_SHA1=$($ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" | head -1 | awk '{print $NF}')
+          APK_SHA1=$($ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/smsDebug/app-smsDebug.apk | grep "SHA-1" | head -1 | awk '{print $NF}')
           echo "APK signed with SHA-1: $APK_SHA1"
           echo "Firebase has SHA-1:    $EXPECTED_SHA1"
           [ "$APK_SHA1" = "$EXPECTED_SHA1" ] || { echo "::error::APK signing certificate mismatch; the existing signing identity must be preserved."; exit 1; }
@@ -155,21 +155,15 @@ jobs:
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
           BT=$ANDROID_HOME/build-tools/35.0.0
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/smsDebug/app-smsDebug.apk
           echo "== Permissions in the built APK (merged manifest):"
           $BT/aapt2 dump permissions "$APK" | tee perms.txt
           echo "== Exported components and services needing review:"
           $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" || echo "none"
-          bad=$(grep -oE "android.permission.(READ_SMS|RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
+          grep -q "android.permission.READ_SMS" perms.txt || { echo "CHECK SMS permission declaration: FAIL"; exit 1; }
+          bad=$(grep -oE "android.permission.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
           bad2=$($BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" | sort -u || true)
-          if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK no SMS-reading, notification-listener or accessibility permission: PASS"; fi
-          # The SMS edition adds READ_SMS only (never RECEIVE_SMS, notification listeners or accessibility).
-          SMSAPK=app/build/outputs/apk/smsDebug/app-smsDebug.apk
-          $BT/aapt2 dump permissions "$SMSAPK" > perms-sms.txt
-          grep -q "android.permission.READ_SMS" perms-sms.txt || { echo "CHECK SMS edition has READ_SMS: FAIL"; exit 1; }
-          extra=$(grep -oE "android.permission.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms-sms.txt | sort -u || true)
-          if [ -n "$extra" ]; then echo "CHECK SMS edition permissions: FAIL ($extra)"; exit 1; else echo "CHECK SMS edition: READ_SMS only: PASS"; fi
-          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs "$SMSAPK" | grep "SHA-256" | head -1
+          if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK READ_SMS only among restricted permissions: PASS"; fi
           echo "== APK"
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
@@ -188,7 +182,7 @@ jobs:
       - name: Seal APKs for the test jobs
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/smsDebug/app-smsDebug.apk
+        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/smsDebug/app-smsDebug.apk
 
       - name: Upload sealed APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -227,7 +221,7 @@ jobs:
       - name: Unseal APK
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
 
       - name: Enable KVM
         run: |
@@ -256,7 +250,7 @@ jobs:
             adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
             convert "shots/$1-full.png" -resize 432x -quality 70 "shots/$1.jpg" 2>/dev/null && echo "SHOT_$1:$(base64 -w0 "shots/$1.jpg")"
           }
-          adb install -r apk/app-debug.apk
+          adb install -r apk/app-smsDebug.apk
           adb logcat -c
           adb shell am start -W -n $PKG/.MainActivity
           sleep 1
@@ -600,7 +594,7 @@ jobs:
           # ---- Offline and sync (28 Nov) ----
           srch sync_offline none sync_off; seen '2 changes will sync' sync_off "sync: offline notice with waiting changes"
           srch sync_saved none sync_ok; seen 'All changes saved' sync_ok "sync: all changes saved"
-          # ---- Bank SMS by share or paste (no SMS-reading permission) ----
+          # ---- Bank SMS by share or paste; inbox access remains opt-in ----
           srch import none imp_screen
           # The sample results sit at the top of this screen, so the buttons can be just below the visible part: scroll once.
           if ! grep -q 'Paste SMS' shots/imp_screen.xml; then
@@ -609,7 +603,7 @@ jobs:
             screen_text imp_screen2; adb shell am force-stop $PKG; cat shots/imp_screen2.xml >> shots/imp_screen.xml
           fi
           seen 'Paste SMS' imp_screen "import: paste bank SMS button"
-          seen 'read your SMS inbox' imp_screen "import: says the standard edition does not read the SMS inbox"
+          seen 'Read bank SMS' imp_screen "import: offers opt-in bank SMS access"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
@@ -902,12 +896,8 @@ jobs:
       fail-fast: false
       matrix:
         api: ${{ fromJSON(inputs.legacy_upgrade_checks && '[34,28]' || '[34]') }}
-        baseline: [214, 262]
-        edition: [standard]
-        include:
-          - api: 34
-            baseline: 262
-            edition: sms
+        baseline: [262]
+        edition: [sms]
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -921,16 +911,13 @@ jobs:
           name: sarah-ai-apk-sealed
           path: sealed
 
-      - name: Unseal candidate edition
+      - name: Unseal SMS candidate
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-          EDITION: ${{ matrix.edition }}
         run: |
           set -euo pipefail
-          apk=app-debug.apk
-          if [ "$EDITION" = sms ]; then apk=app-smsDebug.apk; fi
-          bash tools/family-apk/seal.sh unseal sealed apk "$apk"
-          mv "apk/$apk" candidate.apk
+          bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
+          mv apk/app-smsDebug.apk candidate.apk
 
       - name: Download the published baseline edition
         env:
@@ -1009,20 +996,18 @@ jobs:
         with:
           name: sarah-ai-apk-sealed
           path: sealed
-      - name: Unseal both editions
+      - name: Unseal verified SMS APK
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
-          bash tools/family-apk/seal.sh unseal sealed apk-sms app-smsDebug.apk
+          bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.run_number }}
         run: |
           set -e
-          cp apk/app-debug.apk "SARAH-AI-2.1.$N.apk"
-          cp apk-sms/app-smsDebug.apk "SARAH-AI-2.1.$N-sms.apk"
+          cp apk/app-smsDebug.apk "SARAH-AI-2.1.$N-sms.apk"
           {
             echo "SARAH AI 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
@@ -1032,11 +1017,11 @@ jobs:
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."
-            echo "The opt-in SMS edition (asset: SARAH-AI-2.1.$N-sms.apk) is the same SARAH AI app with bank SMS reading; Play Protect may warn about it."
+            echo "Single SARAH AI APK with optional bank SMS reading. Play Protect may warn about SMS permission when sideloading."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
           # The tag was reserved at the start of this workflow, before long emulator checks.
           git ls-remote --exit-code --tags origin "refs/tags/build-$N" >/dev/null || { echo "::error::Reserved release tag build-$N is missing."; exit 1; }
-          gh release create "build-$N" "SARAH-AI-2.1.$N.apk" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "build-$N" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "SARAH AI 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"
