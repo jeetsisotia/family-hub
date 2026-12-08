@@ -55,3 +55,14 @@ The remaining root advisories are:
 Do not override Minimatch 9 to 11 under the current Glob 10.5.0. In an isolated compatibility check, the current pair found `expected.txt` for `*.txt`, while Glob 10.5.0 with Minimatch 11.0.1 returned no files. Minimatch 11 changes compiled pattern parts from regular expressions to matcher objects, while Glob 10 tests `instanceof RegExp`. This needs a coordinated upstream Glob update. The Minimatch advisory covers versions 7 through 11.0.0; the separate 3, 5 and 6 major lines in this lockfile are not implicated by that advisory and are left unchanged.
 
 These require further upstream dependency updates or separately tested compatibility changes. Do not use `npm audit fix --force`: its suggested Firebase/CLI downgrades would undo this remediation. Re-run an online audit when updating dependencies; the recorded result is a dated check of this test dependency tree, not a security guarantee for the deployed app.
+
+## Test-tool dependency security (8 December 2026)
+
+The rules test project now resolves Glob 15.0.2 with its compatible Minimatch 11.0.11. The
+Firebase CLI's scoped Pub/Sub 6.5.0 override resolves OpenTelemetry Core 2.12.1. These changes
+address the remaining Glob, Minimatch and OpenTelemetry advisories recorded above. Remove the
+overrides when the Firebase CLI and its dependencies adopt compatible patched versions.
+
+A fresh install with scripts disabled passed 150 tests against the local Firestore emulator,
+including Firebase CLI file discovery and local Pub/Sub client construction. An online npm audit
+reported zero advisories for this test dependency tree.

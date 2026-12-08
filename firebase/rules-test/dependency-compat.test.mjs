@@ -47,3 +47,33 @@ test('the resolved UUID rejects out-of-bounds namespace UUID output buffers', ()
     }
   }
 });
+
+test('Firebase CLI still lists deployable files through its Glob consumer', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const root = await mkdtemp(join(tmpdir(), 'firebase-glob-'));
+  try {
+    await mkdir(join(root, '.firebase'));
+    for (const file of ['index.html', '.gitignore', '.firebase/cache', 'firebase-debug.log', 'skip.txt']) {
+      await writeFile(join(root, file), 'fixture');
+    }
+    const { listFiles } = require('firebase-tools/lib/listFiles.js');
+    assert.deepEqual(listFiles(root, ['skip.txt']).sort(), ['.gitignore', 'index.html']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Firebase CLI can construct its Pub/Sub emulator client and names locally', async () => {
+  const requireFromCli = createRequire(require.resolve('firebase-tools'));
+  const { PubSub } = requireFromCli('@google-cloud/pubsub');
+  const client = new PubSub({ projectId: 'demo-familyhub', apiEndpoint: '127.0.0.1:9181' });
+  try {
+    const topic = client.topic('fixture-events');
+    assert.equal(topic.name, 'projects/demo-familyhub/topics/fixture-events');
+    assert.equal(topic.subscription('fixture-sub').name, 'projects/demo-familyhub/subscriptions/fixture-sub');
+  } finally {
+    await client.close();
+  }
+});
