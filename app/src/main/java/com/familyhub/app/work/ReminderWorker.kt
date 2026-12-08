@@ -92,7 +92,6 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
                 events = data["events"].orEmpty().filter { it[PRIVATE_FLAG] != true },
                 myName = profile.getString("name").orEmpty()
             )
-            if (StepTracker.isEnabled(ctx)) StepService.sync(ctx)
             com.familyhub.app.health.HealthNotification.refresh(ctx)
             try {
                 com.familyhub.app.money.GmailReader.requireActive(lease)
@@ -102,6 +101,9 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             } catch (e: Exception) {
                 // Health Connect is optional.
             }
+
+            com.familyhub.app.money.GmailReader.requireActive(lease)
+            if (StepTracker.isEnabled(ctx) || com.familyhub.app.health.HealthConnectSync.isConnected(ctx)) StepService.sync(ctx)
 
             if (!inputData.getBoolean(KEY_REFRESH_ONLY, false)) {
                 val profileData: Rec = profile.data ?: emptyMap()

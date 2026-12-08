@@ -13,28 +13,32 @@ import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
-import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.familyhub.app.ui.common.dayKey
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
-import java.time.Period
+import java.time.Duration
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.ZoneId
 
 /**
  * Reads health data from Health Connect, where Google Fit, Samsung Health, watches and other apps keep it.
  * Read-only; nothing is written back. Only what the person allows is read, and it stays on this phone
- * (never sent to Firestore or the AI). Nothing is estimated here: a day without data has no value.
+ * (Only daily step totals can be synced to Firestore). A day without data has no value.
  */
 object HealthConnectSync {
     const val PROVIDER = "com.google.android.apps.healthdata"
     private const val PREFS = "family_hub_steps"
-    private const val KEY_CONNECTED = "healthConnect"
+    private const val DEVICE_OWNER = "healthConnectOwner"
+    private const val KEY_STEPS = "steps"
+    private val syncMutex = Mutex()
     private const val KEY_SYNCED = "healthConnectSyncedAt"
     private const val KEY_DAILY = "hcDaily"
-    private const val KEY_MONTHLY = "hcMonthlySteps"
     private const val KEY_WEIGHT = "hcWeight"
 
     /** Steps are needed to connect; the rest are read when allowed. */
@@ -59,13 +63,32 @@ object HealthConnectSync {
 
     fun isAvailable(ctx: Context) = status(ctx) == HealthConnectClient.SDK_AVAILABLE
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun devicePrefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun isConnected(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CONNECTED, false)
+    private fun prefs(ctx: Context, uid: String, zone: ZoneId) =
+        ctx.applicationContext.getSharedPreferences("family_hub_health_connect_${uid}_${zone.id.replace('/', '_')}", Context.MODE_PRIVATE)
 
-    fun setConnected(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_CONNECTED, on).apply()
+    fun isConnected(ctx: Context): Boolean = StepTracker.session(ctx)?.let { session ->
+        devicePrefs(ctx).getString(DEVICE_OWNER, null) == session.uid
+    } == true
 
-    fun lastSynced(ctx: Context): Long = prefs(ctx).getLong(KEY_SYNCED, 0L)
+    fun isLinkedElsewhere(ctx: Context): Boolean {
+        val uid = StepTracker.session(ctx)?.uid ?: return false
+        return devicePrefs(ctx).getString(DEVICE_OWNER, null)?.let { it != uid } == true
+    }
+
+    // Android grants access per install, so permitting another app account to import would expose
+    // the same device history to it. Bind the source only after an explicit in-app request.
+    fun connect(ctx: Context, uid: String): Boolean {
+        val session = StepTracker.session(ctx) ?: return false
+        if (session.uid != uid) return false
+        return StepTracker.forSession(ctx, session) {
+            val settings = devicePrefs(ctx)
+            val owner = settings.getString(DEVICE_OWNER, null)
+            if (owner == null) settings.edit().putString(DEVICE_OWNER, uid).apply()
+            owner == null || owner == uid
+        } == true
+    }
 
     /** Opens the Play Store page to install or update Health Connect. */
     fun installIntent(): Intent =
@@ -78,7 +101,7 @@ object HealthConnectSync {
         emptySet()
     }
 
-    suspend fun hasPermission(ctx: Context): Boolean = granted(ctx).containsAll(PERMISSIONS)
+    suspend fun hasPermission(ctx: Context): Boolean = isConnected(ctx) && granted(ctx).containsAll(PERMISSIONS)
 
     /** True when some of the extra kinds (sleep, heart rate, weight…) are not allowed yet. */
     suspend fun missingExtras(ctx: Context): Boolean = !granted(ctx).containsAll(ALL_PERMISSIONS)
@@ -95,39 +118,56 @@ object HealthConnectSync {
         val restingHr: Int? = null
     )
 
-    private fun daily(ctx: Context): JSONObject =
-        try { JSONObject(prefs(ctx).getString(KEY_DAILY, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+    private fun read(ctx: Context, uid: String, zone: ZoneId, key: String): JSONObject =
+        runCatching { JSONObject(prefs(ctx, uid, zone).getString(key, "{}") ?: "{}") }.getOrDefault(JSONObject())
 
-    fun day(ctx: Context, key: String = dayKey()): Day {
-        val o = daily(ctx).optJSONObject(key) ?: return Day()
+    internal fun dailySteps(ctx: Context, uid: String, zone: ZoneId): JSONObject = read(ctx, uid, zone, KEY_STEPS)
+
+    internal fun steps(ctx: Context, uid: String, day: DailySteps.Day): Long? =
+        dailySteps(ctx, uid, day.zone).optLong(day.key, -1).takeIf { it >= 0 }
+
+    fun day(ctx: Context, key: String = dayKey(), expectedUid: String? = null): Day {
+        val uid = StepTracker.session(ctx)?.uid?.takeIf { expectedUid == null || expectedUid == it } ?: return Day()
+        val o = read(ctx, uid, ZoneId.systemDefault(), KEY_DAILY).optJSONObject(key) ?: return Day()
         fun d(k: String) = if (o.has(k)) o.optDouble(k) else null
         fun i(k: String) = if (o.has(k)) o.optInt(k) else null
         return Day(d("m"), d("kcal"), i("ex"), i("sleep"), i("hr"), i("rhr"))
     }
 
-    /** Monthly step totals for the last year, oldest first ("2026-11" to steps). */
-    fun monthlySteps(ctx: Context): List<Pair<String, Long>> {
-        val o = try { JSONObject(prefs(ctx).getString(KEY_MONTHLY, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
-        return o.keys().asSequence().map { it to o.optLong(it) }.sortedBy { it.first }.toList()
-    }
-
     /** The latest weight in Health Connect and when it was measured. */
-    fun latestWeight(ctx: Context): Pair<Double, Long>? {
-        val o = try { JSONObject(prefs(ctx).getString(KEY_WEIGHT, "{}") ?: "{}") } catch (e: Exception) { return null }
+    fun latestWeight(ctx: Context, expectedUid: String): Pair<Double, Long>? {
+        val uid = StepTracker.session(ctx)?.uid?.takeIf { it == expectedUid } ?: return null
+        val o = read(ctx, uid, ZoneId.systemDefault(), KEY_WEIGHT)
         return if (o.has("kg")) o.optDouble("kg") to o.optLong("at") else null
     }
 
-    /** Reads the last [days] days and stores them on the phone. Returns today's steps, or null. */
-    suspend fun sync(ctx: Context, days: Int = 31): Long? {
-        if (!isAvailable(ctx) || !hasPermission(ctx)) return null
-        val client = HealthConnectClient.getOrCreate(ctx)
-        val allowed = granted(ctx)
-        fun can(r: kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>) = HealthPermission.getReadPermission(r) in allowed
-        val zone = ZoneId.systemDefault()
-        val start = LocalDate.now(zone).minusDays((days - 1).toLong()).atStartOfDay()
-        val end = LocalDate.now(zone).plusDays(1).atStartOfDay()
-        val range = TimeRangeFilter.between(start, end)
+    /** Refreshes absolute daily buckets. Health Connect resolves overlaps among its own step sources. */
+    suspend fun sync(ctx: Context, days: Int = 30): Long? {
+        val session = StepTracker.session(ctx) ?: return null
+        return syncMutex.withLock {
+            syncAccount(ctx, session, days)
+        }
+    }
 
+    private suspend fun syncAccount(ctx: Context, session: DailySteps.Session, days: Int): Long? {
+        if (!isConnected(ctx) || !isAvailable(ctx) || StepTracker.session(ctx) != session) return null
+        val allowed = granted(ctx)
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val p = prefs(ctx, session.uid, zone)
+        if (!allowed.containsAll(PERMISSIONS)) {
+            StepTracker.forSession(ctx, session) {
+                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).remove(KEY_SYNCED).apply()
+                StepTracker.refresh(ctx)
+            }
+            return null
+        }
+        val client = HealthConnectClient.getOrCreate(ctx)
+        fun can(r: kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>) = HealthPermission.getReadPermission(r) in allowed
+
+        val dates = DailySteps.endingOn(DailySteps.Day(today, zone), days.coerceIn(1, 30))
+        val start = dates.first().date.atStartOfDay(zone).toInstant()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant()
         val metrics = buildSet<androidx.health.connect.client.aggregate.AggregateMetric<*>> {
             add(StepsRecord.COUNT_TOTAL)
             if (can(DistanceRecord::class)) add(DistanceRecord.DISTANCE_TOTAL)
@@ -136,63 +176,68 @@ object HealthConnectSync {
             if (can(HeartRateRecord::class)) add(HeartRateRecord.BPM_AVG)
             if (can(RestingHeartRateRecord::class)) add(RestingHeartRateRecord.BPM_AVG)
         }
-        val groups = client.aggregateGroupByPeriod(AggregateGroupByPeriodRequest(metrics, range, Period.ofDays(1)))
-        val totals = HashMap<String, Long>()
-        val store = daily(ctx)
-        for (g in groups) {
-            val key = dayKey(g.startTime.atZone(zone).toInstant().toEpochMilli() + 12 * 3_600_000L)
-            val o = JSONObject()
-            g.result[StepsRecord.COUNT_TOTAL]?.let { totals[key] = it }
-            g.result[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("m", it.inMeters) }
-            g.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
-            g.result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.let { o.put("ex", it.toMinutes().toInt()) }
-            g.result[HeartRateRecord.BPM_AVG]?.let { o.put("hr", it.toInt()) }
-            g.result[RestingHeartRateRecord.BPM_AVG]?.let { o.put("rhr", it.toInt()) }
-            if (o.length() > 0) store.put(key, o) else store.remove(key)
+        val totals = dailySteps(ctx, session.uid, zone)
+        val store = read(ctx, session.uid, zone, KEY_DAILY)
+        dates.forEach { day ->
+            totals.remove(day.key)
+            store.remove(day.key)
         }
-        // Sleep counts for the morning it ends ("last night").
+        // Group adjacent 24-hour days and query shorter/longer DST days in their own buckets.
+        val boundaries = dates.map { it.date.atStartOfDay(zone).toInstant() } + end
+        var first = 0
+        while (first < dates.size) {
+            var last = first + 1
+            val length = Duration.between(boundaries[first], boundaries[last])
+            while (last < dates.size && Duration.between(boundaries[last], boundaries[last + 1]) == length) last++
+            if (length.isZero) {
+                first = last
+                continue
+            }
+            val groups = client.aggregateGroupByDuration(
+                AggregateGroupByDurationRequest(metrics, TimeRangeFilter.between(boundaries[first], boundaries[last]), length)
+            )
+            for (group in groups) {
+                val key = DailySteps.day(group.startTime.toEpochMilli(), zone).key
+                val o = JSONObject()
+                group.result[StepsRecord.COUNT_TOTAL]?.takeIf { it >= 0 }?.let { totals.put(key, it) }
+                group.result[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("m", it.inMeters) }
+                group.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
+                group.result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.let { o.put("ex", it.toMinutes().toInt()) }
+                group.result[HeartRateRecord.BPM_AVG]?.let { o.put("hr", it.toInt()) }
+                group.result[RestingHeartRateRecord.BPM_AVG]?.let { o.put("rhr", it.toInt()) }
+                if (o.length() > 0) store.put(key, o)
+            }
+            first = last
+        }
         if (can(SleepSessionRecord::class)) {
             try {
-                val sleeps = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start.minusDays(1), end))).records
-                val byDay = HashMap<String, Long>()
-                for (s in sleeps) {
-                    val key = dayKey(s.endTime.toEpochMilli())
-                    byDay[key] = (byDay[key] ?: 0L) + java.time.Duration.between(s.startTime, s.endTime).toMinutes()
+                val sleeps = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class,
+                    TimeRangeFilter.between(dates.first().date.minusDays(1).atStartOfDay(zone).toInstant(), end))).records
+                val byDay = sleeps.groupBy { DailySteps.day(it.endTime.toEpochMilli(), zone).key }
+                for (day in dates) {
+                    val readings = byDay[day.key] ?: continue
+                    val o = store.optJSONObject(day.key) ?: JSONObject()
+                    o.put("sleep", readings.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() })
+                    store.put(day.key, o)
                 }
-                for ((k, min) in byDay) {
-                    val o = store.optJSONObject(k) ?: JSONObject()
-                    o.put("sleep", min.toInt())
-                    store.put(k, o)
-                }
-            } catch (e: Exception) { }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
-        if (can(WeightRecord::class)) {
+        val weight = if (can(WeightRecord::class)) {
             try {
                 val w = client.readRecords(
-                    ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(Instant.now().minusSeconds(365L * 86_400), Instant.now()))
+                    ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(start, Instant.now()))
                 ).records.maxByOrNull { it.time }
-                if (w != null) prefs(ctx).edit().putString(KEY_WEIGHT, JSONObject().put("kg", w.weight.inKilograms).put("at", w.time.toEpochMilli()).toString()).apply()
-            } catch (e: Exception) { }
+                w?.let { JSONObject().put("kg", it.weight.inKilograms).put("at", it.time.toEpochMilli()) }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        } else null
+        if (ZoneId.systemDefault() != zone || LocalDate.now(zone) != today) return null
+        return StepTracker.forSession(ctx, session) {
+            totals.keys().asSequence().toList().sorted().dropLast(366).forEach { totals.remove(it) }
+            store.keys().asSequence().toList().sorted().dropLast(124).forEach { store.remove(it) }
+            p.edit().putString(KEY_STEPS, totals.toString()).putString(KEY_DAILY, store.toString())
+                .putString(KEY_WEIGHT, weight?.toString()).putLong(KEY_SYNCED, System.currentTimeMillis()).apply()
+            StepTracker.refresh(ctx)
+            totals.optLong(DailySteps.Day(today, zone).key, -1).takeIf { it >= 0 }
         }
-        // Steps by month for the year view.
-        try {
-            val yearStart = LocalDate.now(zone).withDayOfMonth(1).minusMonths(11).atStartOfDay()
-            val months = client.aggregateGroupByPeriod(
-                AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(yearStart, end), Period.ofMonths(1))
-            )
-            val mo = JSONObject()
-            for (g in months) {
-                val k = "%04d-%02d".format(g.startTime.year, g.startTime.monthValue)
-                mo.put(k, g.result[StepsRecord.COUNT_TOTAL] ?: 0L)
-            }
-            prefs(ctx).edit().putString(KEY_MONTHLY, mo.toString()).apply()
-        } catch (e: Exception) { }
-        // Keep about four months of days.
-        val keys = store.keys().asSequence().toList().sorted()
-        keys.dropLast(124).forEach { store.remove(it) }
-        prefs(ctx).edit().putString(KEY_DAILY, store.toString()).putLong(KEY_SYNCED, System.currentTimeMillis()).apply()
-        StepTracker.setExternal(ctx, totals)
-        setConnected(ctx, true)
-        return totals[dayKey()]
     }
 }

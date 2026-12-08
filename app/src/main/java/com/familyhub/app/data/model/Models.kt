@@ -64,9 +64,9 @@ data class FamilyMember(
     val heightCm: Double? = null,
     val weightKg: Double? = null,
     // Shared activity numbers for family comparison.
-    val stepsToday: Long? = null,
-    val stepsDate: String = "",
-    val stepsWeek: Long? = null,
+    val dailyStepCount: Long? = null,
+    val dailyStepDate: String = "",
+    val weeklyStepCount: Long? = null,
     /** Section access set by a Family Admin: section key → "none" or "view". Missing means full access. */
     val perms: Map<String, String> = emptyMap()
 )

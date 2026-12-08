@@ -345,9 +345,20 @@ class MainActivity : FragmentActivity() {
                             myName = profile.name
                         )
                     }
-                    LaunchedEffect(uid, profile.familyIds, activeFamilyId) {
-                        StepTracker.setFamilies(context, profile.familyIds + activeFamilyId)
+                    LaunchedEffect(uid, activeFamilyId, myStatus) {
+                        StepTracker.setFamilies(context, uid, listOf(activeFamilyId).filter { myStatus == "ACTIVE" })
                         if (StepTracker.isEnabled(context)) StepService.start(context)
+                    }
+                    LaunchedEffect(uid) {
+                        var day = "" to ""
+                        while (true) {
+                            val current = com.familyhub.app.ui.common.dayKey() to java.time.ZoneId.systemDefault().id
+                            if (current != day) {
+                                day = current
+                                StepTracker.refresh(context)
+                            }
+                            kotlinx.coroutines.delay(15_000)
+                        }
                     }
                     // Choices for money fields: cards, accounts, categories and each category's subcategories.
                     val moneyOptions = remember(itemRecs) { com.familyhub.app.ui.money.moneyFieldOptions(itemRecs) }

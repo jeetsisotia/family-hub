@@ -2,13 +2,16 @@ package com.familyhub.app.health
 
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import com.familyhub.app.ui.common.dayKey
-import com.familyhub.app.ui.modules.DAY_MS
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.google.firebase.auth.FirebaseAuth
@@ -20,7 +23,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Counts steps with the phone's own step sensor and keeps 60 days of daily totals on the phone.
+ * Counts steps with the phone's own step sensor and keeps account-bound daily totals on the phone.
  * Manual water changes have an account-bound queue and merge with the private activity log.
  */
 object StepTracker {
@@ -30,15 +33,17 @@ object StepTracker {
     private const val KEY_SHARE = "share"
     private const val KEY_LAST = "lastCounter"
     private const val KEY_DAY = "day"
-    private const val KEY_TODAY = "today"
     private const val KEY_HISTORY = "history"
     private const val KEY_FAMILIES = "familyIds"
     private const val KEY_WATER_GOAL = "waterGoal"
-    private const val KEY_EXTERNAL = "external"
     private const val KEY_IN_BAR = "showInBar"
 
-    private val _today = MutableStateFlow(0L)
-    val todayFlow: StateFlow<Long> = _today
+    data class Snapshot(val uid: String = "", val day: String = "", val steps: Long? = null, val revision: Long = 0)
+
+    private val _activity = MutableStateFlow(Snapshot())
+    val activity: StateFlow<Snapshot> = _activity
+    private val accounts = DailySteps.Accounts()
+
     private val _water = MutableStateFlow(0)
     val waterFlow: StateFlow<Int> = _water
     private val _waterOwner = MutableStateFlow("")
@@ -62,110 +67,176 @@ object StepTracker {
         Build.VERSION.SDK_INT < 29 ||
             ctx.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
 
-    fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
+    // Build 262's device-wide file also contains the private water queue. Leave it intact.
+    // Its step and Health Connect entries have no trustworthy account provenance.
+    private fun accountPrefs(ctx: Context, uid: String): SharedPreferences =
+        ctx.applicationContext.getSharedPreferences("${PREFS}_account_$uid", Context.MODE_PRIVATE)
 
+    @Synchronized
+    internal fun session(ctx: Context): DailySteps.Session? {
+        watchAuth(ctx)
+        val uid = waterUid()
+        if (accounts.uid != uid) {
+            val global = prefs(ctx)
+            val prior = global.getString("stepAccount", null)
+            accounts.changeTo(uid, prior, SystemClock.elapsedRealtimeNanos())
+            if (prior != uid) {
+                global.edit().putString("stepAccount", uid).apply()
+                if (uid.isNotEmpty()) clearBaseline(accountPrefs(ctx, uid))
+            }
+            publish(ctx, uid)
+        }
+        return accounts.current()
+    }
+
+    // These checks and commits share the monitor with sensor processing and auth updates.
+    @Synchronized
+    internal fun <T> forSession(ctx: Context, expected: DailySteps.Session, block: () -> T): T? =
+        if (session(ctx) == expected) block() else null
+
+    private fun currentPrefs(ctx: Context) = session(ctx)?.let { accountPrefs(ctx, it.uid) }
+
+    private fun watchAuth(ctx: Context) {
+        if (waterAuthInstalled) return
+        waterAuthInstalled = true
+        val app = ctx.applicationContext
+        runCatching {
+            FirebaseAuth.getInstance().addAuthStateListener {
+                session(app)
+                syncWater(app)
+                if (isEnabled(app)) {
+                    StepService.start(app)
+                    HealthNotification.refresh(app)
+                } else {
+                    StepService.stop(app)
+                    HealthNotification.refresh(app)
+                }
+            }
+        }.onFailure { waterAuthInstalled = false }
+    }
+
+    fun isEnabled(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_ENABLED, false) == true
+
+    @Synchronized
     fun setEnabled(ctx: Context, on: Boolean) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, on).apply()
+        val p = currentPrefs(ctx) ?: return
+        if (p.getBoolean(KEY_ENABLED, false) != on) clearBaseline(p)
+        p.edit().putBoolean(KEY_ENABLED, on).apply()
         if (on) StepService.start(ctx) else StepService.stop(ctx)
     }
 
     fun waterGoal(ctx: Context): Int = prefs(ctx).getInt(KEY_WATER_GOAL, 8)
     fun setWaterGoal(ctx: Context, glasses: Int) = prefs(ctx).edit().putInt(KEY_WATER_GOAL, glasses.coerceIn(1, 20)).apply()
 
-    /** Keep steps and water in the notification bar, even when step counting is paused. */
-    fun showInBar(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_IN_BAR, false)
-    fun setShowInBar(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_IN_BAR, on).apply()
-
-    private fun external(ctx: Context): JSONObject =
-        try { JSONObject(prefs(ctx).getString(KEY_EXTERNAL, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
-
-    /**
-     * Daily totals from Health Connect (Google Fit and other apps write there). Kept apart from the phone's own count,
-     * and each day shows whichever is higher, so the same steps are never added twice.
-     */
-    fun setExternal(ctx: Context, totals: Map<String, Long>) {
-        val ext = external(ctx)
-        totals.forEach { (day, steps) -> ext.put(day, steps) }
-        trim(ext)
-        prefs(ctx).edit().putString(KEY_EXTERNAL, ext.toString()).apply()
-        today(ctx)
+    fun showInBar(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_IN_BAR, false) == true
+    fun setShowInBar(ctx: Context, on: Boolean) {
+        currentPrefs(ctx)?.edit()?.putBoolean(KEY_IN_BAR, on)?.apply()
     }
 
-    fun goal(ctx: Context): Int = prefs(ctx).getInt(KEY_GOAL, 8000)
-    fun setGoal(ctx: Context, goal: Int) = prefs(ctx).edit().putInt(KEY_GOAL, goal.coerceIn(1000, 50000)).apply()
-
-    fun shareWithFamily(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SHARE, true)
-    fun setShare(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SHARE, on).apply()
-
-    /** Families to update with today's steps (the app saves this each time it opens). */
-    fun setFamilies(ctx: Context, ids: List<String>) {
-        prefs(ctx).edit().putString(KEY_FAMILIES, ids.filter { it.isNotBlank() }.distinct().joinToString(",")).apply()
-        syncWater(ctx)
+    fun goal(ctx: Context): Int = currentPrefs(ctx)?.getInt(KEY_GOAL, 8000) ?: 8000
+    fun setGoal(ctx: Context, goal: Int) {
+        currentPrefs(ctx)?.edit()?.putInt(KEY_GOAL, goal.coerceIn(1000, 50000))?.apply()
     }
 
-    fun families(ctx: Context): List<String> =
-        prefs(ctx).getString(KEY_FAMILIES, "").orEmpty().split(",").filter { it.isNotBlank() }
-
-    private fun history(ctx: Context): JSONObject =
-        try { JSONObject(prefs(ctx).getString(KEY_HISTORY, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
-
-    /** Adds the steps taken since the last sensor reading. The counter restarts from zero after a reboot. */
     @Synchronized
-    fun record(ctx: Context, counter: Long) {
-        val p = prefs(ctx)
-        val today = dayKey()
-        val savedDay = p.getString(KEY_DAY, today) ?: today
-        var steps = p.getLong(KEY_TODAY, 0L)
-        val hist = history(ctx)
-        if (savedDay != today) {
-            hist.put(savedDay, steps)
-            steps = 0L
+    fun shareWithFamily(ctx: Context, uid: String, family: String): Boolean =
+        session(ctx)?.uid == uid && accountPrefs(ctx, uid).getBoolean("${KEY_SHARE}_$family", false)
+
+    @Synchronized
+    fun setShare(ctx: Context, uid: String, family: String, on: Boolean): Boolean {
+        if (session(ctx)?.uid != uid || family !in families(ctx)) return false
+        accountPrefs(ctx, uid).edit().putBoolean("${KEY_SHARE}_$family", on).apply()
+        if (!on) {
+            val removals = listOf("dailyStepCount", "dailyStepDate", "weeklyStepCount", "stepsToday", "stepsDate", "stepsWeek")
+                .associateWith { com.google.firebase.firestore.FieldValue.delete() }
+            FirebaseFirestore.getInstance().collection("families").document(family)
+                .collection("members").document(uid).update(removals)
         }
-        val last = p.getLong(KEY_LAST, -1L)
-        val delta = when {
-            last < 0 -> 0L
-            counter >= last -> counter - last
-            else -> counter // phone restarted, counter began again from zero
-        }
-        if (delta in 0..40_000) steps += delta
-        hist.put(today, steps)
-        trim(hist)
-        p.edit()
-            .putLong(KEY_LAST, counter)
-            .putString(KEY_DAY, today)
-            .putLong(KEY_TODAY, steps)
-            .putString(KEY_HISTORY, hist.toString())
-            .apply()
-        _today.value = steps
+        return true
     }
 
-    private fun trim(hist: JSONObject) {
+    fun setFamilies(ctx: Context, uid: String, ids: List<String>) {
+        val session = session(ctx) ?: return
+        if (session.uid != uid) return
+        forSession(ctx, session) {
+            accountPrefs(ctx, uid).edit()
+                .putStringSet(KEY_FAMILIES, ids.filter { it.isNotBlank() }.toSet()).apply()
+            syncWater(ctx)
+        }
+    }
+
+    fun families(ctx: Context): Set<String> =
+        currentPrefs(ctx)?.getStringSet(KEY_FAMILIES, emptySet()).orEmpty()
+
+    private fun json(p: SharedPreferences, key: String): JSONObject =
+        runCatching { JSONObject(p.getString(key, "{}") ?: "{}") }.getOrDefault(JSONObject())
+
+    private fun clearBaseline(p: SharedPreferences) {
+        p.edit().remove(KEY_LAST).remove("sensorAt").apply()
+    }
+
+    @Synchronized
+    fun record(ctx: Context, counter: Long, eventNanos: Long) {
+        val session = session(ctx) ?: return
+        val p = accountPrefs(ctx, session.uid)
+        if (!p.getBoolean(KEY_ENABLED, false) || counter < 0 || !accounts.accepts(eventNanos)) return
+        val age = SystemClock.elapsedRealtimeNanos() - eventNanos
+        if (age < 0) return
+        val day = DailySteps.day(System.currentTimeMillis() - age / 1_000_000, ZoneId.systemDefault())
+        val boot = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        val last = p.getLong(KEY_LAST, -1)
+        val previousBoot = p.getInt("sensorBoot", -1)
+        val previousEvent = p.getLong("sensorAt", -1)
+        if (boot >= 0 && previousBoot == boot && eventNanos <= previousEvent) return
+        val previousDay = p.getString(KEY_DAY, null)
+        val previousZone = p.getString("sensorZone", null)
+        val reading = DailySteps.Reading(day, boot, eventNanos, counter)
+        val previous = if (last >= 0 && boot >= 0 && previousDay == day.key && previousZone == day.zone.id) {
+            DailySteps.Reading(day, previousBoot, previousEvent, last)
+        } else null
+
+        val hist = json(p, KEY_HISTORY)
+        val delta = DailySteps.delta(previous, reading)
+        if (delta > 0) hist.put(day.key, hist.optLong(day.key) + delta)
         val keys = hist.keys().asSequence().toList().sorted()
-        if (keys.size > 60) keys.take(keys.size - 60).forEach { hist.remove(it) }
+        keys.dropLast(366).forEach { hist.remove(it) }
+        p.edit().putLong(KEY_LAST, counter).putLong("sensorAt", eventNanos)
+            .putInt("sensorBoot", boot).putString("sensorZone", day.zone.id)
+            .putString(KEY_DAY, day.key).putString(KEY_HISTORY, hist.toString()).apply()
+        publish(ctx, session.uid)
     }
 
+    private fun publish(ctx: Context, uid: String) {
+        val day = DailySteps.day(System.currentTimeMillis(), ZoneId.systemDefault())
+        val steps = uid.takeIf { it.isNotEmpty() }?.let { total(ctx, it, day, json(accountPrefs(ctx, it), KEY_HISTORY)) }
+        _activity.value = Snapshot(uid, day.key, steps, _activity.value.revision + 1)
+    }
+
+    @Synchronized
+    fun refresh(ctx: Context) {
+        val uid = session(ctx)?.uid.orEmpty()
+        publish(ctx, uid)
+    }
+
+    private fun total(ctx: Context, uid: String, day: DailySteps.Day, phone: JSONObject): Long? =
+        DailySteps.total(phone.optLong(day.key, -1).takeIf { it >= 0 }, HealthConnectSync.steps(ctx, uid, day))
+
+    @Synchronized
     fun today(ctx: Context): Long {
-        val p = prefs(ctx)
-        val own = if (p.getString(KEY_DAY, "") == dayKey()) p.getLong(KEY_TODAY, 0L) else 0L
-        val v = maxOf(own, external(ctx).optLong(dayKey(), 0L))
-        _today.value = v
-        return v
+        val uid = session(ctx)?.uid ?: return 0
+        val day = DailySteps.day(System.currentTimeMillis(), ZoneId.systemDefault())
+        return total(ctx, uid, day, json(accountPrefs(ctx, uid), KEY_HISTORY)) ?: 0
     }
 
-    /** Steps for each of the last [days] days, oldest first, as (day start millis, steps). */
-    fun lastDays(ctx: Context, days: Int, now: Long = System.currentTimeMillis()): List<Pair<Long, Long>> {
-        val hist = history(ctx)
-        val ext = external(ctx)
-        val todayKey = dayKey(now)
-        return (days - 1 downTo 0).map { back ->
-            val t = now - back * DAY_MS
-            val key = dayKey(t)
-            val v = if (key == todayKey) today(ctx) else maxOf(hist.optLong(key, 0L), ext.optLong(key, 0L))
-            com.familyhub.app.ui.modules.startOfDay(t) to v
+    @Synchronized
+    fun lastDays(ctx: Context, days: Int, now: Long = System.currentTimeMillis(), expectedUid: String? = null): List<Pair<Long, Long>> {
+        val uid = session(ctx)?.uid?.takeIf { expectedUid == null || expectedUid == it }
+        val phone = uid?.let { json(accountPrefs(ctx, it), KEY_HISTORY) } ?: JSONObject()
+        val external = uid?.let { HealthConnectSync.dailySteps(ctx, it, ZoneId.systemDefault()) } ?: JSONObject()
+        return DailySteps.endingOn(DailySteps.day(now, ZoneId.systemDefault()), days).map { day ->
+            day.startMillis to (DailySteps.total(phone.optLong(day.key, -1), external.optLong(day.key, -1)) ?: 0)
         }
     }
-
-    fun week(ctx: Context): Long = lastDays(ctx, 7).sumOf { it.second }
 
     private fun waterUid(): String = runCatching { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }.getOrDefault("")
 
@@ -218,11 +289,7 @@ object StepTracker {
     @Synchronized
     fun syncWater(ctx: Context) {
         val app = ctx.applicationContext
-        if (!waterAuthInstalled) {
-            waterAuthInstalled = true
-            runCatching { FirebaseAuth.getInstance().addAuthStateListener { syncWater(app) } }
-                .onFailure { waterAuthInstalled = false }
-        }
+        watchAuth(app)
         val uid = waterUid()
         val day = dayKey()
         val binding = "$uid:$day"

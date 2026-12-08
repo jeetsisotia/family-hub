@@ -47,6 +47,9 @@ import com.familyhub.app.ui.money.chartColor
 import com.familyhub.app.ui.stringList
 import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import com.familyhub.app.health.HealthConnectSync
 import java.text.NumberFormat
 
 private val GOALS = listOf(5000, 8000, 10000, 12000)
@@ -72,52 +75,95 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val scope = rememberCoroutineScope()
     val fmt = remember { NumberFormat.getIntegerInstance() }
     val items = env.data["items"].orEmpty()
-    val now = remember { System.currentTimeMillis() }
-    val today = dayKey(now)
+    val activity by StepTracker.activity.collectAsState()
+    var now by remember(env.uid) { mutableStateOf(System.currentTimeMillis()) }
+    var zone by remember(env.uid) { mutableStateOf(java.time.ZoneId.systemDefault()) }
+    var today by remember(env.uid) { mutableStateOf(dayKey(now)) }
+    LaunchedEffect(env.uid) {
+        while (true) {
+            val current = System.currentTimeMillis()
+            val currentDay = dayKey(current)
+            val currentZone = java.time.ZoneId.systemDefault()
+            if (today != currentDay || zone != currentZone) {
+                now = current
+                today = currentDay
+                zone = currentZone
+            }
+            delay(15_000)
+        }
+    }
 
     val supported = remember { StepTracker.isSupported(context) }
-    var enabled by remember { mutableStateOf(StepTracker.isEnabled(context)) }
-    var goal by remember { mutableStateOf(StepTracker.goal(context)) }
-    var share by remember { mutableStateOf(StepTracker.shareWithFamily(context)) }
-    val steps by StepTracker.todayFlow.collectAsState()
+    var enabled by remember(env.uid) { mutableStateOf(StepTracker.isEnabled(context)) }
+    var goal by remember(env.uid) { mutableStateOf(StepTracker.goal(context)) }
+    var share by remember(env.uid, env.familyId) { mutableStateOf(StepTracker.shareWithFamily(context, env.uid, env.familyId)) }
+    val steps = activity.steps?.takeIf { activity.uid == env.uid && activity.day == today }
     val waterCount by StepTracker.waterFlow.collectAsState()
     val waterOwner by StepTracker.waterOwnerFlow.collectAsState()
     val waterWaiting by StepTracker.waterPendingFlow.collectAsState()
     val water = if (waterOwner == env.uid) waterCount else 0
     val waterPending = waterOwner == env.uid && waterWaiting
-    var waterGoal by remember { mutableStateOf(StepTracker.waterGoal(context)) }
-    var inBar by remember { mutableStateOf(StepTracker.showInBar(context)) }
-    var editSteps by remember { mutableStateOf(false) }
-    var editWater by remember { mutableStateOf(false) }
-    // Google Fit, watches and other apps share steps through Health Connect.
-    var hcStatus by remember { mutableStateOf(com.familyhub.app.health.HealthConnectSync.status(context)) }
-    var hcLinked by remember { mutableStateOf(false) }
-    var hcToday by remember { mutableStateOf<Long?>(null) }
-    var hcBusy by remember { mutableStateOf(false) }
-    fun hcSync() {
+    var waterGoal by remember(env.uid) { mutableStateOf(StepTracker.waterGoal(context)) }
+    var inBar by remember(env.uid) { mutableStateOf(StepTracker.showInBar(context)) }
+    var editSteps by remember(env.uid) { mutableStateOf(false) }
+    var editWater by remember(env.uid) { mutableStateOf(false) }
+    var hcStatus by remember { mutableStateOf(HealthConnectSync.status(context)) }
+    var hcLinked by remember(env.uid) { mutableStateOf(false) }
+    var hcToday by remember(env.uid, today, zone) { mutableStateOf<Long?>(null) }
+    var hcBusy by remember(env.uid, today, zone) { mutableStateOf(false) }
+    var hcMissing by remember(env.uid) { mutableStateOf(false) }
+    val hcOtherAccount = HealthConnectSync.isLinkedElsewhere(context)
+    suspend fun refreshConnect() {
+        val session = StepTracker.session(context) ?: return
+        if (session.uid != env.uid) return
         hcBusy = true
-        scope.launch {
-            hcToday = try { com.familyhub.app.health.HealthConnectSync.sync(context) } catch (e: Exception) { null }
-            hcLinked = com.familyhub.app.health.HealthConnectSync.hasPermission(context)
+        try {
+            val result = HealthConnectSync.sync(context)
+            val linked = HealthConnectSync.hasPermission(context)
+            val missing = linked && HealthConnectSync.missingExtras(context)
+            StepTracker.forSession(context, session) {
+                hcToday = result
+                hcLinked = linked
+                hcMissing = missing
+                if (linked) StepService.sync(context)
+                com.familyhub.app.health.HealthNotification.refresh(context)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            hcToday = null
+        } finally {
             hcBusy = false
-            com.familyhub.app.health.HealthNotification.refresh(context)
         }
     }
-    var hcMissing by remember { mutableStateOf(false) }
+    fun hcSync() {
+        scope.launch { refreshConnect() }
+    }
+    var requestOwner by remember { mutableStateOf<com.familyhub.app.health.DailySteps.Session?>(null) }
     val hcPermission = rememberLauncherForActivityResult(
         androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
     ) { granted ->
-        if (granted.containsAll(com.familyhub.app.health.HealthConnectSync.PERMISSIONS)) hcSync()
+        val request = requestOwner
+        requestOwner = null
+        if (request == null || StepTracker.session(context) != request) return@rememberLauncherForActivityResult
+        if (granted.containsAll(HealthConnectSync.PERMISSIONS) && HealthConnectSync.connect(context, env.uid)) hcSync()
         else Toast.makeText(context, "Allow Steps in Health Connect to sync with Google Fit.", Toast.LENGTH_LONG).show()
-        scope.launch { hcMissing = com.familyhub.app.health.HealthConnectSync.missingExtras(context) }
     }
-    LaunchedEffect(env.uid) {
-        StepTracker.today(context)
+    fun openHealthPermissions() {
+        val session = StepTracker.session(context) ?: return
+        if (session.uid != env.uid || hcOtherAccount) return
+        requestOwner = session
+        try {
+            hcPermission.launch(HealthConnectSync.ALL_PERMISSIONS)
+        } catch (_: Exception) {
+            requestOwner = null
+            Toast.makeText(context, "Health Connect could not open.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(env.uid, today, zone) {
+        StepTracker.refresh(context)
         StepTracker.syncWater(context)
-        StepTracker.setFamilies(context, env.familyIds)
-        hcLinked = com.familyhub.app.health.HealthConnectSync.hasPermission(context)
-        hcMissing = hcLinked && com.familyhub.app.health.HealthConnectSync.missingExtras(context)
-        if (hcLinked) hcSync()
+        if (HealthConnectSync.isConnected(context)) refreshConnect()
         com.familyhub.app.health.HealthNotification.refresh(context)
     }
     if (editSteps) {
@@ -134,7 +180,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             onSave = { g -> StepTracker.setWaterGoal(context, g); waterGoal = g; editWater = false; com.familyhub.app.health.HealthNotification.refresh(context) }
         )
     }
-    val week = remember(steps) { StepTracker.lastDays(context, 7) }
+    val week = remember(env.uid, today, zone, activity.revision) { StepTracker.lastDays(context, 7, now, env.uid) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
@@ -158,8 +204,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val heightCm = (env.userDoc["heightCm"] as? Number)?.toDouble()
     val weightKg = (env.userDoc["weightKg"] as? Number)?.toDouble()
     val strideM = (heightCm ?: 165.0) * 0.415 / 100.0
-    val km = steps * strideM / 1000.0
-    val kcal = steps * 0.04 * ((weightKg ?: 65.0) / 65.0)
+    val km = steps?.let { it * strideM / 1000.0 }
+    val kcal = steps?.let { it * 0.04 * ((weightKg ?: 65.0) / 65.0) }
 
     // Medicines due today, for anyone in the family whose medicine you can see.
     val meds = items.filter { it.str("type") == "medicine" }
@@ -190,10 +236,10 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val workouts = items.filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= weekAgo }
     val activeMinutes = workouts.sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val healthMembers = env.members.filter {
-        it.status == "ACTIVE" && (it.bloodGroup.isNotBlank() || (it.heightCm != null && it.weightKg != null) || it.stepsWeek != null)
+        it.status == "ACTIVE" && (it.bloodGroup.isNotBlank() || (it.heightCm != null && it.weightKg != null) || (it.dailyStepDate == today && it.weeklyStepCount != null))
     }
-    val board = env.members.filter { it.stepsDate == today && (it.stepsToday ?: 0L) > 0 }
-        .sortedByDescending { it.stepsToday ?: 0L }
+    val board = env.members.filter { it.status == "ACTIVE" && it.dailyStepDate == today && (it.dailyStepCount ?: 0L) > 0 }
+        .sortedByDescending { it.dailyStepCount ?: 0L }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Health & Fitness", onBack = if (showBack) env.onBack else null)
@@ -202,15 +248,15 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Today at a glance: rings, sleep, heart, weight and BMI, then trends.
-            item { HealthToday(env, steps, goal, hcToday to hcBusy) }
+            item { HealthToday(env, steps, goal, now, activity.revision) }
             if (hcLinked && hcMissing) {
                 item {
                     OutlinedButton(onClick = {
-                        try { hcPermission.launch(com.familyhub.app.health.HealthConnectSync.ALL_PERMISSIONS) } catch (e: Exception) { }
+                        openHealthPermissions()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Also read sleep, heart rate, weight and workouts") }
                 }
             }
-            item { HealthTrends(goal, hcToday to hcBusy) }
+            item { HealthTrends(env.uid, goal, now, activity.revision) }
             // Everything health-related in one place.
             item {
                 com.familyhub.app.ui.hub.HubTiles(com.familyhub.app.ui.hub.Hubs.health.items, env.navigate)
@@ -219,26 +265,26 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (!supported) {
+                        if (!supported && steps == null) {
                             Text("This phone has no step sensor, so steps cannot be counted here.", style = MaterialTheme.typography.bodyMedium)
                         } else {
-                            ProgressRing(fraction = steps.toFloat() / goal.coerceAtLeast(1)) {
+                            ProgressRing(fraction = (steps ?: 0).toFloat() / goal.coerceAtLeast(1)) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.clip(CircleShape).clickable { editSteps = true }.padding(8.dp)
                                 ) {
                                     Icon(Icons.Outlined.DirectionsWalk, contentDescription = null, tint = Color(0xFF34C759))
-                                    Text(fmt.format(steps), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                    Text(steps?.let { fmt.format(it) } ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                     Text("of ${fmt.format(goal)} ✎", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                                Metric("≈ %.1f km".format(km), "Distance (est.)")
-                                Metric("≈ %.0f".format(kcal), "kcal (est.)")
+                                Metric(km?.let { "≈ %.1f km".format(it) } ?: "—", "Distance (est.)")
+                                Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "kcal (est.)")
                                 Metric(fmt.format(week.sumOf { it.second }), "This week")
                             }
-                            if (!enabled) {
+                            if (supported && !enabled) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Button(onClick = { turnOnSteps() }) { Text("Turn on step counting") }
                                 Text(
@@ -263,6 +309,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 when {
                                     hcStatus != androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE ->
                                         "Install Health Connect to bring in steps from Google Fit, your watch or other apps."
+                                    hcOtherAccount -> "Health Connect on this device is linked to another account."
                                     hcLinked -> "Synced through Health Connect" + (hcToday?.let { " • ${fmt.format(it)} steps today" } ?: "")
                                     else -> "Connect Health Connect to read steps from Google Fit and other apps. Read-only."
                                 },
@@ -280,19 +327,16 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 }
                                 hcStatus = com.familyhub.app.health.HealthConnectSync.status(context)
                             }) { Text("Install") }
-                            hcLinked -> TextButton(onClick = { hcSync() }) { Text("Sync") }
+                            hcOtherAccount -> Unit
+                            hcLinked -> TextButton(onClick = { hcSync() }, enabled = !hcBusy) { Text("Sync") }
                             else -> TextButton(onClick = {
-                                try {
-                                    hcPermission.launch(com.familyhub.app.health.HealthConnectSync.ALL_PERMISSIONS)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Health Connect could not open.", Toast.LENGTH_SHORT).show()
-                                }
+                                openHealthPermissions()
                             }) { Text("Connect") }
                         }
                     }
                 }
             }
-            if (supported) {
+            if (supported || hcLinked) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,20 +364,19 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     else com.familyhub.app.health.HealthNotification.hide(context)
                                 })
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Share steps with family", fontWeight = FontWeight.Medium)
-                                    Text("Only today's and this week's step totals are shared.", style = MaterialTheme.typography.labelSmall)
+                            if (env.members.any { it.uid == env.uid && it.status == "ACTIVE" }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Share steps with this family", fontWeight = FontWeight.Medium)
+                                        Text("Only today's and this week's step totals are shared.", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Switch(checked = share, onCheckedChange = {
+                                        if (StepTracker.setShare(context, env.uid, env.familyId, it)) {
+                                            share = it
+                                            if (it) StepService.sync(context)
+                                        }
+                                    })
                                 }
-                                Switch(checked = share, onCheckedChange = {
-                                    share = it
-                                    StepTracker.setShare(context, it)
-                                    if (it) StepService.sync(context)
-                                    else env.repo.updateMemberCards(
-                                        env.uid, env.familyIds,
-                                        mapOf("stepsToday" to FieldValue.delete(), "stepsDate" to FieldValue.delete(), "stepsWeek" to FieldValue.delete())
-                                    )
-                                })
                             }
                             if (enabled) {
                                 TextButton(onClick = { StepTracker.setEnabled(context, false); enabled = false }) {
@@ -351,13 +394,13 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val max = (board.first().stepsToday ?: 1L).toDouble()
+                            val max = (board.first().dailyStepCount ?: 1L).toDouble()
                             board.forEachIndexed { i, m ->
                                 val medal = when (i) { 0 -> "🥇 "; 1 -> "🥈 "; 2 -> "🥉 "; else -> "" }
                                 HBar(
                                     medal + m.name + if (m.uid == env.uid) " (you)" else "",
-                                    (m.stepsToday ?: 0L).toDouble(), max,
-                                    fmt.format(m.stepsToday ?: 0L) + (m.stepsWeek?.let { " • week " + fmt.format(it) } ?: ""),
+                                    (m.dailyStepCount ?: 0L).toDouble(), max,
+                                    fmt.format(m.dailyStepCount ?: 0L) + (m.weeklyStepCount?.let { " • week " + fmt.format(it) } ?: ""),
                                     chartColor(i + 1)
                                 )
                             }
@@ -603,7 +646,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                             else -> Color(0xFF34C759)
                                         }
                                     )
-                                    Text(m.stepsWeek?.let { fmt.format(it) } ?: "–", modifier = Modifier.weight(1.1f))
+                                    Text(m.weeklyStepCount?.takeIf { m.dailyStepDate == today }?.let { fmt.format(it) } ?: "–", modifier = Modifier.weight(1.1f))
                                 }
                             }
                             Text(

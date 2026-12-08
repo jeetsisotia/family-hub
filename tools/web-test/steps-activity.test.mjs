@@ -8,17 +8,22 @@ assert.equal(empty.totalSteps,null,"No sensor reading must never look like a zer
 assert.equal(empty.today.steps,null);
 assert.equal(empty.days.length,7);
 const rows=[
-  {id:"20261202",day:"20261202",steps:0,goal:8000,updatedAt:time-10000},
-  {id:"20261201",steps:9300,goal:7000,updatedAt:time-86400000},
-  {id:"2026-12-01",steps:9200,goal:7000,updatedAt:time-90000000},
-  {id:"2026-11-30",water:8,updatedAt:time-2*86400000},
-  {id:"2026-11-29",steps:-10},
-  {id:"2026-11-28",steps:2000001},
-  {id:"2026-11-27",steps:"1234"},
-  {id:"2026-11-26",steps:4000,goal:4500,updatedAt:time-6*86400000},
-  {id:"2026-12-22",steps:9999},
-  {id:"bogus",steps:55}
+  {id:"20261202",day:"20261202",dailyStepCount:0,dailyStepGoal:8000,stepsUpdatedAt:time-10000},
+  {id:"20261201",dailyStepCount:9300,dailyStepGoal:7000,stepsUpdatedAt:time-86400000},
+  {id:"2026-12-01",dailyStepCount:9200,dailyStepGoal:7000,stepsUpdatedAt:time-90000000},
+  {id:"2026-11-30",water:8,stepsUpdatedAt:time-2*86400000},
+  {id:"2026-11-29",dailyStepCount:-10},
+  {id:"2026-11-28",dailyStepCount:2000001},
+  {id:"2026-11-27",dailyStepCount:"1234"},
+  {id:"2026-11-26",dailyStepCount:4000,dailyStepGoal:4500,stepsUpdatedAt:time-6*86400000},
+  {id:"2026-12-22",dailyStepCount:9999},
+  {id:"bogus",dailyStepCount:55}
 ];
+rows.push(
+  {id:"2026-12-02", steps:395128, updatedAt:time},
+  {id:"2026-11-29", steps:150346, updatedAt:time}
+);
+assert.equal(summarizePrivateSteps([{id:"2026-12-02", steps:395128}],time).today.recorded,false);
 const result=summarizePrivateSteps(rows,time);
 assert.equal(result.today.recorded,true);
 assert.equal(result.today.steps,0,"An explicit zero reading is still recorded");

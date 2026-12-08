@@ -547,11 +547,11 @@ object DemoData {
         )
         val members = listOf(
             FamilyMember(uid = UID, familyId = FAMILY, name = "Demo User", bloodGroup = "B+", heightCm = 165.0, weightKg = 63.1,
-                stepsToday = 6400L, stepsDate = dayKey(), stepsWeek = 41200L, dobMillis = now - 30L * 365 * d),
+                dailyStepCount = 6400L, dailyStepDate = dayKey(), weeklyStepCount = 41200L, dobMillis = now - 30L * 365 * d),
             FamilyMember(uid = "asha", familyId = FAMILY, name = "Asha", bloodGroup = "O+", heightCm = 158.0, weightKg = 66.0,
-                stepsToday = 8900L, stepsDate = dayKey(), stepsWeek = 52100L, dobMillis = now + 5 * d - 32L * 365 * d),
+                dailyStepCount = 8900L, dailyStepDate = dayKey(), weeklyStepCount = 52100L, dobMillis = now + 5 * d - 32L * 365 * d),
             FamilyMember(uid = "ravi", familyId = FAMILY, name = "Ravi", bloodGroup = "A+",
-                stepsToday = 3100L, stepsDate = dayKey(), stepsWeek = 19800L)
+                dailyStepCount = 3100L, dailyStepDate = dayKey(), weeklyStepCount = 19800L)
         )
         val userDoc: Rec = mapOf(
             "name" to "Demo User", "displayName" to "Demo User", "gender" to "Female", "heightCm" to 165.0, "weightKg" to 63.1,

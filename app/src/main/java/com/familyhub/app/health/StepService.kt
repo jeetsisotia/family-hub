@@ -2,7 +2,9 @@ package com.familyhub.app.health
 
 import android.app.Notification
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
@@ -12,15 +14,11 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.familyhub.app.ui.common.dayKey
 import com.familyhub.app.work.Notifier
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
-import java.text.NumberFormat
 
 /**
  * Keeps the step sensor registered while the phone is in use, so steps are counted all day.
@@ -47,25 +45,25 @@ class StepService : Service(), SensorEventListener {
 
         /** Saves sensor totals. Manual water deltas sync separately, without overwriting web edits. */
         fun sync(ctx: Context) {
-            val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-            StepTracker.syncWater(ctx)
-            val db = FirebaseFirestore.getInstance()
-            val day = dayKey()
-            val steps = StepTracker.today(ctx)
-            val week = StepTracker.week(ctx)
-            db.collection("users").document(uid).collection("activity").document(day).set(
-                mapOf(
-                    "day" to day,
-                    "steps" to steps,
-                    "goal" to StepTracker.goal(ctx),
-                    "updatedAt" to System.currentTimeMillis()
-                ),
-                SetOptions.merge()
-            )
-            if (StepTracker.shareWithFamily(ctx)) {
-                for (f in StepTracker.families(ctx)) {
-                    db.collection("families").document(f).collection("members").document(uid)
-                        .update(mapOf("stepsToday" to steps, "stepsDate" to day, "stepsWeek" to week))
+            val session = StepTracker.session(ctx) ?: return
+            StepTracker.forSession(ctx, session) {
+                StepTracker.refresh(ctx)
+                val snapshot = StepTracker.activity.value
+                val steps = snapshot.steps ?: return@forSession
+                val db = FirebaseFirestore.getInstance()
+                val now = System.currentTimeMillis()
+                val week = StepTracker.lastDays(ctx, 7, now).sumOf { it.second }
+                val uid = session.uid
+                val day = snapshot.day
+                val goal = StepTracker.goal(ctx)
+                db.collection("users").document(uid).collection("activity").document(day).set(
+                    mapOf("day" to day, "dailyStepCount" to steps, "dailyStepGoal" to goal, "stepsUpdatedAt" to now),
+                    SetOptions.merge()
+                )
+                for (family in StepTracker.families(ctx)) {
+                    if (!StepTracker.shareWithFamily(ctx, uid, family)) continue
+                    db.collection("families").document(family).collection("members").document(uid)
+                        .update(mapOf("dailyStepCount" to steps, "dailyStepDate" to day, "weeklyStepCount" to week))
                         .addOnFailureListener { Log.w("StepService", "member card update failed", it) }
                 }
             }
@@ -75,6 +73,13 @@ class StepService : Service(), SensorEventListener {
     private var sensorManager: SensorManager? = null
     private var lastSync = 0L
     private var lastNotified = 0L
+    private var clockReceiverRegistered = false
+    private val clockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            StepTracker.refresh(context)
+            HealthNotification.refresh(context)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,6 +105,14 @@ class StepService : Service(), SensorEventListener {
             return
         }
         sensorManager = sm
+        val clockChanges = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, clockReceiver, clockChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
+        clockReceiverRegistered = true
         // Readings are batched for up to a minute to save battery.
         sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
     }
@@ -114,7 +127,9 @@ class StepService : Service(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_STEP_COUNTER) return
-        StepTracker.record(this, event.values[0].toLong())
+        val count = event.values[0]
+        if (!count.isFinite() || count < 0) return
+        StepTracker.record(this, count.toLong(), event.timestamp)
         val now = System.currentTimeMillis()
         if (now - lastNotified > 60_000L) {
             lastNotified = now
@@ -134,7 +149,7 @@ class StepService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         sensorManager?.unregisterListener(this)
-        sync(this)
+        if (clockReceiverRegistered) unregisterReceiver(clockReceiver)
         super.onDestroy()
     }
 

@@ -17,7 +17,7 @@ import com.familyhub.app.health.HealthConnectSync
 
 /** Health-sensitive profile stays on this device and is never sent to an AI provider. */
 @Composable
-fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit, onReminders: () -> Unit) {
+fun FitnessCoachScreen(ctx: Context, uid: String, onStart: (Plan) -> Unit, onReminders: () -> Unit) {
     val prefs = remember(ctx) { ctx.getSharedPreferences("fitness_coach_private", Context.MODE_PRIVATE) }
     var age by remember { mutableStateOf(prefs.getString("age", "30") ?: "30") }
     var height by remember { mutableStateOf(prefs.getString("height", "") ?: "") }
@@ -34,7 +34,7 @@ fun FitnessCoachScreen(ctx: Context, onStart: (Plan) -> Unit, onReminders: () ->
     val goals = listOf("Improve fitness", "Build muscle", "Strength", "Weight management", "Improve stamina", "Mobility & flexibility")
     val equipmentOptions = listOf("Dumbbells", "Resistance bands", "Gym machines", "Barbell", "Kettlebell", "Treadmill", "Bike")
     val limitationOptions = listOf("Knee", "Back", "Shoulder", "Wrist", "Ankle")
-    val healthDay = remember(ctx) { HealthConnectSync.day(ctx) }
+    val healthDay = remember(ctx, uid) { HealthConnectSync.day(ctx, expectedUid = uid) }
     val healthMetrics = listOfNotNull(
         healthDay.exerciseMin?.let { it.toString() + " exercise min" },
         healthDay.sleepMin?.let { it.toString() + " sleep min" },

@@ -28,9 +28,9 @@ export function summarizePrivateSteps(activity, now=Date.now(), windowDays=7){
     if(!row||typeof row!=="object"||row.isDeleted===true)continue;
     const day=normalizeDay(row.day ?? row.id);
     if(!day || day > todayKey)continue;
-    const value=safeSteps(row.steps);
+    const value=safeSteps(row.dailyStepCount);
     if(value===null)continue; // Water-only entries are not zero-step readings.
-    const goal=safeGoal(row.goal),updatedAt=safeTimestamp(row.updatedAt);
+    const goal=safeGoal(row.dailyStepGoal),updatedAt=safeTimestamp(row.stepsUpdatedAt);
     const candidate={day,steps:value,goal,updatedAt};
     const previous=byDay.get(day);
     if(!previous||(candidate.updatedAt||0)>=(previous.updatedAt||0))byDay.set(day,candidate);

@@ -77,7 +77,7 @@ export function mountHealthPanel(container, adapter) {
       </div>
       <article class="card"><div class="row wrap"><h3 class="grow">Your last 7 days</h3><span class="tag">Only me</span></div>
         <p class="small muted" data-h="stepLastSync"></p><ul class="list health-list" data-h="stepDays" aria-label="Last seven days of step counts"></ul>
-        <p class="small muted">Phone sensor steps are read from your private Firestore activity records. The phone must enable step tracking and finish a sync. Missing days are shown as not synced, never as zero. Health Connect sleep, heart-rate and other device-only readings stay on Android and are not uploaded to the web.</p>
+        <p class="small muted">This view shows date-verified totals synced by an updated Android app. Older readings remain saved in activity history. Missing days are shown as not synced, never as zero. Health Connect sleep, heart-rate and other device-only readings stay on Android and are not uploaded to the web.</p>
       </article>
     </section>
     <section data-health-view="periods" class="hidden">
@@ -192,13 +192,13 @@ export function mountHealthPanel(container, adapter) {
       (access.admin || access.perms?.health !== "none");
     $("stepBoard").classList.toggle("hidden", !shared);
     const members = shared ? (snapshot.members || []).filter(member =>
-      (member.status ?? "ACTIVE") === "ACTIVE" && member.stepsDate === overview.day &&
-      Number.isSafeInteger(member.stepsToday) && member.stepsToday >= 0
-    ).sort((a, b) => b.stepsToday - a.stepsToday) : [];
+      (member.status ?? "ACTIVE") === "ACTIVE" && member.dailyStepDate === overview.day &&
+      Number.isSafeInteger(member.dailyStepCount) && member.dailyStepCount >= 0
+    ).sort((a, b) => b.dailyStepCount - a.dailyStepCount) : [];
     setHtml($("stepMembers"), shared ? members.map(member => {
-      const week = Number.isSafeInteger(member.stepsWeek) && member.stepsWeek >= 0 ? " · " + count(member.stepsWeek) + " this week" : "";
+      const week = Number.isSafeInteger(member.weeklyStepCount) && member.weeklyStepCount >= 0 ? " · " + count(member.weeklyStepCount) + " this week" : "";
       return '<li><div><b>' + esc(member.name || "Family member") + '</b><div class="small">' +
-        count(member.stepsToday) + ' today' + week + '</div></div></li>';
+        count(member.dailyStepCount) + ' today' + week + '</div></div></li>';
     }).join("") || '<li class="muted">No family member has shared steps for today.</li>' : "");
     const privateSpace = snapshot.space !== "family";
     const stepReport = summarizePrivateSteps(privateSpace ? snapshot.activity : [], snapshot.now, 7);
@@ -367,7 +367,16 @@ export function mountHealthPanel(container, adapter) {
     void commit({ kind: "gym-save", operationId: session.operationId, name: session.name, dateMillis: $("gymDate").value, minutes, sets: session.sets.map((set) => ({ ...set })) },
       { scope: session.scope, onSuccess: () => { if (gymSession === session) { gymSession = null; restUntil = 0; renderSession(); } } });
   });
-  const timer = setInterval(tick, 1000);
+  let lastDay = healthDayKey(state().now);
+  const timer = setInterval(() => {
+    const day = healthDayKey(state().now);
+    if (day !== lastDay) {
+      lastDay = day;
+      render();
+    } else {
+      tick();
+    }
+  }, 1000);
   render();
   return { render, reset, show, destroy() { disposed = true; clearInterval(timer); reset(); listeners.forEach((remove) => remove()); container.innerHTML = ""; } };
 }
