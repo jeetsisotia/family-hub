@@ -395,6 +395,7 @@
           <input id="evTitle" placeholder="Event (e.g. Parent-teacher meeting)" required aria-label="Event">
           <input id="evDate" type="date" required aria-label="Date"><input id="evTime" type="time" value="18:00" aria-label="Start time">
           <select id="evDur" aria-label="Length"><option value="30">30 min</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="1440">All day</option></select>
+          <select id="evCat" aria-label="Event category"><option>Family</option><option>Birthday</option><option>Anniversary</option><option>School</option><option>Work</option><option>Health</option><option>Travel</option><option>Other</option></select>
           <select id="evRepeat" aria-label="Repeats" data-repeat-options></select>
           <label class="check"><input id="evPrivate" type="checkbox"> Only me</label>
           <button class="btn primary" type="submit">Add event</button>
@@ -767,7 +768,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=230"></script>
+  <script type="module" src="app.js?v=231"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

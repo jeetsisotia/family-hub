@@ -20,5 +20,15 @@ fun main() {
     check(OccasionProjection.fromItems(listOf(birthday - "dateMillis")).isEmpty())
     check(OccasionProjection.fromItems(listOf(birthday + ("title" to " "))).isEmpty())
     check(OccasionProjection.fromItems(listOf(birthday, anniversary)).size == 2)
+    val calendarBirthday = mapOf("title" to " Shared birthday ", "category" to " birthday ", "startTimeMillis" to -123L, "recurrence" to "YEARLY")
+    val privateAnniversary = mapOf("title" to "Private anniversary", "category" to "Anniversary", "startTimeMillis" to 5L, "_private" to true, "notes" to "private detail")
+    val fromCalendar = OccasionProjection.fromCalendar(listOf(
+        calendarBirthday, privateAnniversary, calendarBirthday + ("isDeleted" to true),
+        calendarBirthday + ("category" to "Appointment"), calendarBirthday - "startTimeMillis"
+    ))
+    check(fromCalendar == listOf(
+        OccasionProjection.CalendarOccasion("Shared birthday", "Birthday", -123L, "YEARLY", false),
+        OccasionProjection.CalendarOccasion("Private anniversary", "Anniversary", 5L, "", true)
+    ))
     println("ALL PASSED (15 occasion projection checks)")
 }
