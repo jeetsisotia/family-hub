@@ -2,6 +2,10 @@ name: Build APK
 
 
 on:
+  # A deliberate workflow edit on the integration branch triggers validation only.
+  push:
+    branches: ['integration/sarah-next']
+    paths: ['.github/workflows/build-apk.yml']
   workflow_dispatch:
     inputs:
       publish_release:
@@ -20,7 +24,7 @@ jobs:
   # create a tag for the current default-branch HEAD; it may not tag an older
   # commit after main advances while the emulator is running.
   prepare-release-tag:
-    if: ${{ inputs.publish_release && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,7 +70,7 @@ jobs:
   build:
     needs: prepare-release-tag
     # A deliberately skipped tag job must not skip validation. A failed tag job still blocks release builds.
-    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || (!inputs.publish_release && needs.prepare-release-tag.result == 'skipped')) }}
+    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || ((github.event_name == 'push' || !inputs.publish_release) && needs.prepare-release-tag.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -75,6 +79,9 @@ jobs:
         with:
           persist-credentials: false
 
+
+      - name: Enforce full zero-cost gate for candidate validation
+        run: python3 tools/cost-audit/check.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -643,11 +650,25 @@ jobs:
           if timeout --kill-after=5s 15s adb shell cmd statusbar collapse >/dev/null 2>&1 &&
              timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
             sleep 8
-            # App Hub is the whole library: Money is the FIRST section and the
-            # Browser is in the LAST (Apps & tools). Walk forward through the
-            # actual UI order so this asserts visibility, not reverse scrolling.
+            # Finance remains visible initially; Browser is reachable via search
+            # even when its category has additional shortcuts collapsed (A05).
             hub_seen 'Finance' sa_hub_ai_tasks "apps: hub lists the library from its first section"
-            hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+            if timeout --kill-after=5s 15s adb shell am force-stop "$PKG" &&
+               timeout --kill-after=5s 60s adb shell am start -W -n "$PKG/.DemoActivity" --es route apps_hub --es ask none >/dev/null 2>&1; then
+              sleep 5
+              if hub_capture hub_search &&
+                 coords=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; nodes=E.parse(sys.argv[1]).iter("node"); n=next(n for n in nodes if n.get("class")=="android.widget.EditText"); a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print((a+c)//2,(b+d)//2)' shots/hub_search.xml) &&
+                 read -r x y <<< "$coords" &&
+                 timeout --kill-after=5s 15s adb shell input tap "$x" "$y" &&
+                 timeout --kill-after=5s 15s adb shell input text Browser; then
+                sleep 2
+                hub_seen Browser sa_hub_browser "apps: hub lists the browser"
+              else
+                echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
+              fi
+            else
+              echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
+            fi
           else
             echo "CHECK apps: hub lists the browser: FAIL" | tee -a shots/checks.txt
             echo "CHECK apps: hub lists the library from its first section: FAIL" | tee -a shots/checks.txt
@@ -1108,7 +1129,7 @@ jobs:
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
     needs: [smoke-test, android9-check, upgrade-check]
-    if: ${{ !cancelled() && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' && needs.upgrade-check.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' && needs.upgrade-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
