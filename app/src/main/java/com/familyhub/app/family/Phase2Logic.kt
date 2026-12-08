@@ -1,5 +1,9 @@
 package com.familyhub.app.family
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Calendar
 import java.util.Locale
 
@@ -49,7 +53,6 @@ object ShoppingLists {
 }
 
 object CalendarMath {
-    private const val DAY = 86_400_000L
     private const val HOUR = 3_600_000L
 
     data class Occurrence(val rec: Map<String, Any?>, val start: Long, val end: Long, val allDay: Boolean)
@@ -59,40 +62,46 @@ object CalendarMath {
         val hh = h.toInt(); val mm = m.toInt(); if (hh in 0..23 && mm in 0..59) hh * 60 + mm else null
     }
 
-    private fun startOfDay(t: Long, cal: Calendar): Long { cal.timeInMillis = t; cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0); return cal.timeInMillis }
+    private fun atTime(day: LocalDate, minutes: Int, zone: ZoneId): Long =
+        day.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
 
     /** Every occurrence of the events (repeating ones included) between [from] and [to], in the phone's calendar. */
     fun occurrences(events: List<Map<String, Any?>>, from: Long, to: Long, cal: Calendar = Calendar.getInstance()): List<Occurrence> {
+        if (from > to) return emptyList()
+        val zone = cal.timeZone.toZoneId()
+        val firstDay = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
         val out = ArrayList<Occurrence>()
         for (e in events) {
             if (e["isDeleted"] == true) continue
             val base = e.l("startTimeMillis") ?: continue
-            val day0 = startOfDay(base, cal)
+            val anchor = Instant.ofEpochMilli(base).atZone(zone).toLocalDate()
             val startMin = minutes(e.s("time"))
             val endMin = minutes(e.s("endTime"))
-            val rec = e.s("recurrence").uppercase(Locale.ROOT)
-            var k = 0
-            while (k < 800) {
-                cal.timeInMillis = day0
-                when (rec) {
-                    "YEARLY" -> cal.add(Calendar.YEAR, k)
-                    "MONTHLY" -> cal.add(Calendar.MONTH, k)
-                    "WEEKLY" -> cal.add(Calendar.DAY_OF_YEAR, 7 * k)
-                    "DAILY" -> cal.add(Calendar.DAY_OF_YEAR, k)
-                    else -> if (k > 0) break
-                }
-                val day = cal.timeInMillis
-                if (day > to) break
-                if (day + DAY > from) {
-                    val s = if (startMin != null) day + startMin * 60_000L else day
-                    val en = when {
-                        startMin == null -> day + DAY
-                        endMin != null && endMin > startMin -> day + endMin * 60_000L
-                        else -> s + HOUR
+            val (unit, interval) = when (e.s("recurrence").uppercase(Locale.ROOT)) {
+                "YEARLY" -> ChronoUnit.YEARS to 1
+                "QUARTERLY" -> ChronoUnit.MONTHS to 3
+                "MONTHLY" -> ChronoUnit.MONTHS to 1
+                "WEEKLY" -> ChronoUnit.WEEKS to 1
+                "DAILY" -> ChronoUnit.DAYS to 1
+                else -> null to 1
+            }
+            // Jump to the requested window, but count each repeat from the original date.
+            val first = unit?.between(anchor, firstDay)?.div(interval)?.coerceAtLeast(0) ?: 0
+            for (index in first until first + 800) {
+                val day = if (unit == null) anchor else anchor.plus(index * interval, unit)
+                val dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                if (dayStart > to) break
+                val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                if (dayEnd > from) {
+                    val start = startMin?.let { atTime(day, it, zone) } ?: dayStart
+                    val end = when {
+                        startMin == null -> dayEnd
+                        endMin != null && endMin > startMin -> atTime(day, endMin, zone)
+                        else -> start + HOUR
                     }
-                    out += Occurrence(e, s, en, startMin == null)
+                    out += Occurrence(e, start, end, startMin == null)
                 }
-                k++
+                if (unit == null) break
             }
         }
         return out.sortedBy { it.start }
