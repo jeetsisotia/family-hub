@@ -590,7 +590,17 @@ object DemoStore {
                 if (repo.fetchFromServer(DemoData.FAMILY, DemoData.UID, "expenses").isEmpty()) {
                     start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", r, r, r[PRIVATE_FLAG] == true) }
                 }
-                repo.observeMerged(DemoData.FAMILY, DemoData.UID, "expenses").collect { if (it.isNotEmpty()) value = it }
+                // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
+                val expenses = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("families").document(DemoData.FAMILY).collection("expenses")
+                val listener = expenses.addSnapshotListener { snapshot, _ ->
+                    snapshot?.documents?.map { doc ->
+                        com.familyhub.app.data.remote.SyncMath.documentRecord(doc.id, doc.data, private = false)
+                    }?.takeIf { it.isNotEmpty() }?.let { value = it }
+                }
+                awaitDispose { listener.remove() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("DemoStore", "test database: ${e.message}")
             }

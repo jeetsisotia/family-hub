@@ -256,19 +256,6 @@ fun arrangedHomeCategories(order: List<String>, hidden: Set<String>): List<HomeC
         .filter { it.route !in hidden && routeVisible(it.route) }
 }
 
-/** Which records a Home view counts: the family's shared ones, or the person's own. */
-fun homeViewFilter(familyView: Boolean, uid: String, name: String): (Rec) -> Boolean {
-    if (familyView) return { r -> r[PRIVATE_FLAG] != true }
-    val first = name.substringBefore(' ').lowercase()
-    return { r ->
-        r[PRIVATE_FLAG] == true || r.str("createdByUid") == uid || r.str("memberUid") == uid ||
-            listOf("memberName", "assignedToName", "assignedTo", "createdByName").any { k ->
-                val v = r.str(k).lowercase()
-                v.isNotBlank() && first.isNotBlank() && (v == name.lowercase() || v.substringBefore(' ') == first)
-            }
-    }
-}
-
 /** How many records a hub item holds, or null for screens that are not plain lists. */
 fun hubCount(env: AppEnv, route: String): Int? {
     val def = ModuleByRoute[route] ?: return null

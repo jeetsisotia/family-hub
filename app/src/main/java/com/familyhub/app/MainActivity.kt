@@ -257,12 +257,12 @@ class MainActivity : FragmentActivity() {
                     val tasksFlow = remember(activeFamilyId) { familyRepository.observeTasks(activeFamilyId) }
                     val tripsFlow = remember(activeFamilyId) { familyRepository.observeTrips(activeFamilyId) }
 
-                    val family by familyFlow.collectAsState(initial = null)
-                    val members by membersFlow.collectAsState(initial = emptyList())
-                    val events by eventsFlow.collectAsState(initial = emptyList())
-                    val transactions by transactionsFlow.collectAsState(initial = emptyList())
-                    val tasks by tasksFlow.collectAsState(initial = emptyList())
-                    val trips by tripsFlow.collectAsState(initial = emptyList())
+                    val family by key(activeFamilyId) { familyFlow.collectAsState(initial = null) }
+                    val members by key(activeFamilyId) { membersFlow.collectAsState(initial = emptyList()) }
+                    val events by key(activeFamilyId) { eventsFlow.collectAsState(initial = emptyList()) }
+                    val transactions by key(activeFamilyId) { transactionsFlow.collectAsState(initial = emptyList()) }
+                    val tasks by key(activeFamilyId) { tasksFlow.collectAsState(initial = emptyList()) }
+                    val trips by key(activeFamilyId) { tripsFlow.collectAsState(initial = emptyList()) }
 
                     // Raw records power the reminders and the Documents summary on the dashboard.
                     // Family records plus my own "Only me" records.
@@ -273,14 +273,14 @@ class MainActivity : FragmentActivity() {
                     val tripsRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "trips") }
                     val userDocFlow = remember(uid) { recordRepository.observeUserDoc(uid) }
                     val userDoc by userDocFlow.collectAsState(initial = emptyMap<String, Any?>())
-                    val itemRecs by itemsRaw.collectAsState(initial = emptyList<Rec>())
-                    val eventRecs by eventsRaw.collectAsState(initial = emptyList<Rec>())
-                    val expenseRecs by expensesRaw.collectAsState(initial = emptyList<Rec>())
-                    val taskRecs by tasksRaw.collectAsState(initial = emptyList<Rec>())
-                    val tripRecs by tripsRaw.collectAsState(initial = emptyList<Rec>())
+                    val itemRecs by key(activeFamilyId) { itemsRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val eventRecs by key(activeFamilyId) { eventsRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val expenseRecs by key(activeFamilyId) { expensesRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val taskRecs by key(activeFamilyId) { tasksRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val tripRecs by key(activeFamilyId) { tripsRaw.collectAsState(initial = emptyList<Rec>()) }
 
                     val statusFlow = remember(activeFamilyId, uid) { recordRepository.observeMyStatus(activeFamilyId, uid) }
-                    val myStatus by statusFlow.collectAsState(initial = "LOADING")
+                    val myStatus by key(activeFamilyId) { statusFlow.collectAsState(initial = "LOADING") }
 
                     // Deleted records stay out of every screen (Recently deleted reads them on its own).
                     // Finance entries are kept whole: skipped dues are deleted entries the due calendar still needs.
@@ -567,6 +567,8 @@ class MainActivity : FragmentActivity() {
                             // Each page gets its own large-title state; scrolling any list on it shrinks the title.
                             val titleCollapse = remember(selectedTab, subRoute) { com.familyhub.app.core.theme.TitleCollapse() }
                             androidx.compose.runtime.CompositionLocalProvider(com.familyhub.app.core.theme.LocalTitleCollapse provides titleCollapse) {
+                            // Discard record forms and transitioning screens from the previous family.
+                            key(activeFamilyId) {
                             // Screens cross-fade and settle into place when switching tabs or opening a module.
                             AnimatedContent(
                                 targetState = selectedTab to subRoute,
@@ -701,6 +703,7 @@ class MainActivity : FragmentActivity() {
                                         onEdit = { subRoute = "arrange" }
                                     )
                                 }
+                            }
                             }
                             }
                             }

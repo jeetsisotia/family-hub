@@ -234,7 +234,7 @@ fun FinanceDashboard(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
     val at = remember(offset) { FinanceMonth.month(now, offset).from + 1 }
     val range = remember(at) { FinanceMonth.month(at) }
-    val data = remember(env.data, familyView) { viewData(env, familyView) }
+    val data = remember(env.data, familyView, env.uid, env.profile.name, env.members) { viewData(env, familyView) }
     val expenses = data["expenses"].orEmpty()
     val items = env.data["items"].orEmpty()
     val v = remember(expenses, at) { FinanceMonth.view(expenses, at) }
@@ -397,7 +397,7 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
     val now = remember { System.currentTimeMillis() }
-    val data = remember(env.data, familyView) { viewData(env, familyView) }
+    val data = remember(env.data, familyView, env.uid, env.profile.name, env.members) { viewData(env, familyView) }
     val expenses = data["expenses"].orEmpty()
     val items = env.data["items"].orEmpty()
     // From an Accuracy check card (D02/D04): open over all time, so the list is exactly what the card counted.

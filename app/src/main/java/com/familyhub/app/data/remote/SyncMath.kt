@@ -2,6 +2,13 @@ package com.familyhub.app.data.remote
 
 /** Offline, sync and conflict rules. Pure, unit-tested in tools/sync-test. */
 object SyncMath {
+    /** The snapshot path supplies the ID and scope, even for legacy documents. */
+    fun documentRecord(id: String, data: Map<String, Any?>?, private: Boolean): Map<String, Any?> =
+        data.orEmpty().toMutableMap().apply {
+            put("id", id)
+            if (private) put(PRIVATE_FLAG, true) else remove(PRIVATE_FLAG)
+        }
+
     /** Fields that change on every save and say nothing about what the person edited. */
     private val META = setOf("id", PRIVATE_FLAG, "updatedAt", "updatedByUid", "updatedByName", "createdAt", "createdByUid", "createdByName")
 

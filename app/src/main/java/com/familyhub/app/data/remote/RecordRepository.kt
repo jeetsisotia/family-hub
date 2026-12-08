@@ -54,18 +54,37 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     private fun userRef(uid: String) = firestore.collection("users").document(uid)
     private fun privateCol(uid: String, collection: String) = userRef(uid).collection(collection)
 
-    private fun listen(ref: Query, private: Boolean, tag: String, verifiedUser: FirebaseUser? = null): Flow<List<Rec>> = callbackFlow<List<Rec>> {
+    private fun listen(
+        ref: Query,
+        private: Boolean,
+        tag: String,
+        owner: FirebaseUser? = null,
+        keepVerifiedCache: Boolean = false
+    ): Flow<List<Rec>> = callbackFlow {
         var sent = false
         val active = AtomicBoolean(true)
-        val verified = verifiedUser?.let { FamilyReadGate(it) { FirebaseAuth.getInstance().currentUser } }
+        val verified = owner?.takeUnless { private }?.let {
+            FamilyReadGate(it, keepVerifiedCache) { FirebaseAuth.getInstance().currentUser }
+        }
         val syncKey = tag + "#" + System.identityHashCode(this)
         // Metadata changes included so the sync status sees when offline changes reach the server.
         val reg = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
             if (!active.get()) return@addSnapshotListener
+            if (owner != null && FirebaseAuth.getInstance().currentUser !== owner) {
+                verified?.failure()
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
             if (e != null) {
                 Log.w("RecordRepository", "$tag listener failed", e)
                 // Never leave screens waiting forever; an empty list is better than a spinner.
-                if (!sent || verified?.failure() == FamilyReadGate.Decision.CLEAR) { sent = false; trySend(emptyList()) }
+                val denied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (denied || !sent || verified?.failure() == FamilyReadGate.Decision.CLEAR) {
+                    if (denied) verified?.failure()
+                    sent = false
+                    trySend(emptyList())
+                }
                 return@addSnapshotListener
             }
             SyncStatus.reportPending(syncKey, snap?.documents.orEmpty().count { it.metadata.hasPendingWrites() })
@@ -79,13 +98,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }
             // A change only in sync state (not in the data) does not need to redraw the screens.
             if (verified == null && sent && snap != null && snap.documentChanges.isEmpty()) return@addSnapshotListener
-            val list = snap?.documents.orEmpty().map { d ->
-                val m = HashMap<String, Any?>()
-                d.data?.let { m.putAll(it) }
-                m["id"] = d.id
-                if (private) m[PRIVATE_FLAG] = true
-                m as Rec
-            }
+            val list = snap?.documents.orEmpty().map { SyncMath.documentRecord(it.id, it.data, private) }
             sent = true
             trySend(list)
         }
@@ -139,33 +152,29 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             else listen(col(familyId, "approvals"), false, "family approvals", user).onStart { emit(emptyList()) }
         }
 
-    private fun emptyFlow(): Flow<List<Rec>> = callbackFlow<List<Rec>> {
-        trySend(emptyList())
-        awaitClose { }
-    }
-
     /**
      * Family records of a collection. A person whose access has a "None" section only asks for what they may see:
      * whole sections they cannot see are skipped, and family items are loaded by kind (the security rules refuse a
      * whole-list read for them). Everyone else reads the collection as before.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun observeRecords(familyId: String, collection: String): Flow<List<Rec>> =
-        if (familyId.isBlank()) emptyFlow()
-        else AccessState.flow.map { it }.distinctUntilChanged().flatMapLatest { a ->
+    private fun observeRecords(familyId: String, collection: String, owner: FirebaseUser): Flow<List<Rec>> {
+        if (familyId.isBlank()) return flowOf(emptyList())
+        fun read(query: Query, tag: String) = listen(query, false, tag, owner, keepVerifiedCache = true)
+        return AccessState.flow.switchRecordScope { access ->
             when {
-                !a.restricted -> listen(col(familyId, collection), false, collection)
-                !Permissions.canLoadCollection(a.perms, collection, a.admin) -> flowOf(emptyList<Rec>())
-                collection != "items" -> listen(col(familyId, collection), false, collection)
+                !access.restricted -> read(col(familyId, collection), collection)
+                !Permissions.canLoadCollection(access.perms, collection, access.admin) -> flowOf(emptyList())
+                collection != "items" -> read(col(familyId, collection), collection)
                 else -> {
-                    val parts = Permissions.chunks(Permissions.visibleItemTypes(a.perms, a.admin))
-                    if (parts.isEmpty()) flowOf(emptyList<Rec>())
+                    val parts = Permissions.chunks(Permissions.visibleItemTypes(access.perms, access.admin))
+                    if (parts.isEmpty()) flowOf(emptyList())
                     else combine(parts.mapIndexed { i, types ->
-                        listen(col(familyId, collection).whereIn(FieldPath.of("type"), types), false, "$collection by kind $i")
+                        read(col(familyId, collection).whereIn(FieldPath.of("type"), types), "$collection by kind $i")
                     }) { lists -> lists.flatMap { it } }
                 }
             }
         }
+    }
 
     /** Family records the server has now, honouring the same access as [observeRecords]. */
     private suspend fun familyFromServer(familyId: String, collection: String): List<com.google.firebase.firestore.DocumentSnapshot> {
@@ -180,20 +189,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     fun observePrivate(uid: String, collection: String): Flow<List<Rec>> =
-        if (uid.isBlank()) emptyFlow() else listen(privateCol(uid, collection), true, "private $collection")
+        if (uid.isBlank()) flowOf(emptyList())
+        else accountUser(uid).switchRecordScope { owner ->
+            if (owner == null) flowOf(emptyList())
+            else listen(privateCol(uid, collection), true, "private $collection", owner)
+        }
 
     /**
      * Every record of a collection (family and this person's "Only me"), read from the server, not from the phone's
      * cache. Throws if the server cannot be reached, so a backup is never silently incomplete.
      */
     suspend fun fetchFromServer(familyId: String, uid: String, collection: String): List<Rec> {
-        fun rows(docs: List<com.google.firebase.firestore.DocumentSnapshot>, private: Boolean): List<Rec> = docs.map { d ->
-            val m = HashMap<String, Any?>()
-            d.data?.let { m.putAll(it) }
-            m["id"] = d.id
-            if (private) m[PRIVATE_FLAG] = true
-            m as Rec
-        }
+        fun rows(docs: List<com.google.firebase.firestore.DocumentSnapshot>, private: Boolean): List<Rec> =
+            docs.map { SyncMath.documentRecord(it.id, it.data, private) }
         val server = com.google.firebase.firestore.Source.SERVER
         val fam = if (familyId.isBlank()) emptyList() else rows(familyFromServer(familyId, collection), false)
         val mine = if (uid.isBlank()) emptyList() else rows(privateCol(uid, collection).get(server).await().documents, true)
@@ -209,16 +217,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val private = rec[PRIVATE_FLAG] == true
         val d = target(familyId, uid, collection, private).document(id).get(com.google.firebase.firestore.Source.SERVER).await()
         if (!d.exists()) return null
-        val m = HashMap<String, Any?>()
-        d.data?.let { m.putAll(it) }
-        m["id"] = d.id
-        if (private) m[PRIVATE_FLAG] = true
-        return m
+        return SyncMath.documentRecord(d.id, d.data, private)
     }
 
     /** Family records plus this person's own "Only me" records of the same kind. */
     fun observeMerged(familyId: String, uid: String, collection: String): Flow<List<Rec>> =
-        combine(observeRecords(familyId, collection), observePrivate(uid, collection)) { a, b -> a + b }
+        if (uid.isBlank()) flowOf(emptyList())
+        else accountUser(uid).switchRecordScope { owner ->
+            if (owner == null) flowOf(emptyList())
+            else combine(
+                observeRecords(familyId, collection, owner).onStart { emit(emptyList()) },
+                listen(privateCol(uid, collection), true, "private $collection", owner)
+            ) { family, personal -> family + personal }
+        }
 
     private fun target(familyId: String, uid: String, collection: String, private: Boolean): CollectionReference =
         if (private) privateCol(uid, collection) else col(familyId, collection)
@@ -576,7 +587,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             .addSnapshotListener { snap, e ->
                 if (e != null) {
                     Log.w("RecordRepository", "member status listener failed", e)
-                    trySend("ACTIVE")
+                    trySend("NONE")
                     return@addSnapshotListener
                 }
                 trySend(if (snap != null && snap.exists()) (snap.getString("status") ?: "ACTIVE") else "NONE")

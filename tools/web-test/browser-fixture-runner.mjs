@@ -323,6 +323,42 @@ async function run() {
     check(el("geminiKey").value === "" && el("aiLog").textContent === "", "Sign-out left a key or open conversation in the UI");
     pass("Removing Alice's key preserves Bob's key; sign-out clears active credentials and conversation");
 
+    function showSpace(space) {
+      show("today");
+      el("space").value = space;
+      change(el("space"), "change");
+    }
+    const items = () => el("todayItems").textContent;
+    await select("alice");
+    showSpace("all");
+    await until(() => items().includes("Alice personal task") && items().includes("Alice family task"), "Both collections did not sync to Today");
+    showSpace("personal");
+    await until(() => items().includes("Alice personal task") && !items().includes("Alice family task"),
+      "A shared task entered Personal because of its stored attribution");
+    showSpace("all");
+    await fixture().selectFamilyFromPhone(true);
+    await until(() => el("family").value === `alternate-${ids.alice}` && items().includes("Alice alternate task"),
+      "The phone's active-family change did not reach the PWA");
+    check(items().includes("Alice personal task") && !items().includes("Alice family task"),
+      "Switching families dropped private tasks or kept the previous family's tasks");
+    el("family").value = `family-${ids.alice}`;
+    change(el("family"), "change");
+    await until(() => fixture().activeFamily("alice") === `family-${ids.alice}` && items().includes("Alice family task"),
+      "The PWA did not write the active family to the shared profile used by Android");
+    check(items().includes("Alice personal task") && !items().includes("Alice alternate task"),
+      "The browser family switch dropped private tasks or kept the previous family's tasks");
+    await select("bob");
+    showSpace("all");
+    await until(() => items().includes("Bob personal task") && items().includes("Bob family task"),
+      "The next account's records did not sync");
+    check(!items().includes("Alice"), "Changing accounts retained the previous account's records");
+    showSpace("personal");
+    await until(() => items().includes("Bob personal task") && !items().includes("Bob family task"),
+      "Switching to Personal retained shared records");
+    check(!items().includes("Alice"), "Personal retained the previous account's records");
+    showSpace("all");
+    pass("The PWA exchanges active-family changes through the phone’s profile contract and isolates Personal records");
+
     await until(() => frame.contentWindow.navigator.serviceWorker.controller, "The actual service worker did not control the app");
     const names = await caches.keys(), shellName = names.find((name) => name.startsWith("sara-web-"));
     check(shellName, "The application shell was not cached");

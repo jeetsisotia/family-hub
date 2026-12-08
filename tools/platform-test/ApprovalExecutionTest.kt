@@ -192,6 +192,16 @@ private fun snapshotChecks() {
     gate.close()
     current = alice
     verify("disposed listener cannot publish a queued callback", gate.snapshot(false, false, true) == ignore && gate.failure() == ignore)
+    current = alice
+    val records = FamilyReadGate(alice, keepVerifiedCache = true) { current }
+    verify("a fresh record view rejects disk cache", records.snapshot(true, false, true) == ignore)
+    verify("a server snapshot establishes the record view", records.snapshot(false, false, true) == publish)
+    verify("the established record view can show offline edits", records.snapshot(true, true, true) == publish)
+    verify("permission errors invalidate the record cache", records.failure() == clear && records.snapshot(true, false, true) == ignore)
+    verify("a new server snapshot reestablishes the record view", records.snapshot(false, false, true) == publish)
+    current = TestUser("alice")
+    verify("a new account lifetime rejects old cached edits even with the same UID", records.snapshot(true, true, true) == clear)
+
 }
 
 private fun decisionChecks() {

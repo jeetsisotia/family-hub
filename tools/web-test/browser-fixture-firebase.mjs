@@ -19,12 +19,26 @@ const fixture = window.familyHubFixture = {
     auth.currentUser = name ? users[ids[name]] : null;
     await Promise.all([...authListeners].map((callback) => callback(auth.currentUser)));
   },
+  async selectFamilyFromPhone(alternate) {
+    const uid = auth.currentUser.uid;
+    const path = `users/${uid}`;
+    records.set(path, { ...records.get(path), activeFamilyId: alternate ? `alternate-${uid}` : `family-${uid}` });
+    notify();
+  },
+  activeFamily(name) { return records.get(`users/${ids[name]}`)?.activeFamilyId; },
   history(name) { return [...records].filter(([path]) => path.startsWith(`users/${ids[name]}/aiChats/`)).map(([, value]) => structuredClone(value)); }
 };
 for (const [name, uid] of Object.entries(ids)) {
   const label = name === "alice" ? "Alice" : "Bob", familyId = `family-${uid}`;
   // The real profile listener renders the saved name after Auth, so keep both fixture identities consistent.
-  records.set(`users/${uid}`, { name: users[uid].displayName, activeFamilyId: familyId, familyIds: [familyId] });
+  const alternate = `alternate-${uid}`;
+  const due = new Date().setHours(0, 0, 0, 0);
+  records.set(`users/${uid}`, { name: users[uid].displayName, activeFamilyId: familyId, familyIds: [familyId, alternate] });
+  records.set(`families/${alternate}`, { name: `${label} alternate family`, ownerUid: uid });
+  records.set(`families/${alternate}/members/${uid}`, { uid, familyId: alternate, name: label, status: "ACTIVE", role: "OWNER", perms: {} });
+  records.set(`users/${uid}/tasks/home-scope`, { type: "TASK", title: `${label} personal task`, dueDateMillis: due });
+  records.set(`families/${familyId}/tasks/home-scope`, { type: "TASK", title: `${label} family task`, dueDateMillis: due, _private: true });
+  records.set(`families/${alternate}/tasks/home-scope`, { type: "TASK", title: `${label} alternate task`, dueDateMillis: due });
   records.set(`families/${familyId}`, { name: `${label} fixture family`, ownerUid: uid });
   records.set(`families/${familyId}/members/${uid}`, { uid, familyId, name: label, status: "ACTIVE", role: "OWNER", perms: {} });
   records.set(`users/${uid}/aiChats/fixture-history`, { t: `${label} private history`, u: 1, p: false, ar: false,
@@ -91,7 +105,7 @@ const pathOf = (parent, parts) => [...(parent?.path || []), ...parts];
 const allowed = (ref) => {
   const [root, owner] = ref.path;
   if (!auth.currentUser || (root === "users" && owner !== auth.currentUser.uid) ||
-      (root === "families" && owner !== `family-${auth.currentUser.uid}`)) throw Object.assign(new Error("Fixture owner denied"), { code: "permission-denied" });
+      (root === "families" && owner !== `family-${auth.currentUser.uid}` && owner !== `alternate-${auth.currentUser.uid}`)) throw Object.assign(new Error("Fixture owner denied"), { code: "permission-denied" });
 };
 const snapshot = (ref) => {
   const value = records.get(ref.path.join("/"));

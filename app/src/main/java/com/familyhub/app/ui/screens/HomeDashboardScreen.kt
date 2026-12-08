@@ -187,8 +187,10 @@ fun HomeDashboardScreen(
 
         // The areas of the app, counted for the family or just for me (order and visibility from Arrange Home).
         item {
-            val filter = remember(familyWideView, currentUser.uid, currentUser.name) {
-                com.familyhub.app.ui.hub.homeViewFilter(familyWideView, currentUser.uid, currentUser.name)
+            val filter = remember(familyWideView, currentUser.uid, currentUser.name, members) {
+                com.familyhub.app.ui.hub.homeViewFilter(
+                    familyWideView, currentUser.uid, currentUser.name, members.filter { it.uid != currentUser.uid }.map { it.name }
+                )
             }
             val cats = remember(homeOrder, homeHidden) {
                 com.familyhub.app.ui.hub.arrangedHomeCategories(homeOrder, homeHidden).filter { it.route != "assistant" }
@@ -216,8 +218,10 @@ fun HomeDashboardScreen(
 
         // Recent activity: the newest money entries, tasks and events (health and "Only me" notes stay off Home).
         item {
-            val filter = remember(familyWideView, currentUser.uid, currentUser.name) {
-                com.familyhub.app.ui.hub.homeViewFilter(familyWideView, currentUser.uid, currentUser.name)
+            val filter = remember(familyWideView, currentUser.uid, currentUser.name, members) {
+                com.familyhub.app.ui.hub.homeViewFilter(
+                    familyWideView, currentUser.uid, currentUser.name, members.filter { it.uid != currentUser.uid }.map { it.name }
+                )
             }
             val recent = remember(records, filter) { recentActivity(records, filter) }
             if (recent.isNotEmpty()) {

@@ -40,7 +40,7 @@ import com.familyhub.app.core.ai.GeminiClient
 import com.familyhub.app.core.theme.BrandColors
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.glass
-import com.familyhub.app.data.remote.PRIVATE_FLAG
+import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.ui.AppEnv
@@ -124,7 +124,7 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyL
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Header(env, family, accent, alerts.count { it.overdue }) { v -> Space.set(ctx, v); com.familyhub.app.core.theme.Haptics.tick(ctx) }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
-            val mine: (Rec) -> Boolean = { r -> if (fam) r[PRIVATE_FLAG] != true else r[PRIVATE_FLAG] == true }
+            val mine = remember(fam) { homeSpaceFilter(fam) }
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { TodayBlock(env, fam, mine, alerts, accent) }
                 item { QuickBlock(env, fam, accent) { editing = true } }

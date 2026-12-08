@@ -6,6 +6,14 @@ var failures = 0
 fun check(name: String, cond: Boolean, detail: Any? = null) { if (cond) println("PASS $name") else { failures++; println("FAIL $name ${detail ?: ""}") } }
 
 fun main() {
+    val historicalFamilyRow = mapOf("id" to "legacy-id", "_private" to true, "title" to "Shared")
+    val historicalPrivateRow = mapOf("id" to "legacy-id", "_private" to false, "title" to "Only me")
+    val shared = S.documentRecord("same-id", historicalFamilyRow, private = false)
+    val personal = S.documentRecord("same-id", historicalPrivateRow, private = true)
+    check("family record scope follows its collection even with older metadata",
+        shared == mapOf("id" to "same-id", "title" to "Shared"))
+    check("account record scope follows its collection and keeps its document ID",
+        personal == mapOf("id" to "same-id", "title" to "Only me", "_private" to true))
     val opened = mapOf("id" to "r1", "title" to "Milk", "qty" to 1, "updatedAt" to 100L, "updatedByUid" to "me")
     val theirs = opened + mapOf("qty" to 3, "updatedAt" to 200L, "updatedByUid" to "asha", "updatedByName" to "Asha")
     check("someone else's newer save is a conflict, naming the field", S.conflict(opened, theirs, "me") == listOf("qty"))

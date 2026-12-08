@@ -346,6 +346,29 @@ test("late sign-in reads and Firestore snapshots cannot repopulate another accou
   assert.equal(h.run("S.mine.expenses.length"), 0);
 });
 
+test("Personal Home derives record scope from the collection through family and account switches", async () => {
+  const { h } = await familyHarness();
+  const privateItems = liveListener(h, "users/alice/expenses");
+  const familyItems = liveListener(h, "families/family/expenses");
+  emitRows(privateItems, [{ id: "same", type: "note", title: "Alice personal", _private: false }]);
+  emitRows(familyItems, [{ id: "same", type: "note", title: "Family note", _private: true }]);
+
+  h.run('S.space = "personal"');
+  assert.equal(h.run('allExpenses().map(row => row.title).join("|")'), "Alice personal");
+  h.run('S.space = "family"');
+  assert.equal(h.run('allExpenses().map(row => row.title).join("|")'), "Family note");
+
+  h.run('S.families.push({ id: "another" }); switchFamily("another", true);');
+  emitRows(familyItems, [{ id: "late", type: "note", title: "Old family callback" }]);
+  assert.equal(h.run("allExpenses().length"), 0);
+
+  await h.state.authCallback(user("bob"));
+  emitRows(privateItems, [{ id: "late", type: "note", title: "Alice late callback" }]);
+  emitRows(liveListener(h, "users/bob/expenses"), [{ id: "same", type: "note", title: "Bob personal" }]);
+  h.run('S.space = "personal"');
+  assert.equal(h.run('allExpenses().map(row => row.title).join("|")'), "Bob personal");
+});
+
 test("cached shared-family documents never carry over to another account", async () => {
   const { h } = await familyHarness();
   const latestExpenses = () => liveListener(h, "families/family/expenses");

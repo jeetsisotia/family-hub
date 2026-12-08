@@ -32,7 +32,7 @@ import com.familyhub.app.ui.common.plural
 import com.familyhub.app.ui.modules.str
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -108,8 +108,9 @@ fun DataToolsScreen(env: AppEnv) {
     var raw by remember { mutableStateOf<Map<String, List<Rec>>>(emptyMap()) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(env.familyId, env.uid, reload) {
-        raw = COLLECTIONS.associateWith { c ->
-            try { env.repo.observeMerged(env.familyId, env.uid, c).first() } catch (e: Exception) { emptyList() }
+        val streams = COLLECTIONS.map { collection -> env.repo.observeMerged(env.familyId, env.uid, collection) }
+        combine(streams) { rows -> COLLECTIONS.zip(rows.asList()).toMap() }.collect {
+            raw = it
         }
     }
     val deleted = remember(raw) {
@@ -134,12 +135,12 @@ fun DataToolsScreen(env: AppEnv) {
     var confirmPurge by remember { mutableStateOf<Pair<String, Rec>?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
 
-    fun backupJson(memoryPhotos: JSONObject = JSONObject()): String {
+    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject): String {
         val cols = JSONObject()
-        raw.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it)) } }) }
+        records.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it)) } }) }
         // Pictures saved on this phone that the entries refer to go into the file too, so a backup moved to a
         // new phone brings them along. The file stays wherever you save it; nothing is uploaded by the app.
-        val refs = raw.values.flatten().flatMap { r -> r.values.mapNotNull { v -> (v as? String)?.takeIf { com.familyhub.app.ui.common.LocalPhotos.isLocal(it) } } }
+        val refs = records.values.flatten().flatMap { r -> r.values.mapNotNull { v -> (v as? String)?.takeIf { com.familyhub.app.ui.common.LocalPhotos.isLocal(it) } } }
         val photos = JSONObject()
         com.familyhub.app.ui.common.LocalPhotos.export(context, refs).forEach { (k, v) -> photos.put(k, v) }
         return JSONObject()
@@ -149,28 +150,28 @@ fun DataToolsScreen(env: AppEnv) {
     }
 
     /** Entries of one kind (one section of the app), deleted ones included. */
-    fun ofKind(def: com.familyhub.app.ui.modules.ModuleDef): List<Rec> {
+    fun ofKind(def: com.familyhub.app.ui.modules.ModuleDef, records: Map<String, List<Rec>> = raw): List<Rec> {
         val wanted = def.typeValue
-        return raw[def.collection].orEmpty().filter { r ->
+        return records[def.collection].orEmpty().filter { r ->
             wanted == null || (r.str("type").ifBlank { if (def.defaultType) wanted else "" }) == wanted
         }
     }
 
-    fun recordsToReset(kind: String): Map<String, List<Rec>> = when {
-        kind == "finance" -> mapOf("expenses" to raw["expenses"].orEmpty())
-        kind == "health" -> mapOf("items" to raw["items"].orEmpty().filter { it[PRIVATE_FLAG] == true && it.str("type") in HEALTH_TYPES })
-        kind == "mine" -> raw.mapValues { (_, l) -> l.filter { it[PRIVATE_FLAG] == true } }
+    fun recordsToReset(kind: String, records: Map<String, List<Rec>> = raw): Map<String, List<Rec>> = when {
+        kind == "finance" -> mapOf("expenses" to records["expenses"].orEmpty())
+        kind == "health" -> mapOf("items" to records["items"].orEmpty().filter { it[PRIVATE_FLAG] == true && it.str("type") in HEALTH_TYPES })
+        kind == "mine" -> records.mapValues { (_, l) -> l.filter { it[PRIVATE_FLAG] == true } }
         kind.startsWith("kind:") -> com.familyhub.app.ui.modules.ModuleByRoute[kind.removePrefix("kind:")]
-            ?.let { mapOf(it.collection to ofKind(it)) }.orEmpty()
-        else -> raw.mapValues { (_, l) -> l.filter { it[PRIVATE_FLAG] != true } }
+            ?.let { mapOf(it.collection to ofKind(it, records)) }.orEmpty()
+        else -> records.mapValues { (_, l) -> l.filter { it[PRIVATE_FLAG] != true } }
     }
 
-    fun runReset(kind: String) {
+    fun runReset(records: Map<String, List<Rec>>) {
         busy = true
         scope.launch {
             try {
                 var n = 0
-                for ((c, l) in recordsToReset(kind)) n += env.repo.purgeMany(env.familyId, env.uid, c, l)
+                for ((c, l) in records) n += env.repo.purgeMany(env.familyId, env.uid, c, l)
                 message = "Reset done: ${plural(n, "entry", "entries")} deleted. Your backup file has everything that was there."
                 reload++
             } catch (e: Exception) {
@@ -209,13 +210,13 @@ fun DataToolsScreen(env: AppEnv) {
                         memPhotos.put(p.id, JSONObject().put("memoryId", r["id"]).put("private", priv).put("parts", JSONArray(parts)))
                     }
                 }
-                val text = backupJson(memPhotos)
+                val text = backupJson(fresh, memPhotos)
                 withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Could not open the file") }
-                val n = raw.values.sumOf { it.size }
+                val n = fresh.values.sumOf { it.size }
                 message = "Backup saved (${plural(n, "entry", "entries")}" + (if (memPhotos.length() > 0) ", ${plural(memPhotos.length(), "memory photo", "memory photos")}" else "") +
                     "). It includes your Only me records, so keep it somewhere safe."
                 busy = false
-                if (reset != null) runReset(reset)
+                if (reset != null) runReset(recordsToReset(reset, fresh))
             } catch (e: Exception) {
                 busy = false
                 message = "Could not save the backup: ${e.message}" + if (reset != null) ". Nothing was reset." else ""
