@@ -10,6 +10,20 @@ import java.util.Locale
 object HealthMath {
     private const val DAY_MS = 24 * 60 * 60_000L
 
+    /** The person measured may differ from the account that logged the reading. */
+    fun isPersonalMeasurement(record: Map<String, Any?>, uid: String, name: String, otherNames: List<String>): Boolean {
+        if (uid.isBlank() || record["isDeleted"] == true) return false
+        val subjectUid = (record["memberUid"] as? String).orEmpty().trim()
+        if (subjectUid.isNotEmpty()) return subjectUid == uid
+        val subjectName = (record["memberName"] as? String).orEmpty().trim()
+        if (subjectName.isNotEmpty()) {
+            return subjectName.equals(name.trim(), ignoreCase = true) &&
+                otherNames.none { subjectName.equals(it.trim(), ignoreCase = true) }
+        }
+        val creator = (record["createdByUid"] as? String).orEmpty()
+        return record["_private"] == true && (creator.isBlank() || creator == uid)
+    }
+
     /** A dose is counted as missed only after this long, so a dose just due is not "missed" yet. */
     const val GRACE_MS = 60 * 60_000L
 

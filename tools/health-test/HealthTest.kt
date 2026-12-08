@@ -17,6 +17,21 @@ private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int): Long = Calendar.getIns
 fun main() {
     TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
     val now = at(2026, 11, 27, 22, 30)
+
+    val alice = mapOf("_private" to true, "createdByUid" to "alice", "value" to "65", "dateMillis" to 10L)
+    val bob = alice + mapOf("memberName" to "Bob Smith", "value" to "95", "dateMillis" to 20L)
+    val namedAlice = alice + ("memberName" to "Alice Smith")
+    fun isAlice(row: Map<String, Any?>, otherNames: List<String> = listOf("Bob Smith")) =
+        HealthMath.isPersonalMeasurement(row, "alice", "Alice Smith", otherNames)
+    check("legacy private weight without a subject belongs to the account", isAlice(alice))
+    check("logging another person's weight cannot change one's BMI", listOf(alice, bob).filter { isAlice(it) } == listOf(alice))
+    check("an unambiguous legacy subject name still works", isAlice(namedAlice))
+    check("an explicit subject UID outranks the recorded display name", !isAlice(namedAlice + ("memberUid" to "bob")))
+    check("a family measurement explicitly assigned to the active account counts", isAlice(bob + mapOf("_private" to false, "memberUid" to "alice")))
+    check("an ambiguous legacy display name stays out of personal measurements", !isAlice(namedAlice, listOf("Alice Smith")))
+    check("an unassigned shared weight does not become the creator's weight", !isAlice(alice + ("_private" to false)))
+    check("switching accounts never retains the previous person's UID", !HealthMath.isPersonalMeasurement(alice, "bob", "Bob Smith", emptyList()))
+    check("deleted measurements never count", !isAlice(alice + ("isDeleted" to true)))
     val twice = listOf(8 to 0, 21 to 0)
 
     // ---- adherence ----

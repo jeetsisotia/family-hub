@@ -230,7 +230,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val prediction = PeriodMath.predict(periods, now)
     val showPeriod = periods.isNotEmpty() || env.userDoc["gender"] == "Female"
 
-    val vitals = items.filter { it.str("type") == "vital" }.sortedByDescending { it.lng("dateMillis") ?: 0L }
+    val vitals = env.personalMeasurements().filter { it.str("type") == "vital" }.sortedByDescending { it.lng("dateMillis") ?: 0L }
     val latestVitals = vitals.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
     val weightSeries = vitals.filter { it.str("kind").startsWith("Weight") }
         .mapNotNull { r -> r.str("value").replace(",", ".").filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { r to it } }
