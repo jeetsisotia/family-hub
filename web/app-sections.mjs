@@ -1,14 +1,16 @@
 // Primary destinations share the same labels on Android and the PWA.
 export const PRIMARY_TABS = Object.freeze({ home: "Home", apps: "Explore", ai: "SARAH", settings: "You" });
 
+const records = (...types) => types.map(type => `records/${type}`);
+
 export const APP_DIRECTORY = [
-  ["Money", ["money", "insights"]],
-  ["Health", ["health"]],
-  ["Life", ["today", "plan", "tasks", "notes"]],
-  ["Family", ["chat", "family", "inbox", "decisions"]],
-  ["Home & Living", ["products"]],
-  ["Travel & Vehicles", ["trips", "records/vehicle", "outdoor"]],
-  ["Work & Learning", ["docs", "learning"]],
+  ["Money", ["money", "insights", ...records("subscription", "loan", "settle", "goal", "challenge", "card", "policy", "account", "debit_card", "category")]],
+  ["Health", ["health", ...records("health", "medicine", "food", "vital", "workout")]],
+  ["Life", ["today", "plan", "tasks", "notes", ...records("reminder", "habit", "note")]],
+  ["Family", ["chat", "family", "inbox", "decisions", ...records("emergency", "notice", "birthday", "school", "staff")]],
+  ["Home & Living", ["products", ...records("property", "maintenance", "meal", "chore", "pet", "order")]],
+  ["Travel & Vehicles", ["trips", "records/vehicle", "outdoor", ...records("place")]],
+  ["Work & Learning", ["docs", "learning", ...records("document", "vault", "meeting_note", "project", "knowledge", "flashcard")]],
   ["Studio & Tools", ["studio", "tools", "ai", "search", "memories", "settings"]]
 ];
 

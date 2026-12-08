@@ -14,7 +14,7 @@ import { availablePrivateChats, memberForPrivateChat } from "./chat-conversation
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
-import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
+import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -180,23 +180,39 @@ function show(tab) {
   render();
 }
 document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => { vibrate(); show(b.dataset.tab); }));
+let lastDirectoryMarkup = "";
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const sections = APP_DIRECTORY.flatMap(([title, tabs]) => {
-    const matches = tabs.filter((tab) => {
-      const text = [title, TITLES[tab], appSearchNames[tab]].join(" ").toLowerCase();
-      return words.every((word) => text.includes(word));
+  const records = new Map();
+  for (const item of allItems()) {
+    if (!item.isDeleted) records.set(item.type, (records.get(item.type) || 0) + 1);
+  }
+  const sections = APP_DIRECTORY.flatMap(([title, routes]) => {
+    const matches = routes.flatMap(route => {
+      const type = route.startsWith("records/") ? route.slice(8) : "";
+      const spec = RECORD_SPECS[type];
+      const name = TITLES[route] || spec?.moduleTitle;
+      const terms = [title, name, appSearchNames[route], type, spec?.title, ...(spec?.fields.map(field => field[1]) || [])].join(" ").toLowerCase();
+      if (!words.every(word => terms.includes(word))) return [];
+      const count = records.get(type) || 0;
+      return `<a class="btn" href="#${route}"><span>${esc(name)}</span>${spec ? `<small>${count} ${count === 1 ? "record" : "records"}</small>` : ""}</a>`;
     });
-    return matches.length ? [[title, matches]] : [];
+    if (!matches.length) return [];
+    const visible = words.length ? matches : matches.slice(0, 4);
+    const remaining = matches.slice(visible.length);
+    return `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${visible.join("")}</div>${remaining.length ? `<details class="app-directory-more"><summary>Show ${remaining.length} more</summary><div class="app-links">${remaining.join("")}</div></details>` : ""}</section>`;
   });
-  $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
-    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${(words.length ? tabs : tabs.slice(0, 4)).map((tab) =>
-      `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div>${!words.length && tabs.length > 4 ? `<details class="app-directory-more"><summary>Show ${tabs.length - 4} more</summary><div class="app-links">${tabs.slice(4).map(tab => `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></details>` : ""}</section>`).join("");
-  const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
-  $("recordDirectory").innerHTML = catalog;
-  const recordIntro = document.querySelector('[data-view="apps"] .directory-intro');
-  if (recordIntro) recordIntro.hidden = !catalog;
-  $("appDirectoryStatus").textContent = sections.length || catalog ? "" : "No apps or tools match your search.";
+  const markup = sections.join("");
+  if (markup !== lastDirectoryMarkup) {
+    const directory = $("appDirectory");
+    const expanded = new Set([...directory.querySelectorAll("details[open]")].map(details => details.closest("section").querySelector("h3").textContent));
+    directory.innerHTML = markup;
+    for (const details of directory.querySelectorAll("details")) {
+      details.open = expanded.has(details.closest("section").querySelector("h3").textContent);
+    }
+    lastDirectoryMarkup = markup;
+  }
+  $("appDirectoryStatus").textContent = sections.length ? "" : "No apps or tools match your search.";
 }
 $("appSearch").addEventListener("input", renderAppDirectory);
 renderAppDirectory();

@@ -244,16 +244,15 @@ try {
   assert.ok((await page.locator("[data-gst-result]").textContent()).includes("180.00"), "GST-inclusive should extract tax");
   await screenshot("desktop-money");
   await open("apps");
-  assert.equal(await page.locator("#recordDirectory .module-link").count(), 37);
-  assert.equal(await page.locator("#appDirectory").evaluate(n =>
-    Boolean(n.compareDocumentPosition(document.querySelector("#recordDirectory")) & Node.DOCUMENT_POSITION_FOLLOWING)), true,
-    "Primary category shortcuts should appear before the long record catalog");
+  const recordLinks = page.locator('#appDirectory a[href^="#records/"]');
+  assert.equal(await recordLinks.count(), 37);
+  assert.equal(await page.locator('#appDirectory a[href="#records/vehicle"]').count(), 1);
   assert.equal(await page.locator("#appDirectory .app-category-card").count(), 8,
     "all eight workspaces should be navigable");
   assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#chat"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#money"]').count(), 1);
-  const moreTools = page.locator("#appDirectory .app-directory-more").first();
+  const moreTools = page.locator(".app-category-card").filter({ has: page.getByRole("heading", { name: "Studio & Tools", exact: true }) }).locator("details");
   assert.equal(await moreTools.locator('a[href="#memories"]').isVisible(), false, "extra tools start collapsed");
   await moreTools.locator("summary").click();
   assert.equal(await moreTools.locator('a[href="#memories"]').isVisible(), true, "extra tools remain reachable");
@@ -273,10 +272,15 @@ try {
   await sectionNav.locator("summary").click();
   await sectionNav.getByRole("button",{name:"Health",exact:true}).click();
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),"Health");
-  const recordRoutes = await page.locator("#recordDirectory a").evaluateAll(links => links.map(link=>link.hash.slice(1)));
+  const recordRoutes = await recordLinks.evaluateAll(links => links.map(link=>link.hash.slice(1)));
   let checkedOptions=0;
   for(const route of recordRoutes){
-    await page.locator('#recordDirectory a[href="#'+route+'"]').click();
+    const link = recordLinks.and(page.locator(`[href="#${route}"]`));
+    const disclosure = link.locator("xpath=ancestor::details");
+    if (await disclosure.count() && await disclosure.getAttribute("open") === null) {
+      await disclosure.locator("summary").click();
+    }
+    await link.click();
     await waitForRoute(route);
     const sort=page.getByRole("combobox",{name:"Sort records"});
     for(const value of ["name","date","updated"])await sort.selectOption(value);
@@ -297,7 +301,7 @@ try {
   }
   findings.push({check:"Record editors, sorting, search and selectable values",editors:recordRoutes.length,checkedOptions,passed:true});
   await page.locator("#appSearch").fill("loans");
-  await page.locator('#recordDirectory a[href="#records/loan"]').click();
+  await page.locator('#appDirectory a[href="#records/loan"]').click();
   await waitForRoute("records/loan", "Loans & EMIs");
   assert.equal(await page.locator("#title").textContent(), "Loans & EMIs");
   await page.locator('[data-record-action="add"]').first().click();

@@ -15,7 +15,9 @@ test("web app directory categorizes every existing destination once", () => {
   const routes = APP_DIRECTORY.flatMap(([, entries]) => entries);
   assert.equal(APP_DIRECTORY.length, 8);
   assert.equal(routes.length, new Set(routes).size, "no duplicate app destinations");
-  for (const route of routes) assert.ok(validTabs.has(route), `unknown web route: ${route}`);
+  const recordRoutes = routes.filter(route => route.startsWith("records/"));
+  for (const route of routes.filter(route => !route.startsWith("records/"))) assert.ok(validTabs.has(route), `unknown web route: ${route}`);
+  assert.deepEqual(recordRoutes.map(route => route.slice(8)).sort(), Object.keys(RECORD_SPECS).sort());
   for (const required of ["ai", "chat", "family", "money", "health", "learning", "docs", "trips", "studio", "outdoor", "settings", "records/vehicle"]) {
     assert.ok(routes.includes(required), `missing core web destination: ${required}`);
   }

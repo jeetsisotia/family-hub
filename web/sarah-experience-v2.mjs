@@ -140,8 +140,7 @@ function pageHero(view){
     if(!jump.open)return;
     const headings=[...view.querySelectorAll("h3,h4")].filter(h=>h.getClientRects().length && !h.closest("dialog,.s2-category-hero") && h.textContent.trim());
     for(const heading of headings){
-      const prefix=heading.closest("#recordDirectory")?"Records · ":"";
-      const item=make("button",null,prefix+heading.textContent.trim());item.type="button";
+      const item=make("button",null,heading.textContent.trim());item.type="button";
       item.addEventListener("click",()=>{jump.open=false;heading.tabIndex=-1;heading.focus({preventScroll:true});heading.scrollIntoView({block:"start",behavior:motion.matches?"instant":"smooth"});});
       options.append(item);
     }
