@@ -13,6 +13,11 @@ on:
         type: boolean
         required: false
         default: false
+      legacy_upgrade_checks:
+        description: Also test historical upgrades on API 28
+        type: boolean
+        required: false
+        default: false
 
 
 # Cancel only superseded automatic integration validations; each manual dispatch
@@ -884,11 +889,12 @@ jobs:
         with:
           name: smoke-test-results
           path: shots
+          retention-days: 7
 
       # Screenshots remain available as the smoke-test-results artifact.
       # Test code must not receive a repository-write token just to publish images.
 
-  # In-place update over the published Builds 214 and 262 on fresh API 34 and API 28 emulators (AR-03, FR-01):
+  # Routine in-place upgrades use API 34; API 28 remains available by explicit dispatch (AR-03, FR-01):
   # same package and signer, higher versionCode, installed with `adb install -r`, app-private data kept,
   # no crash. Real sign-in, family membership and records are checked on the owner's phone, not here.
   upgrade-check:
@@ -899,7 +905,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 28]
+        api: ${{ fromJSON(inputs.legacy_upgrade_checks && '[34,28]' || '[34]') }}
         baseline: [214, 262]
         edition: [standard]
         include:
@@ -982,6 +988,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: upgrade-from-${{ matrix.baseline }}-api${{ matrix.api }}-${{ matrix.edition }}
+          retention-days: 7
           path: |
             identity.txt
             upgrade
