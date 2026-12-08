@@ -421,7 +421,7 @@ class MainActivity : FragmentActivity() {
                                 backStack.clear()
                             }
                             "spaces", "ai_tab", "apps_tab", "browse_tab", "profile_tab", "you", "home" -> {
-                                selectedTab = when (r) { "ai_tab" -> PrimaryTab.AI; "apps_tab", "browse_tab" -> PrimaryTab.BROWSE
+                                selectedTab = when (r) { "ai_tab" -> PrimaryTab.AI; "apps_tab" -> PrimaryTab.EXPLORE; "browse_tab" -> PrimaryTab.BROWSE
                                     "spaces", "profile_tab", "you" -> PrimaryTab.YOU; else -> PrimaryTab.HOME }
                                 subRoute = null
                                 backStack.clear()
@@ -518,17 +518,16 @@ class MainActivity : FragmentActivity() {
                             com.familyhub.app.core.theme.PageBrandBar(
                                 page = pageRoute,
                                 onHome = { navigate("home") },
-                                // The app library, not the Browse tab (it used to open the web browser; owner recording, 4 Dec 2026).
-                                onApps = { navigate(com.familyhub.app.ui.hub.Hubs.apps.route) },
+                                onChats = { navigate("chats") },
                                 title = com.familyhub.app.core.theme.PageStyles.titleFor(selectedTab.name, subRoute),
-                                atHome = selectedTab == PrimaryTab.HOME && subRoute == null,
-                                atApps = subRoute == com.familyhub.app.ui.hub.Hubs.apps.route
+                                unreadChats = chatBadge,
+                                atChats = selectedTab == PrimaryTab.CHATS || subRoute?.startsWith("chat:") == true
                             )
                         },
                         bottomBar = {
                             // A conversation uses the whole screen for messages and the keyboard, like other messengers.
                             if (subRoute?.startsWith("chat:") != true) GlassTabBar(
-                                tabs = PrimaryTab.BAR.map { GlassTab(com.familyhub.app.core.theme.Lang.w(it.label), it.icon, if (it == PrimaryTab.CHATS) chatBadge else 0) },
+                                tabs = PrimaryTab.BAR.map { GlassTab(com.familyhub.app.core.theme.Lang.w(it.label), it.icon) },
                                 // UAT build 244: the page on screen decides the highlighted tab (none for a module).
                                 selectedIndex = com.familyhub.app.ui.navigation.ActiveTab.index(selectedTab.name, subRoute),
                                 onSelect = { i ->
@@ -670,6 +669,7 @@ class MainActivity : FragmentActivity() {
                                         }
                                     )
                                     PrimaryTab.FINANCE -> com.familyhub.app.ui.money.FinanceDashboard(envFor(currentFamily))
+                                    PrimaryTab.EXPLORE -> com.familyhub.app.ui.home.AppHubScreen(envFor(currentFamily))
                                     PrimaryTab.AI -> ExtraRoute(route = "ai_home", env = envFor(currentFamily))
                                     PrimaryTab.BROWSE -> ExtraRoute(route = "browser", env = envFor(currentFamily))
                                     PrimaryTab.YOU -> ExtraRoute(route = "you", env = envFor(currentFamily))

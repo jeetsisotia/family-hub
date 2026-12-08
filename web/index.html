@@ -23,8 +23,8 @@
   <link rel="stylesheet" href="chat-rich.css?v=8">
   <link rel="stylesheet" href="chat-camera.css?v=3">
   <link rel="stylesheet" href="premium-navigation.css?v=4">
-  <link rel="stylesheet" href="sarah-experience-v2.css?v=9">
-  <link rel="stylesheet" href="appearance.css?v=3">
+  <link rel="stylesheet" href="sarah-experience-v2.css?v=10">
+  <link rel="stylesheet" href="appearance.css?v=4">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -105,10 +105,9 @@
       </header>
 
       <section data-view="apps" class="view hidden">
-        <div class="page-intro"><div><p class="section-kicker">Explore SARAH AI</p><h3>All your tools, organized.</h3><p class="muted">Find existing features by what you want to do. Search apps, family records and everyday tools in one place.</p></div></div>
-        <label class="app-search">Search apps and tools<input type="search" id="appSearch" placeholder="AI, messages, money, learning, documents…"></label>
+        <label class="app-search">Search workspaces<input type="search" id="appSearch" placeholder="AI, messages, money, learning, documents…"></label>
         <div id="appDirectory" class="grid two" aria-label="SARAH AI app categories"></div>
-        <div class="directory-intro"><p class="section-kicker">Existing tools and records</p><h3>Browse saved records</h3></div>
+        <div class="directory-intro"><h3>Saved records</h3></div>
         <div id="recordDirectory"></div>
         <p id="appDirectoryStatus" class="small muted" role="status"></p>
       </section>
@@ -167,26 +166,16 @@
 
       <!-- Home -->
       <section data-view="home" class="view">
-        <div class="home-intro sarah-hero">
-          <div class="hero-content">
-            <p class="hero-eyebrow"><span class="hero-spark" aria-hidden="true">✦</span> YOUR LIFE. ONE INTELLIGENCE.</p>
-            <h3>Beautifully<br>in <em>sync.</em></h3>
-            <p class="hero-description">Money, family, health and the moments that matter. All in one thoughtfully designed space.</p>
-            <div class="hero-actions"><button class="btn primary" id="homeAppHub" type="button">Explore your world <span aria-hidden="true">↗</span></button><button type="button" class="hero-secondary" data-scroll-home="home-overview">See your day <span aria-hidden="true">↓</span></button></div>
-            <p class="hero-note">PRIVATE BY DESIGN <span aria-hidden="true">·</span> MADE FOR REAL LIFE</p>
-          </div>
-          <div class="hero-art" aria-hidden="true">
-            <div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div>
-            <div class="hero-sphere"></div>
-            <div class="hero-float hero-float-top"><span>✧</span><div>One calm place<small>for everything</small></div></div>
-            <div class="hero-float hero-float-bottom"><span>∞</span><div>Connected<small>on your devices</small></div></div>
-          </div>
+        <div class="row"><button class="btn" id="homeLayoutOpen" type="button">Arrange Home</button></div>
+        <div id="homeWidgets">
+        <div id="home-shortcuts" data-home-widget="home_hub">
+          <div id="homeQuickTools" class="quick-tools" aria-label="Quick access"></div>
         </div>
-        <div class="home-scroll-guide" aria-label="Explore your dashboard sections"><span>EXPLORE YOUR SPACE</span><button type="button" data-scroll-home="home-overview">Overview ↓</button><button type="button" data-scroll-home="home-money">Money & plans ↓</button><button type="button" data-scroll-home="home-shortcuts">Quick access ↓</button></div>
-        <div class="today-hub" id="homeToday">
-          <div class="today-heading"><div><p class="kicker">Daily brief</p><h3>What matters today</h3><p>Your upcoming items from this workspace, with direct links to take action.</p></div><div class="today-actions"><button type="button" data-today-go="today">Open Today</button><button type="button" data-today-go="inbox">Family Inbox</button></div></div>
+        <div class="today-hub" id="homeToday" data-home-widget="calendar">
+          <div class="today-heading"><h3>Today</h3><div class="today-actions"><button type="button" data-today-go="today">Open Today</button><button type="button" data-today-go="inbox">Family Inbox</button></div></div>
           <div class="today-grid" id="homeTodayCards"></div>
         </div>
+        <div data-home-widget="finance">
         <div class="grid stat-grid" id="home-overview">
           <div class="card stat"><span class="stat-mark blue" aria-hidden="true">₹</span><div class="label">Spent this month</div><div class="big" id="hSpent">₹0</div><div class="small muted" id="hBudget"></div></div>
           <div class="card stat"><span class="stat-mark green" aria-hidden="true">↙</span><div class="label">Income this month</div><div class="big" id="hIncome">₹0</div><div class="stat-caption">Your incoming funds</div></div>
@@ -195,7 +184,8 @@
         </div>
         <div class="home-columns" id="home-money"><div class="card"><div class="card-heading"><div><p class="section-kicker">Money overview</p><h3>Top categories</h3></div><button class="nav text-action" data-tab="money" type="button">View money ↗</button></div><div id="hCats" class="bars"></div></div>
         <div class="card"><div class="card-heading"><div><p class="section-kicker">On your calendar</p><h3>Coming up</h3></div><button class="nav text-action" data-tab="plan" type="button">View all ↗</button></div><ul id="hUpcoming" class="list"></ul></div></div>
-        <div id="homeQuickTools" class="quick-tools" aria-label="Quick access" data-scroll-section="home-shortcuts"></div>
+        </div>
+        </div>
       </section>
 
       <!-- Money -->
@@ -208,6 +198,7 @@
           <button class="btn" id="statementOpen" type="button">Import CSV</button>
           <input id="txFilter" type="search" placeholder="Search transactions" aria-label="Search transactions">
           <select id="txMonth" aria-label="Month"></select>
+          <select id="txCategoryFilter" aria-label="Expense category"><option value="">All transaction types</option></select>
           <select id="txSource" aria-label="Card or account"><option value="">All cards and accounts</option></select>
         </div>
         <div class="row wrap tools">
@@ -552,12 +543,24 @@
 
     <nav id="bottom" aria-label="Main">
       <button data-tab="home" class="nav active"><span>⌂</span>Home</button>
-      <button data-tab="money" class="nav"><span>₹</span>Money</button>
-      <button data-tab="chat" class="nav"><span>✉</span>Chat</button>
-      <button data-tab="tasks" class="nav"><span>✓</span>Tasks</button>
-      <button data-tab="more" class="nav"><span>⋯</span>More</button>
+      <button data-tab="apps" class="nav"><span>▦</span>Explore</button>
+      <button data-tab="ai" class="nav"><span>✦</span>SARAH</button>
+      <button data-tab="settings" class="nav"><span>⚙</span>You</button>
     </nav>
   </div>
+
+  <dialog id="homeLayoutDialog" aria-labelledby="homeLayoutTitle">
+    <form id="homeLayoutForm" class="card stack">
+      <h3 id="homeLayoutTitle">Arrange Home</h3>
+      <div id="homeLayoutRows" class="stack"></div>
+      <p id="homeLayoutStatus" role="status"></p>
+      <div class="row wrap">
+        <button id="homeLayoutReset" class="btn" type="button">Reset layout</button>
+        <button id="homeLayoutCancel" class="btn" type="button">Cancel</button>
+        <button id="homeLayoutSave" class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Add transaction -->
   <dialog id="recDialog" aria-labelledby="recHead"><form id="recForm" method="dialog">
@@ -768,15 +771,15 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=231"></script>
+  <script type="module" src="app.js?v=232"></script>
   <script type="module" src="luxury-ui.mjs?v=7"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
-  <script type="module" src="product-experience.mjs?v=2"></script>
+  <script type="module" src="product-experience.mjs?v=3"></script>
   <script type="module" src="welcome-voice.mjs?v=1"></script>
   <script type="module" src="chat-rich.mjs?v=9"></script>
   <script type="module" src="chat-camera.mjs?v=3"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
-  <script type="module" src="sarah-experience-v2.mjs?v=6"></script>
+  <script type="module" src="sarah-experience-v2.mjs?v=7"></script>
 </body>
 </html>

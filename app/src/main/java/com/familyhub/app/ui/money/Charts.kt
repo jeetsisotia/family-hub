@@ -6,6 +6,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -138,6 +141,9 @@ fun BarChart(
     height: Dp = 150.dp,
     color: Color = Color(0xFFB8893B),
     goal: Double? = null,
+    pointDescription: ((Int) -> String)? = null,
+    valueLabel: ((Double) -> String)? = null,
+    missing: Set<Int> = emptySet(),
     onClick: ((Int) -> Unit)? = null
 ) {
     val max = (values.maxOrNull() ?: 0.0).coerceAtLeast(goal ?: 0.0).coerceAtLeast(1.0)
@@ -156,12 +162,13 @@ fun BarChart(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .then(if (onClick != null) Modifier.clickable { onClick(i) } else Modifier),
+                    .then(if (onClick != null) Modifier.selectable(selected = isSel) { onClick(i) } else Modifier)
+                    .then(if (pointDescription != null) Modifier.semantics { contentDescription = pointDescription(i) } else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom
             ) {
                 Text(
-                    if (isSel && v > 0) inrShortOrCount(v, goal) else "",
+                    if (isSel && i !in missing && v > 0) valueLabel?.invoke(v) ?: inrShortOrCount(v, goal) else "",
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
@@ -176,6 +183,7 @@ fun BarChart(
                             .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                             .background(
                                 when {
+                                    i in missing -> MaterialTheme.colorScheme.outlineVariant
                                     reached -> Color(0xFF34C759)
                                     isSel || selected == null -> color
                                     else -> color.copy(alpha = 0.35f)

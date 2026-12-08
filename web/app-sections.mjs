@@ -1,14 +1,24 @@
+// Primary destinations share the same labels on Android and the PWA.
+export const PRIMARY_TABS = Object.freeze({ home: "Home", apps: "Explore", ai: "SARAH", settings: "You" });
+
 export const APP_DIRECTORY = [
-  ["SARAH AI & agents", ["ai", "search"]],
-  ["Chats & family", ["chat", "family", "inbox", "decisions"]],
-  ["Plans, work & documents", ["today", "plan", "notes", "docs", "tasks"]],
-  ["Learn, code & research", ["learning"]],
-  ["Money & business", ["money", "insights"]],
-  ["Health & wellbeing", ["health"]],
-  ["Travel & places", ["trips", "outdoor"]],
-  ["Home, shopping & memories", ["products", "memories", "studio"]],
-  ["Apps, services & privacy", ["tools", "settings"]]
+  ["Money", ["money", "insights"]],
+  ["Health", ["health"]],
+  ["Life", ["today", "plan", "tasks", "notes"]],
+  ["Family", ["chat", "family", "inbox", "decisions"]],
+  ["Home & Living", ["products"]],
+  ["Travel & Vehicles", ["trips", "records/vehicle", "outdoor"]],
+  ["Work & Learning", ["docs", "learning"]],
+  ["Studio & Tools", ["studio", "tools", "ai", "search", "memories", "settings"]]
 ];
+
+export function primaryTabFor(route) {
+  if (Object.hasOwn(PRIMARY_TABS, route)) return route;
+  if (route === "chat") return null;
+  if (route === "today") return "home";
+  if (route === "search") return "ai";
+  return "apps";
+}
 
 // Use familiar web and Android names in both entry points.
 export const appSearchNames = {
@@ -17,3 +27,11 @@ export const appSearchNames = {
   tasks:"tasks shopping", tools:"utilities everyday tools", money:"finance money",
   notes:"private notes", learning:"learn flashcards study"
 };
+
+export const HOME_WIDGETS = Object.freeze({ calendar: "Today", home_hub: "Quick access", finance: "Money", assistant: "SARAH" });
+
+export function homeLayout(order, hidden) {
+  const known = Object.keys(HOME_WIDGETS);
+  const saved = Array.isArray(order) ? order.filter(id => Object.hasOwn(HOME_WIDGETS, id)) : [];
+  return [...new Set([...saved, ...known])].map(id => ({ id, hidden: Array.isArray(hidden) && hidden.includes(id) }));
+}

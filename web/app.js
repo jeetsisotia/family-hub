@@ -1,4 +1,4 @@
-import { APP_DIRECTORY, appSearchNames } from "./app-sections.mjs";
+import { APP_DIRECTORY, appSearchNames, HOME_WIDGETS, homeLayout, primaryTabFor } from "./app-sections.mjs";
 import { reactions as gifReactions, sharedGif, gifLabel, normalizeGifText } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
@@ -114,6 +114,7 @@ const stickerHtml = (id, px = 110) => { const [e, a, b, label] = STICKERS[id]; r
 const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] + " Sticker" : gifLabel(t) || t; };
 
 // ---------- state ----------
+let spendingDrilldown = null;
 const S = {
   user: null, profile: null, families: [], familyId: "",
   access: null,
@@ -146,7 +147,7 @@ function panelState() {
 // Page accents and artwork: sarah-experience-v2.mjs. Light, dark or Follow phone: luxury-ui.mjs.
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { "records/vehicle": "Vehicles", home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
@@ -159,16 +160,18 @@ function show(tab) {
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
-  document.querySelectorAll(".nav").forEach((button) => {
-    const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools", "studio", "outdoor"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "studio", "outdoor", "settings"].includes(tab));
-    button.classList.toggle("active", active);
+  document.querySelectorAll(".nav[data-tab]").forEach((button) => {
+    const current = button.closest("#bottom") ? button.dataset.tab === primaryTabFor(tab) : button.dataset.tab === tab;
+    button.classList.toggle("active", current);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   $("title").textContent = recordType && RECORD_SPECS[recordType] ? RECORD_SPECS[recordType].moduleTitle : TITLES[tab] || "";
   const route = recordType && tab === "records" ? requested : tab;
-  if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
+  if (location.hash !== "#" + route) {
+    if (location.hash && route === requested) history.pushState(null, "", "#" + route);
+    else history.replaceState(null, "", "#" + route);
+  }
   if (tab === "records") recordsPanel?.show(recordType || recordsPanel.type);
   if (tab === "chat") { renderCallHistory(); setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30); }
   if (tab === "search") $("q").focus();
@@ -177,19 +180,6 @@ function show(tab) {
   render();
 }
 document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => { vibrate(); show(b.dataset.tab); }));
-// Bottom bar "More" opens a small sheet with the remaining sections.
-const more = document.querySelector('#bottom [data-tab="more"]');
-more.addEventListener("click", (e) => {
-  e.stopImmediatePropagation();
-  let sheet = $("moreSheet");
-  if (!sheet) {
-    sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "studio", "outdoor", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
-    sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
-    document.body.appendChild(sheet);
-  } else sheet.remove();
-}, true);
-
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const sections = APP_DIRECTORY.flatMap(([title, tabs]) => {
@@ -209,7 +199,6 @@ function renderAppDirectory() {
   $("appDirectoryStatus").textContent = sections.length || catalog ? "" : "No apps or tools match your search.";
 }
 $("appSearch").addEventListener("input", renderAppDirectory);
-$("homeAppHub").addEventListener("click", () => show("apps"));
 renderAppDirectory();
 localPhotoPanel = mountLocalMedia($("localPhotoWorkspace"));
 localOutdoorPanel = mountOutdoorTrack($("localOutdoorWorkspace"));
@@ -466,6 +455,8 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  spendingDrilldown = null;
+  $("txCategoryFilter").value = "";
   stopChatListeners();
   activeChatId="family";demoFamilyMessages=null;
   $("chatConversation").dataset.optionsSignature="";
@@ -497,7 +488,6 @@ function closeFamilyUi() {
   [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
-  $("moreSheet")?.remove();
 }
 
 function resetRealtimeSession() {
@@ -865,6 +855,87 @@ function listen() {
   }, "family membership", { serverOnly: true, onError: () => { memberReady = false; applyAccess(); } });
 }
 
+let homeLayoutEdit = null;
+function renderHomeLayout() {
+  const dashboard = $("homeWidgets");
+  const nodes = new Map(Array.from(dashboard.children, node => [node.dataset.homeWidget, node]));
+  let at = dashboard.firstElementChild;
+  for (const widget of homeLayout(S.profile?.homeOrder, S.profile?.homeHidden)) {
+    const node = nodes.get(widget.id);
+    if (!node) continue;
+    node.hidden = widget.hidden;
+    if (node !== at) dashboard.insertBefore(node, at);
+    at = node.nextElementSibling;
+  }
+}
+
+function renderHomeLayoutEditor() {
+  const rows = homeLayoutEdit.rows;
+  $("homeLayoutRows").innerHTML = rows.map(({ id, hidden }, index) => {
+    const label = HOME_WIDGETS[id];
+    return `<div class="row wrap"><label class="check grow"><input type="checkbox" data-home-visible="${index}" ${hidden ? "" : "checked"}>${label}</label>
+      <button type="button" class="btn" data-home-move="-1" data-index="${index}" aria-label="Move ${label} up" ${index === 0 ? "disabled" : ""}>↑</button>
+      <button type="button" class="btn" data-home-move="1" data-index="${index}" aria-label="Move ${label} down" ${index === rows.length - 1 ? "disabled" : ""}>↓</button></div>`;
+  }).join("");
+}
+
+$("homeLayoutOpen").addEventListener("click", () => {
+  if (!S.user) return;
+  homeLayoutEdit = { scope: DEMO ? null : captureMutationScope(), rows: homeLayout(S.profile?.homeOrder, S.profile?.homeHidden) };
+  $("homeLayoutStatus").textContent = "";
+  $("homeLayoutSave").disabled = false;
+  renderHomeLayoutEditor();
+  $("homeLayoutDialog").showModal();
+});
+$("homeLayoutRows").addEventListener("change", event => {
+  const index = event.target.dataset.homeVisible;
+  if (index !== undefined && homeLayoutEdit?.rows[index]) homeLayoutEdit.rows[index].hidden = !event.target.checked;
+});
+$("homeLayoutRows").addEventListener("click", event => {
+  const button = event.target.closest("[data-home-move]");
+  if (!button || !homeLayoutEdit) return;
+  const rows = homeLayoutEdit.rows;
+  const index = Number(button.dataset.index), target = index + Number(button.dataset.homeMove);
+  if (!rows[index] || !rows[target]) return;
+  [rows[index], rows[target]] = [rows[target], rows[index]];
+  renderHomeLayoutEditor();
+  const next = $("homeLayoutRows").querySelector(`[data-home-move="${button.dataset.homeMove}"][data-index="${target}"]:not(:disabled)`);
+  (next || $("homeLayoutRows").querySelector(`[data-home-visible="${target}"]`))?.focus();
+});
+$("homeLayoutReset").addEventListener("click", () => {
+  if (!homeLayoutEdit) return;
+  homeLayoutEdit.rows = homeLayout();
+  renderHomeLayoutEditor();
+});
+$("homeLayoutCancel").addEventListener("click", () => $("homeLayoutDialog").close());
+$("homeLayoutDialog").addEventListener("close", () => { homeLayoutEdit = null; });
+$("homeLayoutForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const edit = homeLayoutEdit;
+  if (!edit) return;
+  const legacy = key => (Array.isArray(S.profile?.[key]) ? S.profile[key] : []).filter(id => !Object.hasOwn(HOME_WIDGETS, id));
+  const fields = { homeOrder: [...edit.rows.map(row => row.id), ...legacy("homeOrder")],
+    homeHidden: [...edit.rows.filter(row => row.hidden).map(row => row.id), ...legacy("homeHidden")] };
+  $("homeLayoutSave").disabled = true;
+  $("homeLayoutStatus").textContent = "Saving…";
+  try {
+    if (!DEMO) {
+      assertMutationScope(edit.scope);
+      await setDoc(doc(db, "users", edit.scope.session.uid), fields, { merge: true });
+      assertMutationScope(edit.scope);
+    }
+    if (homeLayoutEdit !== edit) return;
+    S.profile = { ...S.profile, ...fields };
+    renderHomeLayout();
+    $("homeLayoutDialog").close();
+  } catch (error) {
+    if (homeLayoutEdit === edit) {
+      $("homeLayoutStatus").textContent = mutationMessage(error);
+      $("homeLayoutSave").disabled = false;
+    }
+  }
+});
+
 // ---------- rendering ----------
 let renderQueued = false;
 function render() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; doRender(); }); }
@@ -892,6 +963,7 @@ function doRender() {
   const due = rems.filter((r) => !r.done && num(r.dateMillis) < Date.now() + DAY).length;
 
   if (tab === "home") {
+    renderHomeLayout();
     $("hSpent").textContent = inr(spent);
     $("hIncome").textContent = inr(income);
     $("hDue").textContent = String(due);
@@ -899,7 +971,8 @@ function doRender() {
     const fc = forecast(ex);
     $("hBudget").textContent = (budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget · ` : "") +
       `Month end: about ${inr(fc.projected)}` + (budget && fc.projected > budget ? ` (${inr(fc.projected - budget)} over)` : "");
-    const last = S.messages[S.messages.length - 1];
+    const last = S.space === "personal" ? null : S.messages.at(-1);
+    $("hChat").closest(".stat").hidden = S.space === "personal";
     $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : previewText(last.text)}` : "No messages yet";
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
@@ -1031,8 +1104,14 @@ function byCategory(rows) {
 }
 function bars(el, pairs) {
   const max = Math.max(1, ...pairs.map((p) => p[1]));
-  el.innerHTML = pairs.length ? pairs.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div><b>${inr(v)}</b></div>`).join("") : `<p class="muted">No spending this month yet.</p>`;
+  el.innerHTML = pairs.length ? pairs.map(([k, v]) => `<button type="button" class="bar btn" data-spend-category="${esc(k)}"><span>${esc(k)}</span><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${Math.max(2, (v / max) * 100)}%"></span></span><b>${inr(v)}</b></button>`).join("") : `<p class="muted">No spending this month yet.</p>`;
 }
+$("hCats").addEventListener("click", event => {
+  const button = event.target.closest("[data-spend-category]");
+  if (!button || !S.user) return;
+  spendingDrilldown = { category: button.dataset.spendCategory, month: monthKey(Date.now()) };
+  show("money");
+});
 // Same matching as the phone (Ledger.touchesCard / touchesAccount): by saved id first, then by name.
 function touches(t, item) {
   if (item.type === "account") return (t.accountId && t.accountId === item.id) || (!!item.title && t.account === item.title);
@@ -1052,9 +1131,28 @@ function renderMoney(ex) {
   const srcs = [...new Set(ex.map(sourceOf).filter(Boolean))].sort();
   const sOpts = `<option value="">All cards and accounts</option>` + srcs.map((s) => `<option>${esc(s)}</option>`).join("");
   if (srcSel.dataset.sig !== sOpts) { const v = srcSel.value; srcSel.innerHTML = sOpts; srcSel.dataset.sig = sOpts; srcSel.value = v; }
+  const categorySel = $("txCategoryFilter");
+  const categories = [...new Set(ex.filter(isSpend).map(row => row.category || "Other"))].sort();
+  const currentCategory = categorySel.value;
+  const categoryOptions = '<option value="">All transaction types</option>' +
+    categories.map(category => `<option value="${esc(category)}">${esc(category)}</option>`).join("");
+  if (categorySel.dataset.sig !== categoryOptions) {
+    categorySel.innerHTML = categoryOptions;
+    categorySel.dataset.sig = categoryOptions;
+    categorySel.value = categories.includes(currentCategory) ? currentCategory : "";
+  }
+  if (spendingDrilldown) {
+    monthSel.value = spendingDrilldown.month;
+    categorySel.value = spendingDrilldown.category;
+    srcSel.value = "";
+    $("txFilter").value = "";
+    spendingDrilldown = null;
+  }
+  const category = categorySel.value;
   const q = $("txFilter").value.trim().toLowerCase();
   const rows = ex.filter((r) => (monthSel.value === "all" || monthKey(num(r.dateMillis)) === monthSel.value) &&
     (!srcSel.value || sourceOf(r) === srcSel.value) &&
+    (!category || (isSpend(r) && (r.category || "Other") === category)) &&
     (!q || [r.title, r.category, r.notes, sourceOf(r), r.memberName].join(" ").toLowerCase().includes(q)));
   const spent = spentOf(rows);
   const income = incomeOf(rows);
@@ -1070,7 +1168,7 @@ function renderMoney(ex) {
     return `<li data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
   }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
 }
-["txFilter", "txMonth", "txSource"].forEach((id) => $(id).addEventListener("input", render));
+["txFilter", "txMonth", "txSource", "txCategoryFilter"].forEach((id) => $(id).addEventListener("input", render));
 
 function renderChat() {
   const uid = S.user.uid;
@@ -2327,7 +2425,7 @@ $("btnPrint").addEventListener("click", () => window.print());
 let gPending = 0;
 document.addEventListener("keydown", (e) => {
   const tag = (e.target.tagName || "").toLowerCase();
-  if (e.key === "Escape") { const sh = $("moreSheet"); if (sh) sh.remove(); return; }
+  if (e.key === "Escape") return;
   if (tag === "input" || tag === "textarea" || tag === "select" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") || !S.user) return;
   const go = { h: "home", m: "money", c: "chat", r: "plan", d: "docs", a: "ai", s: "settings" };
   if (gPending && go[e.key]) { e.preventDefault(); gPending = 0; show(go[e.key]); return; }

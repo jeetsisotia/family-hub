@@ -235,13 +235,16 @@ object StepTracker {
         return total(ctx, uid, day, json(accountPrefs(ctx, uid), KEY_HISTORY)) ?: 0
     }
 
+    fun lastDays(ctx: Context, days: Int, now: Long = System.currentTimeMillis(), expectedUid: String? = null): List<Pair<Long, Long>> =
+        recordedDays(ctx, days, now, expectedUid).map { (time, steps) -> time to (steps ?: 0) }
+
     @Synchronized
-    fun lastDays(ctx: Context, days: Int, now: Long = System.currentTimeMillis(), expectedUid: String? = null): List<Pair<Long, Long>> {
+    fun recordedDays(ctx: Context, days: Int, now: Long, expectedUid: String?): List<Pair<Long, Long?>> {
         val uid = session(ctx)?.uid?.takeIf { expectedUid == null || expectedUid == it }
         val phone = uid?.let { json(accountPrefs(ctx, it), KEY_HISTORY) } ?: JSONObject()
         val external = uid?.let { HealthConnectSync.dailySteps(ctx, it, ZoneId.systemDefault()) } ?: JSONObject()
         return DailySteps.endingOn(DailySteps.day(now, ZoneId.systemDefault()), days).map { day ->
-            day.startMillis to (DailySteps.total(phone.optLong(day.key, -1), external.optLong(day.key, -1)) ?: 0)
+            day.startMillis to DailySteps.total(phone.optLong(day.key, -1), external.optLong(day.key, -1))
         }
     }
 

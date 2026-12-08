@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.familyhub.app.core.brand.Brand
 import com.familyhub.app.core.platform.EmergencyStop
 import com.familyhub.app.core.theme.BrandColors
@@ -38,44 +37,62 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("due_calendar", "Bills due", Icons.Outlined.EventNote), LibItem("budget_planner", "Budgets", Icons.Outlined.PieChart),
         LibItem("insights", "Insights", Icons.Outlined.Insights), LibItem("reports", "Reports", Icons.Outlined.Description),
         LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions), LibItem("goals", "Savings goals", Icons.Outlined.Savings),
-        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck), LibItem("settle", "Settle up", Icons.Outlined.Handshake), LibItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead))),
+        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck), LibItem("settle", "Settle up", Icons.Outlined.Handshake),
+        LibItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
+        LibItem("money_intel", "Money insights", Icons.Outlined.PieChart)
+    )),
     LibCategory("Health", Color(0xFFB23A4E), listOf(
         LibItem("health_hub", "Health", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
         LibItem("medicines", "Medicines", Icons.Outlined.Medication), LibItem("periods", "Periods", Icons.Outlined.WaterDrop),
-        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart))),
-    LibCategory("Plan", Color(0xFFB8893B), listOf(
+        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart)
+    )),
+    LibCategory("Life", Color(0xFFB8893B), listOf(
         LibItem("calendar", "Calendar", Icons.Outlined.CalendarMonth), LibItem("planner", "My day", Icons.Outlined.Today),
         LibItem("reminders", "Reminders", Icons.Outlined.Alarm), LibItem("reminders_hub", "Renewals", Icons.Outlined.EventRepeat),
-        LibItem("projects", "Projects", Icons.Outlined.AccountTree), LibItem("meeting_notes", "Meetings", Icons.Outlined.Groups),
-        LibItem("habits", "Habits", Icons.Outlined.SelfImprovement))),
-    LibCategory("Home & life", Color(0xFF3E7D74), listOf(
-        LibItem("shopping", "Shopping list", Icons.Outlined.ShoppingCart), LibItem("household", "Household", Icons.Outlined.HomeWork),
-        LibItem("meals", "Meals", Icons.Outlined.RamenDining), LibItem("maintenance", "Maintenance", Icons.Outlined.Build),
-        LibItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar), LibItem("property", "Property", Icons.Outlined.Apartment),
-        LibItem("pets", "Pets", Icons.Outlined.Pets), LibItem("travel", "Travel", Icons.Outlined.FlightTakeoff),
-        LibItem("memories", "Memories", Icons.Outlined.PhotoLibrary), LibItem("orders", "Orders", Icons.Outlined.LocalShipping),
-        LibItem("wishlist", "Saved products", Icons.Outlined.BookmarkBorder), LibItem("places", "Places", Icons.Outlined.Place))),
-    LibCategory("Docs & knowledge", Color(0xFF34508C), listOf(
-        LibItem("documents", "Documents", Icons.Outlined.FolderShared), LibItem("knowledge", "Knowledge", Icons.Outlined.AutoStories),
-        LibItem("notes", "Notes", Icons.Outlined.StickyNote2), LibItem("research", "Research", Icons.Outlined.TravelExplore),
-        LibItem("capture_inbox", "Captured", Icons.Outlined.Inbox), LibItem("flashcards", "Flashcards", Icons.Outlined.Style),
-        LibItem("study", "Learning", Icons.Outlined.School), LibItem("agent_jobs", "Career", Icons.Outlined.Work))),
+        LibItem("habits", "Habits", Icons.Outlined.SelfImprovement), LibItem("notes", "Notes", Icons.Outlined.StickyNote2),
+        LibItem("capture_inbox", "Captured", Icons.Outlined.Inbox)
+    )),
     LibCategory("Family", Color(0xFFA4673F), listOf(
         LibItem("family", "Members", Icons.Outlined.Groups), LibItem("command_centre", "Family centre", Icons.Outlined.SpaceDashboard),
         LibItem("family_inbox", "Inbox", Icons.Outlined.MoveToInbox), LibItem("decisions", "Decisions", Icons.Outlined.HowToVote),
         LibItem("safety", "Safety & SOS", Icons.Outlined.Shield), LibItem("birthdays", "Birthdays", Icons.Outlined.Cake),
         LibItem("school", "School", Icons.Outlined.Backpack), LibItem("notices", "Notices", Icons.Outlined.Campaign),
         LibItem("staff", "Staff", Icons.Outlined.Badge), LibItem("emergency", "Emergency info", Icons.Outlined.LocalHospital),
-        LibItem("shared_with_me", "Shared with you", Icons.Outlined.Share), LibItem("activity", "Activity", Icons.Outlined.History))),
-    LibCategory("AI & automation", Color(0xFF4B3A78), listOf(
-        LibItem("agent_tasks", "Tasks for me", Icons.Outlined.SmartToy), LibItem("agent", "Agents", Icons.Outlined.Hub), LibItem("automations", "Automations", Icons.Outlined.Bolt),
-        LibItem("agent_trip", "Plan a trip", Icons.Outlined.Luggage), LibItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi),
-        LibItem("ai_memory", "AI memory", Icons.Outlined.Psychology), LibItem("model_lab", "Model lab", Icons.Outlined.Science))),
-    LibCategory("Apps & tools", Color(0xFF5B5D66), listOf(
+        LibItem("shared_with_me", "Shared with you", Icons.Outlined.Share), LibItem("activity", "Activity", Icons.Outlined.History),
+        LibItem("chats", "Chat", Icons.Outlined.ChatBubbleOutline), LibItem("calls", "Calls", Icons.Outlined.Call),
+        LibItem("life_hub", "Family life", Icons.Outlined.FamilyRestroom)
+    )),
+    LibCategory("Home & Living", Color(0xFF3E7D74), listOf(
+        LibItem("shopping", "Shopping list", Icons.Outlined.ShoppingCart), LibItem("household", "Household", Icons.Outlined.HomeWork),
+        LibItem("meals", "Meals", Icons.Outlined.RamenDining), LibItem("maintenance", "Maintenance", Icons.Outlined.Build),
+        LibItem("property", "Property", Icons.Outlined.Apartment), LibItem("pets", "Pets", Icons.Outlined.Pets),
+        LibItem("orders", "Orders", Icons.Outlined.LocalShipping), LibItem("wishlist", "Saved products", Icons.Outlined.BookmarkBorder),
+        LibItem("home_hub", "Home & living", Icons.Outlined.HomeWork)
+    )),
+    LibCategory("Travel & Vehicles", Color(0xFF4B3A78), listOf(
+        LibItem("travel", "Travel", Icons.Outlined.FlightTakeoff), LibItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar),
+        LibItem("places", "Places", Icons.Outlined.Place), LibItem("agent_trip", "Plan a trip", Icons.Outlined.Luggage),
+        LibItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi)
+    )),
+    LibCategory("Work & Learning", Color(0xFF34508C), listOf(
+        LibItem("documents", "Documents", Icons.Outlined.FolderShared), LibItem("knowledge", "Knowledge", Icons.Outlined.AutoStories),
+        LibItem("research", "Research", Icons.Outlined.TravelExplore), LibItem("flashcards", "Flashcards", Icons.Outlined.Style),
+        LibItem("study", "Learning", Icons.Outlined.School), LibItem("agent_jobs", "Career", Icons.Outlined.Work),
+        LibItem("meeting_notes", "Meetings", Icons.Outlined.Groups), LibItem("projects", "Projects", Icons.Outlined.AccountTree),
+        LibItem("automations", "Automations", Icons.Outlined.Bolt),
+        LibItem("career_profile", "Career profile", Icons.Outlined.Badge)
+    )),
+    LibCategory("Studio & Tools", Color(0xFF5B5D66), listOf(
         LibItem("connectors", "Connected apps", Icons.Outlined.Link), LibItem("services", "Services", Icons.Outlined.Apps),
         LibItem("plugins", "Plugins", Icons.Outlined.Extension), LibItem("tools", "Utilities", Icons.Outlined.Handyman),
-        LibItem("browser", "Browser", Icons.Outlined.Language),
-        LibItem("more", "Everything A–Z", Icons.Outlined.GridView)))
+        LibItem("browser", "Browser", Icons.Outlined.Language), LibItem("more", "Everything A–Z", Icons.Outlined.GridView),
+        LibItem("memories", "Memories", Icons.Outlined.PhotoLibrary), LibItem("agent_tasks", "Tasks for me", Icons.Outlined.SmartToy),
+        LibItem("agent", "Agents", Icons.Outlined.Hub), LibItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
+        LibItem("model_lab", "Model lab", Icons.Outlined.Science),
+        LibItem("assistant", "SARAH", Icons.Outlined.AutoAwesome), LibItem("omni", "AI command center", Icons.Outlined.SpaceDashboard),
+        LibItem("ai_providers", "AI providers", Icons.Outlined.Tune), LibItem("app_design", "App design", Icons.Outlined.Apps),
+        LibItem("privacy", "Privacy center", Icons.Outlined.Lock), LibItem("approvals", "Approvals", Icons.Outlined.Shield)
+    )),
 )
 
 /**
@@ -88,19 +105,20 @@ fun AppHubScreen(env: AppEnv) {
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
-    // Personal shows your things; Family shows only what the family shares. Searching shows everything.
-    val cats = LIBRARY.mapNotNull { c ->
-        c.copy(items = c.items.filter { routeVisible(it.route) && (q.isBlank() || it.label.contains(q, true) || c.title.contains(q, true)) &&
-            (q.isNotBlank() || (if (fam) it.route in Space.FAMILY_LIBRARY else it.route !in Space.FAMILY_ONLY_LIBRARY)) }).takeIf { it.items.isNotEmpty() }
+    val access by com.familyhub.app.family.AccessState.flow.collectAsState()
+    val words = q.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+    val cats = LIBRARY.mapNotNull { category ->
+        val items = category.items.filter { item ->
+            routeVisible(item.route, access) && words.all { word ->
+                item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
+            } && (words.isNotEmpty() || if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
+        }
+        category.copy(items = items).takeIf { items.isNotEmpty() }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("App Hub", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Every tool in ${Brand.NAME}, grouped by area.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        item {
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find anything in ${Brand.NAME}") },
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search workspaces") },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!fam, { Space.set(ctxY, false) }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) })
@@ -116,38 +134,40 @@ fun AppHubScreen(env: AppEnv) {
 private fun LibraryCategory(c: LibCategory, env: AppEnv, searching: Boolean, familySpace: Boolean) {
     // Keep expansion local to this account, category and active space. Search always shows all matches.
     var expanded by remember(env.uid, env.familyId, familySpace, c.title) { mutableStateOf(false) }
-    val shown = if (searching || expanded) c.items else c.items.take(4)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     Column {
-        Text(com.familyhub.app.core.theme.Lang.w(c.title).uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+        Text(com.familyhub.app.core.theme.Lang.w(c.title), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
         GlassCard {
-            Column(Modifier.padding(vertical = 8.dp)) {
-                shown.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-                        row.forEach { it2 ->
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { env.navigate(it2.route) }.padding(vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                // Flat, colorful icons on neutral surfaces in both system themes.
-                                val dark = com.familyhub.app.core.theme.LocalGlassDark.current
-                                val tone = androidx.compose.ui.graphics.lerp(c.color, if (dark) Color.White else Color.Black, if (dark) 0.32f else 0.18f)
-                                Box(Modifier.size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (dark) Color(0xFF242424) else Color(0xFFF3F3F3)),
-                                    contentAlignment = Alignment.Center) {
-                                    Icon(it2.icon, null, tint = tone, modifier = Modifier.size(26.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(6.dp)) {
+                val columns = (maxWidth.value / (86f * fontScale)).toInt().coerceIn(2, 6)
+                val shown = if (searching || expanded) c.items else c.items.take(columns)
+                Column {
+                    for (row in shown.chunked(columns)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            for (item in row) {
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                        .clickable { env.navigate(item.route) }.padding(horizontal = 4.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    val dark = com.familyhub.app.core.theme.LocalGlassDark.current
+                                    val tone = androidx.compose.ui.graphics.lerp(c.color, if (dark) Color.White else Color.Black, if (dark) 0.45f else 0.18f)
+                                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                        Icon(item.icon, null, tint = tone, modifier = Modifier.size(23.dp))
+                                    }
+                                    Text(item.label, style = MaterialTheme.typography.labelMedium,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                                 }
-                                // A long single word ("Subscriptions") gets slightly smaller type instead of breaking mid-word.
-                                Text(it2.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-                                    fontSize = if (it2.label.split(' ').any { w -> w.length >= 11 }) 9.5.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
                             }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                }
-                if (!searching && c.items.size > 4) {
-                    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (expanded) "Show less" else "Show ${c.items.size - 4} more")
+                    if (!searching && c.items.size > columns) {
+                        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(if (expanded) "Show less" else "Show ${c.items.size - columns} more")
+                        }
                     }
                 }
             }

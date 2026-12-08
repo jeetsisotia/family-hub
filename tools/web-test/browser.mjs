@@ -135,10 +135,10 @@ try {
   assert.equal(await page.locator("#sideNav .nav[data-tab='money'] svg.sarah-glyph").count(), 1);
   // Every data view uses one unified product interface. No old competing hero is visible.
   assert.equal(await page.locator("body.sarah-v2 #s2GlobalNav").count(), 1);
-  assert.equal(await page.locator(".s2-launcher-item").count(), 25,
-    "All 25 existing and newly implemented views must be reachable from the new launcher");
+  assert.deepEqual(await page.locator(".s2-global-links button").allTextContents(), ["Home", "Explore", "SARAH", "You"]);
+  assert.equal(await page.locator(".s2-global-chat").isVisible(), true);
   assert.equal(await page.locator(".s2-category-hero").count(), 23,
-    "All content views except Home and Chat must have a product scene");
+    "Every workspace has a compact section header");
   assert.equal(await page.locator('.view[data-view="home"] .sarah-hero').isVisible(), false);
   assert.equal(await page.locator(".sarah-cinema").count(), 0, "Old stock-photo banners must be removed");
   await expectFixedAppearance("home");
@@ -153,7 +153,7 @@ try {
   assert.equal(await page.locator(".product-launchpad .product-app").count(), 8, "Home should offer eight clickable app icons");
   assert.equal(await page.locator(".product-actionbar .product-action").count(), 5, "Quick dock should expose five functional actions");
   const heroHeight = (await page.locator("#s2HomeHero").boundingBox()).height;
-  assert.ok(heroHeight >= 300 && heroHeight <= 600,
+  assert.ok(heroHeight <= 180,
     "Desktop home should leave room for app shortcuts");
   await page.locator('.product-app[aria-label="Open Money"]').click();
   await waitForRoute("money", "Money");
@@ -171,7 +171,7 @@ try {
   assert.notEqual(homeLogo, healthLogo, "Original circuit-S should adopt each page accent");
   await open("home");
   assert.equal(await page.locator(".product-app[data-app]").count(),8);
-  assert.equal(await page.locator("#s2Story .s2-story-chapter").count(),3);
+  assert.equal(await page.locator("#s2Story").count(),0);
   assert.equal(await page.locator("#sarahUniverse").count(),0,"Retired orbit scene must not load");
   assert.equal(await page.locator("#sarahScrollStory").count(),0,"Retired iPhone mockup must not load");
   assert.equal(await page.locator("#sarahVoiceWelcome").count(),1,"A voice welcome toggle should be accessible");
@@ -182,26 +182,34 @@ try {
   await page.locator(".sarah-skip-link").focus();
   await page.keyboard.press("Enter");
   assert.notEqual(new URL(page.url()).hash,"#main","Skip navigation must preserve existing app route");
+  await page.getByRole("button", { name: "Arrange Home" }).click();
+  const homeEditor = page.getByRole("dialog", { name: "Arrange Home" });
+  await homeEditor.getByRole("button", { name: "Move Money up" }).click();
+  await homeEditor.getByRole("checkbox", { name: "Today" }).uncheck();
+  await homeEditor.getByRole("button", { name: "Save", exact: true }).click();
+  assert.equal(await page.locator("#homeToday").isVisible(), false);
+  assert.deepEqual(await page.locator("#homeWidgets > [data-home-widget]").evaluateAll(nodes => nodes.map(node => node.dataset.homeWidget)),
+    ["calendar", "finance", "home_hub", "assistant"]);
+  await page.getByRole("button", { name: "Arrange Home" }).click();
+  await homeEditor.getByRole("button", { name: "Reset layout" }).click();
+  await homeEditor.getByRole("button", { name: "Save", exact: true }).click();
+  assert.equal(await page.locator("#homeToday").isVisible(), true);
+  const spendMark = page.locator("#hCats [data-spend-category]").first();
+  const spendCategory = await spendMark.getAttribute("data-spend-category");
+  await spendMark.click();
+  await waitForRoute("money");
+  assert.equal(await page.locator("#txCategoryFilter").inputValue(), spendCategory);
+  assert.ok(await page.locator("#txList li[data-id]").count() > 0);
+  await page.goBack();
+  await waitForRoute("home");
+  await page.getByRole("link", { name: "Emergency contacts" }).click();
+  await waitForRoute("records/emergency");
+  assert.equal(new URL(page.url()).hash, "#records/emergency");
+  await page.goBack();
+  await waitForRoute("home");
   await noOverflow("Desktop Home");
   await viewportScreenshot("desktop-home-viewport");
   await screenshot("desktop-home");
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  async function centerChapter(stageNumber) {
-    await page.evaluate((number) => {
-      const element = document.querySelectorAll("#s2Story .s2-story-chapter")[number];
-      const box = element.getBoundingClientRect();
-      window.scrollTo({ top: window.scrollY + box.top + box.height / 2 - innerHeight / 2, behavior:"instant" });
-    },stageNumber);
-  }
-  await centerChapter(0);
-  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "0");
-  await centerChapter(1);
-  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "1");
-  await viewportScreenshot("desktop-scroll-story");
-  await centerChapter(2);
-  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "2");
-  await page.evaluate(() => scrollTo(0,0));
-  findings.push({ check:"Original motion-led product story with live route actions and three chapters",passed:true });
   await page.setViewportSize({ width: 1440, height: 620 });
   // Global navigation replaces the old independently scrolling sidebar.
   const navBefore = await page.locator("#s2GlobalNav").boundingBox();
@@ -209,13 +217,13 @@ try {
   await page.waitForFunction(() => scrollY>100);
   const navAfter = await page.locator("#s2GlobalNav").boundingBox();
   assert.ok(Math.abs(navBefore.y-navAfter.y)<1,"Global navigation must remain fixed");
-  await page.locator(".s2-global-more").click();
-  assert.equal(await page.locator("#s2Launcher").isVisible(),true);
-  await page.locator(".s2-launcher-search").fill("family");
-  assert.ok(await page.locator("#s2Launcher .s2-launcher-item:not(.hidden)").count()>=1);
-  await page.locator("#s2Launcher .s2-launcher-close").click();
-  await page.locator('.s2-global-link[data-sarah-route="money"]').click();
+  await page.locator('.s2-global-link[data-sarah-route="apps"]').click();
+  await waitForRoute("apps");
+  await page.locator('#appDirectory a[href="#money"]').click();
   await waitForRoute("money", "Money");
+  await page.goBack();
+  await waitForRoute("apps");
+  await open("money");
   const headerBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(1050, 400); await page.mouse.wheel(0, 1700);
   await page.waitForFunction(() => scrollY > 100);
@@ -240,15 +248,15 @@ try {
   assert.equal(await page.locator("#appDirectory").evaluate(n =>
     Boolean(n.compareDocumentPosition(document.querySelector("#recordDirectory")) & Node.DOCUMENT_POSITION_FOLLOWING)), true,
     "Primary category shortcuts should appear before the long record catalog");
-  assert.equal(await page.locator("#appDirectory .app-category-card").count(), 9,
-    "all nine organized categories should be navigable");
+  assert.equal(await page.locator("#appDirectory .app-category-card").count(), 8,
+    "all eight workspaces should be navigable");
   assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#chat"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#money"]').count(), 1);
   const moreTools = page.locator("#appDirectory .app-directory-more").first();
-  assert.equal(await moreTools.locator('a[href="#tasks"]').isVisible(), false, "extra tools start collapsed");
+  assert.equal(await moreTools.locator('a[href="#memories"]').isVisible(), false, "extra tools start collapsed");
   await moreTools.locator("summary").click();
-  assert.equal(await moreTools.locator('a[href="#tasks"]').isVisible(), true, "extra tools remain reachable");
+  assert.equal(await moreTools.locator('a[href="#memories"]').isVisible(), true, "extra tools remain reachable");
   await moreTools.locator("summary").click();
   await page.locator("#appSearch").fill("tasks");
   assert.equal(await page.locator('#appDirectory a[href="#tasks"]').isVisible(), true, "search reveals collapsed tools");
@@ -263,8 +271,8 @@ try {
   await page.locator("#appSearch").fill("");
   const sectionNav=page.locator('.view[data-view="apps"] .section-jump');
   await sectionNav.locator("summary").click();
-  await sectionNav.getByRole("button",{name:"Health & wellbeing",exact:true}).click();
-  assert.equal(await page.evaluate(()=>document.activeElement.textContent),"Health & wellbeing");
+  await sectionNav.getByRole("button",{name:"Health",exact:true}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),"Health");
   const recordRoutes = await page.locator("#recordDirectory a").evaluateAll(links => links.map(link=>link.hash.slice(1)));
   let checkedOptions=0;
   for(const route of recordRoutes){
@@ -359,17 +367,6 @@ try {
   await noOverflow("Mobile Home");
   await viewportScreenshot("mobile-home-viewport");
   await screenshot("mobile-home");
-  await centerChapter(1);
-  await page.waitForFunction(() => document.getElementById("s2Story")?.dataset.active === "1");
-  await noOverflow("Mobile scroll-linked product story");
-  await viewportScreenshot("mobile-scroll-story");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  // The compact home hero has no crystal artwork; verify the active product-story motion instead.
-  assert.equal(await page.locator("#s2Story .s2-story-device").evaluate(n => getComputedStyle(n).transitionDuration), "0s",
-    "Reduce Motion must disable product-story transitions");
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  assert.ok((await page.locator("#s2Story .s2-story-device").boundingBox()).width <= 240,
-    "The product showcase must fit the phone viewport");
   await page.evaluate(() => scrollTo(0,0));
   const mobileHeaderBefore = await page.locator("header.top").boundingBox();
   await page.mouse.move(200, 500); await page.mouse.wheel(0, 900);
@@ -470,8 +467,7 @@ try {
   await page.locator('[data-share="location"]').click();
   await page.locator(".s2-brand").click();
   await waitForRoute("home");
-  await page.locator(".s2-global-more").click();
-  await page.locator('.s2-launcher-item[data-sarah-route="chat"]').click();
+  await page.locator(".s2-global-chat").click();
   await waitForRoute("chat");
   await page.evaluate(() => window.__pendingShareLocation({ coords: { latitude: 28.61, longitude: 77.21 } }));
   assert.equal(await page.locator("#chatText").inputValue(), "",
@@ -548,7 +544,7 @@ try {
   await open("studio"); await noOverflow("Narrow 320px Photo Studio");
   await open("outdoor"); await noOverflow("Narrow 320px Outdoor Activity");
   await open("home"); await noOverflow("Narrow 320px Home and preview");
-  assert.equal(await page.locator("#s2HomeHero").count(),1,"New cinematic home hero must survive 320px layouts");
+  assert.equal(await page.locator("#s2HomeHero").count(),1,"Compact Home remains reachable at 320px");
   await open("chat"); await noOverflow("Narrow 320px Chat");
   assert.equal(await page.locator("#chatText").isVisible(),true);
   for(const id of ["btnChatCamera","btnCallVoice","btnCallVideo","btnGroupCall"]){
@@ -583,6 +579,30 @@ try {
           "Steps & activity tab is unavailable");
         const reading=await page.locator('[data-h="stepTodayDetail"]').textContent();
         assert.ok(reading.includes("—")||reading.includes("steps"),"Step status inaccurate");
+        const period = page.locator('[data-h="stepPeriod"]');
+        const space = page.locator("#space");
+        const previousSpace = await space.inputValue();
+        try {
+          for (const [range, length] of [["day", 1], ["month", 30], ["year", 12]]) {
+            await period.selectOption(range);
+            assert.equal(await page.locator("[data-step-day]").count(), length);
+          }
+          await period.selectOption("day");
+          const trendDate = page.locator('[data-h="stepDate"]');
+          const today = await trendDate.getAttribute("max");
+          const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+          await trendDate.fill(yesterday);
+          await page.locator(`[data-step-day="${yesterday}"]`).waitFor();
+          await page.locator("[data-step-day]").first().click();
+          assert.equal(await page.locator("[data-step-day]").first().getAttribute("aria-pressed"), "true");
+          assert.ok((await page.locator('[data-h="stepSelection"]').textContent()).includes(" · "));
+          await space.selectOption("family");
+          await page.locator('[data-h="stepDays"]').getByText("Step records are private to your account.").waitFor();
+          assert.equal(await page.locator("[data-step-day]").count(), 0);
+        } finally {
+          await space.selectOption(previousSpace);
+          await page.locator("[data-step-day]").first().waitFor();
+        }
       }
       if(route==="chat"){
         for(const id of ["btnCallVoice","btnCallVideo","btnGroupCall","btnChatCamera"]){

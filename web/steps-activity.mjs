@@ -19,9 +19,8 @@ function safeGoal(value){
 function safeTimestamp(value){
   return typeof value==="number"&&Number.isFinite(value)&&value>946684800000&&value<4102444800000?value:null;
 }
-export function summarizePrivateSteps(activity, now=Date.now(), windowDays=7){
+function stepReport(activity, now, countDays){
   const when=Number.isFinite(now)?new Date(now):new Date();
-  const countDays=Number.isInteger(windowDays)?Math.min(60,Math.max(1,windowDays)):7;
   const byDay=new Map();
   const todayKey=key(when);
   for(const row of (Array.isArray(activity)?activity:[])){
@@ -50,4 +49,20 @@ export function summarizePrivateSteps(activity, now=Date.now(), windowDays=7){
     totalSteps:recorded.length?recorded.reduce((sum,row)=>sum+row.steps,0):null,
     missingDays:days.length-recorded.length
   };
+}
+
+export function summarizePrivateSteps(activity, now=Date.now(), windowDays=7) {
+  return stepReport(activity, now, Number.isInteger(windowDays) ? Math.min(60, Math.max(1, windowDays)) : 7);
+}
+
+export function stepTrend(activity, now, period) {
+  const days = stepReport(activity, now, { day: 1, week: 7, month: 30, year: 366 }[period] || 7).days;
+  if (period !== "year") return days;
+  const months = new Map();
+  for (const row of days) {
+    const month = row.day.slice(0, 7);
+    const steps = months.get(month) ?? null;
+    months.set(month, row.steps == null ? steps : (steps ?? 0) + row.steps);
+  }
+  return Array.from(months, ([day, steps]) => ({ day, steps, goal: null })).slice(-12);
 }

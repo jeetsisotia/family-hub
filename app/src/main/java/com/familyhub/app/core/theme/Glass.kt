@@ -1,6 +1,5 @@
 package com.familyhub.app.core.theme
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -20,6 +19,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -159,13 +161,13 @@ private fun pressScale(interaction: MutableInteractionSource): Float {
     return scale
 }
 
-/** A frosted glass card that gently shrinks when pressed. */
+/** Shared neutral surface for cards, with an optional emphasized fill. */
 @Composable
 fun GlassCard(
     // Cards span the screen width unless a caller sizes them (half-width cards looked broken on phones).
     modifier: Modifier = Modifier.fillMaxWidth(),
     onClick: (() -> Unit)? = null,
-    shape: Shape = RoundedCornerShape((24f * DesignPrefs.corner.floatValue).dp),
+    shape: Shape = RoundedCornerShape((16f * DesignPrefs.corner.floatValue).dp),
     strong: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -177,7 +179,9 @@ fun GlassCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .glass(shape, strong)
+            .clip(shape)
+            .background(if (strong) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
@@ -229,9 +233,8 @@ fun AccentCard(
     }
 }
 
-data class GlassTab(val label: String, val icon: ImageVector, val badge: Int = 0)
+data class GlassTab(val label: String, val icon: ImageVector)
 
-/** Floating frosted tab bar, like the iPhone dock. The selected tab turns blue and pops a little. */
 @Composable
 fun GlassTabBar(
     tabs: List<GlassTab>,
@@ -240,80 +243,33 @@ fun GlassTabBar(
     modifier: Modifier = Modifier
 ) {
     val tick = rememberTick()
-    val still = reducedMotion()
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glass(RoundedCornerShape(30.dp), strong = true)
-                .padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 3.dp).selectableGroup()) {
             tabs.forEachIndexed { index, tab ->
                 val selected = index == selectedIndex
-                val bg by animateColorAsState(
-                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
-                    label = "tabBg"
-                )
-                val tint by animateColorAsState(
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    label = "tabTint"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected && !still) 1.15f else 1f,
-                    animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-                    label = "tabScale"
-                )
-                val interaction = remember { MutableInteractionSource() }
+                val shape = RoundedCornerShape(12.dp)
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(bg)
-                        .clickable(interactionSource = interaction, indication = null) {
+                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp).heightIn(min = 52.dp)
+                        .clip(shape)
+                        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .selectable(selected = selected, role = Role.Tab) {
                             if (!selected) tick()
                             onSelect(index)
-                        }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        }.padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                 ) {
-                    Box {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = if (tab.badge > 0) "${tab.label}, ${tab.badge} unread" else tab.label,
-                            tint = tint,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                        )
-                        if (tab.badge > 0) {
-                            CountBadge(tab.badge, modifier = Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tint,
+                    val tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    Text(tab.label, style = MaterialTheme.typography.labelMedium, color = tint,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
     }
 }
-
 /** The ALZÉRA mark as a rounded tile (same drawing as the launcher icon). */
 @Composable
 fun AppLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) = SaraMark(size, modifier = modifier)

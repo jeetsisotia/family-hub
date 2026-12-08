@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { summarizePrivateSteps } from "../../web/steps-activity.mjs";
+import { stepTrend, summarizePrivateSteps } from "../../web/steps-activity.mjs";
 
 const time=new Date(2026,11,2,12).getTime();
 const empty=summarizePrivateSteps([],time);
@@ -39,3 +39,13 @@ assert.equal(summarizePrivateSteps(rows,time,30).days.length,30);
 assert.equal(summarizePrivateSteps(rows,time,999).days.length,60);
 assert.equal(summarizePrivateSteps(rows,time,0).days.length,1);
 console.log("PASS: private sensor steps preserve honest missing days, recorded zeros, goals and history.");
+
+assert.equal(stepTrend(rows,time,"day").at(-1).steps,0);
+assert.equal(stepTrend(rows,time,"week").length,7);
+assert.equal(stepTrend(rows,time,"month").length,30);
+const year=stepTrend(rows,time,"year");
+assert.equal(year.length,12);
+assert.equal(year.at(-1).day,"2026-12");
+assert.equal(year.at(-1).steps,9300);
+assert.equal(year.at(-2).steps,4000);
+assert.equal(year.at(-3).steps,null);

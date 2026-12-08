@@ -54,7 +54,7 @@ try {
     const page = await context.newPage();
     const errors = []; page.on("pageerror", e => errors.push(e.message));
     await page.goto(`${origin}/?demo&nowelcome#home`);
-    await page.waitForFunction(() => document.body.dataset.sarahPage && document.querySelector(".s2-global-more"));
+    await page.waitForFunction(() => document.body.dataset.sarahPage && document.querySelector(".s2-global-chat"));
     const stops = [];
     for (let i = 0; i < 70; i++) { await page.keyboard.press("Tab"); stops.push(await focused(page)); }
     assert.match(stops[0]?.cls || "", /sarah-skip-link/, `${width}px: the first Tab stop is the skip link`);
@@ -62,18 +62,18 @@ try {
       assert.ok(s.visible, `${width}px: focus never lands on a hidden control (${s.label})`);
       assert.ok(s.ring, `${width}px: "${s.label}" shows a focus ring`);
     }
-    if (width === 390) for (const tab of ["Home", "Money", "Chat", "More"])
+    if (width === 390) for (const tab of ["Home", "Explore", "SARAH", "You"])
       assert.ok(stops.some(s => s && /\bnav\b/.test(s.cls) && s.label === tab), `phone: bottom bar "${tab}" is reachable by Tab`);
-    // App library: keyboard open, type to filter, Escape closes, focus returns to the opener.
-    await page.focus(".s2-global-more");
-    await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.getElementById("s2Launcher")?.open);
-    assert.ok(await page.evaluate(() => document.activeElement?.classList.contains("s2-launcher-search")), `${width}px: library focuses its search`);
+    // The keyboard shortcut opens the canonical Explore page and focuses its search.
+    await page.keyboard.press("Control+Shift+A");
+    await page.waitForFunction(() => document.activeElement?.id === "appSearch");
     await page.keyboard.type("money");
-    assert.ok(await page.evaluate(() => document.querySelectorAll(".s2-launcher-item:not(.hidden)").length >= 1), `${width}px: typing filters the library`);
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(() => !document.getElementById("s2Launcher").open);
-    assert.ok(await page.evaluate(() => document.activeElement?.classList.contains("s2-global-more")), `${width}px: Escape returns focus to All apps`);
+    assert.ok(await page.locator('#appDirectory a[href="#money"]').isVisible());
+    await page.focus(".s2-global-chat");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => location.hash === "#chat");
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === "#apps");
     assert.equal(errors.length, 0, errors.join("; "));
     console.log(`PASS ${width}px: ${stops.filter(Boolean).length} Tab stops visible with focus rings; app library works from the keyboard`);
     await context.close();

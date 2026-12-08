@@ -100,8 +100,8 @@ class DemoActivity : FragmentActivity() {
                     val tab = intent.getStringExtra("tab") ?: "HOME"
                     val styles = com.familyhub.app.core.theme.PageStyles
                     androidx.compose.material3.Scaffold(topBar = {
-                        com.familyhub.app.core.theme.PageBrandBar(styles.routeFor(tab, null), onHome = {}, onApps = {},
-                            title = styles.titleFor(tab, null), atHome = tab == "HOME")
+                        com.familyhub.app.core.theme.PageBrandBar(styles.routeFor(tab, null), onHome = {}, onChats = {},
+                            title = styles.titleFor(tab, null), atChats = tab == "CHATS")
                     }) { pad ->
                         Text("Brand bar test", modifier = Modifier.padding(pad).padding(16.dp))
                     }

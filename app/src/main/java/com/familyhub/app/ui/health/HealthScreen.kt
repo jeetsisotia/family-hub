@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,13 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
-import com.familyhub.app.core.theme.tileBrush
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.StepService
 import com.familyhub.app.health.StepTracker
@@ -40,7 +37,6 @@ import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
-import com.familyhub.app.ui.money.BarChart
 import com.familyhub.app.ui.money.HBar
 import com.familyhub.app.ui.money.ProgressRing
 import com.familyhub.app.ui.money.chartColor
@@ -345,14 +341,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Last 7 days", style = MaterialTheme.typography.labelLarge)
-                            BarChart(
-                                labels = week.map { shortDate(it.first).take(2) },
-                                values = week.map { it.second.toDouble() },
-                                selected = week.size - 1,
-                                color = Color(0xFF34C759),
-                                goal = goal.toDouble()
-                            )
+                            Text("Step settings", style = MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Daily goal: ${fmt.format(goal)} steps", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { editSteps = true }) { Text("Change") }
@@ -712,35 +701,6 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
-            // Shortcuts
-            item { SectionTitle("More") }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val links: List<Triple<String, String, ImageVector>> = listOf(
-                        Triple("medicines", "Medicines", Icons.Outlined.Medication),
-                        Triple("reminders", "Reminders", Icons.Outlined.Alarm),
-                        Triple("vitals", "Vitals", Icons.Outlined.MonitorHeart),
-                        Triple("workouts", "Workouts", Icons.Outlined.FitnessCenter),
-                        Triple("habits", "Habits", Icons.Outlined.SelfImprovement),
-                        Triple("periods", "Periods", Icons.Outlined.WaterDrop),
-                        Triple("health", "Records", Icons.Outlined.MedicalServices),
-                        Triple("emergency", "Emergency", Icons.Outlined.LocalHospital)
-                    )
-                    items(links) { (route, label, icon) ->
-                        val i = links.indexOfFirst { it.first == route }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(72.dp).clickable { env.navigate(route) }
-                        ) {
-                            Box(
-                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(tileBrush(i + 2)),
-                                contentAlignment = Alignment.Center
-                            ) { Icon(icon, contentDescription = null, tint = Color.White) }
-                            Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
-                        }
-                    }
-                }
-            }
             item {
                 Text(
                     "Health, medicine, period and vitals entries are \"Only me\" unless you choose Family. They are never sent to the AI assistant.",

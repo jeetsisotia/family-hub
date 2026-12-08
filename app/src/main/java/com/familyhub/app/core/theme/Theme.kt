@@ -2,6 +2,7 @@ package com.familyhub.app.core.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -210,9 +211,7 @@ fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -
             val haptic = androidx.compose.runtime.remember { HapticIndication(androidx.compose.material3.ripple()) }
             CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                 androidx.compose.foundation.LocalIndication provides haptic) {
-                // The softly moving background sits behind every screen.
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AuroraBackground()
+                Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     content()
                 }
             }

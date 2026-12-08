@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,6 +25,7 @@ import com.familyhub.app.health.HealthMath
 import com.familyhub.app.health.StepTracker
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
+import com.familyhub.app.ui.common.DatePickField
 import com.familyhub.app.ui.common.dayKey
 import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.modules.DAY_MS
@@ -33,6 +35,10 @@ import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.money.BarChart
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -175,72 +181,85 @@ fun Rings(rings: List<Pair<Double, Color>>, modifier: Modifier = Modifier) {
     }
 }
 
-/** Steps, sleep and active calories over a week, a month or a year. */
+private data class TrendPoint(val label: String, val date: String, val value: Double?)
+
+/** Personal readings only. Missing readings stay distinct from recorded zeros. */
 @Composable
 fun HealthTrends(uid: String, stepGoal: Int, now: Long, revision: Long) {
     val context = LocalContext.current
-    var span by remember { mutableStateOf("Week") }
-    var what by remember { mutableStateOf("Steps") }
-    val dayFmt = remember { SimpleDateFormat("d", Locale.getDefault()) }
-    val wkFmt = remember { SimpleDateFormat("EE", Locale.getDefault()) }
-    val data: List<Pair<String, Double>> = remember(uid, now, span, what, revision) {
+    val zone = ZoneId.systemDefault()
+    var pickedEnd by rememberSaveable(uid, zone.id) { mutableStateOf<Long?>(null) }
+    val ending = pickedEnd?.coerceAtMost(now) ?: now
+    val endDate = Instant.ofEpochMilli(ending).atZone(zone).toLocalDate()
+    var span by rememberSaveable(uid) { mutableStateOf("Week") }
+    var metric by rememberSaveable(uid) { mutableStateOf("Steps") }
+    var selected by rememberSaveable(uid, zone.id, endDate.toString(), span, metric) { mutableIntStateOf(-1) }
+    val dayFormat = remember { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()) }
+    val monthFormat = remember { DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()) }
+    val shortMonth = remember { DateTimeFormatter.ofPattern("MMM", Locale.getDefault()) }
+    val weekday = remember { DateTimeFormatter.ofPattern("EE", Locale.getDefault()) }
+    val data = remember(uid, endDate, zone, span, metric, revision) {
+        val length = when (span) { "Day" -> 1; "Month" -> 30; "Year" -> 366; else -> 7 }
+        val steps = StepTracker.recordedDays(context, length, ending, uid)
         if (span == "Year") {
-            if (what != "Steps") emptyList()
-            else {
-                val zone = java.time.ZoneId.systemDefault()
-                val month = java.time.YearMonth.from(java.time.Instant.ofEpochMilli(now).atZone(zone))
-                val totals = StepTracker.lastDays(context, 366, now, uid).groupingBy { (time, _) ->
-                    java.time.YearMonth.from(java.time.Instant.ofEpochMilli(time).atZone(zone))
-                }.fold(0L) { sum, reading -> sum + reading.second }
-                val labels = java.time.format.DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
-                (11 downTo 0).map { offset ->
-                    val current = month.minusMonths(offset.toLong())
-                    current.format(labels) to (totals[current] ?: 0).toDouble()
-                }
+            val month = YearMonth.from(endDate)
+            val readings = steps.groupBy { (time, _) -> YearMonth.from(Instant.ofEpochMilli(time).atZone(zone)) }
+            (11 downTo 0).map { offset ->
+                val period = month.minusMonths(offset.toLong())
+                val valid = readings[period].orEmpty().mapNotNull { it.second }
+                TrendPoint(period.format(shortMonth), period.format(monthFormat), valid.takeIf { it.isNotEmpty() }?.sum()?.toDouble())
             }
         } else {
-            val n = if (span == "Week") 7 else 30
-            val steps = StepTracker.lastDays(context, n, now, uid)
-            steps.map { (t, s) ->
-                val label = if (n == 7) wkFmt.format(Date(t)).take(2) else dayFmt.format(Date(t)).let { if (it == "1" || it.toInt() % 5 == 0) it else "" }
-                val d = HealthConnectSync.day(context, dayKey(t), uid)
-                label to when (what) {
-                    "Sleep" -> (d.sleepMin ?: 0) / 60.0
-                    "Calories" -> d.activeKcal ?: 0.0
-                    else -> s.toDouble()
+            steps.map { (time, recorded) ->
+                val day = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+                val label = when (span) {
+                    "Day", "Week" -> day.format(weekday)
+                    else -> day.dayOfMonth.takeIf { it == 1 || it % 5 == 0 }?.toString().orEmpty()
                 }
+                val value = when (metric) {
+                    "Sleep" -> HealthConnectSync.day(context, dayKey(time), uid).sleepMin?.div(60.0)
+                    "Calories" -> HealthConnectSync.day(context, dayKey(time), uid).activeKcal
+                    else -> recorded?.toDouble()
+                }
+                TrendPoint(label, day.format(dayFormat), value)
             }
         }
     }
-    val total = data.sumOf { it.second }
-    val counted = data.count { it.second > 0 }
+    val active = selected.takeIf { it in data.indices } ?: data.indexOfLast { it.value != null }.coerceAtLeast(0)
+    val count = data.count { it.value != null }
+    fun valueLabel(value: Double): String = when (metric) {
+        "Sleep" -> "%.1f h of sleep".format(value)
+        "Calories" -> "${value.toInt()} active kcal"
+        else -> "${NumberFormat.getIntegerInstance().format(value.toLong())} steps"
+    }
+    fun description(point: TrendPoint): String = "${point.date} · ${point.value?.let(::valueLabel) ?: "No reading"}"
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Trends", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            ChoiceChips(listOf("Week", "Month", "Year"), span, { span = it.ifBlank { "Week" } })
-            ChoiceChips(if (span == "Year") listOf("Steps") else listOf("Steps", "Sleep", "Calories"), what, { what = it.ifBlank { "Steps" } })
-            if (data.isEmpty() || counted == 0) {
-                Text(
-                    "No ${what.lowercase()} data for this period yet.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
+            Text("Activity trends", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            ChoiceChips(listOf("Day", "Week", "Month", "Year"), span, {
+                span = it.ifBlank { "Week" }
+                if (span == "Year") metric = "Steps"
+            }, scroll = true)
+            DatePickField("Ending on", ending, { pickedEnd = it }, latest = now)
+            if (span != "Year") ChoiceChips(listOf("Steps", "Sleep", "Calories"), metric, { metric = it.ifBlank { "Steps" } }, scroll = true)
+            if (count == 0) Text("No ${metric.lowercase()} readings for this period.", style = MaterialTheme.typography.bodyMedium)
+            else {
                 BarChart(
-                    labels = data.map { it.first },
-                    values = data.map { it.second },
-                    selected = data.size - 1,
-                    color = when (what) { "Sleep" -> SleepIndigo; "Calories" -> MoveRed; else -> StepGreen },
-                    goal = if (what == "Steps" && span != "Year") stepGoal.toDouble() else null
+                    labels = data.map { it.label }, values = data.map { it.value ?: 0.0 }, selected = active,
+                    height = 128.dp,
+                    color = when (metric) { "Sleep" -> SleepIndigo; "Calories" -> MoveRed; else -> StepGreen },
+                    goal = stepGoal.toDouble().takeIf { metric == "Steps" && span != "Year" },
+                    pointDescription = { description(data[it]) }, valueLabel = ::valueLabel,
+                    missing = data.indices.filter { data[it].value == null }.toSet(),
+                    onClick = { selected = it }
                 )
-                val avg = total / counted
-                Text(
-                    when (what) {
-                        "Sleep" -> "Average %.1f h a night (nights with data)".format(avg)
-                        "Calories" -> "Average ${avg.toInt()} active kcal a day"
-                        else -> "Average ${NumberFormat.getIntegerInstance().format(avg.toLong())} steps a ${if (span == "Year") "month" else "day"}"
-                    },
-                    style = MaterialTheme.typography.labelMedium
-                )
+                Text(description(data[active]), style = MaterialTheme.typography.bodyMedium)
+                if (data.size > 1) Row {
+                    TextButton(onClick = { selected = active - 1 }, enabled = active > 0) { Text("Previous") }
+                    TextButton(onClick = { selected = active + 1 }, enabled = active < data.lastIndex) { Text("Next") }
+                }
+                Text("$count of ${data.size} ${if (span == "Year") "months" else "days"} with readings",
+                    style = MaterialTheme.typography.labelMedium)
             }
         }
     }

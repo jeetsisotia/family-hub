@@ -326,7 +326,9 @@ fun FinanceDashboard(env: AppEnv) {
                             if (v.top.isEmpty()) Text("No spending this month.", modifier = Modifier.padding(12.dp))
                             val max = v.top.maxOfOrNull { it.second } ?: 1L
                             v.top.forEach { (cat, p) ->
-                                Row(modifier = Modifier.fillMaxWidth().clickable { env.navigate("transactions") }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                Row(modifier = Modifier.fillMaxWidth().clickable {
+                                    env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:${android.net.Uri.encode(cat)}")
+                                }.padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     CategoryBadge(cat, items, 30)
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -380,14 +382,20 @@ private fun changeText(pct: Int, than: String): String = when {
  * the arrows), search, a category filter, the category breakdown, and history grouped by day.
  */
 @Composable
-fun TransactionsScreen(env: AppEnv, preset: String = "") {
+fun TransactionsScreen(
+    env: AppEnv,
+    preset: String = "",
+    initialCategory: String = "",
+    initialOffset: Int = 0,
+    dashboardFamily: Boolean? = null
+) {
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
-    var familyView by rememberSaveable { mutableStateOf(false) }
-    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var familyView by rememberSaveable { mutableStateOf(dashboardFamily == true) }
+    var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
     var custom by remember { mutableStateOf<FinanceMonth.Range?>(null) }
     var pickRange by remember { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take("transactions")) }
-    var category by rememberSaveable { mutableStateOf(if (preset == "other") "Other" else "") }
+    var query by rememberSaveable { mutableStateOf(if (dashboardFamily == null) com.familyhub.app.core.search.SearchSeed.take("transactions") else "") }
+    var category by rememberSaveable { mutableStateOf(if (preset == "other") "Other" else initialCategory) }
     // D02: entries with no resolved category (Recategorize.uncategorised): blank, a deleted category, or Other filled
     // in by an import and never chosen. Other that a person chose is not one of them.
     var onlyUncat by rememberSaveable { mutableStateOf(preset == "uncategorised") }
@@ -407,8 +415,10 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
     val now = remember { System.currentTimeMillis() }
-    val data = remember(env.data, familyView, env.uid, env.profile.name, env.members) { viewData(env, familyView) }
-    val expenses = data["expenses"].orEmpty()
+    val expenses = remember(env.data, familyView, env.uid, env.profile.name, env.members, dashboardFamily) {
+        if (dashboardFamily == null) viewData(env, familyView)["expenses"].orEmpty()
+        else env.data["expenses"].orEmpty().filter(homeSpaceFilter(familyView))
+    }
     val items = env.data["items"].orEmpty()
     // From an Accuracy check card (D02/D04): open over all time, so the list is exactly what the card counted.
     LaunchedEffect(preset) {
@@ -437,8 +447,12 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
             .filter { !onlyUncat || com.familyhub.app.money.Recategorize.uncategorised(it, deletedCats) }
             .filter { !onlyEmiDoubles || it.str("id") in doubleIds }
     }
-    val list = remember(scoped, category) {
-        if (category.isBlank()) scoped else scoped.filter { FinanceMonth.normName(FinanceMonth.categoryOf(it)) == FinanceMonth.normName(category) }
+    val list = remember(scoped, category, dashboardFamily) {
+        if (category.isBlank()) scoped else scoped.filter {
+            val label = it.str("category").trim().ifBlank { "Other" }
+            if (dashboardFamily != null) label == category.trim()
+            else FinanceMonth.normName(label) == FinanceMonth.normName(category)
+        }
     }
     val breakdown = remember(scoped, kind) { FinanceMonth.breakdown(scoped, kind) }
     val days = remember(list) { FinanceMonth.byDay(list) }

@@ -2,7 +2,7 @@
 // Lightweight, accessible, functional launcher for existing routes and editors.
 // No new storage, sync listeners, auth changes or fabricated dashboard metrics.
 const home = document.querySelector('.view[data-view="home"]');
-const hero = home?.querySelector(".sarah-hero");
+const shortcutWidget = home?.querySelector("#home-shortcuts");
 const side = document.getElementById("sideNav");
 function openRoute(route, focusId) {
   const nav = [...document.querySelectorAll("#sideNav .nav[data-tab], #bottom .nav[data-tab]")]
@@ -32,22 +32,13 @@ function el(tag,className,text) {
   if (text !== undefined) element.textContent = text;
   return element;
 }
-if (home && hero && !home.querySelector(".product-launchpad")) {
-  const line = hero.querySelector(".hero-eyebrow");
-  if (line) line.textContent = "SARAH AI · YOUR PERSONAL WORKSPACE";
-  const title = hero.querySelector("h3");
-  if (title) title.innerHTML = "Life, in <em>one place.</em>";
-  const description = hero.querySelector(".hero-description");
-  if (description) description.textContent = "Open an app, take action, and stay connected to what matters.";
-  const explore = hero.querySelector("#homeAppHub");
-  if (explore) explore.textContent = "Open App Hub ↗";
-
+if (shortcutWidget && !shortcutWidget.querySelector(".product-launchpad")) {
   const launcher = el("section","product-launchpad");
   launcher.setAttribute("aria-label","Open SARAH AI apps");
   const header = el("div","product-launchpad-head");
   const heading = el("div");
-  heading.append(el("h3",null,"Your apps"),el("p",null,"Everything you use, one tap away."));
-  const viewAll = el("button","product-more","All apps ↗");
+  heading.append(el("h3",null,"Quick access"));
+  const viewAll = el("button","product-more","Explore all ↗");
   viewAll.type = "button";
   viewAll.addEventListener("click",()=>openRoute("apps"));
   header.append(heading,viewAll);
@@ -74,7 +65,7 @@ if (home && hero && !home.querySelector(".product-launchpad")) {
     grid.append(button);
   }
   launcher.append(header,grid);
-  hero.insertAdjacentElement("afterend",launcher);
+  shortcutWidget.prepend(launcher);
 
   const actions = el("section","product-actionbar");
   actions.setAttribute("aria-label","Quick actions");
