@@ -147,8 +147,8 @@ jobs:
           [ "$(printf '%s' "${GOOGLE_WEB_CLIENT_ID:-}" | tr -d '[:space:]')" = "$EXPECTED_WEB" ] || { echo "::error::Web client ID mismatch or missing; check GOOGLE_WEB_CLIENT_ID."; exit 1; }
           echo "SHA-1 and Web client ID checks passed."
 
-      # Play Protect blocks downloaded APKs that declare these (see docs/PLAY_PROTECT_INVESTIGATION.md).
-      # Fails the build if the final, merged APK manifest has any of them; prints the full list and the signature.
+      # The SMS edition may read bank SMS after opt-in. SEND_SMS is already present in Build 269
+      # for opt-in SOS and safety texts. Reject SMS receiver permissions and restricted listeners.
       - name: Permission and signature audit
         shell: bash
         run: |
@@ -161,9 +161,9 @@ jobs:
           $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
           grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt || echo "none"
           grep -Fq "android.permission.READ_SMS" perms.txt || { echo "CHECK SMS permission declaration: FAIL"; exit 1; }
-          bad=$(grep -oE "android.permission\.(SEND_SMS|RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
+          bad=$(grep -oE "android.permission\.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
           bad2=$(grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt | sort -u || true)
-          if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK READ_SMS only among restricted permissions: PASS"; fi
+          if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK SMS and listener permission audit: PASS"; fi
           echo "== APK"
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
