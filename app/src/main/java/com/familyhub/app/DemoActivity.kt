@@ -84,6 +84,7 @@ class DemoActivity : FragmentActivity() {
         }
         com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
+        com.familyhub.app.ui.home.Space.load(this)
         setContent {
             FamilyHubTheme(darkTheme = if (dark) true else com.familyhub.app.core.theme.themeIsDark()) {
                 val scope = rememberCoroutineScope()
@@ -141,8 +142,7 @@ class DemoActivity : FragmentActivity() {
                                 }
                                 com.familyhub.app.ui.money.ImportScreen(env)
                             }
-                            route == "home" || route == "home_scrolled" -> com.familyhub.app.ui.home.HomeScreen(env, chatBadge = 2,
-                                alerts = androidx.compose.runtime.remember(env.data) { com.familyhub.app.ui.modules.allAlerts(env.data).sortedBy { it.dateMillis } })
+                            route == "home" || route == "home_scrolled" -> com.familyhub.app.ui.home.HomeScreen(env, chatBadge = 2)
                             route == "more" -> MoreHubGrid(onNavigate = {}, onEdit = {})
                             // Settings → App updates with a newer release found (made-up release, no network).
                             route == "update_available" || route == "update_current" -> {
@@ -590,7 +590,17 @@ object DemoStore {
                 if (repo.fetchFromServer(DemoData.FAMILY, DemoData.UID, "expenses").isEmpty()) {
                     start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", r, r, r[PRIVATE_FLAG] == true) }
                 }
-                repo.observeMerged(DemoData.FAMILY, DemoData.UID, "expenses").collect { if (it.isNotEmpty()) value = it }
+                // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
+                val expenses = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("families").document(DemoData.FAMILY).collection("expenses")
+                val listener = expenses.addSnapshotListener { snapshot, _ ->
+                    snapshot?.documents?.map { doc ->
+                        com.familyhub.app.data.remote.SyncMath.documentRecord(doc.id, doc.data, private = false)
+                    }?.takeIf { it.isNotEmpty() }?.let { value = it }
+                }
+                awaitDispose { listener.remove() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("DemoStore", "test database: ${e.message}")
             }

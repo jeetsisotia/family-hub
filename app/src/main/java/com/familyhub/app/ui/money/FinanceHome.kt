@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +42,8 @@ import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.MerchantRules
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
+import com.familyhub.app.ui.home.Space
+import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.modules.FinanceModule
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.financeCategories
@@ -226,26 +229,31 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
  */
 @Composable
 fun FinanceDashboard(env: AppEnv) {
-    var familyView by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Rec?>(null) }
     var open by remember { mutableStateOf<Rec?>(null) }
-    val now = remember { System.currentTimeMillis() }
-    val at = remember(offset) { FinanceMonth.month(now, offset).from + 1 }
-    val range = remember(at) { FinanceMonth.month(at) }
-    val data = remember(env.data, familyView) { viewData(env, familyView) }
-    val expenses = data["expenses"].orEmpty()
-    val items = env.data["items"].orEmpty()
-    val v = remember(expenses, at) { FinanceMonth.view(expenses, at) }
+    val range = FinanceMonth.month(System.currentTimeMillis(), offset)
+    val inSpace = remember(familyView) { homeSpaceFilter(familyView) }
+    val expenseRecords = env.data["expenses"].orEmpty()
+    val itemRecords = env.data["items"].orEmpty()
+    val expenses = remember(expenseRecords, inSpace) { expenseRecords.filter(inSpace) }
+    val items = remember(itemRecords, inSpace) { itemRecords.filter(inSpace) }
+    val v = remember(expenses, range.from) { FinanceMonth.view(expenses, range.from) }
     val budget = env.family.monthlyBudget
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenTopBar(title = "Finance", onBack = null, compact = true)
-            val accIssues by produceState(0, env.data) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching { com.familyhub.app.money.Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()).count { it.severity == 1 } }.getOrDefault(0)
+            val accIssues by key(items, expenses) {
+                produceState(0) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching {
+                            com.familyhub.app.money.Accuracy.check(items, expenses).count { it.severity == 1 }
+                        }.getOrDefault(0)
+                    }
                 }
             }
             LazyColumn(
@@ -253,7 +261,9 @@ fun FinanceDashboard(env: AppEnv) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    SegmentedControl(listOf("Mine", "Family (shared)"), if (familyView) "Family (shared)" else "Mine", { familyView = it != "Mine" })
+                    SegmentedControl(listOf("Personal", "Family (shared)"), if (familyView) "Family (shared)" else "Personal", {
+                        Space.set(context, it == "Family (shared)")
+                    })
                 }
                 item { MonthBar(offset, { offset = it }, monthTitle(range)) }
                 // Things that make balances wrong, so the figures below can be trusted.
@@ -353,7 +363,7 @@ fun FinanceDashboard(env: AppEnv) {
         }
     }
     open?.let { r -> TransactionDetails(env, r, expenses, { open = null }) { editing = it } }
-    if (adding) TransactionForm(env, null, FinanceMonth.Kind.EXPENSE) { adding = false }
+    if (adding) TransactionForm(env, null, FinanceMonth.Kind.EXPENSE, privateByDefault = !familyView) { adding = false }
     editing?.let { r -> TransactionForm(env, r, if (Ledger.type(r) == "INCOME") FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE) { editing = null } }
 }
 
@@ -397,7 +407,7 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
     val now = remember { System.currentTimeMillis() }
-    val data = remember(env.data, familyView) { viewData(env, familyView) }
+    val data = remember(env.data, familyView, env.uid, env.profile.name, env.members) { viewData(env, familyView) }
     val expenses = data["expenses"].orEmpty()
     val items = env.data["items"].orEmpty()
     // From an Accuracy check card (D02/D04): open over all time, so the list is exactly what the card counted.
@@ -656,7 +666,13 @@ fun TransactionsScreen(env: AppEnv, preset: String = "") {
  * Saves the same fields as the full form, through the same rules, so balances and reports are unchanged.
  */
 @Composable
-fun TransactionForm(env: AppEnv, existing: Rec?, initialKind: FinanceMonth.Kind, onDismiss: () -> Unit) {
+fun TransactionForm(
+    env: AppEnv,
+    existing: Rec?,
+    initialKind: FinanceMonth.Kind,
+    privateByDefault: Boolean = false,
+    onDismiss: () -> Unit
+) {
     val items = env.data["items"].orEmpty()
     val oldType = existing?.let { Ledger.type(it) }
     val simple = oldType == null || oldType == "EXPENSE" || oldType == "INCOME"
@@ -673,7 +689,7 @@ fun TransactionForm(env: AppEnv, existing: Rec?, initialKind: FinanceMonth.Kind,
                 ?: existing?.str("account")?.takeIf { it.isNotBlank() && it != "None" }?.let { "account:$it" } ?: ""
         )
     }
-    var onlyMe by remember { mutableStateOf(existing?.get(PRIVATE_FLAG) == true) }
+    var onlyMe by remember { mutableStateOf(if (existing == null) privateByDefault else existing[PRIVATE_FLAG] == true) }
     var photo by remember { mutableStateOf(existing?.str("proofPhoto")?.takeIf { it.isNotBlank() }) }
     var showReceipt by remember { mutableStateOf(photo != null) }
     var pickDate by remember { mutableStateOf(false) }

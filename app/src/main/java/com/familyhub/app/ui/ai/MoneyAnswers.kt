@@ -123,7 +123,8 @@ object MoneyAnswers {
             )
         }
         val mine = Regex("\\b(i|my|me|mine|maine|mera|meri|mere|mujhe)\\b").containsMatchIn(s) && !Regex("\\b(we|our|us|family|humne|hamara|humara|hum|ghar)\\b").containsMatchIn(s)
-        val view = homeViewFilter(!mine, env.uid, env.profile.name)
+        val otherNames = env.members.filter { it.uid != env.uid }.map { it.name }
+        val view = homeViewFilter(!mine, env.uid, env.profile.name, otherNames)
         val data = env.data.mapValues { (_, l) -> l.filter(view) }
         val all = env.data["expenses"].orEmpty()
         val per = com.familyhub.app.family.Planner.spendPeriod(s)

@@ -1,0 +1,43 @@
+package com.familyhub.app.ui.hub
+
+import com.familyhub.app.data.remote.PRIVATE_FLAG
+
+/** Which records a Home view counts: the family's shared ones, or the person's own. */
+fun homeViewFilter(
+    familyView: Boolean,
+    uid: String,
+    name: String,
+    otherMemberNames: List<String> = emptyList()
+): (Map<String, Any?>) -> Boolean {
+    if (familyView) return { it[PRIVATE_FLAG] != true }
+    if (uid.isBlank()) return { false }
+
+    val legacyName = name.trim().takeIf { candidate ->
+        candidate.isNotEmpty() && otherMemberNames.none { it.trim().equals(candidate, ignoreCase = true) }
+    }
+    val identityKeys = listOf("createdByUid", "memberUid", "assignedToUid", "uid")
+    val labelKeys = listOf("memberName", "assignedToName", "assignedTo", "createdByName")
+    return { record ->
+        if (record[PRIVATE_FLAG] == true) true
+        else {
+            val identities = identityKeys.mapNotNull { (record[it] as? String)?.takeIf(String::isNotBlank) }
+            if (identities.isNotEmpty()) uid in identities
+            else legacyName != null && labelKeys.any { key ->
+                (record[key] as? String)?.trim()?.equals(legacyName, ignoreCase = true) == true
+            }
+        }
+    }
+}
+
+/** Home spaces follow document visibility; attribution applies to the separate My records views. */
+fun homeSpaceFilter(familyView: Boolean): (Map<String, Any?>) -> Boolean =
+    { record -> (record[PRIVATE_FLAG] == true) != familyView }
+
+/** Scope inputs before computing alerts so the totals and their source records agree. */
+fun homeSpaceRecords(
+    records: Map<String, List<Map<String, Any?>>>,
+    familyView: Boolean
+): Map<String, List<Map<String, Any?>>> {
+    val inSpace = homeSpaceFilter(familyView)
+    return records.mapValues { (_, rows) -> rows.filter(inSpace) }
+}

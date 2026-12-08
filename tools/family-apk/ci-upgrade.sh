@@ -7,13 +7,14 @@
 # the app did not crash. This proves on-device data retention for the package, not real sign-in, family
 # membership or records: those need the owner's phone (docs/PHONE_TEST_CHECKLIST.md).
 #
-#   tools/family-apk/ci-upgrade.sh <baseline.apk> <candidate.apk> <out-dir> [baseline-build]
+#   tools/family-apk/ci-upgrade.sh <baseline.apk> <candidate.apk> <out-dir> [baseline-build] [baseline-edition]
 # No pipefail: every check below captures command output first, so an early-exiting grep cannot turn a
 # found crash into a pass through SIGPIPE.
 set -eu
 
 PKG=com.familyhub.app
-base=$1 cand=$2 out=$3 baseline_build=${4:-214}
+base=$1 cand=$2 out=$3 baseline_build=${4:-214} baseline_edition=${5:-standard}
+case "$baseline_edition" in standard|sms) ;; *) exit 2 ;; esac
 [[ "$baseline_build" =~ ^[0-9]+$ ]] || exit 2
 mkdir -p "$out"; : > "$out/checks.txt"
 adb wait-for-device
@@ -23,6 +24,11 @@ result() { echo "CHECK upgrade API $api: $1: $2" | tee -a "$out/checks.txt"; }
 field() {
   local info; info=$(adb shell dumpsys package "$PKG" | tr -d '\r')
   grep -m1 -oE "$1=[^ ]+( [0-9:]+)?" <<<"$info" | cut -d= -f2- || true
+}
+sms_granted() {
+  local info
+  info=$(adb shell dumpsys package "$PKG" | tr -d '\r')
+  grep -qE '^[[:space:]]+android\.permission\.READ_SMS: granted=true([,[:space:]]|$)' <<<"$info"
 }
 app_files() {
   # Databases (without transient journals) and shared preferences: where the app keeps local state.
@@ -46,12 +52,17 @@ if grep -qx "package:$PKG" <<<"$packages"; then result "fresh emulator" FAIL; ex
 adb install "$base" >/dev/null
 [ "$(field versionCode | cut -d' ' -f1)" = "$baseline_build" ] && result "build $baseline_build installs" PASS || { result "build $baseline_build installs" FAIL; exit 1; }
 launch 25 baseline-opened && result "build $baseline_build opens" PASS || { result "build $baseline_build opens" FAIL; exit 1; }
+if [ "$baseline_build:$baseline_edition" = 269:sms ]; then
+  if sms_granted; then result "baseline SMS access requires a grant" FAIL; exit 1; fi
+  adb shell pm grant "$PKG" android.permission.READ_SMS
+  if ! sms_granted; then result "baseline SMS permission can be granted" FAIL; exit 1; fi
+fi
 adb shell am force-stop "$PKG"
 first_install=$(field firstInstallTime)
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 adb shell "run-as $PKG sh -c 'mkdir -p files && printf %s $token > files/upgrade-marker'"
-if [ "$baseline_build" = 262 ]; then
-  # Synthetic Build 262 preferences exercise retention without accessing a real account.
+if [ "$baseline_build" = 262 ] || [ "$baseline_build" = 269 ]; then
+  # Synthetic legacy preferences exercise retention without accessing a real account.
   legacy=shared_prefs/family_hub_steps.xml
   cat > "$out/legacy-fixture.xml" <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -87,7 +98,7 @@ missing=$(comm -23 "$out/files-before.txt" "$out/files-after-launch.txt" || true
 [ -z "$missing" ] && result "local data still present after first launch" PASS || { echo "Removed on first launch: $missing"; result "local data still present after first launch" FAIL; }
 [ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
   && result "marker still present after first launch" PASS || result "marker still present after first launch" FAIL
-if [ "$baseline_build" = 262 ]; then
+if [ "$baseline_build" = 262 ] || [ "$baseline_build" = 269 ]; then
   retained=$(adb shell run-as "$PKG" cat "$legacy" | tr -d '\r')
   grep -Fq '"20261201":3100' <<< "$retained" &&
     result "legacy step history retained after first launch" PASS ||
@@ -95,5 +106,20 @@ if [ "$baseline_build" = 262 ]; then
   grep -Fq 'name="water_queue_fixture"' <<< "$retained" &&
     result "account water queue retained after first launch" PASS ||
     result "account water queue retained after first launch" FAIL
+fi
+if [ "$baseline_build" = 269 ]; then
+  if [ "$baseline_edition" = sms ]; then
+    if sms_granted; then result "existing SMS permission grant retained" PASS
+    else result "existing SMS permission grant retained" FAIL; fi
+    adb shell pm revoke "$PKG" android.permission.READ_SMS
+    if ! sms_granted; then result "SMS permission is denied after revocation" PASS
+    else result "SMS permission is denied after revocation" FAIL; fi
+  else
+    if ! sms_granted; then result "SMS remains denied after standard edition upgrade" PASS
+    else result "SMS remains denied after standard edition upgrade" FAIL; fi
+    adb shell pm grant "$PKG" android.permission.READ_SMS
+    if sms_granted; then result "SMS permission can be granted explicitly after upgrade" PASS
+    else result "SMS permission can be granted explicitly after upgrade" FAIL; fi
+  fi
 fi
 echo "RESULT: upgrade check finished on API $api"

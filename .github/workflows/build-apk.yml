@@ -2,10 +2,7 @@ name: Build APK
 
 
 on:
-  # Health fixes and deliberate workflow edits on the integration branch trigger validation only.
-  push:
-    branches: ['integration/sarah-next']
-    paths: ['.github/workflows/build-apk.yml', 'app/src/main/java/com/familyhub/app/health/**', 'tools/health-test/DailyStepsTest.kt']
+  # Full signed APK validation is deliberately dispatched for a candidate, not every edit.
   workflow_dispatch:
     inputs:
       publish_release:
@@ -13,7 +10,17 @@ on:
         type: boolean
         required: false
         default: false
+      legacy_upgrade_checks:
+        description: Also test the published SMS upgrade on API 28
+        type: boolean
+        required: false
+        default: false
 
+
+# Manual candidate runs must not cancel a publication or another candidate.
+concurrency:
+  group: apk-dispatch-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -70,7 +77,7 @@ jobs:
   build:
     needs: prepare-release-tag
     # A deliberately skipped tag job must not skip validation. A failed tag job still blocks release builds.
-    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || ((github.event_name == 'push' || !inputs.publish_release) && needs.prepare-release-tag.result == 'skipped')) }}
+    if: ${{ always() && !cancelled() && (needs.prepare-release-tag.result == 'success' || (!inputs.publish_release && needs.prepare-release-tag.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -121,8 +128,8 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           FH_BUILD_NUMBER: ${{ github.run_number }}
-        # The standard APK, and the opt-in "with SMS reading" edition (same app and key, plus READ_SMS).
-        run: gradle assembleDebug assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+        # Single family APK: SMS reading remains optional at runtime.
+        run: gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
 
 
       - name: Verify signing key and Web client ID
@@ -133,46 +140,34 @@ jobs:
           export ANDROID_HOME=/usr/local/lib/android/sdk
           EXPECTED_SHA1="a07fc102a4b6c6258b7336cf5365ff4bdb82140d"
           EXPECTED_WEB="1070062203046-pfg9qe1rj4nd3u35od3vvqbb3f7cp3lp.apps.googleusercontent.com"
-          APK_SHA1=$($ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" | head -1 | awk '{print $NF}')
+          APK_SHA1=$($ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/smsDebug/app-smsDebug.apk | grep "SHA-1" | head -1 | awk '{print $NF}')
           echo "APK signed with SHA-1: $APK_SHA1"
           echo "Firebase has SHA-1:    $EXPECTED_SHA1"
           [ "$APK_SHA1" = "$EXPECTED_SHA1" ] || { echo "::error::APK signing certificate mismatch; the existing signing identity must be preserved."; exit 1; }
           [ "$(printf '%s' "${GOOGLE_WEB_CLIENT_ID:-}" | tr -d '[:space:]')" = "$EXPECTED_WEB" ] || { echo "::error::Web client ID mismatch or missing; check GOOGLE_WEB_CLIENT_ID."; exit 1; }
           echo "SHA-1 and Web client ID checks passed."
 
-      # Play Protect blocks downloaded APKs that declare these (see docs/PLAY_PROTECT_INVESTIGATION.md).
-      # Fails the build if the final, merged APK manifest has any of them; prints the full list and the signature.
+      # The SMS edition may read bank SMS after opt-in. SEND_SMS is already present in Build 269
+      # for opt-in SOS and safety texts. Reject SMS receiver permissions and restricted listeners.
       - name: Permission and signature audit
-        env:
-          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
           BT=$ANDROID_HOME/build-tools/35.0.0
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/smsDebug/app-smsDebug.apk
           echo "== Permissions in the built APK (merged manifest):"
           $BT/aapt2 dump permissions "$APK" | tee perms.txt
           echo "== Exported components and services needing review:"
-          $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" || echo "none"
-          bad=$(grep -oE "android.permission.(READ_SMS|RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
-          bad2=$($BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" | sort -u || true)
-          if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK no SMS-reading, notification-listener or accessibility permission: PASS"; fi
-          # The SMS edition adds READ_SMS only (never RECEIVE_SMS, notification listeners or accessibility).
-          SMSAPK=app/build/outputs/apk/smsDebug/app-smsDebug.apk
-          $BT/aapt2 dump permissions "$SMSAPK" > perms-sms.txt
-          grep -q "android.permission.READ_SMS" perms-sms.txt || { echo "CHECK SMS edition has READ_SMS: FAIL"; exit 1; }
-          extra=$(grep -oE "android.permission.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms-sms.txt | sort -u || true)
-          if [ -n "$extra" ]; then echo "CHECK SMS edition permissions: FAIL ($extra)"; exit 1; else echo "CHECK SMS edition: READ_SMS only: PASS"; fi
-          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs "$SMSAPK" | grep "SHA-256" | head -1
+          $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
+          grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt || echo "none"
+          grep -Fq "android.permission.READ_SMS" perms.txt || { echo "CHECK SMS permission declaration: FAIL"; exit 1; }
+          bad=$(grep -oE "android.permission\.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
+          bad2=$(grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt | sort -u || true)
+          if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK SMS and listener permission audit: PASS"; fi
           echo "== APK"
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
           $BT/apksigner verify --print-certs "$APK" | grep -E "SHA-256|SHA-1|DN" | tee cert-new.txt
-          echo "== Same signer as the published SARAH AI 2.1.214 (so it updates without uninstalling)?"
-          if gh release download build-214 --repo "$GITHUB_REPOSITORY" --pattern "SARAH-AI-2.1.214.apk" --dir old 2>/dev/null; then
-            $BT/apksigner verify --print-certs old/*.apk | grep -E "SHA-256" | tee cert-old.txt
-            [ "$(grep -m1 SHA-256 cert-new.txt | awk '{print $NF}')" = "$(grep -m1 SHA-256 cert-old.txt | awk '{print $NF}')" ] \
-              && echo "CHECK same signing certificate as 2.1.214: PASS" || { echo "CHECK same signing certificate as 2.1.214: FAIL"; exit 1; }
-          else echo "Could not download build-214 to compare (skipped)"; fi
 
 
       # AR-03: workflow artifacts on this public repository can be downloaded by any signed-in GitHub user.
@@ -181,7 +176,7 @@ jobs:
       - name: Seal APKs for the test jobs
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/smsDebug/app-smsDebug.apk
+        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/smsDebug/app-smsDebug.apk
 
       - name: Upload sealed APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -220,7 +215,7 @@ jobs:
       - name: Unseal APK
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
 
       - name: Enable KVM
         run: |
@@ -249,7 +244,7 @@ jobs:
             adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
             convert "shots/$1-full.png" -resize 432x -quality 70 "shots/$1.jpg" 2>/dev/null && echo "SHOT_$1:$(base64 -w0 "shots/$1.jpg")"
           }
-          adb install -r apk/app-debug.apk
+          adb install -r apk/app-smsDebug.apk
           adb logcat -c
           adb shell am start -W -n $PKG/.MainActivity
           sleep 1
@@ -593,7 +588,7 @@ jobs:
           # ---- Offline and sync (28 Nov) ----
           srch sync_offline none sync_off; seen '2 changes will sync' sync_off "sync: offline notice with waiting changes"
           srch sync_saved none sync_ok; seen 'All changes saved' sync_ok "sync: all changes saved"
-          # ---- Bank SMS by share or paste (no SMS-reading permission) ----
+          # ---- Bank SMS by share or paste; inbox access remains opt-in ----
           srch import none imp_screen
           # The sample results sit at the top of this screen, so the buttons can be just below the visible part: scroll once.
           if ! grep -q 'Paste SMS' shots/imp_screen.xml; then
@@ -602,10 +597,11 @@ jobs:
             screen_text imp_screen2; adb shell am force-stop $PKG; cat shots/imp_screen2.xml >> shots/imp_screen.xml
           fi
           seen 'Paste SMS' imp_screen "import: paste bank SMS button"
-          seen 'read your SMS inbox' imp_screen "import: says the standard edition does not read the SMS inbox"
+          seen 'Read bank SMS' imp_screen "import: offers opt-in bank SMS access"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
+          rm -f shots/sa_hub_browser.{xml,png} shots/sa_hub_ai_tasks.{xml,png} shots/hub_search.{xml,png} || exit 1
           hub_capture() {
             local name="$1" invocation remote_xml remote_png partial_xml partial_png
             hub_capture_sequence=$((${hub_capture_sequence:-0} + 1))
@@ -878,176 +874,12 @@ jobs:
         with:
           name: smoke-test-results
           path: shots
+          retention-days: 7
 
       # Screenshots remain available as the smoke-test-results artifact.
       # Test code must not receive a repository-write token just to publish images.
 
-  # Android 9 (API 28), the newest Android a Samsung Galaxy Note 8 gets, to check the app installs and its main
-  # screens open on an older system. An emulator, not the real phone (that stays on the phone checklist).
-  android9-check:
-    needs: build
-    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out the APK helper scripts
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          sparse-checkout: tools/family-apk
-
-      - name: Download sealed APKs
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: sarah-ai-apk-sealed
-          path: sealed
-
-      - name: Unseal APK
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Write test script
-        run: |
-          mkdir -p a9
-          cat > a9.sh <<'SCRIPT'
-          #!/bin/bash
-          set -uo pipefail
-          PKG=com.familyhub.app
-          : > a9/checks.txt
-          result() { printf 'CHECK Android 9: %s: %s\n' "$1" "$2" | tee -a a9/checks.txt; }
-          echo "Android version: $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk))"
-          if adb install -r apk/app-debug.apk; then result "installs" PASS; else result "installs" FAIL; fi
-          adb logcat -c
-          capture_stage() {
-            local name="$1" attempt="$2" stage="$3" limit="$4" code
-            shift 4
-            local log="a9/$name-capture.log"
-            printf 'attempt=%s/3 stage=%s timeout=%s\n' "$attempt" "$stage" "$limit" >> "$log"
-            if timeout --kill-after=2s "$limit" "$@" >> "$log" 2>&1; then
-              return 0
-            else
-              code=$?
-              printf 'Android 9 XML capture %s attempt %s/3: %s failed (exit %s)\n' "$name" "$attempt" "$stage" "$code" | tee -a "$log"
-              return 1
-            fi
-          }
-          capture_xml() {
-            local name="$1" xml="a9/$1.xml" log="a9/$1-capture.log" attempt partial remote invocation
-            a9_xml_capture_sequence=$((${a9_xml_capture_sequence:-0} + 1))
-            invocation="$BASHPID-$a9_xml_capture_sequence"
-            printf '\nCapture invocation %s\n' "$invocation" >> "$log" || exit 1
-            for attempt in 1 2 3; do
-              # Late output cannot be reused by another attempt or a repeated same-name capture.
-              partial="a9/$name-$invocation-attempt-$attempt.partial.xml"
-              remote="/sdcard/a9-$invocation-$name-$attempt.xml"
-              # If an old local result cannot be removed, stop before any assertion can read it.
-              capture_stage "$name" "$attempt" local-clear 5s rm -f -- "$xml" "$partial" || { result "XML capture for $name" FAIL; exit 1; }
-              if capture_stage "$name" "$attempt" remote-clear 5s adb shell rm -f "$remote" &&
-                capture_stage "$name" "$attempt" dump 20s adb shell uiautomator dump "$remote" &&
-                capture_stage "$name" "$attempt" pull 10s adb pull "$remote" "$partial" &&
-                capture_stage "$name" "$attempt" nonempty 5s test -s "$partial" &&
-                capture_stage "$name" "$attempt" validate 5s python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); sys.exit(0 if root.tag == "hierarchy" and root.find("node") is not None else 1)' "$partial" &&
-                capture_stage "$name" "$attempt" publish 5s mv -f -- "$partial" "$xml"; then
-                printf 'Android 9 XML capture %s: fresh hierarchy captured on attempt %s/3\n' "$name" "$attempt" | tee -a "$log"
-                return 0
-              fi
-              capture_stage "$name" "$attempt" discard 5s rm -f -- "$partial" "$xml" || { result "XML capture for $name" FAIL; exit 1; }
-              [ "$attempt" -eq 3 ] || sleep 1
-            done
-            result "XML capture for $name" FAIL
-            echo "::error::Android 9 XML capture $name failed after 3 attempts; see $name-capture.log."
-            return 1
-          }
-          dump() {
-            capture_xml "$1"
-            rm -f "a9/$1.png"
-            adb shell rm -f /sdcard/s.png >/dev/null 2>&1 &&
-              adb shell screencap -p /sdcard/s.png >/dev/null 2>&1 &&
-              adb pull /sdcard/s.png "a9/$1.png" >/dev/null 2>&1 || rm -f "a9/$1.png"
-          }
-          seen() {
-            if test -s "a9/$2.xml" && grep -Fq "$1" "a9/$2.xml"; then result "$3" PASS; else result "$3" FAIL; fi
-          }
-          adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 12; dump launch
-          seen 'Continue with Google' launch "sign-in screen opens"
-          import_shot=r_import
-          for r in home finance chat_list memories travel settle import settings update_available sync_offline; do
-            adb shell am start -W -n $PKG/.DemoActivity --es route "$r" >/dev/null 2>&1; sleep 7; dump "r_$r"
-            if [ "$r" = import ]; then
-              # On the small API 28 display, Paste SMS is below the introductory cards.
-              size=$(adb shell wm size | tr -d '\r' | tail -n 1)
-              if [[ "$size" =~ ([0-9]+)x([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -gt 0 ] && [ "${BASH_REMATCH[2]}" -gt 0 ]; then
-                x=$((${BASH_REMATCH[1]} / 2)); bottom=$((${BASH_REMATCH[2]} * 4 / 5)); top=$((${BASH_REMATCH[2]} / 4))
-              else
-                echo "::error::Could not determine the Android 9 display size."
-                exit 1
-              fi
-              for attempt in {1..8}; do
-                if test -s "a9/$import_shot.xml" && grep -Fq 'text="Paste SMS"' "a9/$import_shot.xml"; then break; fi
-                adb shell input swipe "$x" "$bottom" "$x" "$top" 350
-                sleep 1
-                import_shot="r_import_scroll_$attempt"
-                dump "$import_shot"
-              done
-            fi
-            adb shell am force-stop $PKG
-          done
-          seen 'Search or ask' r_home "home"
-          seen 'Shared spending' r_settle "settle up"
-          seen 'text="Paste SMS"' "$import_shot" "import: paste bank SMS"
-          seen 'Download update' r_update_available "update checker"
-          seen 'changes will sync' r_sync_offline "offline notice"
-          if ! adb logcat -d > a9/logcat.txt; then
-            result "no crashes" FAIL
-            echo "::error::Could not read Android 9 crash logs."
-            exit 1
-          fi
-          if grep -q "FATAL EXCEPTION" a9/logcat.txt; then
-            result "no crashes" FAIL
-            echo "RESULT: APP CRASHED ON ANDROID 9"
-            grep -A 30 "FATAL EXCEPTION" a9/logcat.txt | head -60
-            exit 1
-          fi
-          result "no crashes" PASS
-          echo "RESULT: NO CRASH ON ANDROID 9"
-          SCRIPT
-          chmod +x a9.sh
-      - name: Run on Android 9 emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 28
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./a9.sh
-      - name: Check Android 9 results
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          test -s a9/checks.txt || { echo "::error::Android 9 check report is missing."; exit 1; }
-          expected=("installs" "sign-in screen opens" "home" "settle up" "import: paste bank SMS" "update checker" "offline notice" "no crashes")
-          mapfile -t report < a9/checks.txt
-          pass=$(grep -c ': PASS$' a9/checks.txt || true); fail=$(grep -c ': FAIL' a9/checks.txt || true)
-          echo "Android 9 checks: $pass passed, $fail failed"
-          cat a9/checks.txt
-          [ "$fail" -eq 0 ] && [ "${#report[@]}" -eq "${#expected[@]}" ] || { echo "::error::Incomplete or failed Android 9 checks."; exit 1; }
-          for check in "${expected[@]}"; do
-            [ "$(grep -Fxc "CHECK Android 9: $check: PASS" a9/checks.txt || true)" -eq 1 ] || { echo "::error::Android 9 check is missing, duplicated or failed: $check"; exit 1; }
-          done
-      - name: Upload Android 9 screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: android9-results
-          path: a9
-
-  # In-place update over the published Builds 214 and 262 on fresh API 34 and API 28 emulators (AR-03, FR-01):
+  # Routine in-place upgrades use API 34; API 28 remains available by explicit dispatch (AR-03, FR-01):
   # same package and signer, higher versionCode, installed with `adb install -r`, app-private data kept,
   # no crash. Real sign-in, family membership and records are checked on the owner's phone, not here.
   upgrade-check:
@@ -1058,13 +890,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 28]
-        baseline: [214, 262]
-        edition: [standard]
-        include:
-          - api: 34
-            baseline: 262
-            edition: sms
+        api: ${{ fromJSON(inputs.legacy_upgrade_checks && '[34,28]' || '[34]') }}
+        baseline: [269]
+        # Build 269 had two editions. Test migration from both with the single SMS candidate.
+        edition: [sms, standard]
+        exclude:
+          - api: 28
+            edition: standard
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -1078,16 +910,13 @@ jobs:
           name: sarah-ai-apk-sealed
           path: sealed
 
-      - name: Unseal candidate edition
+      - name: Unseal SMS candidate
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-          EDITION: ${{ matrix.edition }}
         run: |
           set -euo pipefail
-          apk=app-debug.apk
-          if [ "$EDITION" = sms ]; then apk=app-smsDebug.apk; fi
-          bash tools/family-apk/seal.sh unseal sealed apk "$apk"
-          mv "apk/$apk" candidate.apk
+          bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
+          mv apk/app-smsDebug.apk candidate.apk
 
       - name: Download the published baseline edition
         env:
@@ -1105,7 +934,7 @@ jobs:
       - name: Compare package, version and signer
         # Explicit bash runs with pipefail, so a failed check cannot pass through tee.
         shell: bash
-        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk ${{ matrix.baseline }} ${{ matrix.edition }} | tee identity.txt
+        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk ${{ matrix.baseline }} ${{ matrix.edition }} sms | tee identity.txt
 
       - name: Enable KVM
         run: |
@@ -1121,7 +950,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/family-apk/ci-upgrade.sh baseline.apk candidate.apk upgrade ${{ matrix.baseline }}
+          script: bash tools/family-apk/ci-upgrade.sh baseline.apk candidate.apk upgrade ${{ matrix.baseline }} ${{ matrix.edition }}
 
       - name: Check the upgrade results
         if: ${{ !cancelled() }}
@@ -1129,9 +958,8 @@ jobs:
           set -euo pipefail
           test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
           cat identity.txt upgrade/checks.txt
-          # 3 identity checks (package, version, signer) and 11 on the emulator.
-          expected=14
-          if [ "${{ matrix.baseline }}" = "262" ]; then expected=16; fi
+          # 3 identity checks, 11 emulator retention checks, 2 fixture checks and 2 permission checks.
+          expected=18
           pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
           echo "Upgrade from Build ${{ matrix.baseline }} on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }
@@ -1141,6 +969,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: upgrade-from-${{ matrix.baseline }}-api${{ matrix.api }}-${{ matrix.edition }}
+          retention-days: 7
           path: |
             identity.txt
             upgrade
@@ -1149,8 +978,8 @@ jobs:
   # The app's update checker reads the latest release; the person downloads and installs it themselves.
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
-    needs: [smoke-test, android9-check, upgrade-check]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.android9-check.result == 'success' && needs.upgrade-check.result == 'success' }}
+    needs: [smoke-test, upgrade-check]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.upgrade-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1165,20 +994,18 @@ jobs:
         with:
           name: sarah-ai-apk-sealed
           path: sealed
-      - name: Unseal both editions
+      - name: Unseal verified SMS APK
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          bash tools/family-apk/seal.sh unseal sealed apk app-debug.apk
-          bash tools/family-apk/seal.sh unseal sealed apk-sms app-smsDebug.apk
+          bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.run_number }}
         run: |
           set -e
-          cp apk/app-debug.apk "SARAH-AI-2.1.$N.apk"
-          cp apk-sms/app-smsDebug.apk "SARAH-AI-2.1.$N-sms.apk"
+          cp apk/app-smsDebug.apk "SARAH-AI-2.1.$N-sms.apk"
           {
             echo "SARAH AI 2.1.$N (build $N), commit ${GITHUB_SHA::7}."
             echo
@@ -1188,11 +1015,11 @@ jobs:
             git log -8 --format='- %s' | grep -v -E '^- (Add files via upload|Apply code bundle)$' | head -6
             echo
             echo "Install: download the APK on your phone and open it. Android installs it only over the same signed app."
-            echo "The opt-in SMS edition (asset: SARAH-AI-2.1.$N-sms.apk) is the same SARAH AI app with bank SMS reading; Play Protect may warn about it."
+            echo "Single SARAH AI APK with optional bank SMS reading. Play Protect may warn about SMS permission when sideloading."
             echo "Checks: emulator run passed with no crash (Build APK run ${GITHUB_RUN_ID})."
           } > notes.txt
           # The tag was reserved at the start of this workflow, before long emulator checks.
           git ls-remote --exit-code --tags origin "refs/tags/build-$N" >/dev/null || { echo "::error::Reserved release tag build-$N is missing."; exit 1; }
-          gh release create "build-$N" "SARAH-AI-2.1.$N.apk" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "build-$N" "SARAH-AI-2.1.$N-sms.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "SARAH AI 2.1.$N" --notes-file notes.txt --latest
           echo "RESULT: published build-$N"

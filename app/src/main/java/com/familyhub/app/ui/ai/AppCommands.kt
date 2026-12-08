@@ -2,6 +2,7 @@ package com.familyhub.app.ui.ai
 
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.health.personalMeasurements
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
@@ -378,8 +379,8 @@ object AppCommands {
             )
             "health", "vitals", "workouts" -> {
                 // Uses the person's own last weight, so one tap logs today's reading (parsed on the phone).
-                val lastWeight = env?.data?.get("items").orEmpty()
-                    .filter { it["type"] == "vital" && (it["kind"] as? String).orEmpty().startsWith("Weight") && it["isDeleted"] != true }
+                val lastWeight = env?.personalMeasurements().orEmpty()
+                    .filter { it["type"] == "vital" && (it["kind"] as? String).orEmpty().startsWith("Weight") }
                     .maxByOrNull { (it["dateMillis"] as? Number)?.toLong() ?: 0L }?.get("value") as? String
                 listOf(
                     if (lastWeight != null) "Weight $lastWeight kg today" else "Weight 63.5 kg and BP 118/76",

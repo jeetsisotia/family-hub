@@ -68,7 +68,8 @@ private fun monthRange(offset: Int = 0): Pair<Long, Long> {
 
 /** Family View counts shared entries; My View counts the person's own. */
 fun viewData(env: AppEnv, familyView: Boolean): Map<String, List<Rec>> {
-    val f = homeViewFilter(familyView, env.uid, env.profile.name)
+    val otherNames = env.members.filter { it.uid != env.uid }.map { it.name }
+    val f = homeViewFilter(familyView, env.uid, env.profile.name, otherNames)
     return env.data.mapValues { (_, list) -> list.filter(f) }
 }
 
@@ -85,7 +86,7 @@ private fun Stat(label: String, value: String, modifier: Modifier = Modifier, co
 fun FinanceOverview(env: AppEnv) {
     // Accounts and cards start as "Only me", so the person's own view comes first.
     var familyView by rememberSaveable { mutableStateOf(false) }
-    val data = remember(env.data, familyView) { viewData(env, familyView) }
+    val data = remember(env.data, familyView, env.uid, env.profile.name, env.members) { viewData(env, familyView) }
     val (from, to) = remember { monthRange() }
     val now = remember { System.currentTimeMillis() }
     // The view picks whose accounts, cards, loans and spending count; balances use every entry on those accounts.
@@ -155,7 +156,7 @@ fun HomeDues(env: AppEnv) {
 @Composable
 fun HomeGlance(env: AppEnv, familyView: Boolean) {
     val context = LocalContext.current
-    val data = remember(env.data, familyView) { viewData(env, familyView) }
+    val data = remember(env.data, familyView, env.uid, env.profile.name, env.members) { viewData(env, familyView) }
     val (from, to) = remember { monthRange() }
     val now = remember { System.currentTimeMillis() }
     val s = remember(data) { Ledger.summary(data, from, to, now, env.data["expenses"].orEmpty()) }

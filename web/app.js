@@ -123,7 +123,11 @@ const S = {
   messages: [], members: [], calls: [], activity: [], unsub: [], errors: new Set()
 };
 const inSpace = (r) => S.space === "all" || (S.space === "personal") === !!r._private;
-const merged = (k) => [...(S.shared[k] || []), ...(S.mine[k] || []).map((r) => ({ ...r, _private: true }))].filter((r) => !r.isDeleted && inSpace(r));
+const scopedRows = (k) => [
+  ...(S.shared[k] || []).map(row => ({ ...row, _private: false })),
+  ...(S.mine[k] || []).map(row => ({ ...row, _private: true }))
+];
+const merged = (k) => scopedRows(k).filter((r) => !r.isDeleted && inSpace(r));
 const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
 const allItems = () => merged("items");
 const allEvents = () => merged("events");
@@ -135,8 +139,7 @@ let intervalTimer = null, gstCalculator = null, localPhotoPanel = null, localOut
 const itemSection = type => Object.entries(ITEM_TYPES_BY_SECTION).find(([, types]) => types.includes(type))?.[0] || "home";
 function canWriteRecord(privateScope, type) { return !!S.user && (privateScope || DEMO || canEditSection(itemSection(type))); }
 function panelState() {
-  const rows = key => [...(S.shared[key] || []).map(row => ({ ...row, _private: false })), ...(S.mine[key] || []).map(row => ({ ...row, _private: true }))];
-  return { items: rows("items"), expenses: rows("expenses"), events: rows("events"), tasks: rows("tasks"), trips: rows("trips"), activity: S.activity || [], user: S.user && { uid: S.user.uid, displayName: S.user.displayName || "", email: S.user.email || "", photoURL: S.user.photoURL || "", name: S.profile?.displayName || S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
+  return { items: scopedRows("items"), expenses: scopedRows("expenses"), events: scopedRows("events"), tasks: scopedRows("tasks"), trips: scopedRows("trips"), activity: S.activity || [], user: S.user && { uid: S.user.uid, displayName: S.user.displayName || "", email: S.user.email || "", photoURL: S.user.photoURL || "", name: S.profile?.displayName || S.profile?.name || S.user.displayName || "" }, profile: S.profile, families: S.families, family: S.families.find(family => family.id === S.familyId), familyId: S.familyId, space: S.space, members: S.members || [], ownMember: S.members.find(member => member.uid === S.user?.uid), access: S.access, admin: !!S.access?.admin, now: Date.now() };
 }
 
 // ---------- visual system ----------

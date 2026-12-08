@@ -72,7 +72,6 @@ import com.familyhub.app.ui.ai.AiBriefCard
 import com.familyhub.app.data.model.FamilyGroup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -144,6 +143,7 @@ class MainActivity : FragmentActivity() {
             intent?.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
             takeSharedText(intent)
         }
+        com.familyhub.app.ui.home.Space.load(this)
         setContent {
             FamilyHubTheme {
                 val context = LocalContext.current
@@ -252,17 +252,8 @@ class MainActivity : FragmentActivity() {
                     val activeFamilyId = profile.activeFamilyId
                     val familyFlow = remember(activeFamilyId) { familyRepository.observeFamily(activeFamilyId) }
                     val membersFlow = remember(activeFamilyId) { familyRepository.observeMembers(activeFamilyId) }
-                    val eventsFlow = remember(activeFamilyId) { familyRepository.observeEvents(activeFamilyId) }
-                    val transactionsFlow = remember(activeFamilyId) { familyRepository.observeTransactions(activeFamilyId) }
-                    val tasksFlow = remember(activeFamilyId) { familyRepository.observeTasks(activeFamilyId) }
-                    val tripsFlow = remember(activeFamilyId) { familyRepository.observeTrips(activeFamilyId) }
-
-                    val family by familyFlow.collectAsState(initial = null)
-                    val members by membersFlow.collectAsState(initial = emptyList())
-                    val events by eventsFlow.collectAsState(initial = emptyList())
-                    val transactions by transactionsFlow.collectAsState(initial = emptyList())
-                    val tasks by tasksFlow.collectAsState(initial = emptyList())
-                    val trips by tripsFlow.collectAsState(initial = emptyList())
+                    val family by key(activeFamilyId) { familyFlow.collectAsState(initial = null) }
+                    val members by key(activeFamilyId) { membersFlow.collectAsState(initial = emptyList()) }
 
                     // Raw records power the reminders and the Documents summary on the dashboard.
                     // Family records plus my own "Only me" records.
@@ -273,14 +264,14 @@ class MainActivity : FragmentActivity() {
                     val tripsRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "trips") }
                     val userDocFlow = remember(uid) { recordRepository.observeUserDoc(uid) }
                     val userDoc by userDocFlow.collectAsState(initial = emptyMap<String, Any?>())
-                    val itemRecs by itemsRaw.collectAsState(initial = emptyList<Rec>())
-                    val eventRecs by eventsRaw.collectAsState(initial = emptyList<Rec>())
-                    val expenseRecs by expensesRaw.collectAsState(initial = emptyList<Rec>())
-                    val taskRecs by tasksRaw.collectAsState(initial = emptyList<Rec>())
-                    val tripRecs by tripsRaw.collectAsState(initial = emptyList<Rec>())
+                    val itemRecs by key(activeFamilyId) { itemsRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val eventRecs by key(activeFamilyId) { eventsRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val expenseRecs by key(activeFamilyId) { expensesRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val taskRecs by key(activeFamilyId) { tasksRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val tripRecs by key(activeFamilyId) { tripsRaw.collectAsState(initial = emptyList<Rec>()) }
 
                     val statusFlow = remember(activeFamilyId, uid) { recordRepository.observeMyStatus(activeFamilyId, uid) }
-                    val myStatus by statusFlow.collectAsState(initial = "LOADING")
+                    val myStatus by key(activeFamilyId) { statusFlow.collectAsState(initial = "LOADING") }
 
                     // Deleted records stay out of every screen (Recently deleted reads them on its own).
                     // Finance entries are kept whole: skipped dues are deleted entries the due calendar still needs.
@@ -374,20 +365,6 @@ class MainActivity : FragmentActivity() {
                                 isPrivate = false
                             )
                         }
-                    }
-
-                    val monthStart = remember {
-                        Calendar.getInstance().apply {
-                            set(Calendar.DAY_OF_MONTH, 1)
-                            set(Calendar.HOUR_OF_DAY, 0)
-                            set(Calendar.MINUTE, 0)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }.timeInMillis
-                    }
-                    // The dashboard shows this month's spending plus every unpaid bill.
-                    val dashboardTransactions = remember(transactions) {
-                        transactions.filter { it.dateMillis >= monthStart || !it.isPaid }
                     }
 
                     // Safety: low-battery checks, live sharing that Android paused, and a running arrival timer.
@@ -567,6 +544,8 @@ class MainActivity : FragmentActivity() {
                             // Each page gets its own large-title state; scrolling any list on it shrinks the title.
                             val titleCollapse = remember(selectedTab, subRoute) { com.familyhub.app.core.theme.TitleCollapse() }
                             androidx.compose.runtime.CompositionLocalProvider(com.familyhub.app.core.theme.LocalTitleCollapse provides titleCollapse) {
+                            // Discard record forms and transitioning screens from the previous family.
+                            key(activeFamilyId) {
                             // Screens cross-fade and settle into place when switching tabs or opening a module.
                             AnimatedContent(
                                 targetState = selectedTab to subRoute,
@@ -643,7 +622,7 @@ class MainActivity : FragmentActivity() {
                                 }
                             } else {
                                 when (shownTab) {
-                                    PrimaryTab.HOME -> com.familyhub.app.ui.home.HomeScreen(envFor(currentFamily), chatBadge = chatBadge, alerts = alerts)
+                                    PrimaryTab.HOME -> com.familyhub.app.ui.home.HomeScreen(envFor(currentFamily), chatBadge = chatBadge)
                                     PrimaryTab.HEALTH -> com.familyhub.app.ui.health.HealthScreen(envFor(currentFamily), showBack = false)
                                     PrimaryTab.CHATS -> com.familyhub.app.ui.chat.ChatListScreen(envFor(currentFamily)) { id -> navigate("chat:$id") }
                                     PrimaryTab.FAMILY -> FamilyScreen(
@@ -701,6 +680,7 @@ class MainActivity : FragmentActivity() {
                                         onEdit = { subRoute = "arrange" }
                                     )
                                 }
+                            }
                             }
                             }
                             }

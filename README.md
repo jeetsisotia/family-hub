@@ -30,4 +30,4 @@ Everyone signs in with Google. A family has a Super Admin, Family Admins and Mem
 | [firebase/](firebase/) | Firestore security rules, and a backup of the earlier rules |
 | [tools/](tools/) | Plain-Kotlin tests for the money engine, the importers and the assistant |
 
-**Get the latest APK:** [GitHub Releases](https://github.com/jeetsisotia/family-hub/releases/latest) → `SARAH-AI-2.1.x.apk` (installs over the previous version; the app also shows updates in Settings → App updates).
+**Get the latest APK:** [GitHub Releases](https://github.com/jeetsisotia/family-hub/releases/latest) → `SARAH-AI-2.1.x-sms.apk` (installs over the previous version; the app also shows updates in Settings → App updates).

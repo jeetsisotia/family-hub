@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.HealthConnectSync
+import com.familyhub.app.health.HealthMath
 import com.familyhub.app.health.StepTracker
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
@@ -49,6 +50,11 @@ private fun manualVital(items: List<Rec>, kindStarts: String, since: Long): Pair
         .maxByOrNull { it.lng("dateMillis") ?: 0L }
         ?.let { r -> r.str("value").replace(",", ".").substringBefore('/').filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { it to (r.lng("dateMillis") ?: 0L) } }
 
+internal fun AppEnv.personalMeasurements(): List<Rec> {
+    val otherNames = members.filter { it.uid != uid }.map { it.name }
+    return data["items"].orEmpty().filter { HealthMath.isPersonalMeasurement(it, uid, profile.name, otherNames) }
+}
+
 /** Three rings like a fitness watch: Move (active calories), Steps and Exercise minutes, plus today's numbers. */
 @Composable
 fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: Long) {
@@ -57,11 +63,11 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     val waterOwner by StepTracker.waterOwnerFlow.collectAsState()
     val water = if (waterOwner == env.uid) waterCount else 0
     val fmt = remember { NumberFormat.getIntegerInstance() }
-    val items = env.data["items"].orEmpty()
+    val items = env.personalMeasurements()
     val today = remember(env.uid, now, revision) { HealthConnectSync.day(context, dayKey(now), env.uid) }
     val moveGoal = 400.0
     val exerciseGoal = 30
-    val manualExercise = items.filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= startOfDay(now) }
+    val manualExercise = env.data["items"].orEmpty().filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= startOfDay(now) }
         .sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val exercise = today.exerciseMin ?: manualExercise.takeIf { it > 0 }
     val kcal = today.activeKcal
