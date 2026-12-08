@@ -223,9 +223,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install ImageMagick
-        run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
-
       - name: Write test script
         run: |
           mkdir -p shots
@@ -240,9 +237,8 @@ jobs:
             adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png "shots/$1.png" >/dev/null 2>&1
           }
           shot() {
-            adb shell screencap -p /sdcard/shot.png
-            adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
-            convert "shots/$1-full.png" -resize 432x -quality 70 "shots/$1.jpg" 2>/dev/null && echo "SHOT_$1:$(base64 -w0 "shots/$1.jpg")"
+            adb shell screencap -p /sdcard/shot.png &&
+              adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
           }
           adb install -r apk/app-smsDebug.apk
           adb logcat -c
