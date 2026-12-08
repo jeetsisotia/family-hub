@@ -1,9 +1,8 @@
 name: Android compile validation
 
+# Android PR build already compiles Kotlin as part of assembleDebug and runs lint.
+# Keep the standalone compiler available for targeted manual diagnosis.
 on:
-  pull_request:
-    branches: [main]
-    paths: ["app/**", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", ".github/workflows/android-compile.yml"]
   workflow_dispatch:
 
 permissions:
