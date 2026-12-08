@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.aggregate.AggregationResultGroupedByDuration
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
@@ -36,6 +38,7 @@ object HealthConnectSync {
     private const val PREFS = "family_hub_steps"
     private const val DEVICE_OWNER = "healthConnectOwner"
     private const val KEY_STEPS = "steps"
+    private const val KEY_BACKFILLED = "stepHistoryRefreshedOn"
     private val syncMutex = Mutex()
     private const val KEY_DAILY = "hcDaily"
     private const val KEY_WEIGHT = "hcWeight"
@@ -156,7 +159,7 @@ object HealthConnectSync {
         val p = prefs(ctx, session.uid, zone)
         if (!allowed.containsAll(PERMISSIONS)) {
             StepTracker.forSession(ctx, session) {
-                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).apply()
+                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).remove(KEY_BACKFILLED).apply()
                 StepTracker.refresh(ctx)
             }
             return null
@@ -165,9 +168,8 @@ object HealthConnectSync {
         fun can(r: kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>) = HealthPermission.getReadPermission(r) in allowed
 
         val dates = DailySteps.endingOn(DailySteps.Day(today, zone), days.coerceIn(1, 30))
-        val start = dates.first().date.atStartOfDay(zone).toInstant()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant()
-        val metrics = buildSet<androidx.health.connect.client.aggregate.AggregateMetric<*>> {
+        val metrics = buildSet<AggregateMetric<*>> {
             add(StepsRecord.COUNT_TOTAL)
             if (can(DistanceRecord::class)) add(DistanceRecord.DISTANCE_TOTAL)
             if (can(ActiveCaloriesBurnedRecord::class)) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
@@ -177,36 +179,37 @@ object HealthConnectSync {
         }
         val totals = dailySteps(ctx, session.uid, zone)
         val store = read(ctx, session.uid, zone, KEY_DAILY)
-        dates.forEach { day ->
+        val todayKey = dates.last().key
+        val priorBackfill = p.getString(KEY_BACKFILLED, null)
+        var backfilled = priorBackfill
+        if (priorBackfill == null || priorBackfill < DailySteps.Day(today.minusDays(7), zone).key) {
+            val historical = DailySteps.endingOn(dates.first().let { DailySteps.Day(it.date.minusDays(1), zone) }, 366 - dates.size)
+            try {
+                val groups = aggregateDays(client, historical, setOf(StepsRecord.COUNT_TOTAL))
+                // An unavailable history range must not overwrite cached days we can no longer read.
+                for (group in groups) {
+                    val key = DailySteps.day(group.startTime.toEpochMilli(), zone).key
+                    group.result[StepsRecord.COUNT_TOTAL]?.takeIf { it >= 0 }?.let { totals.put(key, it) }
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                // Some Android versions restrict access to the days before Health Connect was granted.
+            }
+            backfilled = todayKey
+        }
+        for (day in dates) {
             totals.remove(day.key)
             store.remove(day.key)
         }
-        // Group adjacent 24-hour days and query shorter/longer DST days in their own buckets.
-        val boundaries = dates.map { it.date.atStartOfDay(zone).toInstant() } + end
-        var first = 0
-        while (first < dates.size) {
-            var last = first + 1
-            val length = Duration.between(boundaries[first], boundaries[last])
-            while (last < dates.size && Duration.between(boundaries[last], boundaries[last + 1]) == length) last++
-            if (length.isZero) {
-                first = last
-                continue
-            }
-            val groups = client.aggregateGroupByDuration(
-                AggregateGroupByDurationRequest(metrics, TimeRangeFilter.between(boundaries[first], boundaries[last]), length)
-            )
-            for (group in groups) {
-                val key = DailySteps.day(group.startTime.toEpochMilli(), zone).key
-                val o = JSONObject()
-                group.result[StepsRecord.COUNT_TOTAL]?.takeIf { it >= 0 }?.let { totals.put(key, it) }
-                group.result[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("m", it.inMeters) }
-                group.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
-                group.result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.let { o.put("ex", it.toMinutes().toInt()) }
-                group.result[HeartRateRecord.BPM_AVG]?.let { o.put("hr", it.toInt()) }
-                group.result[RestingHeartRateRecord.BPM_AVG]?.let { o.put("rhr", it.toInt()) }
-                if (o.length() > 0) store.put(key, o)
-            }
-            first = last
+        for (group in aggregateDays(client, dates, metrics)) {
+            val key = DailySteps.day(group.startTime.toEpochMilli(), zone).key
+            val o = JSONObject()
+            group.result[StepsRecord.COUNT_TOTAL]?.takeIf { it >= 0 }?.let { totals.put(key, it) }
+            group.result[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("m", it.inMeters) }
+            group.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
+            group.result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.let { o.put("ex", it.toMinutes().toInt()) }
+            group.result[HeartRateRecord.BPM_AVG]?.let { o.put("hr", it.toInt()) }
+            group.result[RestingHeartRateRecord.BPM_AVG]?.let { o.put("rhr", it.toInt()) }
+            if (o.length() > 0) store.put(key, o)
         }
         if (can(SleepSessionRecord::class)) {
             try {
@@ -222,21 +225,48 @@ object HealthConnectSync {
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         val weight = if (can(WeightRecord::class)) {
+            val cached = read(ctx, session.uid, zone, KEY_WEIGHT)
+            val now = Instant.now()
             try {
-                val w = client.readRecords(
-                    ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(start, Instant.now()))
-                ).records.maxByOrNull { it.time }
-                w?.let { JSONObject().put("kg", it.weight.inKilograms).put("at", it.time.toEpochMilli()) }
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                val since = now.minus(Duration.ofDays(if (cached.has("kg")) 30 else 365))
+                val w = client.readRecords(ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(since, now)))
+                    .records.maxByOrNull { it.time }
+                w?.let { JSONObject().put("kg", it.weight.inKilograms).put("at", it.time.toEpochMilli()) } ?: cached
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { cached }
         } else null
         if (ZoneId.systemDefault() != zone || LocalDate.now(zone) != today) return null
         return StepTracker.forSession(ctx, session) {
             totals.keys().asSequence().toList().sorted().dropLast(366).forEach { totals.remove(it) }
             store.keys().asSequence().toList().sorted().dropLast(124).forEach { store.remove(it) }
             p.edit().putString(KEY_STEPS, totals.toString()).putString(KEY_DAILY, store.toString())
-                .putString(KEY_WEIGHT, weight?.toString()).apply()
+                .putString(KEY_WEIGHT, weight?.toString()).putString(KEY_BACKFILLED, backfilled).apply()
             StepTracker.refresh(ctx)
             totals.optLong(DailySteps.Day(today, zone).key, -1).takeIf { it >= 0 }
         }
     }
+
+    private suspend fun aggregateDays(
+        client: HealthConnectClient,
+        dates: List<DailySteps.Day>,
+        metrics: Set<AggregateMetric<*>>
+    ): List<AggregationResultGroupedByDuration> {
+        // Group adjacent equal-length days and query DST transition days in their own buckets.
+        val end = dates.last().let { it.date.plusDays(1).atStartOfDay(it.zone).toInstant() }
+        val boundaries = dates.map { it.date.atStartOfDay(it.zone).toInstant() } + end
+        val result = mutableListOf<AggregationResultGroupedByDuration>()
+        var first = 0
+        while (first < dates.size) {
+            var last = first + 1
+            val length = Duration.between(boundaries[first], boundaries[last])
+            while (last < dates.size && Duration.between(boundaries[last], boundaries[last + 1]) == length) last++
+            if (!length.isZero) {
+                result += client.aggregateGroupByDuration(
+                    AggregateGroupByDurationRequest(metrics, TimeRangeFilter.between(boundaries[first], boundaries[last]), length)
+                )
+            }
+            first = last
+        }
+        return result
+    }
+
 }

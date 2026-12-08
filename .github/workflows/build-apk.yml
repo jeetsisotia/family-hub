@@ -2,10 +2,10 @@ name: Build APK
 
 
 on:
-  # A deliberate workflow edit on the integration branch triggers validation only.
+  # Health fixes and deliberate workflow edits on the integration branch trigger validation only.
   push:
     branches: ['integration/sarah-next']
-    paths: ['.github/workflows/build-apk.yml']
+    paths: ['.github/workflows/build-apk.yml', 'app/src/main/java/com/familyhub/app/health/**']
   workflow_dispatch:
     inputs:
       publish_release:
