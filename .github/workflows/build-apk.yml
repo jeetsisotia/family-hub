@@ -1105,7 +1105,7 @@ jobs:
       - name: Compare package, version and signer
         # Explicit bash runs with pipefail, so a failed check cannot pass through tee.
         shell: bash
-        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk | tee identity.txt
+        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk ${{ matrix.baseline }} ${{ matrix.edition }} | tee identity.txt
 
       - name: Enable KVM
         run: |
