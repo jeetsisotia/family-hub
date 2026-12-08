@@ -52,7 +52,7 @@ if grep -qx "package:$PKG" <<<"$packages"; then result "fresh emulator" FAIL; ex
 adb install "$base" >/dev/null
 [ "$(field versionCode | cut -d' ' -f1)" = "$baseline_build" ] && result "build $baseline_build installs" PASS || { result "build $baseline_build installs" FAIL; exit 1; }
 launch 25 baseline-opened && result "build $baseline_build opens" PASS || { result "build $baseline_build opens" FAIL; exit 1; }
-if [ "$baseline_build:$baseline_edition" = 269:sms ]; then
+if { [ "$baseline_build" = 269 ] || [ "$baseline_build" = 277 ]; } && [ "$baseline_edition" = sms ]; then
   if sms_granted; then result "baseline SMS access requires a grant" FAIL; exit 1; fi
   adb shell pm grant "$PKG" android.permission.READ_SMS
   if ! sms_granted; then result "baseline SMS permission can be granted" FAIL; exit 1; fi
@@ -107,7 +107,7 @@ if [ "$baseline_build" = 262 ] || [ "$baseline_build" = 269 ]; then
     result "account water queue retained after first launch" PASS ||
     result "account water queue retained after first launch" FAIL
 fi
-if [ "$baseline_build" = 269 ]; then
+if [ "$baseline_build" = 269 ] || [ "$baseline_build" = 277 ]; then
   if [ "$baseline_edition" = sms ]; then
     if sms_granted; then result "existing SMS permission grant retained" PASS
     else result "existing SMS permission grant retained" FAIL; fi
