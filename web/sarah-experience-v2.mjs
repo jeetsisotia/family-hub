@@ -123,17 +123,6 @@ function makeNav(){
   controls.append(search,chat,emergency);inner.append(brand,links,controls);bar.append(inner);
   app.insertBefore(bar,main);
 }
-function homeHero(){
-  const section=make("section","s2-home-hero");section.id="s2HomeHero";
-  const copy=make("div","s2-hero-copy");
-  copy.append(make("h2","s2-home-headline","How can SARAH help?"));
-  const ctas=make("div","s2-hero-actions");
-  const start=make("button","s2-button s2-button-gold","Ask Sarah");start.type="button";
-  start.addEventListener("click",()=>navigate("ai"));
-  ctas.append(start);copy.append(ctas);
-  section.dataset.homeWidget="assistant";
-  section.append(copy);document.getElementById("homeWidgets").append(section);
-}
 function pageHero(view){
   const key=view.dataset.view,meta=ROUTES[key];if(!meta||key==="home"||key==="chat")return;
   const hero=make("section","s2-category-hero");
@@ -196,7 +185,6 @@ function revealOnEntry(){
 if(app&&main&&home){
   document.body.classList.add("sarah-v2");
   makeNav();
-  homeHero();
   document.addEventListener("keydown",event=>{
     if(app.classList.contains("hidden") || !(event.ctrlKey||event.metaKey) || !event.shiftKey || event.key.toLowerCase()!=="a")return;
     event.preventDefault();
