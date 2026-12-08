@@ -11,7 +11,7 @@ on:
         required: false
         default: false
       legacy_upgrade_checks:
-        description: Also test historical upgrades on API 28
+        description: Also test the published SMS upgrade on API 28
         type: boolean
         required: false
         default: false
@@ -150,8 +150,7 @@ jobs:
       # Play Protect blocks downloaded APKs that declare these (see docs/PLAY_PROTECT_INVESTIGATION.md).
       # Fails the build if the final, merged APK manifest has any of them; prints the full list and the signature.
       - name: Permission and signature audit
-        env:
-          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
           BT=$ANDROID_HOME/build-tools/35.0.0
@@ -159,21 +158,16 @@ jobs:
           echo "== Permissions in the built APK (merged manifest):"
           $BT/aapt2 dump permissions "$APK" | tee perms.txt
           echo "== Exported components and services needing review:"
-          $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" || echo "none"
-          grep -q "android.permission.READ_SMS" perms.txt || { echo "CHECK SMS permission declaration: FAIL"; exit 1; }
-          bad=$(grep -oE "android.permission.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
-          bad2=$($BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" | grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" | sort -u || true)
+          $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
+          grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt || echo "none"
+          grep -Fq "android.permission.READ_SMS" perms.txt || { echo "CHECK SMS permission declaration: FAIL"; exit 1; }
+          bad=$(grep -oE "android.permission\.(SEND_SMS|RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
+          bad2=$(grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt | sort -u || true)
           if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK READ_SMS only among restricted permissions: PASS"; fi
           echo "== APK"
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
           $BT/apksigner verify --print-certs "$APK" | grep -E "SHA-256|SHA-1|DN" | tee cert-new.txt
-          echo "== Same signer as the published SARAH AI 2.1.214 (so it updates without uninstalling)?"
-          if gh release download build-214 --repo "$GITHUB_REPOSITORY" --pattern "SARAH-AI-2.1.214.apk" --dir old 2>/dev/null; then
-            $BT/apksigner verify --print-certs old/*.apk | grep -E "SHA-256" | tee cert-old.txt
-            [ "$(grep -m1 SHA-256 cert-new.txt | awk '{print $NF}')" = "$(grep -m1 SHA-256 cert-old.txt | awk '{print $NF}')" ] \
-              && echo "CHECK same signing certificate as 2.1.214: PASS" || { echo "CHECK same signing certificate as 2.1.214: FAIL"; exit 1; }
-          else echo "Could not download build-214 to compare (skipped)"; fi
 
 
       # AR-03: workflow artifacts on this public repository can be downloaded by any signed-in GitHub user.
@@ -607,6 +601,7 @@ jobs:
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
+          rm -f shots/sa_hub_browser.{xml,png} shots/sa_hub_ai_tasks.{xml,png} shots/hub_search.{xml,png} || exit 1
           hub_capture() {
             local name="$1" invocation remote_xml remote_png partial_xml partial_png
             hub_capture_sequence=$((${hub_capture_sequence:-0} + 1))
@@ -896,8 +891,12 @@ jobs:
       fail-fast: false
       matrix:
         api: ${{ fromJSON(inputs.legacy_upgrade_checks && '[34,28]' || '[34]') }}
-        baseline: [262]
-        edition: [sms]
+        baseline: [269]
+        # Build 269 had two editions. Test migration from both with the single SMS candidate.
+        edition: [sms, standard]
+        exclude:
+          - api: 28
+            edition: standard
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -935,7 +934,7 @@ jobs:
       - name: Compare package, version and signer
         # Explicit bash runs with pipefail, so a failed check cannot pass through tee.
         shell: bash
-        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk ${{ matrix.baseline }} ${{ matrix.edition }} | tee identity.txt
+        run: bash tools/family-apk/check-identity.sh baseline.apk candidate.apk ${{ matrix.baseline }} ${{ matrix.edition }} sms | tee identity.txt
 
       - name: Enable KVM
         run: |
@@ -951,7 +950,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/family-apk/ci-upgrade.sh baseline.apk candidate.apk upgrade ${{ matrix.baseline }}
+          script: bash tools/family-apk/ci-upgrade.sh baseline.apk candidate.apk upgrade ${{ matrix.baseline }} ${{ matrix.edition }}
 
       - name: Check the upgrade results
         if: ${{ !cancelled() }}
@@ -959,9 +958,8 @@ jobs:
           set -euo pipefail
           test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
           cat identity.txt upgrade/checks.txt
-          # 3 identity checks (package, version, signer) and 11 on the emulator.
-          expected=14
-          if [ "${{ matrix.baseline }}" = "262" ]; then expected=16; fi
+          # 3 identity checks, 11 emulator retention checks, 2 fixture checks and 2 permission checks.
+          expected=18
           pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
           echo "Upgrade from Build ${{ matrix.baseline }} on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }

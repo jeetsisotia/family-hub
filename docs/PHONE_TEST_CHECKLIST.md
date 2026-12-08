@@ -34,7 +34,7 @@ Only what changed since 2.1.116 or was never tested on a real phone.
 
 **Before you start:** do not turn Play Protect off.
 
-1. **Install (Note 8):** download the newest `FamilyHub-2.1.x.apk` from GitHub Releases in Chrome and open it.
+1. **Install (Note 8):** download the newest `SARAH-AI-2.1.x-sms.apk` from GitHub Releases in Chrome and open it.
    - Expected: no "App blocked to protect your device" screen; Android's normal install prompt. If still blocked,
      tell me the exact text (screenshot) — do not bypass it.
    - Installs over the old app without uninstalling; you are still signed in; your data is there.

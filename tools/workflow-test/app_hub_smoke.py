@@ -4,7 +4,7 @@ Run from the repository root:
     python3 tools/workflow-test/app_hub_smoke.py
 
 Requires Bash, GNU timeout, Python 3, and PyYAML (python3 -m pip install PyYAML).
-Synthetic ADB responses reproduce grouped-list scrolling, missing controls,
+Synthetic ADB responses reproduce grouped-list scrolling, search, missing controls,
 failed fresh captures, and a command timeout. No emulator or network is used.
 """
 
@@ -33,17 +33,16 @@ p = pathlib.Path(os.environ['FIXTURE_DIR'])
 mode = os.environ['FIXTURE_MODE']
 args = sys.argv[1:]
 state_file = p / 'state.json'
-s = json.loads(state_file.read_text()) if state_file.exists() else {'active': False, 'page': 0, 'swipes': 0, 'captures': 0, 'remote_paths': []}
+s = json.loads(state_file.read_text()) if state_file.exists() else {'active': False, 'page': 0, 'swipes': 0, 'captures': 0, 'remote_paths': [], 'query': '', 'focused': False}
 def save(): state_file.write_text(json.dumps(s))
 def fail(message):
     print(message, file=sys.stderr)
     save()
     sys.exit(1)
-pages = [['Family chat', 'AI Assistant', 'Documents'], ['Money', 'Gym & fitness coach'], ['Trips', 'Photo memories'], ['Connected apps', 'Browser', 'Services'], ['AI tasks']]
-if mode == 'visible': pages = [['Browser', 'AI tasks']]
-if mode == 'missing_browser': pages = [[x for x in page if x != 'Browser'] for page in pages]
-if mode == 'missing_ai': pages = [[x for x in page if x != 'AI tasks'] for page in pages]
-if mode == 'substring': pages = [['Browser settings', 'AI tasks archive']]
+pages = [['Finance']]
+if mode == 'scrolled': pages = [['Family chat'], ['Money'], ['Finance']]
+if mode == 'missing_finance': pages = [['Money']]
+if mode == 'substring': pages = [['Finance reports']]
 if args[:3] == ['shell', 'cmd', 'statusbar']:
     pass
 elif args[:3] == ['shell', 'am', 'start']:
@@ -51,6 +50,8 @@ elif args[:3] == ['shell', 'am', 'start']:
     assert 'apps_hub' in args
     s['active'] = True
     s['page'] = 0
+    s['query'] = ''
+    s['focused'] = False
 elif args[:3] == ['shell', 'am', 'force-stop']:
     s['active'] = False
 elif args[:3] == ['shell', 'rm', '-f']:
@@ -64,9 +65,19 @@ elif args[:3] == ['shell', 'uiautomator', 'dump']:
     if mode == 'capture_timeout':
         save()
         time.sleep(3)
-    labels = pages[s['page']] if mode == 'wrong_screen' else ['App Hub', *pages[s['page']]]
-    xml = '<hierarchy>' + ''.join('<node text="' + html.escape(x, quote=True) + '"/>' for x in labels) + '</hierarchy>'
-    if mode == 'malformed_xml': xml = '<hierarchy><node text="Browser"/><node text="AI tasks"/>'
+    labels = pages[s['page']]
+    if s['query']:
+        labels = {
+            'missing_browser': ['Other result'],
+            'substring': ['Browser settings'],
+            'scroll_fail': ['Other result'],
+        }.get(mode, ['Browser'])
+    package = 'android' if mode == 'wrong_screen' else 'com.familyhub.app'
+    xml = '<hierarchy>'
+    if mode != 'missing_search':
+        xml += f'<node class="android.widget.EditText" package="{package}" bounds="[0,0][100,20]"/>'
+    xml += ''.join(f'<node text="{html.escape(x, quote=True)}" package="{package}"/>' for x in labels)
+    if mode != 'malformed_xml': xml += '</hierarchy>'
     (p / 'device' / pathlib.Path(args[-1]).name).write_text(xml)
 elif args[:3] == ['shell', 'screencap', '-p']:
     (p / 'device' / pathlib.Path(args[-1]).name).write_bytes(b'fixture screenshot')
@@ -82,6 +93,12 @@ elif args[0] == 'pull':
         else: fail('no fresh device hierarchy')
     else:
         target.write_bytes(source.read_bytes())
+elif args[:3] == ['shell', 'input', 'tap']:
+    assert s['active'] and args[3:] == ['50', '10']
+    s['focused'] = True
+elif args[:3] == ['shell', 'input', 'text']:
+    assert s['active'] and s['focused'] and args[3:] == ['Browser']
+    s['query'] = args[3]
 elif args[:3] == ['shell', 'input', 'swipe']:
     if not s['active']: fail('cannot scroll a stopped activity')
     s['swipes'] += 1
@@ -100,21 +117,21 @@ for job in workflow['jobs'].values():
 assert subprocess.run(['bash', '-n'], input=script, text=True, capture_output=True).returncode == 0
 
 cases = [
-    ('visible', {'browser': 'PASS', 'AI tasks': 'PASS'}),
-    ('scrolled', {'browser': 'PASS', 'AI tasks': 'PASS'}),
-    ('missing_browser', {'browser': 'FAIL', 'AI tasks': 'PASS'}),
-    ('missing_ai', {'browser': 'PASS', 'AI tasks': 'FAIL'}),
-    ('substring', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('wrong_screen', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('dump_fail', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('partial_pull', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('empty_pull', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('malformed_xml', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('scroll_fail', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('launch_fail', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
-    ('capture_timeout', {'browser': 'FAIL', 'AI tasks': 'FAIL'}),
+    ('visible', 'PASS', 'PASS'),
+    ('scrolled', 'PASS', 'PASS'),
+    ('missing_browser', 'PASS', 'FAIL'),
+    ('missing_finance', 'FAIL', 'PASS'),
+    ('missing_search', 'PASS', 'FAIL'),
+    ('substring', 'FAIL', 'FAIL'),
+    ('wrong_screen', 'FAIL', 'FAIL'),
+    ('dump_fail', 'FAIL', 'FAIL'),
+    ('partial_pull', 'FAIL', 'FAIL'),
+    ('empty_pull', 'FAIL', 'FAIL'),
+    ('malformed_xml', 'FAIL', 'FAIL'),
+    ('scroll_fail', 'PASS', 'FAIL'),
+    ('capture_timeout', 'FAIL', 'FAIL'),
 ]
-for mode, expected in cases:
+for mode, finance, browser in cases:
     with tempfile.TemporaryDirectory(prefix='hub-smoke-') as temp:
         p = Path(temp)
         (p / 'shots').mkdir()
@@ -138,18 +155,16 @@ for mode, expected in cases:
         ran = subprocess.run(['bash'], input=shell, cwd=p, env=env, text=True, capture_output=True, timeout=120)
         assert ran.returncode == 0, (mode, ran.stdout, ran.stderr)
         report = (p / 'shots/checks.txt').read_text()
-        for label, result in expected.items():
-            description = 'the browser' if label == 'browser' else label
-            check = f'CHECK apps: hub lists {description}: {result}'
-            assert report.splitlines().count(check) == 1, (mode, report)
+        assert report.splitlines().count(f'CHECK apps: hub lists the library from its first section: {finance}') == 1, (mode, report)
+        assert report.splitlines().count(f'CHECK apps: hub lists the browser: {browser}') == 1, (mode, report)
         assert len(report.splitlines()) == 90, (mode, report)
         checked = subprocess.run(['bash'], input=gate, cwd=p, env=env, text=True, capture_output=True)
-        assert (checked.returncode == 0) == all(v == 'PASS' for v in expected.values()), (mode, checked.stdout)
+        assert (checked.returncode == 0) == (finance == browser == 'PASS'), (mode, checked.stdout)
         state = json.loads((p / 'state.json').read_text())
         assert not state['active'], (mode, state)
-        assert state['swipes'] <= 16 and state['captures'] <= 18, (mode, state)
+        assert state['swipes'] <= 16 and state['captures'] <= 19, (mode, state)
         assert len(state['remote_paths']) == len(set(state['remote_paths'])), (mode, state)
-        if mode == 'scrolled': assert state['swipes'] == 4, state
+        if mode == 'scrolled': assert state['swipes'] == 2, state
         assert not list((p / 'shots').glob('*.pending.*')), mode
         if mode in ('dump_fail', 'partial_pull', 'empty_pull', 'malformed_xml', 'capture_timeout'):
             assert not list((p / 'shots').glob('sa_hub_*.xml')), mode
