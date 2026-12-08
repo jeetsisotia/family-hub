@@ -1,3 +1,5 @@
+import com.familyhub.app.money.FinanceMonth
+import java.util.Calendar
 import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.hub.homeViewFilter
@@ -31,5 +33,21 @@ fun main() {
     check(homeSpaceRecords(homeInputs, familyView = false)["expenses"] == listOf(privateBill)) {
         "Personal Home must never use family bill inputs for alerts"
     }
-    println("ALL PASSED (Personal Home attribution and account switching)")
+    val now = Calendar.getInstance().apply { clear(); set(2026, Calendar.DECEMBER, 8, 12, 0) }.timeInMillis
+    val previousMonth = FinanceMonth.month(now, -1).to
+    val currentMonth = FinanceMonth.month(now).from
+    val personalExpense = mapOf("id" to "same-id", "_private" to true, "type" to "EXPENSE", "dateMillis" to currentMonth, "amountInr" to 12.34)
+    val sharedExpense = mapOf("id" to "same-id", "createdByUid" to "alice", "type" to "EXPENSE", "dateMillis" to currentMonth, "amountInr" to 87.66)
+    val expenses = listOf(
+        personalExpense, sharedExpense,
+        personalExpense + mapOf("id" to "last-month", "dateMillis" to previousMonth, "amountInr" to 6.17),
+        personalExpense + mapOf("id" to "transfer", "type" to "TRANSFER", "amountInr" to 500)
+    )
+    val home = FinanceMonth.view(expenses, now, onlyMe)
+    val finance = FinanceMonth.view(expenses.filter(onlyMe), currentMonth)
+    check(FinanceMonth.view(expenses, now, alice).spent == 10_000L) { "Fixture must reproduce the old Finance scope mismatch" }
+    check(home == finance && finance.spent == 1_234L && finance.spentChangePct == 100)
+    check(FinanceMonth.view(expenses, now, homeSpaceFilter(true)).spent == 8_766L)
+    check(FinanceMonth.view(listOf(sharedExpense), now, onlyMe).spent == 0L) { "Shared expenses cannot become private after switching accounts" }
+    println("ALL PASSED (Home and Finance scope, totals and account switching)")
 }

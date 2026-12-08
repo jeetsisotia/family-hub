@@ -385,9 +385,11 @@ private fun AiBlock(env: AppEnv) {
 @Composable
 private fun MoneyBlock(env: AppEnv, mine: (Rec) -> Boolean, family: Boolean, alerts: List<AlertItem>) {
     val expenses = env.data["expenses"].orEmpty()
-    val now = System.currentTimeMillis()
-    val view = remember(expenses, family) { FinanceMonth.view(expenses, now, mine) }
-    val months = remember(expenses, family) { (5 downTo 0).map { k -> FinanceMonth.view(expenses, FinanceMonth.month(now, -k).from, mine).spent } }
+    val monthStart = FinanceMonth.month(System.currentTimeMillis()).from
+    val view = remember(expenses, family, monthStart) { FinanceMonth.view(expenses, monthStart, mine) }
+    val months = remember(expenses, family, monthStart) {
+        (5 downTo 1).map { k -> FinanceMonth.view(expenses, FinanceMonth.month(monthStart, -k).from, mine).spent } + view.spent
+    }
     val next = if (family) alerts.firstOrNull { !it.overdue } else null
     GlassCard(onClick = { env.navigate("finance") }) {
         Column(Modifier.padding(16.dp)) {

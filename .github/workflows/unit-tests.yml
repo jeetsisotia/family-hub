@@ -167,8 +167,8 @@ jobs:
           (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/money/EmiLink.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
-          kotlinc "$A/ui/hub/HomeAttribution.kt" tools/sync-test/Stub.kt tools/nav-test/HomeAttributionTest.kt -include-runtime -d "$W/home-attribution.jar"
-          run "Personal Home attribution and account switching" "$W/home-attribution.jar"
+          kotlinc "$A/ui/hub/HomeAttribution.kt" "$A/money/FinanceMonth.kt" "$A/money/Ledger.kt" tools/sync-test/Stub.kt tools/nav-test/HomeAttributionTest.kt -include-runtime -d "$W/home-attribution.jar"
+          run "Home and Finance scope, totals and account switching" "$W/home-attribution.jar"
 
           kotlinc "$A/health/DailySteps.kt" tools/health-test/DailyStepsTest.kt -include-runtime -d "$W/steps.jar"
           run "Date-bounded daily steps" "$W/steps.jar"
