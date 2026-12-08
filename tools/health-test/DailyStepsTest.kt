@@ -43,5 +43,5 @@ fun main() {
     val afterProcessRestart = DailySteps.Accounts()
     afterProcessRestart.changeTo("alice", "alice", 50)
     check(afterProcessRestart.accepts(49))
-    println("PASS: step rollover, timezone, DST, first reading, resets, stale samples and source overlap.")
+    println("ALL PASSED: step rollover, timezone, DST, first reading, resets, stale samples and source overlap.")
 }

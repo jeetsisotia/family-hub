@@ -5,7 +5,7 @@ on:
   # Health fixes and deliberate workflow edits on the integration branch trigger validation only.
   push:
     branches: ['integration/sarah-next']
-    paths: ['.github/workflows/build-apk.yml', 'app/src/main/java/com/familyhub/app/health/**']
+    paths: ['.github/workflows/build-apk.yml', 'app/src/main/java/com/familyhub/app/health/**', 'tools/health-test/DailyStepsTest.kt']
   workflow_dispatch:
     inputs:
       publish_release:
