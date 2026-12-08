@@ -31,7 +31,6 @@ import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.modules.DAY_MS
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
-import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.money.BarChart
 import java.text.NumberFormat
@@ -73,7 +72,7 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     val today = remember(env.uid, now, revision) { HealthConnectSync.day(context, dayKey(now), env.uid) }
     val moveGoal = 400.0
     val exerciseGoal = 30
-    val manualExercise = env.data["items"].orEmpty().filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= startOfDay(now) }
+    val manualExercise = items.filter { it.str("type") == "workout" && it.lng("dateMillis")?.let(::dayKey) == dayKey(now) }
         .sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val exercise = today.exerciseMin ?: manualExercise.takeIf { it > 0 }
     val kcal = today.activeKcal

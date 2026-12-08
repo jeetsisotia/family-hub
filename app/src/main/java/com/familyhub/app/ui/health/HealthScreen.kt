@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,7 +37,6 @@ import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.money.HBar
-import com.familyhub.app.ui.money.ProgressRing
 import com.familyhub.app.ui.money.chartColor
 import com.familyhub.app.ui.stringList
 import com.google.firebase.firestore.FieldValue
@@ -176,7 +174,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             onSave = { g -> StepTracker.setWaterGoal(context, g); waterGoal = g; editWater = false; com.familyhub.app.health.HealthNotification.refresh(context) }
         )
     }
-    val week = remember(env.uid, today, zone, activity.revision) { StepTracker.lastDays(context, 7, now, env.uid) }
+    val week = remember(env.uid, today, zone, activity.revision) {
+        StepTracker.recordedDays(context, 7, now, env.uid).mapNotNull { it.second }
+    }
 
     var phonePermissionOwner by remember { mutableStateOf<com.familyhub.app.health.DailySteps.Session?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -262,39 +262,22 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 com.familyhub.app.ui.hub.HubTiles(com.familyhub.app.ui.hub.Hubs.health.items, env.navigate)
             }
-            // Steps
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Step tracker", style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
+                            Metric(km?.let { "≈ %.1f km".format(it) } ?: "—", "Distance (est.)")
+                            Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "kcal (est.)")
+                            Metric(week.takeIf { it.isNotEmpty() }?.let { fmt.format(it.sum()) } ?: "—", "Last 7 days")
+                        }
                         if (!supported && steps == null) {
-                            Text("This phone has no step sensor, so steps cannot be counted here.", style = MaterialTheme.typography.bodyMedium)
-                        } else {
-                            ProgressRing(fraction = (steps ?: 0).toFloat() / goal.coerceAtLeast(1)) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clip(CircleShape).clickable { editSteps = true }.padding(8.dp)
-                                ) {
-                                    Icon(Icons.Outlined.DirectionsWalk, contentDescription = null, tint = Color(0xFF34C759))
-                                    Text(steps?.let { fmt.format(it) } ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                    Text("of ${fmt.format(goal)} ✎", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                                Metric(km?.let { "≈ %.1f km".format(it) } ?: "—", "Distance (est.)")
-                                Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "kcal (est.)")
-                                Metric(fmt.format(week.sumOf { it.second }), "This week")
-                            }
-                            if (supported && !enabled) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Button(onClick = { turnOnSteps() }) { Text("Turn on step counting") }
-                                Text(
-                                    "Uses the phone's own step sensor. A small notification shows while counting.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    modifier = Modifier.padding(top = 4.dp)
-                                )
-                            }
+                            Text("No step sensor on this phone. You can import steps from Health Connect.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        } else if (supported && !enabled) {
+                            Button(onClick = { turnOnSteps() }) { Text("Turn on step counting") }
+                            Text("Step counting uses the phone’s sensor and shows a notification.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -305,7 +288,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Icon(Icons.Outlined.Sync, contentDescription = null, tint = Color(0xFF34C759))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Google Fit and watches", fontWeight = FontWeight.SemiBold)
+                            Text("Connected devices", fontWeight = FontWeight.SemiBold)
                             Text(
                                 when {
                                     hcStatus != androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE ->
