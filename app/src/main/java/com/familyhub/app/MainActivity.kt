@@ -72,7 +72,6 @@ import com.familyhub.app.ui.ai.AiBriefCard
 import com.familyhub.app.data.model.FamilyGroup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -252,17 +251,8 @@ class MainActivity : FragmentActivity() {
                     val activeFamilyId = profile.activeFamilyId
                     val familyFlow = remember(activeFamilyId) { familyRepository.observeFamily(activeFamilyId) }
                     val membersFlow = remember(activeFamilyId) { familyRepository.observeMembers(activeFamilyId) }
-                    val eventsFlow = remember(activeFamilyId) { familyRepository.observeEvents(activeFamilyId) }
-                    val transactionsFlow = remember(activeFamilyId) { familyRepository.observeTransactions(activeFamilyId) }
-                    val tasksFlow = remember(activeFamilyId) { familyRepository.observeTasks(activeFamilyId) }
-                    val tripsFlow = remember(activeFamilyId) { familyRepository.observeTrips(activeFamilyId) }
-
                     val family by key(activeFamilyId) { familyFlow.collectAsState(initial = null) }
                     val members by key(activeFamilyId) { membersFlow.collectAsState(initial = emptyList()) }
-                    val events by key(activeFamilyId) { eventsFlow.collectAsState(initial = emptyList()) }
-                    val transactions by key(activeFamilyId) { transactionsFlow.collectAsState(initial = emptyList()) }
-                    val tasks by key(activeFamilyId) { tasksFlow.collectAsState(initial = emptyList()) }
-                    val trips by key(activeFamilyId) { tripsFlow.collectAsState(initial = emptyList()) }
 
                     // Raw records power the reminders and the Documents summary on the dashboard.
                     // Family records plus my own "Only me" records.
@@ -374,20 +364,6 @@ class MainActivity : FragmentActivity() {
                                 isPrivate = false
                             )
                         }
-                    }
-
-                    val monthStart = remember {
-                        Calendar.getInstance().apply {
-                            set(Calendar.DAY_OF_MONTH, 1)
-                            set(Calendar.HOUR_OF_DAY, 0)
-                            set(Calendar.MINUTE, 0)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }.timeInMillis
-                    }
-                    // The dashboard shows this month's spending plus every unpaid bill.
-                    val dashboardTransactions = remember(transactions) {
-                        transactions.filter { it.dateMillis >= monthStart || !it.isPaid }
                     }
 
                     // Safety: low-battery checks, live sharing that Android paused, and a running arrival timer.
