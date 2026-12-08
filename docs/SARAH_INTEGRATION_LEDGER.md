@@ -19,7 +19,11 @@ The baseline recheck passed the release cost gate, repository security guardrail
 
 The [branch reconciliation](SARAH_BRANCH_RECONCILIATION.md) records all 138 branch heads and 34 open PRs, including 13 dependency updates. It records ancestry, patch-equivalence evidence, and a preservation decision for every head. Branches with a different tree or unpaired commits remain available for per-feature review. [PR #175](https://github.com/jeetsisotia/family-hub/pull/175) was reviewed file by file. Its rollover, refreshed-day replacement, and daily-total behavior are covered by Build 269. Its optional tap-to-select weekly bars remain a separate A08 UI change and are preserved in the source PR.
 
-The audit found one concrete A02 follow-up. Android Home’s Personal filter can include a shared record through the first-name fallback even when that record carries a different creator or member UID. This affects the Personal presentation within a family the user can already access. Capture that case in the next regression and define when name-only legacy records may be matched. See [Home filtering](../app/src/main/java/com/familyhub/app/ui/hub/Hubs.kt#L260).
+## A02 Personal Home and account scope
+
+Personal Home follows the record's collection on both clients. Android's separate My views in Money and the assistant check saved UIDs before matching legacy labels. A label without a UID can match an unambiguous full name. See [Home attribution](../app/src/main/java/com/familyhub/app/ui/hub/HomeAttribution.kt).
+
+Android clears rows when the account, family or section permissions change. Shared listeners wait for server confirmation before showing a family's cached rows and can show offline edits once the listener is verified. Private records remain available independently of that confirmation. The PWA browser fixture tests both directions of the active-family profile contract and verifies that Personal and Family views stay scoped across account changes. See [Android regression](../tools/sync-test/RecordReadScopeTest.kt) and [PWA regression](../tools/web-test/browser-fixture-runner.mjs).
 
 ## Initial integration snapshot from 7 December 2026
 
