@@ -40,14 +40,18 @@ import com.familyhub.app.core.ai.GeminiClient
 import com.familyhub.app.core.theme.BrandColors
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.glass
-import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.modules.AlertItem
 import com.familyhub.app.ui.modules.DAY_MS
+import com.familyhub.app.ui.modules.allAlerts
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
+import com.familyhub.app.ui.modules.memberAlerts
+import com.familyhub.app.ui.modules.profileAlerts
 import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.money.inr
@@ -114,17 +118,24 @@ private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("f
  * Today, Quick actions, AI, Money and (in Family) the family glance. Everything else lives in the You library.
  */
 @Composable
-fun HomeScreen(env: AppEnv, chatBadge: Int = 0, alerts: List<AlertItem> = emptyList()) {
+fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
     val ctx = LocalContext.current
     remember { Space.load(ctx); 0 }
     var family by Space.family
     var editing by remember { mutableStateOf(false) }
+    val personalAlerts = remember(env.data, env.userDoc) {
+        (allAlerts(homeSpaceRecords(env.data, familyView = false)) + profileAlerts(env.userDoc)).sortedBy { it.dateMillis }
+    }
+    val familyAlerts = remember(env.data, env.members, env.uid) {
+        (allAlerts(homeSpaceRecords(env.data, familyView = true)) + memberAlerts(env.members, env.uid)).sortedBy { it.dateMillis }
+    }
     // Personal follows the chosen theme (gold in dark, graphite in light); Family is warm bronze.
     val accent by animateColorAsState(if (family) com.familyhub.app.core.theme.Palettes.themed(BrandColors.Family, 0.35f) else MaterialTheme.colorScheme.primary, tween(400), label = "accent")
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Header(env, family, accent, alerts.count { it.overdue }) { v -> Space.set(ctx, v); com.familyhub.app.core.theme.Haptics.tick(ctx) }
+        Header(env, family, accent, (if (family) familyAlerts else personalAlerts).count { it.overdue }) { v -> Space.set(ctx, v); com.familyhub.app.core.theme.Haptics.tick(ctx) }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
             val mine = remember(fam) { homeSpaceFilter(fam) }
+            val alerts = if (fam) familyAlerts else personalAlerts
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { TodayBlock(env, fam, mine, alerts, accent) }
                 item { QuickBlock(env, fam, accent) { editing = true } }

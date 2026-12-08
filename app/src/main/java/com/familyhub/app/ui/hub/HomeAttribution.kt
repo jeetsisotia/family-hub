@@ -32,3 +32,12 @@ fun homeViewFilter(
 /** Home spaces follow document visibility; attribution applies to the separate My records views. */
 fun homeSpaceFilter(familyView: Boolean): (Map<String, Any?>) -> Boolean =
     { record -> (record[PRIVATE_FLAG] == true) != familyView }
+
+/** Scope inputs before computing alerts so the totals and their source records agree. */
+fun homeSpaceRecords(
+    records: Map<String, List<Map<String, Any?>>>,
+    familyView: Boolean
+): Map<String, List<Map<String, Any?>>> {
+    val inSpace = homeSpaceFilter(familyView)
+    return records.mapValues { (_, rows) -> rows.filter(inSpace) }
+}

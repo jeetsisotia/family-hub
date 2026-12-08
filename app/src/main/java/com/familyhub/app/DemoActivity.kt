@@ -141,8 +141,7 @@ class DemoActivity : FragmentActivity() {
                                 }
                                 com.familyhub.app.ui.money.ImportScreen(env)
                             }
-                            route == "home" || route == "home_scrolled" -> com.familyhub.app.ui.home.HomeScreen(env, chatBadge = 2,
-                                alerts = androidx.compose.runtime.remember(env.data) { com.familyhub.app.ui.modules.allAlerts(env.data).sortedBy { it.dateMillis } })
+                            route == "home" || route == "home_scrolled" -> com.familyhub.app.ui.home.HomeScreen(env, chatBadge = 2)
                             route == "more" -> MoreHubGrid(onNavigate = {}, onEdit = {})
                             // Settings → App updates with a newer release found (made-up release, no network).
                             route == "update_available" || route == "update_current" -> {

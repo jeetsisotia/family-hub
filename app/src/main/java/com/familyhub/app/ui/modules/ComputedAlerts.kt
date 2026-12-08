@@ -1,6 +1,7 @@
 package com.familyhub.app.ui.modules
 
 import com.familyhub.app.data.model.FamilyMember
+import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.health.PeriodMath
 import com.familyhub.app.money.Ledger
@@ -14,7 +15,7 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
     val items = data["items"].orEmpty()
     val out = ArrayList<AlertItem>()
 
-    val periods = items.filter { it.str("type") == "period" }
+    val periods = items.filter { it.str("type") == "period" && it[PRIVATE_FLAG] == true }
     val p = PeriodMath.predict(periods)
     if (p != null) {
         val days = daysUntil(p.nextStart)

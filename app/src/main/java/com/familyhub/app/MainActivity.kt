@@ -621,7 +621,7 @@ class MainActivity : FragmentActivity() {
                                 }
                             } else {
                                 when (shownTab) {
-                                    PrimaryTab.HOME -> com.familyhub.app.ui.home.HomeScreen(envFor(currentFamily), chatBadge = chatBadge, alerts = alerts)
+                                    PrimaryTab.HOME -> com.familyhub.app.ui.home.HomeScreen(envFor(currentFamily), chatBadge = chatBadge)
                                     PrimaryTab.HEALTH -> com.familyhub.app.ui.health.HealthScreen(envFor(currentFamily), showBack = false)
                                     PrimaryTab.CHATS -> com.familyhub.app.ui.chat.ChatListScreen(envFor(currentFamily)) { id -> navigate("chat:$id") }
                                     PrimaryTab.FAMILY -> FamilyScreen(

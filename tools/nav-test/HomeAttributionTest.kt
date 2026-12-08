@@ -1,4 +1,5 @@
 import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.hub.homeViewFilter
 
 fun main() {
@@ -21,5 +22,14 @@ fun main() {
     check(onlyMe(mapOf("_private" to true)))
     check(!onlyMe(mapOf("createdByUid" to "alice"))) { "Personal Home keeps the Only me boundary" }
     check(homeSpaceFilter(true)(mapOf("createdByUid" to "alice")))
+    val privateBill = mapOf("id" to "same-id", "_private" to true, "title" to "Private bill")
+    val familyBill = mapOf("id" to "same-id", "title" to "Family bill")
+    val homeInputs = mapOf("expenses" to listOf(privateBill, familyBill))
+    check(homeSpaceRecords(homeInputs, familyView = true)["expenses"] == listOf(familyBill)) {
+        "Family Home must never use private bill inputs for alerts"
+    }
+    check(homeSpaceRecords(homeInputs, familyView = false)["expenses"] == listOf(privateBill)) {
+        "Personal Home must never use family bill inputs for alerts"
+    }
     println("ALL PASSED (Personal Home attribution and account switching)")
 }
