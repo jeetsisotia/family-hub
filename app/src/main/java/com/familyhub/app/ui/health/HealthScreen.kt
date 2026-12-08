@@ -182,21 +182,26 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     }
     val week = remember(env.uid, today, zone, activity.revision) { StepTracker.lastDays(context, 7, now, env.uid) }
 
+    var phonePermissionOwner by remember { mutableStateOf<com.familyhub.app.health.DailySteps.Session?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val requested = phonePermissionOwner
+        phonePermissionOwner = null
+        if (requested == null || StepTracker.session(context) != requested) return@rememberLauncherForActivityResult
         if (ok) {
-            StepTracker.setEnabled(context, true)
-            enabled = true
+            enabled = StepTracker.setEnabled(context, requested.uid, true)
         } else {
             Toast.makeText(context, "Allow \"Physical activity\" to count steps.", Toast.LENGTH_LONG).show()
         }
     }
 
     fun turnOnSteps() {
+        val session = StepTracker.session(context) ?: return
+        if (session.uid != env.uid) return
         if (Build.VERSION.SDK_INT >= 29 && !StepTracker.hasPermission(context)) {
+            phonePermissionOwner = session
             permission.launch(Manifest.permission.ACTIVITY_RECOGNITION)
         } else {
-            StepTracker.setEnabled(context, true)
-            enabled = true
+            enabled = StepTracker.setEnabled(context, env.uid, true)
         }
     }
 
@@ -311,7 +316,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                         "Install Health Connect to bring in steps from Google Fit, your watch or other apps."
                                     hcOtherAccount -> "Health Connect on this device is linked to another account."
                                     hcLinked -> "Synced through Health Connect" + (hcToday?.let { " • ${fmt.format(it)} steps today" } ?: "")
-                                    else -> "Connect Health Connect to read steps from Google Fit and other apps. Read-only."
+                                    else -> "Connect Health Connect to bring in steps from Google Fit and other apps. Daily step totals sync privately to your account."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -379,7 +384,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 }
                             }
                             if (enabled) {
-                                TextButton(onClick = { StepTracker.setEnabled(context, false); enabled = false }) {
+                                TextButton(onClick = { if (StepTracker.setEnabled(context, env.uid, false)) enabled = false }) {
                                     Text("Pause step counting")
                                 }
                             }

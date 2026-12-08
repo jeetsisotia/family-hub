@@ -28,8 +28,8 @@ import java.time.ZoneId
 
 /**
  * Reads health data from Health Connect, where Google Fit, Samsung Health, watches and other apps keep it.
- * Read-only; nothing is written back. Only what the person allows is read, and it stays on this phone
- * (Only daily step totals can be synced to Firestore). A day without data has no value.
+ * Read-only. Daily step totals can sync to Firestore. Other readings stay on the phone.
+ * A day without data has no value.
  */
 object HealthConnectSync {
     const val PROVIDER = "com.google.android.apps.healthdata"
@@ -37,7 +37,6 @@ object HealthConnectSync {
     private const val DEVICE_OWNER = "healthConnectOwner"
     private const val KEY_STEPS = "steps"
     private val syncMutex = Mutex()
-    private const val KEY_SYNCED = "healthConnectSyncedAt"
     private const val KEY_DAILY = "hcDaily"
     private const val KEY_WEIGHT = "hcWeight"
 
@@ -157,7 +156,7 @@ object HealthConnectSync {
         val p = prefs(ctx, session.uid, zone)
         if (!allowed.containsAll(PERMISSIONS)) {
             StepTracker.forSession(ctx, session) {
-                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).remove(KEY_SYNCED).apply()
+                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).apply()
                 StepTracker.refresh(ctx)
             }
             return null
@@ -235,7 +234,7 @@ object HealthConnectSync {
             totals.keys().asSequence().toList().sorted().dropLast(366).forEach { totals.remove(it) }
             store.keys().asSequence().toList().sorted().dropLast(124).forEach { store.remove(it) }
             p.edit().putString(KEY_STEPS, totals.toString()).putString(KEY_DAILY, store.toString())
-                .putString(KEY_WEIGHT, weight?.toString()).putLong(KEY_SYNCED, System.currentTimeMillis()).apply()
+                .putString(KEY_WEIGHT, weight?.toString()).apply()
             StepTracker.refresh(ctx)
             totals.optLong(DailySteps.Day(today, zone).key, -1).takeIf { it >= 0 }
         }

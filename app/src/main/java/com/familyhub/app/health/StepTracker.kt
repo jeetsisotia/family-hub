@@ -118,11 +118,18 @@ object StepTracker {
     fun isEnabled(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_ENABLED, false) == true
 
     @Synchronized
-    fun setEnabled(ctx: Context, on: Boolean) {
-        val p = currentPrefs(ctx) ?: return
+    fun setEnabled(ctx: Context, uid: String, on: Boolean): Boolean {
+        if (session(ctx)?.uid != uid) return false
+        val p = accountPrefs(ctx, uid)
         if (p.getBoolean(KEY_ENABLED, false) != on) clearBaseline(p)
         p.edit().putBoolean(KEY_ENABLED, on).apply()
-        if (on) StepService.start(ctx) else StepService.stop(ctx)
+        if (on) {
+            StepService.start(ctx)
+        } else {
+            StepService.sync(ctx)
+            StepService.stop(ctx)
+        }
+        return true
     }
 
     fun waterGoal(ctx: Context): Int = prefs(ctx).getInt(KEY_WATER_GOAL, 8)
