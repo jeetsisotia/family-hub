@@ -84,6 +84,7 @@ class DemoActivity : FragmentActivity() {
         }
         com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
+        com.familyhub.app.ui.home.Space.load(this)
         setContent {
             FamilyHubTheme(darkTheme = if (dark) true else com.familyhub.app.core.theme.themeIsDark()) {
                 val scope = rememberCoroutineScope()

@@ -143,6 +143,7 @@ class MainActivity : FragmentActivity() {
             intent?.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
             takeSharedText(intent)
         }
+        com.familyhub.app.ui.home.Space.load(this)
         setContent {
             FamilyHubTheme {
                 val context = LocalContext.current

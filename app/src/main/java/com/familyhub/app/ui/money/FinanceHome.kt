@@ -230,7 +230,6 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
 @Composable
 fun FinanceDashboard(env: AppEnv) {
     val context = LocalContext.current
-    remember(context) { Space.load(context) }
     val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
