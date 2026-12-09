@@ -107,6 +107,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     var hcToday by remember(env.uid, today, zone) { mutableStateOf<Long?>(null) }
     var hcBusy by remember(env.uid, today, zone) { mutableStateOf(false) }
     var hcMissing by remember(env.uid) { mutableStateOf(false) }
+    var hcLastRead by remember(env.uid, zone) { mutableStateOf<Long?>(null) }
+    var hcReadFailed by remember(env.uid) { mutableStateOf(false) }
     val hcOtherAccount = HealthConnectSync.isLinkedElsewhere(context)
     suspend fun refreshConnect() {
         val session = StepTracker.session(context) ?: return
@@ -119,6 +121,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             StepTracker.forSession(context, session) {
                 hcToday = result
                 hcLinked = linked
+                hcLastRead = HealthConnectSync.lastSuccessfulRead(context, env.uid)
+                hcReadFailed = false
                 hcMissing = missing
                 if (linked) StepService.sync(context)
                 com.familyhub.app.health.HealthNotification.refresh(context)
@@ -126,7 +130,12 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            hcToday = null
+            val linked = HealthConnectSync.hasPermission(context)
+            StepTracker.forSession(context, session) {
+                hcToday = null
+                hcLinked = linked
+                hcReadFailed = linked
+            }
         } finally {
             hcBusy = false
         }
@@ -288,35 +297,48 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Sync, contentDescription = null, tint = Color(0xFF34C759))
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Connected devices", fontWeight = FontWeight.SemiBold)
+                            val reading = hcToday
                             Text(
                                 when {
+                                    hcStatus == androidx.health.connect.client.HealthConnectClient.SDK_UNAVAILABLE ->
+                                        "Health Connect is unavailable on this device."
                                     hcStatus != androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE ->
-                                        "Install Health Connect to bring in steps from Google Fit, your watch or other apps."
-                                    hcOtherAccount -> "Health Connect on this device is linked to another account."
-                                    hcLinked -> "Synced through Health Connect" + (hcToday?.let { " • ${fmt.format(it)} steps today" } ?: "")
-                                    else -> "Connect Health Connect to bring in steps from Google Fit and other apps. Daily step totals sync privately to your account."
+                                        "Install or update Health Connect to read activity from supported apps and wearables."
+                                    hcOtherAccount -> "Health Connect on this device is linked to another SARAH account."
+                                    hcReadFailed -> "Health Connect could not refresh. Last saved activity remains available."
+                                    hcLinked && reading != null -> "Health Connect · ${fmt.format(reading)} steps read today"
+                                    hcLinked -> "Health Connect · No steps returned for today"
+                                    else -> "Allow step access in Health Connect to import activity from supported apps and wearables."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        when {
-                            hcBusy -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                            hcStatus != androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE -> TextButton(onClick = {
-                                try {
-                                    context.startActivity(com.familyhub.app.health.HealthConnectSync.installIntent())
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Play Store is not available on this phone.", Toast.LENGTH_SHORT).show()
+                            hcLastRead?.takeIf { hcLinked }?.let {
+                                Text("Last read ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}",
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                when {
+                                    hcBusy -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                    hcStatus == androidx.health.connect.client.HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                                        TextButton(onClick = {
+                                            try { context.startActivity(HealthConnectSync.installIntent()) }
+                                            catch (_: Exception) { Toast.makeText(context, "The Play Store could not open.", Toast.LENGTH_SHORT).show() }
+                                            hcStatus = HealthConnectSync.status(context)
+                                        }) { Text("Install or update") }
+                                    hcOtherAccount || hcStatus != androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE -> Unit
+                                    hcLinked -> {
+                                        TextButton(onClick = { hcSync() }) { Text("Sync") }
+                                        TextButton(onClick = {
+                                            try { context.startActivity(HealthConnectSync.settingsIntent()) }
+                                            catch (_: Exception) { Toast.makeText(context, "Health Connect settings could not open.", Toast.LENGTH_SHORT).show() }
+                                        }) { Text("Manage sources") }
+                                    }
+                                    else -> TextButton(onClick = { openHealthPermissions() }) { Text("Connect") }
                                 }
-                                hcStatus = com.familyhub.app.health.HealthConnectSync.status(context)
-                            }) { Text("Install") }
-                            hcOtherAccount -> Unit
-                            hcLinked -> TextButton(onClick = { hcSync() }, enabled = !hcBusy) { Text("Sync") }
-                            else -> TextButton(onClick = {
-                                openHealthPermissions()
-                            }) { Text("Connect") }
+                            }
                         }
                     }
                 }

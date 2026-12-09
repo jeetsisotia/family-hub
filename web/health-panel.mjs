@@ -75,7 +75,7 @@ export function mountHealthPanel(container, adapter) {
         <article class="card"><div class="small muted">Water · Only me</div><div class="health-number" data-h="water"></div><p class="small muted" data-h="waterNote"></p><div class="health-actions"><button class="btn" type="button" data-h="waterMinus" aria-label="Remove one logged glass">−1 glass</button><button class="btn primary" type="button" data-h="waterPlus">+1 glass</button></div></article>
         <article class="card"><div class="small muted">Medicine check-ins today</div><div class="health-number" data-h="dosesCount"></div><p class="small muted" data-h="adherence"></p></article>
         <article class="card"><div class="small muted">Logged activity · last 7 days</div><div class="health-number" data-h="minutes"></div><p class="small muted">Minutes from your workout records.</p>${addButton("workout", "Log a workout")}</article>
-        <article class="card"><div class="small muted">Phone steps · Only me</div><div class="health-number" data-h="stepToday">—</div><p class="small muted" data-h="stepTodayNote">Step totals appear when the Android step service syncs.</p></article>
+        <article class="card"><div class="small muted">Synced steps · Only me</div><div class="health-number" data-h="stepToday">—</div><p class="small muted" data-h="stepTodayNote">Activity appears when the Android app syncs.</p></article>
       </div>
       <article class="card"><div class="row wrap"><h3 class="grow">Medicines today</h3>${addButton("medicine", "Add medicine")}</div><ul class="list health-list" data-h="doses"></ul></article>
       <article class="card"><div class="row wrap"><h3 class="grow">Daily habits</h3>${addButton("habit", "Add habit")}</div><ul class="list health-list" data-h="habits"></ul></article>
@@ -86,8 +86,11 @@ export function mountHealthPanel(container, adapter) {
         <article class="card"><div class="small muted">Today's synced steps · Only me</div><div class="row wrap"><span data-h="stepRing" hidden></span><div class="health-number" data-h="stepTodayDetail">—</div></div><p class="small muted" data-h="stepGoal">Daily goal comes from your phone.</p></article>
         <article class="card"><div class="small muted">Steps in recorded days · last 7 days</div><div class="health-number" data-h="stepSeven">—</div><p class="small muted" data-h="stepCoverage">No days synced yet.</p></article>
       </div>
+      <article class="card" data-h="connectedDevices"><h3>Connected devices</h3>
+        <p class="small muted">Your Android app syncs step totals from its configured sources. Manage Health Connect and wearable sources in Android.</p>
+        <p class="small muted" data-h="stepLastSync"></p></article>
       <article class="card"><div class="row wrap"><h3 class="grow">Step trends</h3><label>Period <select data-h="stepPeriod"><option value="day">Day</option><option value="week" selected>Week</option><option value="month">Month</option><option value="year">Year</option></select></label><label>Ending on <input type="date" data-h="stepDate"></label></div>
-        <p class="small muted" data-h="stepLastSync"></p><ul class="list" data-h="stepDays" aria-label="Private step counts"></ul>
+        <ul class="list" data-h="stepDays" aria-label="Private step counts"></ul>
         <p data-h="stepSelection" aria-live="polite"></p>
       </article>
     </section>
@@ -216,6 +219,7 @@ export function mountHealthPanel(container, adapter) {
         count(member.dailyStepCount) + ' today' + week + '</div></div></li>';
     }).join("") || '<li class="muted">No family member has shared steps for today.</li>' : "");
     const privateSpace = snapshot.space !== "family";
+    $("connectedDevices").hidden = !privateSpace;
     const stepReport = summarizePrivateSteps(privateSpace ? snapshot.activity : [], snapshot.now, 7);
     const recordedToday = privateSpace && stepReport.today.recorded;
     const todayText = recordedToday ? count(stepReport.today.steps) + " steps" : "—";
@@ -233,7 +237,7 @@ export function mountHealthPanel(container, adapter) {
     $("stepCoverage").textContent = !privateSpace ? "Switch to Personal or Everything to see your private steps." :
       stepReport.recordedDays + " of " + stepReport.days.length + " days have recorded readings.";
     $("stepLastSync").textContent = !privateSpace ? "Private daily step logs are only visible in Personal or Everything." :
-      lastStepUpload + " Missing dates do not imply you took zero steps.";
+      lastStepUpload;
     const ring = $("stepRing");
     const goal = recordedToday ? stepReport.today.goal : null;
     const percent = goal === null ? null : Math.round(stepReport.today.steps * 100 / goal);

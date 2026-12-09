@@ -10,6 +10,20 @@ import java.util.Locale
 object HealthMath {
     private const val DAY_MS = 24 * 60 * 60_000L
 
+    data class HealthInterval(val start: Long, val end: Long)
+
+    /** Merge overlapping device records before attributing a session to its wake date. */
+    fun distinctSleepIntervals(records: List<HealthInterval>): List<HealthInterval> {
+        val merged = ArrayList<HealthInterval>()
+        for (reading in records.filter { it.end > it.start }.sortedBy { it.start }) {
+            val previous = merged.lastOrNull()
+            if (previous != null && reading.start < previous.end) {
+                merged[merged.lastIndex] = previous.copy(end = maxOf(previous.end, reading.end))
+            } else merged += reading
+        }
+        return merged
+    }
+
     /** The person measured may differ from the account that logged the reading. */
     fun isPersonalMeasurement(record: Map<String, Any?>, uid: String, name: String, otherNames: List<String>): Boolean {
         if (uid.isBlank() || record["isDeleted"] == true) return false
