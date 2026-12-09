@@ -241,6 +241,13 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         return m
     }
 
+    private fun guardRefundEdit(collection: String, record: Rec?, keys: Set<String>? = null) {
+        if (collection != "expenses" || record == null || !com.familyhub.app.money.Ledger.hasRefundLink(record)) return
+        require(keys != null && keys.none {
+            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund")
+        }) { "Unlink refunds before changing this transaction." }
+    }
+
     /** Saves a record for the family or privately. Moving it between the two keeps the same id. */
     suspend fun saveScoped(
         familyId: String,
@@ -252,6 +259,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         /** A new shared expense someone typed in: tell the family's phones (not imports or edits). */
         announce: Boolean = false
     ) {
+        guardRefundEdit(collection, existing)
         val id = existing?.get("id") as? String
         val wasPrivate = existing?.get(PRIVATE_FLAG) == true
         val dest = target(familyId, uid, collection, private)
@@ -281,6 +289,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     suspend fun setFieldScoped(familyId: String, uid: String, collection: String, rec: Rec, key: String, value: Any?) {
         val id = rec["id"] as? String ?: return
+        guardRefundEdit(collection, rec, setOf(key))
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(key, value).await()
     }
 
@@ -288,7 +297,42 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, fields: Map<String, Any?>) {
         val id = rec["id"] as? String ?: return
         if (fields.isEmpty()) return
+        guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
+    }
+
+    suspend fun applyRefund(familyId: String, uid: String, purchase: Rec, credit: Rec, unlink: Boolean) {
+        val auth = FirebaseAuth.getInstance()
+        val account = auth.currentUser
+        val personal = purchase[PRIVATE_FLAG] == true
+        require(personal == (credit[PRIVATE_FLAG] == true) && (personal || familyId.isNotBlank())) {
+            "Purchase and refund must be in the same space."
+        }
+        val collection = target(familyId, uid, "expenses", personal)
+        val purchaseRef = collection.document(purchase["id"] as String)
+        val creditRef = collection.document(credit["id"] as String)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { transaction ->
+            check(account != null && account.uid == uid && auth.currentUser === account) {
+                "The signed-in account changed."
+            }
+            if (!personal) {
+                val profile = transaction.get(firestore.collection("users").document(uid))
+                check(profile.getString("activeFamilyId") == familyId) { "The active family changed." }
+            }
+            val currentPurchase = checkNotNull(transaction.get(purchaseRef).data) { "Purchase not found." }
+            val currentCredit = checkNotNull(transaction.get(creditRef).data) { "Refund credit not found." }
+            val patch = com.familyhub.app.money.Ledger.refundChange(
+                currentPurchase + mapOf("id" to purchaseRef.id, PRIVATE_FLAG to personal),
+                currentCredit + mapOf("id" to creditRef.id, PRIVATE_FLAG to personal),
+                unlink
+            )
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (patch != null) {
+                transaction.update(purchaseRef, patch.purchase + ("updatedAt" to now))
+                transaction.update(creditRef, patch.credit + ("updatedAt" to now))
+            }
+        }.await()
     }
 
     /**
@@ -296,6 +340,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      * (marked deleted), where a family admin can restore them or delete them for good.
      */
     suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec) {
+        guardRefundEdit(collection, rec)
         val id = rec["id"] as? String ?: return
         if (rec[PRIVATE_FLAG] == true) {
             privateCol(uid, collection).document(id).delete().await()
@@ -334,6 +379,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      * them later, so this only returns once the server has them; callers should not wait on it to update the screen.
      */
     suspend fun setFieldsMany(familyId: String, uid: String, collection: String, changes: List<Pair<Rec, Map<String, Any?>>>): Int {
+        changes.forEach { (record, fields) -> guardRefundEdit(collection, record, fields.keys) }
         var done = 0
         for (chunk in changes.filter { it.first["id"] is String && it.second.isNotEmpty() }.chunked(400)) {
             val batch = com.google.firebase.firestore.FirebaseFirestore.getInstance().batch()

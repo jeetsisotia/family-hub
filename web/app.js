@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -1939,6 +1939,25 @@ function paidOptions() {
   return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
     itemsOf(FIN_TYPES).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
 }
+function refundOptions(rec) {
+  if (!rec || !(rec._private || canEditSection("finance") || DEMO)) return [];
+  const same = allExpenses().filter(row => !!row._private === !!rec._private && row.id !== rec.id);
+  const options = [];
+  for (const row of same) {
+    const purchase = T(rec) === "INCOME" ? row : rec;
+    const credit = T(rec) === "INCOME" ? rec : row;
+    const unlink = credit.refundOf === purchase.id;
+    if (!unlink && Math.abs(num(credit.dateMillis) - num(purchase.dateMillis)) > 60 * DAY) continue;
+    if (!unlink && num(credit.dateMillis) < num(purchase.dateMillis) - DAY) continue;
+    try {
+      if (refundChange(purchase, credit, unlink)) options.push({ row, purchase, credit, unlink });
+      if (unlink && refundChange(purchase, credit, false)) options.push({ row, purchase, credit, unlink: false, repair: true });
+    } catch { /* Ineligible records stay out of the picker. */ }
+  }
+  return options;
+}
+
+let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
   $("txPaid").innerHTML = paidOptions();
@@ -1956,6 +1975,10 @@ function openTx(rec) {
   const net = rec && isSpend(rec) ? spendAmt(rec) : null;
   refundSummary.hidden = net === null || net === num(rec.amountInr);
   refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;
+  if (rec && hasRefundLink(rec)) {
+    refundSummary.hidden = false;
+    refundSummary.textContent = [refundSummary.textContent, "Unlink refunds before editing or deleting this entry."].filter(Boolean).join(" ");
+  }
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
   fillCategorySelect($("txCategory"), t === "INCOME" ? "INCOME" : "EXPENSE", rec ? (rec.category || "Other") : "Groceries");
@@ -1969,6 +1992,17 @@ function openTx(rec) {
   $("txPaid").dataset.initial = $("txPaid").value;
   // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
+  refundEdits = refundOptions(rec);
+  const linked = !!rec && hasRefundLink(rec);
+  const controls = $("txRefundControls");
+  controls.hidden = refundEdits.length === 0;
+  controls.open = false;
+  $("txRefundStatus").textContent = "";
+  $("txRefundChoice").innerHTML = refundEdits.map(({ row, unlink, repair }, index) =>
+    `<option value="${index}">${unlink ? "Unlink" : repair ? "Repair total" : "Link"} · ${esc(row.title || "Transaction")} · ${inr(row.amountInr)} · ${esc(fmtDate(row.dateMillis))}</option>`).join("");
+  $("txRefundApply").disabled = false;
+  $("txSave").disabled = linked;
+  $("txDelete").disabled = linked;
   $("txDialog").showModal(); $("txTitle").focus();
 }
 $("btnAddTx").addEventListener("click", () => openTx(null));
@@ -1996,6 +2030,52 @@ const txRef = (rec, scope = captureMutationScope()) => {
   assertMutationScope(scope);
   return rec._private ? doc(db, "users", scope.session.uid, "expenses", rec.id) : doc(db, "families", scope.familyId, "expenses", rec.id);
 };
+
+$("txRefundApply").addEventListener("click", async () => {
+  const edit = refundEdits[Number($("txRefundChoice").value)];
+  if (!edit) return;
+  if (DEMO) { $("txRefundStatus").textContent = "Demo: nothing is saved."; return; }
+  const { purchase, credit, unlink } = edit;
+  const scope = captureMutationScope();
+  const activeEdit = editing;
+  const button = $("txRefundApply");
+  button.disabled = true;
+  const now = Date.now();
+  try {
+    if (!purchase._private && !canEditSection("finance")) throw new Error("You have view access to Finance.");
+    const purchaseRef = txRef(purchase, scope), creditRef = txRef(credit, scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!purchase._private) {
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const first = await transaction.get(purchaseRef);
+      const second = await transaction.get(creditRef);
+      assertMutationScope(scope);
+      if (!first.exists() || !second.exists()) throw new Error("Purchase or refund credit is missing.");
+      const patch = refundChange(
+        { ...first.data(), id: purchase.id, _private: !!purchase._private },
+        { ...second.data(), id: credit.id, _private: !!credit._private }, unlink
+      );
+      if (patch) {
+        transaction.update(purchaseRef, { ...patch.purchase, updatedAt: now });
+        transaction.update(creditRef, { ...patch.credit, updatedAt: now });
+      }
+    });
+    if (isMutationScopeCurrent(scope) && editing === activeEdit) {
+      $("txDialog").close();
+      toast(unlink ? "Refund unlinked" : "Refund linked");
+    }
+  } catch (error) {
+    if (isMutationScopeCurrent(scope) && editing === activeEdit) {
+      $("txRefundStatus").textContent = error.code === "unavailable"
+        ? "Connect to the internet and try again." : "Could not change refund: " + (error.message || error.code);
+    }
+  } finally {
+    if (editing === activeEdit) button.disabled = false;
+  }
+});
 
 // Preserve the original until its copy succeeds. Every reference is bound before any network wait.
 async function copyThenRemove(source, destination, data, scope, tombstone = {}) {
@@ -2098,7 +2178,9 @@ $("btnCatMergeUndo").addEventListener("click", async () => {
 $("txDelete").addEventListener("click", async () => {
   const b = $("txDelete");
   if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
-  const rec = editing; $("txDialog").close(); vibrate();
+  const rec = editing;
+  if (!rec || hasRefundLink(rec)) return;
+  $("txDialog").close(); vibrate();
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   try {
     // Same as the phone: "Only me" entries go at once; family entries are hidden (admins can restore them).
@@ -2110,6 +2192,7 @@ $("txDelete").addEventListener("click", async () => {
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
+  if (editing && hasRefundLink(editing)) { toast("Unlink refunds before editing this entry."); return; }
   const amt = Number($("txAmount").value);
   if (!(amt > 0)) { toast("Enter an amount"); return; }
   const kind = document.querySelector('input[name="kind"]:checked').value;
@@ -2152,6 +2235,7 @@ $("txForm").addEventListener("submit", async (e) => {
 // like the phone's saveScoped: the new copy is written first, then the old one is removed (or hidden, if only an
 // admin may delete it), so nothing is lost if a step fails.
 async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope()) {
+  if (hasRefundLink(rec)) throw new Error("Unlink refunds before moving this transaction.");
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   assertMutationScope(scope);
   const data = { ...rec, ...changes, updatedAt: Date.now() }; delete data.id; delete data._private;

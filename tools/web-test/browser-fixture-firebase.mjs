@@ -26,6 +26,11 @@ const fixture = window.familyHubFixture = {
     notify();
   },
   activeFamily(name) { return records.get(`users/${ids[name]}`)?.activeFamilyId; },
+  refundFailure: null,
+  expense(name, id, personal) {
+    const owner = personal ? `users/${ids[name]}` : `families/family-${ids[name]}`;
+    return structuredClone(records.get(`${owner}/expenses/${id}`));
+  },
   history(name) { return [...records].filter(([path]) => path.startsWith(`users/${ids[name]}/aiChats/`)).map(([, value]) => structuredClone(value)); }
 };
 for (const [name, uid] of Object.entries(ids)) {
@@ -40,6 +45,10 @@ for (const [name, uid] of Object.entries(ids)) {
   records.set(`families/${familyId}/tasks/home-scope`, { type: "TASK", title: `${label} family task`, dueDateMillis: due, _private: true });
   records.set(`families/${alternate}/tasks/home-scope`, { type: "TASK", title: `${label} alternate task`, dueDateMillis: due });
   records.set(`families/${familyId}`, { name: `${label} fixture family`, ownerUid: uid });
+  const testExpenses = `families/${familyId}/expenses`;
+  records.set(`${testExpenses}/purchase`, { type: "EXPENSE", title: `${label} refund purchase`, amountInr: 640, dateMillis: due });
+  records.set(`${testExpenses}/credit`, { type: "INCOME", title: `${label} partial refund`, amountInr: 140, dateMillis: due });
+  records.set(`users/${uid}/expenses/credit`, { type: "INCOME", title: `${label} personal credit`, amountInr: 120, dateMillis: due });
   records.set(`families/${familyId}/members/${uid}`, { uid, familyId, name: label, status: "ACTIVE", role: "OWNER", perms: {} });
   records.set(`users/${uid}/aiChats/fixture-history`, { t: `${label} private history`, u: 1, p: false, ar: false,
     m: JSON.stringify([{ me: true, x: `${label} private history fixture` }, { me: false, x: `${label} saved answer`, l: true }]) });
@@ -166,13 +175,22 @@ export async function runTransaction(_, callback) {
   const current = () => { if (generation !== authGeneration) throw new Error("Fixture transaction account changed"); };
   const result = await callback({
     async get(ref) { current(); allowed(ref); return snapshot(ref); },
-    set(ref, value) { current(); allowed(ref); pending.push({ ref, value: structuredClone(value) }); }
+    set(ref, value) { current(); allowed(ref); pending.push({ ref, value: structuredClone(value) }); },
+    update(ref, value) { current(); allowed(ref); pending.push({ ref, value: structuredClone(value), merge: true }); }
   });
   current();
   for (const { ref } of pending) allowed(ref);
-  for (const { ref, value } of pending) {
-    const path = ref.path.join("/"); records.set(path, value); fixture.writes.push({ path, uid: auth.currentUser.uid });
+  const interrupted = fixture.refundFailure;
+  fixture.refundFailure = null;
+  const unavailable = () => Object.assign(new Error("Fixture connection interrupted"), { code: "unavailable" });
+  if (interrupted === "before") throw unavailable();
+  for (const { ref, value, merge } of pending) {
+    const path = ref.path.join("/");
+    records.set(path, merge ? { ...records.get(path), ...value } : value);
+    fixture.writes.push({ path, uid: auth.currentUser.uid });
   }
-  notify(); return result;
+  if (pending.length) notify();
+  if (interrupted === "after") throw unavailable();
+  return result;
 }
 export const serverTimestamp = () => Date.now(), arrayUnion = (...values) => values, arrayRemove = () => [], deleteField = () => null;

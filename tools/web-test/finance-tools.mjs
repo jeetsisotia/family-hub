@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -353,4 +353,26 @@ test("separate cards keep independent cycles through leap month-end and ignore f
   assert.equal(firstCycle.unbilled, 25);
   assert.equal(dateInput(secondCycle.lastStatementMillis), "2028-02-20");
   assert.equal(secondCycle.unbilled, 80);
+});
+
+test("refund changes retry safely, account for partial credits in paise and unlink just one credit", () => {
+  const purchase = { id: "purchase", type: "EXPENSE", amountInr: 640 };
+  const credit = { id: "credit", type: "INCOME", amountInr: 140.05 };
+  const second = { ...credit, id: "second", amountInr: 499.95 };
+  const first = refundChange(purchase, credit);
+  assert.deepEqual(refundChange(purchase, credit), first);
+  const afterFirst = { ...purchase, ...first.purchase }, linked = { ...credit, ...first.credit };
+  assert.equal(refundChange(afterFirst, linked), null);
+  assert.equal(purchaseNetAmount(afterFirst), 499.95);
+  const fullyRefunded = { ...afterFirst, ...refundChange(afterFirst, second).purchase };
+  assert.equal(purchaseNetAmount(fullyRefunded), 0);
+  const undone = refundChange(fullyRefunded, { ...linked, amountInr: 1 }, true);
+  assert.equal(purchaseNetAmount({ ...fullyRefunded, ...undone.purchase }), 140.05);
+  assert.equal(undone.credit.isRefund, true);
+  assert.equal(refundChange(fullyRefunded, { ...linked, ...undone.credit }, true), null);
+  assert.throws(() => refundChange(purchase, { ...credit, _private: true }), /same space/);
+  assert.throws(() => refundChange(purchase, { ...credit, status: "pending" }), /confirmed/);
+  assert.throws(() => refundChange({ ...purchase, id: "another" }, linked), /another purchase/);
+  assert.throws(() => refundChange(afterFirst, { ...second, amountInr: 499.96 }), /remaining/);
+  assert.deepEqual(refundChange(purchase, { ...credit, refundOf: purchase.id }), first);
 });

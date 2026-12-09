@@ -487,11 +487,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
         "merge_refund" -> {
             val target = a.refs.getOrNull(0) ?: throw IllegalStateException("Purchase not found.")
             val refund = a.refs.getOrNull(1) ?: throw IllegalStateException("Refund not found.")
-            val amount = refund.num("amountInr") ?: 0.0
-            repo.setFieldsScoped(env.familyId, env.uid, "expenses", target,
-                mapOf("refundAmount" to (target.num("refundAmount") ?: 0.0) + amount, "updatedAt" to now))
-            repo.setFieldsScoped(env.familyId, env.uid, "expenses", refund,
-                mapOf("refundOf" to target.str("id"), "notExpense" to true, "updatedAt" to now))
+            repo.applyRefund(env.familyId, env.uid, target, refund, unlink = false)
         }
         "not_expense" -> a.refs.forEach { r ->
             repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, mapOf("notExpense" to true, "updatedAt" to now))

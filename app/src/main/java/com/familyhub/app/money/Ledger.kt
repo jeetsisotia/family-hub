@@ -79,6 +79,55 @@ object Ledger {
     fun transactionDisplayAmount(r: Map<String, Any?>): Double =
         if (isSpend(r)) spendAmount(r) else amount(r)
 
+    data class RefundChange(val purchase: Map<String, Any?>, val credit: Map<String, Any?>)
+
+    /** Plan against records read in the same transaction that will persist both updates. */
+    fun refundChange(purchase: Map<String, Any?>, credit: Map<String, Any?>, unlink: Boolean): RefundChange? {
+        val purchaseId = id(purchase)
+        require(purchaseId.isNotBlank() && id(credit).isNotBlank() && purchaseId != id(credit) &&
+            sameScope(purchase, credit)) { "Choose two different entries in the same space." }
+        require(live(purchase) && live(credit) && isSpend(purchase) && type(credit) == "INCOME") {
+            "Choose an active expense and refund credit."
+        }
+        if (!unlink) require(credit["isPaid"] != false &&
+            credit.s("status").trim().uppercase() !in setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")) {
+            "Only a confirmed refund credit can be linked."
+        }
+        val linked = credit.s("refundOf")
+        val gross = paiseOf(purchase)
+        val applied = paise(purchase.n("refundAmount") ?: 0.0)
+        val repair = canRepairRefund(purchase, credit)
+        if (unlink && linked.isBlank() || !unlink && linked == purchaseId && !repair) return null
+        require(if (unlink) linked == purchaseId else linked.isBlank() || repair) { "This credit is linked to another purchase." }
+        val creditAmount = if (unlink) credit.l("refundAppliedPaise") ?: paiseOf(credit) else paiseOf(credit)
+        require(creditAmount > 0 && gross > 0 && applied in 0L..gross) { "Review the saved refund amounts first." }
+        val next = if (unlink) {
+            require(applied >= creditAmount || applied == 0L && credit.l("refundAppliedPaise") == null) {
+                "This refund total needs reconciliation before unlinking."
+            }
+            (applied - creditAmount).coerceAtLeast(0)
+        } else {
+            require(creditAmount <= gross - applied) { "The credit exceeds the remaining refundable amount." }
+            applied + creditAmount
+        }
+        return RefundChange(
+            mapOf("refundAmount" to rupees(next)),
+            mapOf(
+                "refundOf" to if (unlink) "" else purchaseId,
+                "refundAppliedPaise" to if (unlink) null else creditAmount,
+                "isRefund" to true,
+                "notExpense" to true
+            )
+        )
+    }
+
+    fun canRepairRefund(purchase: Map<String, Any?>, credit: Map<String, Any?>): Boolean =
+        id(purchase).isNotBlank() && credit.s("refundOf") == id(purchase) && sameScope(purchase, credit) &&
+            credit.l("refundAppliedPaise") == null && paise(purchase.n("refundAmount") ?: 0.0) == 0L
+
+    fun hasRefundLink(row: Map<String, Any?>): Boolean =
+        row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
+
     // ---------- matching records to accounts and cards ----------
 
     private fun sameScope(a: Map<String, Any?>, b: Map<String, Any?>): Boolean =

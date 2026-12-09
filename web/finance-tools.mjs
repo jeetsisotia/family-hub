@@ -80,6 +80,42 @@ export function touchesAccount(tx, account, debitCards = []) {
 export function purchaseNetAmount(row) {
   return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount"))));
 }
+export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+const canRepairRefund = (purchase, credit) => !!purchase.id && credit.refundOf === purchase.id &&
+  sameScope(purchase, credit) && number(credit.refundAppliedPaise) === null && paise(n(purchase, "refundAmount")) === 0;
+
+// Both patches must be committed together, after reading the two live documents.
+export function refundChange(purchase, credit, unlink = false) {
+  if (!purchase.id || !credit.id || purchase.id === credit.id || !sameScope(purchase, credit)) {
+    throw new Error("Choose two different entries in the same space.");
+  }
+  const spend = !purchase.notExpense && (type(purchase) === "EXPENSE" || (["BILL", "EMI"].includes(type(purchase)) && paid(purchase)));
+  if (!live(purchase) || !live(credit) || !spend || type(credit) !== "INCOME") {
+    throw new Error("Choose an active expense and refund credit.");
+  }
+  if (!unlink && (credit.isPaid === false || ["PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"].includes(str(credit, "status").trim().toUpperCase()))) {
+    throw new Error("Only a confirmed refund credit can be linked.");
+  }
+  const linked = str(credit, "refundOf");
+  const repair = canRepairRefund(purchase, credit);
+  if (unlink ? !linked : linked === purchase.id && !repair) return null;
+  if (unlink ? linked !== purchase.id : !!linked && !repair) throw new Error("This credit is linked to another purchase.");
+  const gross = paise(n(purchase, "amountInr")), applied = paise(n(purchase, "refundAmount"));
+  const saved = number(credit.refundAppliedPaise);
+  const amount = (unlink ? saved : null) ?? paise(n(credit, "amountInr"));
+  if (!Number.isSafeInteger(amount) || amount <= 0 || gross <= 0 || applied < 0 || applied > gross) {
+    throw new Error("Review the saved refund amounts first.");
+  }
+  if (unlink && applied < amount && !(applied === 0 && saved === null)) {
+    throw new Error("This refund total needs reconciliation before unlinking.");
+  }
+  if (!unlink && amount > gross - applied) throw new Error("The credit exceeds the remaining refundable amount.");
+  return {
+    purchase: { refundAmount: rupees(unlink ? Math.max(0, applied - amount) : applied + amount) },
+    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, isRefund: true, notExpense: true }
+  };
+}
+
 export function accountBalance(account, expenses, debitCards = [], upTo = Infinity) {
   const opening = n(account, "openingBalance"), from = account.openingDateMillis == null ? 0 : startOfDay(n(account, "openingDateMillis"));
   let moneyIn = 0, moneyOut = 0;

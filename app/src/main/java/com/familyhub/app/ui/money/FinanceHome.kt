@@ -204,6 +204,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not linked: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         },
+        onRefund = { purchase, credit, unlink ->
+            env.scope.launch {
+                try {
+                    env.repo.applyRefund(env.familyId, env.uid, purchase, credit, unlink)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Refund change failed. Try again online.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         categoryItems = env.data["items"].orEmpty(),
         byName = env.profile.name,
         onDelete = { confirmDelete = true },

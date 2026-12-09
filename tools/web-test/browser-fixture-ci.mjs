@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const artifacts = path.resolve(process.env.WEB_UI_ARTIFACTS || path.join(root, ".artifacts/web-ui"));
 await mkdir(artifacts, { recursive: true });
-const results = { passed: false, expectedScenarios: 11, scenarios: [], status: "Not started", output: "",
+const results = { passed: false, expectedScenarios: 12, scenarios: [], status: "Not started", output: "",
   runtimeErrors: [], fixtureErrors: [], blockedRequests: [], fixtureForbidden: [], cleanupErrors: [] };
 let server, browser, page, proxy, serverLog = "", failure;
 const proxySockets = new Set();
@@ -95,10 +95,10 @@ try {
     forbidden: frame.contentWindow.familyHubFixture?.forbidden ?? []
   }));
   results.fixtureErrors = fixture.errors; results.fixtureForbidden = fixture.forbidden;
-  assert.equal(results.status, "PASS · 11 browser scenarios", results.output);
-  assert.equal(results.scenarios.length, 11, "Expected exactly eleven completed browser scenarios");
-  assert.equal(new Set(results.scenarios).size, 11, "Each browser scenario must run exactly once");
-  assert.match(results.output, /^ALL PASSED \(11 browser scenarios\)\. No live Firebase or provider requests\.$/m);
+  assert.equal(results.status, "PASS · 12 browser scenarios", results.output);
+  assert.equal(results.scenarios.length, 12, "Expected exactly twelve completed browser scenarios");
+  assert.equal(new Set(results.scenarios).size, 12, "Each browser scenario must run exactly once");
+  assert.match(results.output, /^ALL PASSED \(12 browser scenarios\)\. No live Firebase or provider requests\.$/m);
   assert.doesNotMatch(results.output, /^FAIL ·/m);
   assert.deepEqual(results.runtimeErrors, [], "Browser runtime errors");
   assert.deepEqual(results.fixtureErrors, [], "Application fixture errors");
@@ -134,5 +134,5 @@ try {
   await writeFile(path.join(artifacts, "account-isolation-results.json"), JSON.stringify(results, null, 2));
   await writeFile(path.join(artifacts, "account-isolation-server.log"), serverLog);
 }
-if (results.passed) console.log("ALL PASSED: 11 real-browser account-isolation scenarios; no live Firebase/provider requests.");
+if (results.passed) console.log("ALL PASSED: 12 real-browser account-isolation scenarios; no live Firebase/provider requests.");
 else { console.error(failure?.stack || "Account fixture failed; inspect account-isolation-results.json for late errors or artifact failures."); process.exitCode = 1; }

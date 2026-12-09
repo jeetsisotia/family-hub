@@ -5,10 +5,15 @@
     {"id": "home", "emoji": "🏠", "title": "Home", "text": "Home shows what needs you today: bills due, reminders and family updates. The red SOS button at the top alerts your family in an emergency."},
     {"id": "money", "emoji": "💰", "title": "Money", "text": "Add spends, accounts, cards and loans. SARAH shows where the money goes, which EMIs are paid and which are coming up. Tap any number to see the entries behind it."},
     {"id": "family", "emoji": "👨‍👩‍👧", "title": "Family and chat", "text": "Chat, call and share with your family. Anything you mark Only me stays private to you."},
-    {"id": "ai", "emoji": "✨", "title": "Ask SARAH", "text": "Open the AI tab and type, speak, or add a photo or document. The Agent Hub has helpers for travel, jobs, money and more."},
+    {"id": "ai", "emoji": "✨", "title": "Ask SARAH", "text": "Open the SARAH tab and type, speak, or add a photo or document. The Agent Hub has helpers for travel, jobs, money and more."},
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 11, "build": 281, "web": true, "date": "9 Dec 2026", "title": "Update 2.1: redesigned Home and safer refunds", "items": [
+      {"emoji": "🏠", "text": "Use Home, Explore, SARAH and You to find your way around. Arrange Home to choose the cards you want to see."},
+      {"emoji": "📈", "text": "Explore step trends by date and tap a spending category to open the matching transactions."},
+      {"emoji": "💳", "text": "Link or unlink a partial refund in the same space as its purchase. If a connection drops, you can retry without counting the refund again."}
+    ]},
     {"id": 10, "build": 266, "web": true, "date": "8 Dec 2026", "title": "Daily steps and account privacy", "items": [
       {"emoji": "👟", "text": "Health & Fitness counts steps by local date and keeps readings and family sharing separate for each account."},
       {"emoji": "🔒", "text": "After updating, turn on step counting again in Health & Fitness. You can reconnect Health Connect and choose which family to share with. Older readings without verified ownership stay saved outside the new totals."}
