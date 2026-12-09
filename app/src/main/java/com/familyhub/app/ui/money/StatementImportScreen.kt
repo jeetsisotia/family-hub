@@ -71,15 +71,13 @@ fun StatementImportScreen(env: AppEnv) {
         error = null
         scope.launch {
             try {
-                val (name, bytes) = withContext(Dispatchers.IO) {
+                val (name, t) = withContext(Dispatchers.IO) {
                     val n = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null
                     }.orEmpty()
-                    val b = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                    n to b
+                    val parsed = context.contentResolver.openInputStream(uri)?.use { StatementParser.readTable(it, n) }.orEmpty()
+                    n to parsed
                 }
-                if (bytes.size > 15_000_000) throw StatementParser.UnsupportedFile("This file is too big. Export a shorter date range.")
-                val t = withContext(Dispatchers.Default) { StatementParser.readTable(bytes, name) }
                 if (t.isEmpty()) throw StatementParser.UnsupportedFile("No rows found in this file.")
                 val h = StatementParser.headerRow(t)
                 val m = StatementParser.guess(t[h])
@@ -222,8 +220,12 @@ fun StatementImportScreen(env: AppEnv) {
                             ChoiceChips(listOf("Day first (31/12)", "Month first (12/31)"), if (dayFirst) "Day first (31/12)" else "Month first (12/31)", { dayFirst = it.startsWith("Day") })
                             Text("Save entries for", style = MaterialTheme.typography.labelLarge)
                             ChoiceChips(listOf("Only me", "Family"), visibility, {
-                                visibility = it.ifBlank { "Only me" }
-                                target = target?.takeIf { Ledger.isPersonal(it) == (visibility == "Only me") }
+                                val next = it.ifBlank { "Only me" }
+                                if (next != visibility) {
+                                    visibility = next
+                                    target = target?.takeIf { Ledger.isPersonal(it) == (next == "Only me") }
+                                    selected.clear()
+                                }
                             })
                         }
                     }

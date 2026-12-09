@@ -1,6 +1,8 @@
 package com.familyhub.app.money
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.Calendar
 import java.util.Locale
 import java.util.zip.ZipInputStream
@@ -38,9 +40,33 @@ object StatementParser {
 
     class UnsupportedFile(message: String) : Exception(message)
 
+    private const val MAX_INPUT_BYTES = 15_000_000
+    private const val MAX_EXPANDED_BYTES = 40_000_000
+    private const val MAX_TABLE_CELLS = 500_000
+    private const val MAX_XLSX_COLUMN = 16_383
+    private const val LARGE_FILE = "This statement is too big. Export a shorter date range."
+
+    fun readTable(input: InputStream, fileName: String): List<List<String>> {
+        val out = ByteArrayOutputStream()
+        consume(input, ByteArray(8192), MAX_INPUT_BYTES, out)
+        return readTable(out.toByteArray(), fileName)
+    }
+
+    private fun consume(input: InputStream, buffer: ByteArray, limit: Int, out: ByteArrayOutputStream?): Int {
+        var copied = 0
+        while (true) {
+            val read = input.read(buffer, 0, minOf(buffer.size, limit - copied + 1))
+            if (read < 0) return copied
+            copied += read
+            if (copied > limit) throw UnsupportedFile(LARGE_FILE)
+            out?.write(buffer, 0, read)
+        }
+    }
+
     // ---------- reading the table ----------
 
     fun readTable(bytes: ByteArray, fileName: String): List<List<String>> {
+        if (bytes.size > MAX_INPUT_BYTES) throw UnsupportedFile(LARGE_FILE)
         if (bytes.size >= 4 && bytes[0] == 0xD0.toByte() && bytes[1] == 0xCF.toByte()) {
             throw UnsupportedFile("This is an old Excel (.xls) file. Open it and save it as .xlsx or .csv, then try again.")
         }
@@ -58,6 +84,12 @@ object StatementParser {
         val rows = ArrayList<List<String>>()
         var row = ArrayList<String>()
         val cell = StringBuilder()
+        var cells = 0
+        fun finishCell() {
+            if (++cells > MAX_TABLE_CELLS) throw UnsupportedFile(LARGE_FILE)
+            row.add(cell.toString().trim())
+            cell.setLength(0)
+        }
         var quoted = false
         var i = 0
         while (i < text.length) {
@@ -68,14 +100,14 @@ object StatementParser {
                 } else cell.append(ch)
             } else when (ch) {
                 '"' -> quoted = true
-                delim -> { row.add(cell.toString().trim()); cell.setLength(0) }
+                delim -> finishCell()
                 '\r' -> {}
-                '\n' -> { row.add(cell.toString().trim()); cell.setLength(0); rows.add(row); row = ArrayList() }
+                '\n' -> { finishCell(); rows.add(row); row = ArrayList() }
                 else -> cell.append(ch)
             }
             i++
         }
-        if (cell.isNotEmpty() || row.isNotEmpty()) { row.add(cell.toString().trim()); rows.add(row) }
+        if (cell.isNotEmpty() || row.isNotEmpty()) { finishCell(); rows.add(row) }
         return rows.filter { r -> r.any { it.isNotBlank() } }
     }
 
@@ -85,19 +117,27 @@ object StatementParser {
 
     private fun colIndex(ref: String): Int {
         var n = 0
-        for (c in ref) { if (c.isLetter()) n = n * 26 + (c.uppercaseChar() - 'A' + 1) else break }
+        for (c in ref) {
+            if (c !in 'A'..'Z') break
+            n = n * 26 + (c - 'A' + 1)
+            if (n > MAX_XLSX_COLUMN + 1) return -1
+        }
         return n - 1
     }
 
     fun readXlsx(bytes: ByteArray): List<List<String>> {
         val files = HashMap<String, String>()
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
-            var e = z.nextEntry
-            while (e != null) {
-                if (e.name == "xl/sharedStrings.xml" || e.name.startsWith("xl/worksheets/sheet")) {
-                    files[e.name] = String(z.readBytes(), Charsets.UTF_8)
-                }
-                e = z.nextEntry
+            val buffer = ByteArray(8192)
+            var remaining = MAX_EXPANDED_BYTES
+            var entry = z.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                val keep = name == "xl/sharedStrings.xml" || name.startsWith("xl/worksheets/sheet") && name.endsWith(".xml")
+                val content = if (keep) ByteArrayOutputStream() else null
+                remaining -= consume(z, buffer, remaining, content)
+                if (content != null) files[name] = content.toString(Charsets.UTF_8.name())
+                entry = z.nextEntry
             }
         }
         val shared = files["xl/sharedStrings.xml"]?.let { xml ->
@@ -111,6 +151,7 @@ object StatementParser {
         val out = ArrayList<List<String>>()
         val rowRx = Regex("<row\\b[^>]*?(?:/>|>(.*?)</row>)", RegexOption.DOT_MATCHES_ALL)
         val cellRx = Regex("<c\\b([^>]*?)(?:/>|>(.*?)</c>)", RegexOption.DOT_MATCHES_ALL)
+        var totalCells = 0
         for (rm in rowRx.findAll(sheet)) {
             val body = rm.groupValues[1]
             val cells = HashMap<Int, String>()
@@ -120,6 +161,7 @@ object StatementParser {
                 val inner = cm.groupValues[2]
                 val ref = Regex("r=\"([A-Z]+)\\d*\"").find(attrs)?.groupValues?.get(1)
                 val col = if (ref != null) colIndex(ref) else next
+                if (col !in 0..MAX_XLSX_COLUMN) throw UnsupportedFile("This Excel statement has an invalid column.")
                 next = col + 1
                 val type = Regex("t=\"(\\w+)\"").find(attrs)?.groupValues?.get(1).orEmpty()
                 val v = Regex("<v>(.*?)</v>", RegexOption.DOT_MATCHES_ALL).find(inner)?.groupValues?.get(1)
@@ -132,6 +174,8 @@ object StatementParser {
             }
             if (cells.isEmpty()) continue
             val width = (cells.keys.maxOrNull() ?: 0) + 1
+            totalCells += width
+            if (totalCells > MAX_TABLE_CELLS) throw UnsupportedFile(LARGE_FILE)
             out.add((0 until width).map { cells[it].orEmpty() })
         }
         return out.filter { r -> r.any { it.isNotBlank() } }

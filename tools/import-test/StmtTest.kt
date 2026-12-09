@@ -1,5 +1,8 @@
 import com.familyhub.app.money.*
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.util.Calendar
 
 var failures = 0
@@ -73,5 +76,30 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
     check("month-first dates detected", !StatementParser.looksDayFirst(listOf("11/23/2026", "11/05/2026")))
     check("amount forms", StatementParser.parseAmount("(1,234.50)") == -1234.5 && StatementParser.parseAmount("₹ 2,000") == 2000.0 && StatementParser.parseAmount("") == null)
     try { StatementParser.readTable(byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte()), "a.xls"); check("old xls refused", false) } catch (e: StatementParser.UnsupportedFile) { check("old xls refused", true) }
+    check("oversized CSV table refused",
+        runCatching { StatementParser.readCsv("a,b\n".repeat(250_001)) }.exceptionOrNull() is StatementParser.UnsupportedFile)
+    val sparseWorkbook = ByteArrayOutputStream()
+    ZipOutputStream(sparseWorkbook).use { zip ->
+        zip.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
+        zip.write("<worksheet><row><c r=\"XFE1\"><v>1</v></c></row></worksheet>".toByteArray())
+        zip.closeEntry()
+    }
+    check("out-of-range Excel column refused",
+        runCatching { StatementParser.readTable(sparseWorkbook.toByteArray(), "sparse.xlsx") }
+            .exceptionOrNull() is StatementParser.UnsupportedFile)
+
+    val hdfc = acct + mapOf("bank" to "HDFC")
+    val axis = acct + mapOf("id" to "axis", "title" to "Axis Bank", "bank" to "Axis")
+    val alert = TxnParser.parse("Rs.450 debited from A/c XX1234. Available balance INR 4500.", "VM-HDFCBK", System.currentTimeMillis(), "SMS")!!
+        .copy(balance = 4500.0, instrument = "account")
+    val otherAlert = alert.copy(bank = "Axis Bank", balance = 8000.0, dateMillis = alert.dateMillis + 1)
+    val updates = StatementImport.balanceUpdates(listOf(alert, otherAlert), listOf(hdfc, axis))
+        .associate { (item, change) -> item["id"] to change["lastSeenBalance"] }
+    check("reports with the same last four digits go to their own banks", updates == mapOf("a1" to 4500.0, "axis" to 8000.0), updates)
+    check("bank mismatch, duplicate instrument, and wrong instrument type do not update balances",
+        StatementImport.balanceUpdates(listOf(alert), listOf(axis)).isEmpty() &&
+            StatementImport.balanceUpdates(listOf(alert), listOf(hdfc, hdfc + ("id" to "second"))).isEmpty() &&
+            StatementImport.balanceUpdates(listOf(alert.copy(instrument = "credit")), listOf(hdfc)).isEmpty())
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+    kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }
