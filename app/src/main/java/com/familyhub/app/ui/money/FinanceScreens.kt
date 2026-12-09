@@ -720,6 +720,14 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val tx = env.data["expenses"].orEmpty()
     val c = remember(env.data) { Ledger.cardStatus(card, tx, now) }
     var pay by remember { mutableStateOf(false) }
+    val history = c.history.asReversed()
+    var selectedStatement by remember(env.uid, env.familyId, cardId) { mutableStateOf<Long?>(null) }
+    val selectedCycle = history.firstOrNull { it.statementMillis == selectedStatement } ?: history.lastOrNull()
+    val selectedIndex = selectedCycle?.let { history.indexOf(it) }
+    val activity = remember(card, tx, selectedCycle) {
+        selectedCycle?.let { Ledger.cardCycleActivity(card, tx, it.statementMillis) }.orEmpty()
+    }
+    val monthLabel = remember { SimpleDateFormat("MMM", Locale.getDefault()) }
     val spends = remember(env.data) {
         tx.filter { Ledger.isSpend(it) && Ledger.touchesCard(it, card) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) > c.lastStatementMillis - 90 * Ledger.DAY }
     }
@@ -749,12 +757,38 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                     Row(Modifier.fillMaxWidth()) { Text(cat, Modifier.weight(1f)); Text(inr(v), fontWeight = FontWeight.SemiBold) }
                 }
             }
-            item { Text("STATEMENTS", style = MaterialTheme.typography.labelMedium) }
-            items(c.history) { h ->
-                Row(Modifier.fillMaxWidth()) {
-                    Text(formatDate(h.statementMillis), Modifier.weight(1f))
-                    Text("spent ${inr(h.spent)} • paid ${inr(h.paid)}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.4f))
-                    Text(inr(h.closing), fontWeight = FontWeight.SemiBold)
+            item {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Statement history", style = MaterialTheme.typography.titleMedium)
+                        BarChart(
+                            labels = history.map { monthLabel.format(Date(it.statementMillis)) },
+                            values = history.map { it.closing },
+                            selected = selectedIndex,
+                            height = 100.dp,
+                            pointDescription = { i ->
+                                val cycle = history[i]
+                                "${formatDate(cycle.statementMillis)}, closing balance ${inr(cycle.closing)}"
+                            },
+                            onClick = { selectedStatement = history[it].statementMillis }
+                        )
+                        selectedCycle?.let { cycle ->
+                            Text(formatDate(cycle.statementMillis), fontWeight = FontWeight.SemiBold)
+                            Text("Net charges ${inr(cycle.spent)} · Payments ${inr(cycle.paid)}", style = MaterialTheme.typography.bodySmall)
+                            Text(if (cycle.credit > 0) "Closing credit ${inr(cycle.credit)}" else "Closing balance ${inr(cycle.closing)}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (activity.isEmpty()) item { Text("No saved card transactions in this statement.", style = MaterialTheme.typography.bodySmall) }
+            items(activity) { posting ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(posting.record.str("title").ifBlank { posting.kind }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${formatDate(posting.dateMillis)} · ${posting.kind}", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text(inr(Ledger.rupees(posting.amountPaise)), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

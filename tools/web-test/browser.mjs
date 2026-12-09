@@ -129,6 +129,15 @@ try {
   await expectFixedAppearance("settings");
   await open("money");
   await expectFixedAppearance("money");
+  const statement = page.locator(".finance-statement").first();
+  const firstCycle = statement.locator("button[data-statement-date]").first();
+  await firstCycle.waitFor();
+  await firstCycle.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await firstCycle.getAttribute("aria-pressed"), "true");
+  assert.equal(await statement.locator("ul.finance-list").isVisible(), true);
+  assert.equal(await firstCycle.evaluate(button => button === document.activeElement), true);
+  findings.push({ check: "Statement history chart opens its cycle's transactions with keyboard focus intact", passed: true });
   await page.reload();
   await waitForRoute("money", "Money");
   await expectFixedAppearance("money");

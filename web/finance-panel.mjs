@@ -1,8 +1,9 @@
-import { financeOverview, financePlan, duePaymentInfo, dueIdentity, recordKey, dateInput, dateMillis, startOfDay, endOfDay, monthKey } from "./finance-tools.mjs";
+import { financeOverview, financePlan, duePaymentInfo, dueIdentity, recordKey, dateInput, dateMillis, startOfDay, endOfDay, monthKey, cardCycleActivity, rupees } from "./finance-tools.mjs";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
 const amount = (value) => money.format(value || 0);
 const date = (value) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const monthLabel = value => new Date(value).toLocaleDateString("en-IN", { month: "short" });
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const scopeName = (row) => row._private ? "Only me" : "Family";
 const selector = (row) => ({ id: row.id, private: !!row._private });
@@ -21,6 +22,33 @@ export function mountFinancePanel(container, adapter) {
   if (!container || !adapter?.getState || !adapter.captureScope || !adapter.assertScope || !adapter.canWrite || !adapter.commitIntent) {
     throw new Error("Finance tools require state, scope, permission and transaction adapters.");
   }
+  const selectedStatements = new Map();
+
+  function statementChart(card, snapshot) {
+    const key = recordKey(card);
+    const original = snapshot.items.find(row => row.type === "card" && recordKey(row) === key);
+    const history = [...card.history].reverse();
+    const selected = history.find(cycle => cycle.statementMillis === selectedStatements.get(key)) || history.at(-1);
+    if (!original || !selected) return "";
+    const max = Math.max(1, ...history.map(cycle => cycle.closing));
+    const drilledDown = selectedStatements.has(key);
+    const rows = drilledDown ? cardCycleActivity(original, snapshot.expenses, selected.statementMillis) : [];
+    return `<section class="finance-statement">
+      <h4>Statement history</h4>
+      <div class="finance-statement-chart" role="group" aria-label="Closing balance by statement">
+        ${history.map(cycle => `<button type="button" class="btn" data-statement-card="${esc(key)}" data-statement-date="${cycle.statementMillis}"
+          aria-label="${date(cycle.statementMillis)}, closing balance ${amount(cycle.closing)}" aria-pressed="${cycle === selected}">
+          <span class="finance-statement-track" aria-hidden="true"><span style="height:${Math.round(cycle.closing / max * 100)}%"></span></span>
+          <span>${monthLabel(cycle.statementMillis)}</span></button>`).join("")}
+      </div>
+      <p class="small" aria-live="polite"><b>${date(selected.statementMillis)}</b> · Net charges ${amount(selected.spent)} · Payments ${amount(selected.paid)}
+        · ${selected.credit > 0 ? "Closing credit " + amount(selected.credit) : "Closing balance " + amount(selected.closing)}</p>
+      ${drilledDown ? `<ul class="list finance-list">${rows.map(({ row, at, amount: postingAmount, kind }) =>
+        `<li><div><b>${esc(row.title || kind)}</b><div class="small muted">${date(at)} · ${kind}</div></div><span>${amount(rupees(postingAmount))}</span></li>`).join("") ||
+        '<li class="small muted">No saved card transactions in this statement.</li>'}</ul>` : ""}
+      </section>`;
+  }
+
   container.dataset.financePanel = "";
   container.innerHTML = `
     <style>
@@ -38,6 +66,12 @@ export function mountFinancePanel(container, adapter) {
       [data-finance-panel] .finance-list li { align-items:flex-start; flex-wrap:wrap; gap:10px; }
       [data-finance-panel] .finance-list li>div:first-child { flex:1 1 14rem; min-width:0; overflow-wrap:anywhere; }
       [data-finance-panel] .finance-actions { display:flex; gap:6px; flex-wrap:wrap; }
+      [data-finance-panel] .finance-statement-chart { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; }
+      [data-finance-panel] .finance-statement-chart button { display:grid; gap:4px; justify-items:center; min-width:0; padding:6px 2px; font-size:.8rem; }
+      [data-finance-panel] .finance-statement-chart button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+      [data-finance-panel] .finance-statement-track { display:flex; align-items:flex-end; width:100%; height:44px; }
+      [data-finance-panel] .finance-statement-track span { width:100%; background:var(--accent); opacity:.45; border-radius:4px 4px 0 0; }
+      [data-finance-panel] .finance-statement-chart button[aria-pressed="true"] .finance-statement-track span { opacity:1; }
       [data-finance-panel] .finance-panel-state { margin:8px 0; }
     </style>
     <div class="card"><div class="eyebrow">Your financial picture</div><h3>Balances, bills &amp; transfers</h3>
@@ -117,9 +151,7 @@ export function mountFinancePanel(container, adapter) {
         <p class="small muted">Statement ${amount(card.statementAmount)} · Payments since statement ${amount(card.paidSinceStatement)} · Unbilled ${amount(card.unbilled)}${card.available === null ? "" : ` · Available ${amount(card.available)}`}</p>
         ${card.creditBalance > 0 ? `<p class="small muted">Excess credit ${amount(card.creditBalance)}</p>` : ""}
         <p class="small muted">${card.minimumIsEstimate ? "Estimated minimum" : "Recorded minimum"}: ${amount(card.minDue)}. Check the issuer's statement before paying.</p>
-        <details><summary>Statement history</summary><div class="finance-table-wrap"><table><thead><tr><th>Statement</th><th>Charges</th><th>Payments</th><th>Closing</th></tr></thead><tbody>
-          ${card.history.map((cycle) => `<tr><td>${date(cycle.statementMillis)}</td><td>${amount(cycle.spent)}</td><td>${amount(cycle.paid)}</td><td>${amount(cycle.closing)}</td></tr>`).join("")}
-        </tbody></table></div></details></article>`).join(""));
+        ${statementChart(card, snapshot)}</article>`).join(""));
       const filter = $("dueFilter").value;
       const displayed = overview.dues.filter((due) => filter === "all" || filter === "paid" && due.status === "PAID" || filter === "overdue" && due.status === "OVERDUE" || filter === "open" && due.status !== "PAID");
       currentDues = new Map(displayed.map((due) => [dueIdentity(due), due]));
@@ -172,6 +204,15 @@ export function mountFinancePanel(container, adapter) {
   }
   on(container, "click", (event) => {
     const tab = event.target.closest("[data-finance-tab]"); if (tab && container.contains(tab)) { selectTab(tab.dataset.financeTab); return; }
+    const statement = event.target.closest("[data-statement-card]");
+    if (statement && container.contains(statement)) {
+      const { statementCard, statementDate } = statement.dataset;
+      selectedStatements.set(statementCard, Number(statementDate));
+      render();
+      [...container.querySelectorAll("[data-statement-card]")].find(button =>
+        button.dataset.statementCard === statementCard && button.dataset.statementDate === statementDate)?.focus();
+      return;
+    }
     const action = event.target.closest("[data-due-action]");
     if (action && container.contains(action)) { try { openEditor(action.dataset.dueAction, currentDues.get(action.dataset.dueKey)); } catch (error) { $("status").textContent = error.message; } }
   });
@@ -215,7 +256,7 @@ export function mountFinancePanel(container, adapter) {
     }
   });
   function reset() {
-    revision++; transferBusy = false; closeEditor(); currentDues.clear(); transferId = operationId();
+    revision++; transferBusy = false; closeEditor(); currentDues.clear(); selectedStatements.clear(); transferId = operationId();
     $("transferForm").reset(); $("transferDate").value = dateInput(Date.now()); $("status").textContent = ""; $("transferState").textContent = "";
     for (const name of ["accounts", "cards", "loans", "dues"]) { $(name).replaceChildren(); delete $(name).dataset.rendered; }
   }

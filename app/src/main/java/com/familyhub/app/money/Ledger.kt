@@ -300,7 +300,35 @@ object Ledger {
         val unbilled: Double, val history: List<CardCycle>, val creditBalance: Double, val minimumIsEstimate: Boolean
     )
 
-    data class CardCycle(val statementMillis: Long, val spent: Double, val paid: Double, val closing: Double)
+    data class CardCycle(
+        val statementMillis: Long, val spent: Double, val paid: Double, val closing: Double, val credit: Double
+    )
+
+    data class CardPosting(val record: Map<String, Any?>, val dateMillis: Long, val amountPaise: Long, val kind: String)
+
+    private fun cardPosting(card: Map<String, Any?>, record: Map<String, Any?>): CardPosting? {
+        val at = record.l("dateMillis") ?: return null
+        if (!live(record) || !touchesCard(record, card)) return null
+        val type = type(record)
+        val kind = when {
+            type == "CARD_PAYMENT" -> "Payment"
+            type in MOVES || record.s("dueKind") == "card" -> return null
+            type == "INCOME" -> "Credit"
+            (type == "BILL" || type == "EMI") && !isPaidDue(record) -> return null
+            isCardPurchase(record) || record.s("cardKind") == "credit" || record.s("paymentMethod").isBlank() -> "Charge"
+            else -> return null
+        }
+        val amount = paiseOf(record)
+        return if (amount != 0L) CardPosting(record, at, amount, kind) else null
+    }
+
+    fun cardCycleActivity(card: Map<String, Any?>, txns: List<Map<String, Any?>>, statement: Long): List<CardPosting> {
+        val previous = endOfDay(dayOfMonth(statement, statementDay(card), -1))
+        val opening = card.l("openingDateMillis")?.let(::startOfDay) ?: 0L
+        return txns.mapNotNull { cardPosting(card, it) }
+            .filter { it.dateMillis > previous && it.dateMillis in opening..statement }
+            .sortedByDescending { it.dateMillis }
+    }
 
     /** The day [day] of the month that holds [at], clamped to the month's length, at noon. */
     fun dayOfMonth(at: Long, day: Int, monthOffset: Int = 0): Long {
@@ -342,32 +370,24 @@ object Ledger {
         val opening = card.n("openingOutstanding") ?: 0.0
         val openingAt = card.l("openingDateMillis")?.let { startOfDay(it) } ?: 0L
 
-        // In paise.
-        fun charge(t: Map<String, Any?>): Long {
-            if (!live(t) || !touchesCard(t, card)) return 0L
-            // A saved card bill only repeats purchases already charged.
-            if (t.s("dueKind") == "card") return 0L
-            val ty = type(t)
-            if (ty == "CARD_PAYMENT" || ty == "TRANSFER" || ty == "ADJUSTMENT") return 0L
-            if (ty == "INCOME") return -paiseOf(t) // refund or cashback to the card
-            if ((ty == "BILL" || ty == "EMI") && !isPaidDue(t)) return 0L
-            return if (isCardPurchase(t) || t.s("cardKind") == "credit" || t.s("paymentMethod").isBlank()) paiseOf(t) else 0L
+        val postings = txns.mapNotNull { cardPosting(card, it) }.filter { it.dateMillis in openingAt..endOfDay(now) }
+        fun charge(posting: CardPosting): Long = when (posting.kind) {
+            "Charge" -> posting.amountPaise
+            "Credit" -> -posting.amountPaise
+            else -> 0L
         }
-        fun payment(t: Map<String, Any?>): Long =
-            if (live(t) && type(t) == "CARD_PAYMENT" && touchesCard(t, card)) paiseOf(t) else 0L
+        fun payment(posting: CardPosting): Long = if (posting.kind == "Payment") posting.amountPaise else 0L
 
-        val through = endOfDay(now)
         val openingP = paise(opening)
         var chargesToStatement = 0L
         var paidToStatement = 0L
         var unbilled = 0L
         var paidSince = 0L
-        for (t in txns) {
-            val at = t.l("dateMillis") ?: continue
-            if (at !in openingAt..through) continue
-            val c = charge(t)
-            val p = payment(t)
-            if (at <= lastSt) { chargesToStatement += c; paidToStatement += p } else { unbilled += c; paidSince += p }
+        for (posting in postings) {
+            val c = charge(posting)
+            val p = payment(posting)
+            if (posting.dateMillis <= lastSt) { chargesToStatement += c; paidToStatement += p }
+            else { unbilled += c; paidSince += p }
         }
         val closingP = openingP + chargesToStatement - paidToStatement
         val statementP = max(0L, closingP)
@@ -388,13 +408,12 @@ object Ledger {
             var spent = 0L
             var paid = 0L
             var closing = openingP
-            for (t in txns) {
-                val at = t.l("dateMillis") ?: continue
-                if (at !in openingAt..through) continue
-                if (at in (start + 1)..end) { spent += charge(t); paid += payment(t) }
-                if (at <= end) closing += charge(t) - payment(t)
+            for (posting in postings) {
+                val at = posting.dateMillis
+                if (at in (start + 1)..end) { spent += charge(posting); paid += payment(posting) }
+                if (at <= end) closing += charge(posting) - payment(posting)
             }
-            CardCycle(end, rupees(spent), rupees(paid), rupees(max(0L, closing)))
+            CardCycle(end, rupees(spent), rupees(paid), rupees(max(0L, closing)), rupees(max(0L, -closing)))
         }
         return CardStatus(
             id(card), card.s("title"), limit, outstanding, limit?.let { rupees(max(0L, paise(it) - outstandingP)) },
