@@ -181,6 +181,7 @@ class MainActivity : FragmentActivity() {
                 }
                 val fbUser = firebaseUser
                 if (fbUser == null) {
+                    LaunchedEffect(Unit) { com.familyhub.app.widget.HomeWidgets.setScope(context, null, null) }
                     LoginScreen(
                         enterDelayMillis = if (showIntro) 1100 else 0,
                         isLoading = isLoading,
@@ -349,10 +350,14 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
-                    // Home screen widgets read a small summary kept on the phone (updated a moment after data changes).
-                    LaunchedEffect(alerts, recordData) {
+                    // Invalidate the launcher summary before another account or family becomes visible.
+                    LaunchedEffect(uid, activeFamilyId, myStatus) {
+                        com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { myStatus == "ACTIVE" })
+                    }
+                    LaunchedEffect(uid, activeFamilyId, myStatus, recordData) {
+                        if (myStatus != "ACTIVE" || activeFamilyId.isBlank()) return@LaunchedEffect
                         kotlinx.coroutines.delay(1_500)
-                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, alerts, recordData) }
+                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData) }
                     }
 
                     // Exact-time alarms for medicines and reminders follow the records.
@@ -451,6 +456,7 @@ class MainActivity : FragmentActivity() {
                     }
                     val signOut: () -> Unit = {
                         CallSessions.invalidateAccount()
+                        com.familyhub.app.widget.HomeWidgets.setScope(context, null, null)
                         com.familyhub.app.core.ai.AiSession.signOut()
                         com.familyhub.app.safety.SafetyNotify.cancel(context, com.familyhub.app.money.SmsInbox.NOTIFICATION_ID)
                         scope.launch { authRepository.signOutAndSwitchAccount(context) }

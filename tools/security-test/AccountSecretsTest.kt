@@ -2,6 +2,7 @@ import com.familyhub.app.core.security.AccountScope
 import com.familyhub.app.core.security.AccountSecretCipher
 import com.familyhub.app.core.security.AccountSessionGate
 import com.familyhub.app.money.SmsConsent
+import com.familyhub.app.widget.WidgetPrivacy
 import java.util.Base64
 import javax.crypto.KeyGenerator
 
@@ -63,6 +64,13 @@ fun main() {
     expect(!SmsConsent.canRead(smsOwner, "", "original", "original"), "Signed-out accounts cannot read bank SMS")
     expect(!SmsConsent.canRead(smsOwner, "Aa", "replacement", "original"), "Re-enabling access invalidates the previous grant")
     expect(!SmsConsent.canRead(null, "Aa", null, "original"), "Revoking access ends an in-progress SMS read")
+
+    val widgetFamily = WidgetPrivacy.family("selected-family")
+    expect(WidgetPrivacy.canShow(smsOwner, widgetFamily, "Aa"), "The launcher can show the current owner's scoped summary")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, "BB"), "A different account never sees a previous launcher summary")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, null), "The launcher masks family data at sign-out")
+    expect(!WidgetPrivacy.canShow(null, null, "Aa"), "Legacy scope-free snapshots on disk never render")
+    expect(!WidgetPrivacy.canShow(smsOwner, null, "Aa"), "An inactive family cannot expose an older summary")
 
     val gate = AccountSessionGate()
     expect(!gate.permits("Aa"), "A fresh process must not expose an unverified browser profile")
