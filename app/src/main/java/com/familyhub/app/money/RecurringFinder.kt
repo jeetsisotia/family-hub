@@ -43,18 +43,22 @@ object RecurringFinder {
      * same thing is never suggested twice). [dismissed]: suggestion keys the person dismissed.
      */
     fun find(records: List<Map<String, Any?>>, alreadyTracked: Set<String> = emptySet(), dismissed: Set<String> = emptySet()): List<Suggestion> {
-        val spends = records.filter { Ledger.live(it) && Ledger.type(it) == "EXPENSE" && it["notExpense"] != true && (it["dateMillis"] as? Number) != null }
+        val spends = records.filter {
+            Ledger.isSpend(it) && Ledger.type(it) == "EXPENSE" && it["isPaid"] != false &&
+                (it["dateMillis"] as? Number) != null && Ledger.spendAmount(it) > 0.0 &&
+                (it["status"] as? String).orEmpty().lowercase(Locale.ROOT) !in setOf("pending", "failed", "cancelled", "canceled", "reversed")
+        }
         val out = ArrayList<Suggestion>()
         for ((key, group) in spends.groupBy { payeeKey((it["title"] as? String).orEmpty()) }) {
             if (key.isBlank() || key in alreadyTracked || alreadyTracked.any { it.isNotBlank() && (it in key || key in it) }) continue
             // One entry per day (the same payment saved twice is not a pattern).
             val byDay = group.sortedBy { (it["dateMillis"] as Number).toLong() }.distinctBy { (it["dateMillis"] as Number).toLong() / DAY }
             if (byDay.size < 2) continue
-            val amounts = byDay.map { Ledger.amount(it) }
+            val amounts = byDay.map { Ledger.spendAmount(it) }
             val mid = median(amounts)
             if (mid <= 0) continue
             // Amounts within 15% of the usual amount.
-            val similar = byDay.filter { kotlin.math.abs(Ledger.amount(it) - mid) <= mid * 0.15 }
+            val similar = byDay.filter { kotlin.math.abs(Ledger.spendAmount(it) - mid) <= mid * 0.15 }
             if (similar.size < 2) continue
             val times = similar.map { (it["dateMillis"] as Number).toLong() }
             val gaps = times.zipWithNext { a, b -> ((b - a) / DAY).toInt() }
