@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -315,4 +315,42 @@ test("UAT244 D08: merged EMI entries are not payments or dues, part payments sta
   assert.equal(part.schedule[24].status, "PARTIAL"); assert.equal(part.paidCount, 24);
   const both = loanStatus(kia, [{ ...ach, amountInr: 10000 }, { ...ach, id: "ach2", amountInr: 10660 }], now);
   assert.equal(both.schedule[24].status, "PAID", "two part payments that add up pay it");
+});
+
+test("stored instrument IDs override names and stay in the same space", () => {
+  const otherAccount = { ...account, id: "other-account" }, otherCard = { ...card, id: "other-card" };
+  const bankLink = { accountId: account.id, account: account.title }, cardLink = { cardId: card.id, card: card.title };
+  assert.equal(touchesAccount(bankLink, account), true);
+  assert.equal(touchesAccount(bankLink, otherAccount), false);
+  assert.equal(touchesCard(cardLink, card), true);
+  assert.equal(touchesCard(cardLink, otherCard), false);
+  assert.equal(touchesCard(cardLink, { ...card, _private: true }), false);
+  const row = { type: "TRANSFER", amountInr: 30, dateMillis: now, toAccountId: account.id, toAccount: account.title };
+  assert.equal(accountBalance(account, [row]).moneyIn, 30);
+  assert.equal(accountBalance(otherAccount, [row]).moneyIn, 0);
+  assert.equal(accountBalance({ ...account, _private: true }, [row]).moneyIn, 0);
+});
+
+test("linked refunds display net spending in paise and preserve the original purchase", () => {
+  const purchase = { amountInr: 0.30, refundAmount: 0.20 };
+  assert.equal(purchaseNetAmount(purchase), 0.10);
+  assert.equal(purchaseNetAmount({ ...purchase, refundAmount: 0.30 }), 0);
+  assert.equal(purchase.amountInr, 0.30);
+});
+
+test("separate cards keep independent cycles through leap month-end and ignore future charges", () => {
+  const second = { ...card, id: "second-card", statementDay: 20 };
+  const rows = [
+    { cardId: card.id, amountInr: 100, dateMillis: at("2028-02-29") },
+    { cardId: card.id, amountInr: 25, dateMillis: at("2028-03-05") },
+    { cardId: card.id, amountInr: 999, dateMillis: at("2028-03-06") },
+    { cardId: second.id, amountInr: 80, dateMillis: at("2028-02-24") },
+  ];
+  const firstCycle = cardStatus({ ...card, statementDay: 31 }, rows, at("2028-03-05"));
+  const secondCycle = cardStatus(second, rows, at("2028-03-05"));
+  assert.equal(dateInput(firstCycle.lastStatementMillis), "2028-02-29");
+  assert.equal(firstCycle.statementAmount, 100);
+  assert.equal(firstCycle.unbilled, 25);
+  assert.equal(dateInput(secondCycle.lastStatementMillis), "2028-02-20");
+  assert.equal(secondCycle.unbilled, 80);
 });

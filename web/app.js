@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -94,7 +94,7 @@ const T = (r) => String(r.type || "EXPENSE").toUpperCase();
 const isSpend = (r) => !r.isDeleted && r.notExpense !== true && (T(r) === "EXPENSE" || ((T(r) === "BILL" || T(r) === "EMI") && r.isPaid !== false));
 const isIncome = (r) => !r.isDeleted && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
 const isRefund = (r) => !r.isDeleted && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
-const spendAmt = (r) => Math.max(0, num(r.amountInr) - num(r.refundAmount));
+const spendAmt = purchaseNetAmount;
 const spentOf = (rows) => Math.max(0, rows.filter(isSpend).reduce((s, r) => s + spendAmt(r), 0) - rows.filter(isRefund).reduce((s, r) => s + num(r.amountInr), 0));
 const incomeOf = (rows) => rows.filter(isIncome).reduce((s, r) => s + num(r.amountInr), 0);
 const isMove = (r) => ["TRANSFER", "CARD_PAYMENT", "ADJUSTMENT", "SAVING"].includes(T(r));
@@ -311,7 +311,7 @@ function startDemo() {
   const tx = (title, cat, amt, days, extra = {}) => ({ id: title + days, type: "EXPENSE", title, category: cat, amountInr: amt, dateMillis: sampleAt(days), account: "None", card: "None", paymentMethod: "UPI", ...extra });
   S.shared.expenses = [
     tx("DMart", "Groceries", 2450, 1, { card: "HDFC Millennia", paymentMethod: "Credit card" }),
-    tx("Swiggy", "Dining", 640, 2), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
+    tx("Swiggy", "Dining", 640, 2, { refundAmount: 140 }), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
     tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
     { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: sampleAt(2), account: "SBI Savings", card: "HDFC Millennia", cardId: "c1", accountId: "a1" },
     { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" }
@@ -1130,9 +1130,7 @@ $("hCats").addEventListener("click", event => {
 });
 // Same matching as the phone (Ledger.touchesCard / touchesAccount): by saved id first, then by name.
 function touches(t, item) {
-  if (item.type === "account") return (t.accountId && t.accountId === item.id) || (!!item.title && t.account === item.title);
-  const ref = t.cardId || t.card;
-  return !!ref && ref !== "None" && (ref === item.id || ref === item.title);
+  return item.type === "account" ? touchesAccount(t, item) : touchesCard(t, item);
 }
 function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
 
@@ -1174,7 +1172,7 @@ function renderMoney(ex) {
   const income = incomeOf(rows);
   $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
   S.shownTx = rows;
-  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}">${S.selecting ? `<input type="checkbox" class="sel" aria-label="Select" ${S.sel.has(r.id + "|" + !!r._private) ? "checked" : ""}>` : ""}<div class="grow"><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
+  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}">${S.selecting ? `<input type="checkbox" class="sel" aria-label="Select" ${S.sel.has(r.id + "|" + !!r._private) ? "checked" : ""}>` : ""}<div class="grow"><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(isSpend(r) ? spendAmt(r) : r.amountInr)}${isSpend(r) && spendAmt(r) !== num(r.amountInr) ? `<br><small class="muted">Original ${inr(r.amountInr)}</small>` : ""}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
   const mkNow = monthKey(Date.now());
   const usedOf = (r) => ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === mkNow && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
   const src = itemsOf(FIN_TYPES).sort((a, b) => usedOf(b) - usedOf(a) || String(a.title).localeCompare(String(b.title)));
@@ -1954,6 +1952,10 @@ function openTx(rec) {
   document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
+  const refundSummary = $("txRefundSummary");
+  const net = rec && isSpend(rec) ? spendAmt(rec) : null;
+  refundSummary.hidden = net === null || net === num(rec.amountInr);
+  refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
   fillCategorySelect($("txCategory"), t === "INCOME" ? "INCOME" : "EXPENSE", rec ? (rec.category || "Other") : "Groceries");

@@ -165,7 +165,7 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
         }
-        val amt = r.num("amountInr") ?: 0.0
+        val amt = Ledger.transactionDisplayAmount(r)
         Text((if (income) "+" else "") + inr(amt), fontWeight = FontWeight.SemiBold, color = if (income) Green else Color.Unspecified,
             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }

@@ -198,7 +198,7 @@ try {
   const spendCategory = await spendMark.getAttribute("data-spend-category");
   await spendMark.click();
   await waitForRoute("money");
-  assert.equal(await page.locator("#txCategoryFilter").inputValue(), spendCategory);
+  await page.waitForFunction(category => document.getElementById("txCategoryFilter").value === category, spendCategory);
   assert.ok(await page.locator("#txList li[data-id]").count() > 0);
   await page.goBack();
   await waitForRoute("home");
@@ -242,6 +242,16 @@ try {
   await page.locator("[data-gst-mode]").selectOption("inclusive");
   await page.locator("[data-gst-form] button[type=submit]").click();
   assert.ok((await page.locator("[data-gst-result]").textContent()).includes("180.00"), "GST-inclusive should extract tax");
+  await page.locator("#space").selectOption("all");
+  await page.locator("#txMonth").selectOption("all");
+  await page.locator("#txCategoryFilter").selectOption("");
+  const refundedPurchase = page.locator("#txList li").filter({ hasText: "Swiggy" });
+  assert.match(await refundedPurchase.locator(".amt").innerText(), /₹500/);
+  assert.match(await refundedPurchase.locator(".amt").innerText(), /Original ₹640/);
+  await refundedPurchase.getByText("Swiggy", { exact: true }).click();
+  assert.match(await page.locator("#txRefundSummary").innerText(), /Net spending ₹500 after ₹140/);
+  assert.equal(await page.locator("#txAmount").inputValue(), "640");
+  await page.locator("#txDialog").getByRole("button", { name: "Cancel", exact: true }).click();
   await screenshot("desktop-money");
   await open("apps");
   const recordLinks = page.locator('#appDirectory a[href^="#records/"]');

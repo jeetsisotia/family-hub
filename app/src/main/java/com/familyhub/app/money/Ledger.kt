@@ -76,29 +76,39 @@ object Ledger {
     /** What a purchase counts for after merged refunds. */
     fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0)))
 
+    fun transactionDisplayAmount(r: Map<String, Any?>): Double =
+        if (isSpend(r)) spendAmount(r) else amount(r)
+
     // ---------- matching records to accounts and cards ----------
 
-    /** A transaction belongs to an account by id, by title, or through a debit card linked to that account. */
+    private fun sameScope(a: Map<String, Any?>, b: Map<String, Any?>): Boolean =
+        a.b("_private") == b.b("_private")
+
+    private fun matchesAccount(ref: Map<String, Any?>, account: Map<String, Any?>, idField: String, titleField: String): Boolean {
+        val savedId = ref.s(idField)
+        return if (savedId.isNotBlank()) savedId == id(account)
+        else ref.s(titleField).isNotBlank() && ref.s(titleField) == account.s("title")
+    }
+
+    /** A saved instrument ID takes precedence over legacy display names. */
     fun touchesAccount(t: Map<String, Any?>, account: Map<String, Any?>, debitCards: List<Map<String, Any?>>): Boolean {
-        val aid = id(account)
-        val title = account.s("title")
-        if (aid.isNotBlank() && t.s("accountId") == aid) return true
-        if (title.isNotBlank() && t.s("account") == title) return true
+        if (!sameScope(t, account)) return false
+        if (t.s("accountId").isNotBlank()) return matchesAccount(t, account, "accountId", "account")
         val card = t.s("cardId").ifBlank { t.s("card") }
         if (card.isNotBlank() && card != "None") {
-            debitCards.firstOrNull { id(it) == card || it.s("title") == card }?.let { dc ->
-                return dc.s("accountId") == aid || (title.isNotBlank() && dc.s("account") == title)
-            }
+            val debit = debitCards.singleOrNull { sameScope(t, it) && touchesCard(t, it) }
+            if (debit != null) return matchesAccount(debit, account, "accountId", "account")
+            if (t.s("cardId").isNotBlank()) return false
         }
-        return false
+        return matchesAccount(t, account, "accountId", "account")
     }
 
     fun touchesCard(t: Map<String, Any?>, card: Map<String, Any?>): Boolean {
-        val cid = id(card)
-        val title = card.s("title")
-        val ref = t.s("cardId").ifBlank { t.s("card") }
-        if (ref.isBlank() || ref == "None") return false
-        return (cid.isNotBlank() && ref == cid) || (title.isNotBlank() && ref == title)
+        if (!sameScope(t, card)) return false
+        val savedId = t.s("cardId")
+        if (savedId.isNotBlank()) return savedId == id(card)
+        val legacy = t.s("card")
+        return legacy.isNotBlank() && legacy != "None" && (legacy == id(card) || legacy == card.s("title"))
     }
 
     private fun isCardPurchase(t: Map<String, Any?>): Boolean =
@@ -132,7 +142,7 @@ object Ledger {
             val ty = type(t)
             val a = paiseOf(t)
             // Money arriving from a transfer.
-            if (ty == "TRANSFER" && (t.s("toAccountId") == aid || (t.s("toAccount").isNotBlank() && t.s("toAccount") == account.s("title")))) {
+            if (ty == "TRANSFER" && sameScope(t, account) && matchesAccount(t, account, "toAccountId", "toAccount")) {
                 inflow += a
                 continue
             }
@@ -217,6 +227,7 @@ object Ledger {
         fun payment(t: Map<String, Any?>): Long =
             if (live(t) && type(t) == "CARD_PAYMENT" && touchesCard(t, card)) paiseOf(t) else 0L
 
+        val through = endOfDay(now)
         val openingP = paise(opening)
         var chargesToStatement = 0L
         var paidToStatement = 0L
@@ -224,7 +235,7 @@ object Ledger {
         var paidSince = 0L
         for (t in txns) {
             val at = t.l("dateMillis") ?: continue
-            if (at < openingAt) continue
+            if (at !in openingAt..through) continue
             val c = charge(t)
             val p = payment(t)
             if (at <= lastSt) { chargesToStatement += c; paidToStatement += p } else { unbilled += c; paidSince += p }
@@ -248,7 +259,7 @@ object Ledger {
             var closing = openingP
             for (t in txns) {
                 val at = t.l("dateMillis") ?: continue
-                if (at < openingAt) continue
+                if (at !in openingAt..through) continue
                 if (at in (start + 1)..end) { spent += charge(t); paid += payment(t) }
                 if (at <= end) closing += charge(t) - payment(t)
             }

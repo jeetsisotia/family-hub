@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
@@ -85,7 +86,8 @@ fun TransactionRow(
     val category = rec.str("category").ifBlank { if (type == "INCOME") "Salary" else "Other" }
     val excluded = rec.bool("notExpense")
     val refund = rec.num("refundAmount") ?: 0.0
-    val amount = rec.num("amountInr") ?: 0.0
+    val amount = Ledger.amount(rec)
+    val displayAmount = Ledger.transactionDisplayAmount(rec)
     val isDue = (type == "BILL" || type == "EMI") && !rec.bool("isPaid")
     val date = rec.lng("dateMillis")?.let { SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(it)) }.orEmpty()
     val details = listOf(category, rec.str("paymentMethod"), date, rec.str("memberName"))
@@ -159,7 +161,7 @@ fun TransactionRow(
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    (if (type == "INCOME") "+" else "") + rupee(amount),
+                    (if (type == "INCOME") "+" else "") + rupee(displayAmount),
                     fontWeight = FontWeight.Bold,
                     color = when {
                         excluded -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -169,9 +171,9 @@ fun TransactionRow(
                     textDecoration = if (excluded) TextDecoration.LineThrough else null,
                     maxLines = 1
                 )
-                if (refund > 0) {
+                if (displayAmount != amount) {
                     Text(
-                        "net " + rupee((amount - refund).coerceAtLeast(0.0)),
+                        "Original " + rupee(amount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -281,6 +283,7 @@ fun TransactionSheet(
     }
     val amount = rec.num("amountInr") ?: 0.0
     val refund = rec.num("refundAmount") ?: 0.0
+    val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -341,7 +344,7 @@ fun TransactionSheet(
                     Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 }
                 Text(
-                    (if (type == "INCOME") "+" else "") + rupee(amount),
+                    (if (type == "INCOME") "+" else "") + rupee(displayAmount),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     color = if (type == "INCOME") Color(0xFF1B8A3A) else MaterialTheme.colorScheme.onSurface
                 )
@@ -363,6 +366,9 @@ fun TransactionSheet(
             GlassCard(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(16.dp), strong = true) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DetailRow("Type", typeLabel, "Status", status)
+                    if (displayAmount != amount) {
+                        DetailRow("Original purchase", rupee(amount), "Refund applied", rupee(amount - displayAmount))
+                    }
                     DetailRow("Category", if (needsCat) "$cat (not chosen yet)" else cat, "Space", if (rec[PRIVATE_FLAG] == true) "Only me" else "Family")
                     DetailRow("Paid from", source.ifBlank { "Not set" }, "Added by", rec.str("memberName").ifBlank { "—" })
                     com.familyhub.app.money.EmiLink.linkOf(rec)?.let { (lid, no) ->

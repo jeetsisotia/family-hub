@@ -57,17 +57,28 @@ export function nextOccurrence(start, everyMonths, from) {
   return at;
 }
 const cardPurchase = (row) => str(row, "paymentMethod") === "Credit card" || (!str(row, "paymentMethod") && str(row, "cardKind") === "credit");
+const matchesAccount = (row, account, idField, titleField) => {
+  const savedId = str(row, idField);
+  const title = str(row, titleField);
+  return savedId ? savedId === account.id : !!title && title === account.title;
+};
 export function touchesCard(tx, card) {
   if (!sameScope(tx, card)) return false;
-  const ref = str(tx, "cardId") || str(tx, "card");
-  return !!ref && ref !== "None" && (ref === card.id || (!!card.title && ref === card.title));
+  const savedId = str(tx, "cardId");
+  if (savedId) return savedId === card.id;
+  const legacy = str(tx, "card");
+  return !!legacy && legacy !== "None" && (legacy === card.id || legacy === card.title);
 }
 export function touchesAccount(tx, account, debitCards = []) {
   if (!sameScope(tx, account)) return false;
-  if ((account.id && tx.accountId === account.id) || (account.title && tx.account === account.title)) return true;
-  const ref = str(tx, "cardId") || str(tx, "card");
-  const debit = ref && ref !== "None" && debitCards.find((row) => sameScope(row, account) && (row.id === ref || row.title === ref));
-  return !!debit && (debit.accountId === account.id || (!!account.title && debit.account === account.title));
+  if (str(tx, "accountId")) return matchesAccount(tx, account, "accountId", "account");
+  const debit = debitCards.filter(row => touchesCard(tx, row));
+  if (debit.length === 1) return matchesAccount(debit[0], account, "accountId", "account");
+  if (str(tx, "cardId")) return false;
+  return matchesAccount(tx, account, "accountId", "account");
+}
+export function purchaseNetAmount(row) {
+  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount"))));
 }
 export function accountBalance(account, expenses, debitCards = [], upTo = Infinity) {
   const opening = n(account, "openingBalance"), from = account.openingDateMillis == null ? 0 : startOfDay(n(account, "openingDateMillis"));
@@ -76,7 +87,7 @@ export function accountBalance(account, expenses, debitCards = [], upTo = Infini
     if (!sameScope(tx, account) || !live(tx) || tx.dueKind === "card") continue;
     const at = n(tx, "dateMillis"); if (at < from || at > upTo) continue;
     const amount = paise(n(tx, "amountInr")), kind = type(tx);
-    if (kind === "TRANSFER" && ((account.id && tx.toAccountId === account.id) || (tx.toAccount && tx.toAccount === account.title))) { moneyIn += amount; continue; }
+    if (kind === "TRANSFER" && matchesAccount(tx, account, "toAccountId", "toAccount")) { moneyIn += amount; continue; }
     if (!touchesAccount(tx, account, debitCards)) continue;
     if (kind === "INCOME") moneyIn += amount;
     else if (kind === "ADJUSTMENT") { if (amount >= 0) moneyIn += amount; else moneyOut -= amount; }
@@ -110,7 +121,8 @@ export function cardStatus(card, expenses, now = Date.now()) {
   };
   const payment = (tx) => live(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) ? paise(n(tx, "amountInr")) : 0;
   let billed = 0, paidToStatement = 0, unbilled = 0, paidSince = 0;
-  const rows = expenses.filter((tx) => number(tx.dateMillis) !== null && n(tx, "dateMillis") >= openingAt);
+  const through = endOfDay(now);
+  const rows = expenses.filter((tx) => number(tx.dateMillis) !== null && n(tx, "dateMillis") >= openingAt && n(tx, "dateMillis") <= through);
   for (const tx of rows) {
     if (n(tx, "dateMillis") <= lastStatementMillis) { billed += charge(tx); paidToStatement += payment(tx); }
     else { unbilled += charge(tx); paidSince += payment(tx); }
