@@ -218,14 +218,13 @@ fun RecurringScreen(env: AppEnv) {
     val canEditTasks = member != null && com.familyhub.app.family.Permissions.canEdit(member.perms, "tasks", env.isAdmin)
     fun canTrack(suggestion: RecurringFinder.Suggestion, weekly: Boolean): Boolean =
         suggestion.personal || (canEditMoney(env) && (!weekly || canEditTasks))
-    val fmt = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
+    val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Recurring payments", onBack = env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text("Found in your transactions: the same payee, a similar amount and regular gaps. These are suggestions only. " +
-                    "Track one to get renewal reminders; nothing is paid or added to Finance.",
+                Text("Review payments with similar amounts and regular dates. Save a subscription or weekly reminder in the same space.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (suggestions.isEmpty()) item {
@@ -259,7 +258,9 @@ fun RecurringScreen(env: AppEnv) {
     confirm?.let { s ->
         var name by remember(s) { mutableStateOf(s.payee) }
         var amount by remember(s) { mutableStateOf("%.2f".format(Locale.ROOT, s.amount)) }
-        var freq by remember(s) { mutableStateOf(s.frequency.label) }
+        var frequency by remember(s) { mutableStateOf(s.frequency) }
+        val freq = frequency.label
+        val nextDate = RecurringFinder.nextDate(s.lastMillis, frequency)
         var saving by remember(s) { mutableStateOf(false) }
         GlassDialog(
             onDismissRequest = { if (!saving) confirm = null },
@@ -270,25 +271,27 @@ fun RecurringScreen(env: AppEnv) {
                     GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Text(if (s.personal) "Only me" else "Family", style = MaterialTheme.typography.labelMedium)
-                    ChoiceChips(RecurringFinder.Frequency.values().map { it.label }, freq, { if (it.isNotBlank()) freq = it }, scroll = true)
-                    Text(if (freq == "Weekly") "Saves a weekly reminder. Nothing is paid or added to Finance."
-                        else "Saves it under Finance → Subscriptions with the next renewal on ${fmt.format(Date(s.nextMillis))}. Nothing is paid or added to Finance.",
-                        style = MaterialTheme.typography.bodySmall)
+                    ChoiceChips(RecurringFinder.Frequency.values().map { it.label }, freq, { label ->
+                        RecurringFinder.Frequency.values().firstOrNull { it.label == label }?.let { frequency = it }
+                    }, scroll = true)
+                    nextDate?.let {
+                        Text("Estimated next payment ${fmt.format(Date(it))}", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {
-                TextButton(enabled = !saving && canTrack(s, freq == "Weekly") && suggestions.any { it.scopedKey == s.scopedKey } && name.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0, onClick = {
-                    if (!canTrack(s, freq == "Weekly") || suggestions.none { it.scopedKey == s.scopedKey }) return@TextButton
+                TextButton(enabled = !saving && nextDate != null && canTrack(s, freq == "Weekly") && suggestions.any { it.scopedKey == s.scopedKey } && name.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                    if (nextDate == null || !canTrack(s, freq == "Weekly") || suggestions.none { it.scopedKey == s.scopedKey }) return@TextButton
                     saving = true
                     val now = System.currentTimeMillis()
                     val amt = amount.toDouble()
                     val data: Map<String, Any?> = if (freq == "Weekly") mapOf(
-                        "type" to "reminder", "title" to "Pay $name (about ${inr(amt)})", "dateMillis" to s.nextMillis, "time" to "",
+                        "type" to "reminder", "title" to "Pay $name (about ${inr(amt)})", "dateMillis" to nextDate, "time" to "",
                         "repeat" to "Weekly", "done" to false, "notes" to "From recurring payment suggestions", "sourceKey" to "recurring:${s.key}",
                         "createdByUid" to env.uid, "createdByName" to env.profile.name, "createdAt" to now, "updatedAt" to now
                     ) else mapOf(
                         "type" to "subscription", "title" to name, "category" to "Other", "amountInr" to amt, "cycle" to freq,
-                        "renewalMillis" to s.nextMillis, "notes" to "Suggested from ${s.count} payments", "sourceKey" to "recurring:${s.key}",
+                        "renewalMillis" to nextDate, "notes" to "Suggested from ${s.count} payments", "sourceKey" to "recurring:${s.key}",
                         "createdByUid" to env.uid, "createdByName" to env.profile.name, "createdAt" to now, "updatedAt" to now
                     )
                     scope.launch {

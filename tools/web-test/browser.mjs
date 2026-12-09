@@ -666,11 +666,13 @@ try {
   assert.deepEqual(pageErrors,[],JSON.stringify(pageErrors,null,2));
   findings.push({check:`All ${routes.length} real application pages audited in Chromium at 1440px, 390px and 320px, with ${2 * routes.length} screenshots`,passed:true});
   // Seed synthetic ledger rows through a browser-only hook in the local module response.
-  await context.route(origin + "/app.js?*", async route => {
-    const source = await readFile(path.join(root, "app.js"), "utf8");
+  await page.route(url => url.origin === origin && url.pathname === "/app.js", async route => {
+    const source = (await readFile(path.join(root, "app.js"), "utf8"))
+      .replace('DEMO ? "demo" : auth.currentUser?.uid', 'DEMO ? (window.recurringFixtureUid ?? "demo") : auth.currentUser?.uid');
     await route.fulfill({ contentType: "text/javascript", body: source + `
       window.recurringFixture = (uid, familyId) => {
         closeFamilyUi();
+        window.recurringFixtureUid = uid;
         accountSession.begin(uid);
         S.user = uid ? { uid, displayName: "Fixture user" } : null;
         S.familyId = familyId;
@@ -693,7 +695,7 @@ try {
   const privatePayment = suggestions.getByRole("listitem").filter({ hasText: "Private Music" });
   const familyPayment = suggestions.getByRole("listitem").filter({ hasText: "Weekly Service" });
   await privatePayment.waitFor({ state: "visible" });
-  assert.match(await privatePayment.textContent(), /Only me.*200.5.*Monthly.*3 payments.*Estimated next/);
+  assert.match(await privatePayment.textContent(), /Only me.*₹200\.50.*Monthly.*3 payments.*Estimated next/);
   assert.match(await familyPayment.textContent(), /Family.*Weekly.*4 payments/);
   assert.equal(await privatePayment.locator("img").count(), 0, "Merchant titles are rendered as text");
   assert.equal(await page.locator("#recDialog").isVisible(), false);
@@ -709,6 +711,7 @@ try {
   await page.locator('#recDialog button[value="cancel"]').click();
   await noOverflow("Recurring payments on mobile");
   await screenshot("mobile-recurring-payments");
+  assert.equal(await page.evaluate(() => window.__firebaseTestWrites || 0), 0);
   await privatePayment.getByRole("button", { name: "Dismiss" }).click();
   await privatePayment.waitFor({ state: "hidden" });
   await open("records/subscription");

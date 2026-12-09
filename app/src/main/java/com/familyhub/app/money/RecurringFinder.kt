@@ -76,6 +76,12 @@ object RecurringFinder {
         return findInSpace(records, alreadyTracked, dismissed, personal)
     }
 
+    fun nextDate(lastMillis: Long, frequency: Frequency, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        val lastDate = Instant.ofEpochMilli(lastMillis).atZone(zone).toLocalDate()
+        val date = if (frequency == Frequency.WEEKLY) lastDate.plusWeeks(1) else lastDate.plusMonths(frequency.months)
+        return date.takeIf { it.year <= 9999 }?.atTime(12, 0)?.atZone(zone)?.toInstant()?.toEpochMilli()
+    }
+
     private fun findInSpace(
         records: List<Map<String, Any?>>, tracked: Set<String>, dismissed: Set<String>, personal: Boolean
     ): List<Suggestion> {
@@ -112,11 +118,10 @@ object RecurringFinder {
             val spread = (similar.maxOf { it.net } - similar.minOf { it.net }) / mid
             val confidence = regular * 0.6 + (1 - spread.coerceAtMost(1.0)) * 0.3 + (similar.size.coerceAtMost(6) / 6.0) * 0.1
             val last = similar.last()
-            val date = if (freq == Frequency.WEEKLY) last.date.plusWeeks(1) else last.date.plusMonths(freq.months)
-            if (date.year > 9999) continue
+            val next = nextDate(last.millis, freq, zone) ?: continue
             suggestions += Suggestion(
                 suggestionKey, Ledger.run { last.record.s("title") }.trim(), Ledger.rupees(Ledger.paise(mid)),
-                freq, similar.size, last.millis, date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+                freq, similar.size, last.millis, next,
                 Ledger.run { last.record.s("category") }, confidence, similar.mapNotNull { Ledger.id(it.record).ifBlank { null } }, personal
             )
         }

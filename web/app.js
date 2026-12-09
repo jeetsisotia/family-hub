@@ -4241,7 +4241,8 @@ function openRecord(type, rec, suggestion = null) {
   $("recPrivateRow").classList.toggle("hidden", !S.familyId);
   $("recPrivate").checked = !!selectedPrivate;
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
-  $("recExtra").innerHTML = rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
+  $("recExtra").innerHTML = suggestion ? `<p class="small muted">Saving will add this ${type} to ${suggestion._private ? "Only me" : "Family"}.</p>`
+    : rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
   updateRecordFields(); $("recDialog").showModal();
 }
 $("recFields").addEventListener("input", updateRecordFields);
@@ -4297,7 +4298,9 @@ async function saveCatalogRecord(editor, values, privateScope) {
   const audit = recordAudit(scope), shared = !privateScope || rec && !rec._private;
   await runTransaction(db, async transaction => {
     assertMutationScope(scope);
-    await checkTransactionAccess(transaction, scope, new Set(shared ? [itemSection(type)] : []));
+    const sections = new Set(shared ? [itemSection(type)] : []);
+    if (shared && editor.suggestion) sections.add("finance");
+    await checkTransactionAccess(transaction, scope, sections);
     const source = rec ? recRef(spec.col, id, !!rec._private, scope) : destination;
     const sourceSnap = await transaction.get(source);
     assertMutationScope(scope);
@@ -4381,11 +4384,12 @@ $("docList").addEventListener("click", (e) => { const li = e.target.closest("li[
 
 document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => openRecord(b.dataset.add, null)));
 $("srcEdit").addEventListener("click", () => { const r = editingSrc; $("srcDialog").close(); if (r) openRecord(SPECS[r.type] ? r.type : "account", r); });
+const recurringMoney = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const recurringRecordType = suggestion => suggestion.cycle === "Weekly" ? "reminder" : "subscription";
 function recurringRecordDraft(type, suggestion) {
   const notes = `Suggested from ${suggestion.count} payments`;
   return type === "reminder"
-    ? { title: `Pay ${suggestion.title} (about ${inr(suggestion.amount)})`, dateMillis: suggestion.nextMillis, repeat: "Weekly", notes }
+    ? { title: `Pay ${suggestion.title} (about ${recurringMoney.format(suggestion.amount)})`, dateMillis: suggestion.nextMillis, repeat: "Weekly", notes }
     : { title: suggestion.title, status: "Active", category: "Other", amountInr: suggestion.amount,
         cycle: suggestion.cycle, renewalMillis: suggestion.nextMillis, notes };
 }
@@ -4416,7 +4420,7 @@ function renderRecurring(container) {
   const rows = visibleRecurring().filter(row => !dismissed.get(row._private)?.has(row.key));
   const html = `<section class="card"><h3>Possible recurring payments</h3>
     <ul class="list">${rows.map((row, i) => `<li class="wrap"><div class="grow" style="overflow-wrap:anywhere"><b>${esc(row.title)}</b>
-      <div class="small muted">${row._private ? "Only me" : "Family"} · About ${inr(row.amount)} · ${row.cycle} · ${row.count} payments · Estimated next ${fmtDate(row.nextMillis)}</div></div>
+      <div class="small muted">${row._private ? "Only me" : "Family"} · About ${recurringMoney.format(row.amount)} · ${row.cycle} · ${row.count} payments · Estimated next ${fmtDate(row.nextMillis)}</div></div>
       <div class="row wrap">${canTrackRecurring(row) ? `<button type="button" class="btn" data-recurring-track="${i}">${row.cycle === "Weekly" ? "Review weekly reminder" : "Review subscription"}</button>` : ""}
       <button type="button" class="btn" data-recurring-dismiss="${i}">Dismiss</button></div></li>`).join("") ||
       '<li class="small muted">No new recurring payments found in this space.</li>'}</ul>
