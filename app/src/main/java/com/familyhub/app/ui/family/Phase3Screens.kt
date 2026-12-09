@@ -298,7 +298,7 @@ fun MoneyIntelScreen(env: AppEnv) {
     val lines = remember(items, expenses) { BudgetPlan.lines(BudgetPlan.limits(items), expenses, from, now, env.uid) }
     val subs = items.filter { it["type"] == "subscription" }
     val recurringMonthly = Subscriptions.totals(subs).monthly
-    val found = remember(expenses, items) { RecurringFinder.find(expenses, items.filter { it["type"] == "subscription" }.map { RecurringFinder.payeeKey((it["title"] as? String).orEmpty()) }.toSet()) }
+    val found = remember(expenses, items) { RecurringFinder.findScoped(expenses, items) }
     // Member split from shared entries only (never someone else's "Only me" records).
     val byMember = remember(t) { t.spends.filter { it["_private"] != true }.groupBy { (it["memberName"] as? String).orEmpty().ifBlank { "Not set" } }
         .map { (k, v) -> k to v.sumOf { Ledger.spendAmount(it) } }.sortedByDescending { it.second } }
@@ -382,7 +382,7 @@ fun ReportsScreen(env: AppEnv) {
         "Monthly expenses" to { Reports.monthlyCsv(ex, from, to) },
         "Category breakdown" to { Reports.categoryCsv(ex, from, to) },
         "By family member" to { Reports.memberCsv(ex, from, to) },
-        "Recurring payments" to { Reports.recurringCsv(RecurringFinder.find(ex, subs.map { RecurringFinder.payeeKey((it["title"] as? String).orEmpty()) }.toSet()), subs) },
+        "Recurring payments" to { Reports.recurringCsv(RecurringFinder.findScoped(ex, items), subs) },
         "Savings goals" to { Reports.goalsCsv(goals) },
         "Budget performance" to { Reports.budgetCsv(lines) }
     )

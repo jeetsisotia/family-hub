@@ -2,6 +2,11 @@
 import com.familyhub.app.family.DocExpiry
 import com.familyhub.app.family.Timeline
 import com.familyhub.app.money.RecurringFinder
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.system.exitProcess
 
 var failures = 0
 fun check(name: String, cond: Boolean, detail: Any? = null) { if (cond) println("PASS $name") else { failures++; println("FAIL $name ${detail ?: ""}") } }
@@ -73,7 +78,10 @@ fun main() {
     check("recurring: yearly premium with 2 payments", byPayee["lic premium"]?.frequency == RecurringFinder.Frequency.YEARLY)
     check("recurring: irregular food orders are not suggested", byPayee["swiggy"] == null)
     check("recurring: deleted entries do not count (Gym 0 and 60 days is not monthly)", byPayee["gym"] == null)
-    check("recurring: next date follows the last one", byPayee["netflix com"]!!.nextMillis == t0 + 92 * DAY + 30 * DAY)
+    val netflix = byPayee.getValue("netflix com")
+    val zone = ZoneId.systemDefault()
+    val lastDate = Instant.ofEpochMilli(netflix.lastMillis).atZone(zone).toLocalDate()
+    check("recurring: next date follows the billing calendar", Instant.ofEpochMilli(netflix.nextMillis).atZone(zone).toLocalDate() == lastDate.plusMonths(1))
     check("recurring: already tracked as a subscription is not suggested again", RecurringFinder.find(txs, alreadyTracked = setOf("netflix")).none { it.key.startsWith("netflix") })
     check("recurring: dismissed stays dismissed", RecurringFinder.find(txs, dismissed = setOf("netflix com|MONTHLY")).none { it.key == "netflix com|MONTHLY" })
     check("recurring: payee key ignores UPI noise", RecurringFinder.payeeKey("UPI/NETFLIX.COM/ref 12345") == RecurringFinder.payeeKey("Netflix.com"))
@@ -90,5 +98,41 @@ fun main() {
         check("recurring: $status entries do not count", RecurringFinder.find(entries).isEmpty())
     }
 
+    val fixture = listOf(File("tools/fixtures/recurring.tsv"), File("../fixtures/recurring.tsv")).first { it.isFile }
+    val expected = mutableMapOf<String, Pair<String, Double>>()
+    val shared = fixture.readLines().drop(1).flatMap { line ->
+        val cols = line.split('	')
+        val (title, space, first, interval, count) = cols
+        val (gross, refund, status, paid, cycle) = cols.drop(5)
+        if (cycle != "-") expected["$space:$title"] = cycle to (gross.toDouble() - refund.toDouble())
+        List(count.toInt()) { i ->
+            val date = runCatching { LocalDate.parse(first).plusDays(i * interval.toLong()) }.getOrNull()
+            mapOf("id" to "$title-$i", "title" to title, "dateMillis" to date?.atTime(12, 0)?.atZone(zone)?.toInstant()?.toEpochMilli(),
+                "amountInr" to gross, "refundAmount" to refund, "status" to status, "isPaid" to paid.toBoolean(), "_private" to (space == "personal"))
+        }
+    }
+    val actual = RecurringFinder.findScoped(shared, emptyList())
+    check("recurring: shared Android and Web fixtures", actual.size == expected.size, actual)
+    for (row in actual) {
+        val match = expected["${if (row.personal) "personal" else "family"}:${row.payee}"]
+        check("recurring: fixture ${row.payee}", match?.first == row.frequency.label && match?.second?.let { kotlin.math.abs(it - row.amount) < 0.001 } == true)
+    }
+    val privateRow = actual.single { it.personal }
+    val personalPayments = shared.filter { it["title"] == privateRow.payee && it["_private"] == true }
+    val duplicate = personalPayments.first() + ("id" to "duplicate")
+    check("recurring: same day duplicate counts once", RecurringFinder.findScoped(personalPayments + duplicate, emptyList()).single().count == privateRow.count)
+    for (type in listOf("subscription", "reminder", "bill")) {
+        val tracked = mapOf("title" to "Renamed", "type" to type, "sourceKey" to "recurring:${privateRow.key}", "_private" to true)
+        check("recurring: renamed $type suppresses only within its space", RecurringFinder.findScoped(shared, listOf(tracked)).none { it.personal } &&
+            RecurringFinder.findScoped(shared, listOf(tracked + ("_private" to false))).any { it.personal })
+    }
+    check("recurring: dismissal only applies to its space", RecurringFinder.findScoped(shared, emptyList(), mapOf(false to setOf(privateRow.key))).any { it.personal } &&
+        RecurringFinder.findScoped(shared, emptyList(), mapOf(true to setOf(privateRow.key))).none { it.personal })
+    val linked = personalPayments.map { it + ("subscriptionId" to "saved") }
+    val renamed = mapOf("id" to "saved", "title" to "Renamed", "type" to "subscription", "_private" to true)
+    check("recurring: tracked linked charges do not need another subscription", RecurringFinder.findScoped(linked, listOf(renamed)).isEmpty() &&
+        RecurringFinder.findScoped(linked, listOf(renamed + ("_private" to false))).size == 1)
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+    if (failures != 0) exitProcess(1)
 }

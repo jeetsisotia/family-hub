@@ -591,6 +591,7 @@ fun main() {
 
     emiLinkChecks()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+    if (failures != 0) kotlin.system.exitProcess(1)
 }
 
 // ---------- D08 follow-up (UAT of build 244): link a bank transaction to a loan EMI ----------

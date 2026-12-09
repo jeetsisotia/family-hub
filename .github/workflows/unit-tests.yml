@@ -51,16 +51,18 @@ jobs:
           run() {
             name=$1; shift
             echo "::group::$name"
-            out=$(java -jar "$@" 2>&1); echo "$out" | tail -n 60
+            local out status=0
+            out=$(java -jar "$@" 2>&1) || status=$?
+            echo "$out" | tail -n 60
             echo "::endgroup::"
             last=$(echo "$out" | tail -n 1)
             echo "$name: $last"
-            case "$last" in "ALL PASSED"*) ;; *) fails=$((fails + 1)) ;; esac
+            if [[ "$last" != "ALL PASSED"* || "$status" != 0 ]]; then fails=$((fails + 1)); fi
           }
           W=$RUNNER_TEMP/w; mkdir -p $W
 
           (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $W/ && \
-            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt LedgerTest.kt -include-runtime -d $W/ledger.jar 2>&1 | grep -v warning || true)
+            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
           run "Money engine (ledger-test)" $W/ledger.jar
 
           (cd tools/import-test && \
@@ -90,7 +92,7 @@ jobs:
           run "Assistant questions (ai-test)" $W/ai.jar
           (cd tools/ai-test && kotlinc $A/core/ai/GeminiErrors.kt GeminiErrorsTest.kt -include-runtime -d $W/gerr.jar 2>&1 | grep -v warning || true)
           run "Gemini error messages (ai-test)" $W/gerr.jar
-          (cd tools/phase1-test && kotlinc $A/family/Timeline.kt $A/family/DocExpiry.kt $A/money/RecurringFinder.kt $A/money/Ledger.kt Phase1Test.kt -include-runtime -d $W/phase1.jar 2>&1 | grep -v warning || true)
+          (cd tools/phase1-test && kotlinc $A/family/Timeline.kt $A/family/DocExpiry.kt $A/money/RecurringFinder.kt $A/money/Ledger.kt Phase1Test.kt -include-runtime -d $W/phase1.jar)
           run "Phase 1: timeline, document expiry, recurring payments (phase1-test)" $W/phase1.jar
           (cd tools/phase2-test && kotlinc $A/family/Phase2Logic.kt Phase2Test.kt -include-runtime -d $W/phase2.jar 2>&1 | grep -v warning || true)
           run "Phase 2: shopping lists, calendar, subscriptions, maintenance (phase2-test)" $W/phase2.jar

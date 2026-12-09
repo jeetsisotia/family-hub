@@ -92,7 +92,7 @@ object PlannerAnswers {
         val items = env.data["items"].orEmpty()
         val subs = items.filter { it["type"] == "subscription" && Subscriptions.isLive(it) }
         val t = Subscriptions.totals(items.filter { it["type"] == "subscription" })
-        val found = RecurringFinder.find(env.data["expenses"].orEmpty(), subs.map { RecurringFinder.payeeKey((it["title"] as? String).orEmpty()) }.toSet())
+        val found = RecurringFinder.findScoped(env.data["expenses"].orEmpty(), items)
         val sb = StringBuilder()
         if (subs.isNotEmpty()) sb.append("Subscriptions: about ${inr(t.monthly)} a month (${inr(t.yearly)} a year).\n")
             .append(subs.joinToString("\n") { "• ${it["title"]}: ${inr((it["amountInr"] as? Number)?.toDouble() ?: 0.0)} ${(it["cycle"] as? String).orEmpty().ifBlank { "Monthly" }.lowercase(Locale.ROOT)}" })
