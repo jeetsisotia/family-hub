@@ -16,10 +16,19 @@ import java.util.Calendar
  */
 object DueActions {
 
-    private fun source(env: AppEnv, d: Ledger.Due): Rec? =
-        env.data[d.sourceCollection].orEmpty().firstOrNull { it.str("id") == d.sourceId }
+    private fun source(env: AppEnv, d: Ledger.Due): Rec =
+        requireNotNull(Ledger.scopedRecord(env.data[d.sourceCollection].orEmpty(), d.sourceId, d.personal)) {
+            "This due has changed. Reopen it before saving."
+        }
 
-    private fun isPrivate(src: Rec?): Boolean = src?.get(PRIVATE_FLAG) == true
+    fun paymentAccounts(env: AppEnv, d: Ledger.Due): List<Rec> =
+        env.data["items"].orEmpty().filter {
+            Ledger.live(it) && Ledger.isPersonal(it) == d.personal && it.str("type") == "account"
+        }
+
+    fun paidRecord(env: AppEnv, d: Ledger.Due): Rec? = d.paidTxnId?.let { id ->
+        Ledger.scopedRecord(env.data["expenses"].orEmpty(), id, d.personal)
+    }
 
     private fun linkFields(d: Ledger.Due): Map<String, Any?> {
         val parts = d.key.split(':')
@@ -34,7 +43,7 @@ object DueActions {
 
     /** Saves a generated due as an entry so it can be moved, snoozed or skipped. Returns the new fields. */
     private suspend fun materialise(env: AppEnv, d: Ledger.Due, extra: Map<String, Any?>) {
-        val src = source(env, d)
+        source(env, d)
         val data = HashMap<String, Any?>()
         data["type"] = if (d.kind == "emi") "EMI" else "BILL"
         data["title"] = d.title
@@ -54,37 +63,42 @@ object DueActions {
         data["createdAt"] = System.currentTimeMillis()
         data.putAll(linkFields(d))
         data.putAll(extra)
-        env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, isPrivate(src))
+        env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
     }
 
-    suspend fun markPaid(env: AppEnv, d: Ledger.Due, amount: Double, account: String, proof: String?) {
+    suspend fun markPaid(env: AppEnv, d: Ledger.Due, amount: Double, accountId: String, proof: String?) {
+        require(amount.isFinite() && amount > 0) { "Enter a valid amount." }
+        val account = paymentAccounts(env, d).firstOrNull { Ledger.id(it) == accountId }
+        require(accountId.isBlank() || account != null) { "Choose a current account in the same space." }
+        val accountFields = mapOf("account" to account?.str("title").orEmpty(), "accountId" to account?.let(Ledger::id).orEmpty())
         val now = System.currentTimeMillis()
         val src = source(env, d)
         if (d.kind == "card") {
-            val cardId = if (d.sourceCollection == "items") d.sourceId else src?.str("cardId").orEmpty()
-            val card = env.data["items"].orEmpty().firstOrNull { it.str("id") == cardId }
+            val cardId = if (d.sourceCollection == "items") d.sourceId else src.str("cardId")
+            val card = requireNotNull(Ledger.scopedRecord(env.data["items"].orEmpty(), cardId, d.personal)
+                ?.takeIf { it.str("type") == "card" }) { "This credit card is no longer available in this space." }
             env.repo.saveScoped(
                 env.familyId, env.uid, "expenses", null,
                 mapOf(
-                    "type" to "CARD_PAYMENT", "title" to "${card?.str("title") ?: d.title.removeSuffix(" bill")} payment",
-                    "amountInr" to amount, "dateMillis" to now, "cardId" to cardId, "card" to (card?.str("title") ?: ""),
-                    "account" to account, "category" to "Credit card", "isDeleted" to false,
+                    "type" to "CARD_PAYMENT", "title" to "${card.str("title")} payment",
+                    "amountInr" to amount, "dateMillis" to now, "cardId" to cardId, "card" to card.str("title"),
+                    "category" to "Credit card", "isDeleted" to false,
                     "proofPhoto" to proof, "memberUid" to env.uid, "memberName" to env.profile.name, "createdAt" to now
-                ),
-                isPrivate(card ?: src)
+                ) + accountFields,
+                d.personal
             )
-            if (d.sourceCollection == "expenses" && src != null && amount + 0.5 >= d.amount) {
+            if (d.sourceCollection == "expenses" && amount + 0.5 >= d.amount) {
                 env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", src, mapOf("isPaid" to true, "paidOnMillis" to now))
             }
             return
         }
-        if (d.sourceCollection == "expenses" && src != null) {
+        if (d.sourceCollection == "expenses") {
             env.repo.setFieldsScoped(
                 env.familyId, env.uid, "expenses", src,
                 mapOf(
                     "isPaid" to true, "paidOnMillis" to now, "dateMillis" to now, "amountInr" to amount,
-                    "account" to account, "proofPhoto" to (proof ?: src["proofPhoto"]), "snoozedUntilMillis" to null
-                )
+                    "proofPhoto" to (proof ?: src["proofPhoto"]), "snoozedUntilMillis" to null
+                ) + accountFields
             )
             return
         }
@@ -102,7 +116,7 @@ object DueActions {
         data["isDeleted"] = false
         data["dueKey"] = d.key
         data["dueKind"] = d.kind
-        data["account"] = account
+        data.putAll(accountFields)
         data["proofPhoto"] = proof
         data["memberUid"] = env.uid
         data["memberName"] = env.profile.name
@@ -110,9 +124,9 @@ object DueActions {
         // Card EMIs are paid through the card bill, so they are not counted twice.
         if (loan?.str("loanType") == "Credit card EMI") data["notExpense"] = true
         data.putAll(linkFields(d))
-        env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, isPrivate(src))
+        env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
         // Move a yearly premium to next year.
-        if (d.kind == "policy" && src != null) {
+        if (d.kind == "policy") {
             val months = when (src.str("premiumCycle").lowercase()) { "monthly" -> 1; "quarterly" -> 3; "half-yearly" -> 6; else -> 12 }
             // The original day of the month is remembered, so a premium due on the 31st returns to the 31st.
             val anchor = (src["premiumDueDay"] as? Number)?.toInt()
@@ -123,15 +137,15 @@ object DueActions {
     }
 
     suspend fun snooze(env: AppEnv, d: Ledger.Due, until: Long) {
-        val src = source(env, d)
-        if (d.sourceCollection == "expenses" && src != null) {
+        if (d.sourceCollection == "expenses") {
+            val src = source(env, d)
             env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", src, mapOf("snoozedUntilMillis" to until))
         } else materialise(env, d, mapOf("snoozedUntilMillis" to until))
     }
 
     suspend fun reschedule(env: AppEnv, d: Ledger.Due, newDue: Long) {
-        val src = source(env, d)
-        if (d.sourceCollection == "expenses" && src != null) {
+        if (d.sourceCollection == "expenses") {
+            val src = source(env, d)
             env.repo.setFieldsScoped(
                 env.familyId, env.uid, "expenses", src,
                 mapOf("dueDateMillis" to newDue, "dateMillis" to newDue, "snoozedUntilMillis" to null)
@@ -141,48 +155,43 @@ object DueActions {
 
     /** Removes a saved bill, or skips a generated due for this month only. */
     suspend fun delete(env: AppEnv, d: Ledger.Due) {
-        val src = source(env, d)
-        if (d.sourceCollection == "expenses" && src != null) {
+        if (d.sourceCollection == "expenses") {
+            val src = source(env, d)
             env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", src, mapOf("isDeleted" to true))
         } else materialise(env, d, mapOf("isDeleted" to true, "skipped" to true))
     }
 
     suspend fun attachProof(env: AppEnv, d: Ledger.Due, proof: String) {
-        val id = d.paidTxnId ?: return
-        val rec = env.data["expenses"].orEmpty().firstOrNull { it.str("id") == id } ?: return
+        val rec = paidRecord(env, d) ?: return
         env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", rec, mapOf("proofPhoto" to proof))
     }
 
     /** Money between your own accounts, or from an account to a credit card. Neither is income nor spending. */
-    suspend fun transfer(env: AppEnv, fromAccount: String, to: String, toIsCard: Boolean, amount: Double, at: Long, note: String) {
+    suspend fun transfer(env: AppEnv, source: Rec, destination: Rec, amount: Double, at: Long, note: String) {
+        require(amount.isFinite() && amount > 0) { "Enter a valid amount." }
         val items = env.data["items"].orEmpty()
-        val from = items.firstOrNull { it.str("type") == "account" && it.str("title") == fromAccount }
-        val now = System.currentTimeMillis()
-        if (toIsCard) {
-            val card = items.firstOrNull { it.str("type") == "card" && it.str("title") == to }
-            env.repo.saveScoped(
-                env.familyId, env.uid, "expenses", null,
-                mapOf(
-                    "type" to "CARD_PAYMENT", "title" to "$to payment", "amountInr" to amount, "dateMillis" to at,
-                    "account" to fromAccount, "accountId" to from?.str("id"), "card" to to, "cardId" to card?.str("id"),
-                    "category" to "Credit card", "notes" to note, "isDeleted" to false,
-                    "memberUid" to env.uid, "memberName" to env.profile.name, "createdAt" to now
-                ),
-                isPrivate(card ?: from)
-            )
-        } else {
-            val dest = items.firstOrNull { it.str("type") == "account" && it.str("title") == to }
-            env.repo.saveScoped(
-                env.familyId, env.uid, "expenses", null,
-                mapOf(
-                    "type" to "TRANSFER", "title" to "$fromAccount → $to", "amountInr" to amount, "dateMillis" to at,
-                    "account" to fromAccount, "accountId" to from?.str("id"), "toAccount" to to, "toAccountId" to dest?.str("id"),
-                    "category" to "Transfer", "notes" to note, "isDeleted" to false,
-                    "memberUid" to env.uid, "memberName" to env.profile.name, "createdAt" to now
-                ),
-                isPrivate(from)
-            )
+        val personal = Ledger.isPersonal(source)
+        require(Ledger.isPersonal(destination) == personal && Ledger.id(source) != Ledger.id(destination)) {
+            "Choose two different records in the same space."
         }
+        val from = Ledger.scopedRecord(items, Ledger.id(source), personal)?.takeIf { it.str("type") == "account" }
+        val to = Ledger.scopedRecord(items, Ledger.id(destination), personal)?.takeIf { it.str("type") in listOf("account", "card") }
+        require(from != null && to != null) { "One of these records changed. Reopen the transfer." }
+        val cardPayment = to.str("type") == "card"
+        val destinationFields = if (cardPayment) mapOf("card" to to.str("title"), "cardId" to Ledger.id(to))
+            else mapOf("toAccount" to to.str("title"), "toAccountId" to Ledger.id(to))
+        env.repo.saveScoped(
+            env.familyId, env.uid, "expenses", null,
+            mapOf(
+                "type" to if (cardPayment) "CARD_PAYMENT" else "TRANSFER",
+                "title" to if (cardPayment) "${to.str("title")} payment" else "${from.str("title")} → ${to.str("title")}",
+                "amountInr" to amount, "dateMillis" to at,
+                "account" to from.str("title"), "accountId" to Ledger.id(from),
+                "category" to if (cardPayment) "Credit card" else "Transfer",
+                "notes" to note, "isDeleted" to false, "memberUid" to env.uid, "memberName" to env.profile.name,
+                "createdAt" to System.currentTimeMillis()
+            ) + destinationFields, personal
+        )
     }
 
     /** Brings an account in line with its statement by recording the difference (not income or spending). */

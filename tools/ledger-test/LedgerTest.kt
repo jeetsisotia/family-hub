@@ -590,6 +590,31 @@ fun main() {
     }
 
     emiLinkChecks()
+    // A paid renewal, a skip, and an instrument ID can be identical in the other privacy space.
+    run {
+        val date = at(2026, 12, 9)
+        val family = mapOf("id" to "same", "type" to "subscription", "title" to "Family service",
+            "amountInr" to 249.0, "cycle" to "Monthly", "renewalMillis" to date)
+        val personal = family + mapOf("title" to "Private service", "_private" to true)
+        val items = listOf(family, personal)
+        val initial = Ledger.dues(mapOf("items" to items), date - Ledger.DAY, date + Ledger.DAY, date)
+        check("renewal: two equal IDs still produce one due in each space", initial.size == 2 && initial.map { it.personal }.toSet() == setOf(false, true))
+        val paid = mapOf("id" to "same-payment", "type" to "EXPENSE", "title" to "Family service",
+            "dueKey" to initial.first().key, "dueKind" to "subscription", "dateMillis" to date, "amountInr" to 249.0)
+        val privatePayment = paid + mapOf("title" to "Private service", "_private" to true)
+        val mixed = Ledger.dues(mapOf("items" to items, "expenses" to listOf(paid)), date - Ledger.DAY, date + Ledger.DAY, date)
+        check("renewal: a Family payment cannot mark a Personal renewal paid", mixed.size == 2 &&
+            mixed.single { it.personal }.status == "UNPAID" && mixed.single { !it.personal }.status == "PAID")
+        val skipped = privatePayment + mapOf("isDeleted" to true, "skipped" to true)
+        val remaining = Ledger.dues(mapOf("items" to items, "expenses" to listOf(skipped)), date - Ledger.DAY, date + Ledger.DAY, date)
+        check("renewal: a Personal skip leaves the Family renewal", remaining.singleOrNull()?.let { !it.personal && it.status == "UNPAID" } == true)
+        check("renewal: mutation and proof lookups use their original space",
+            Ledger.scopedRecord(items, "same", true) == personal &&
+            Ledger.scopedRecord(listOf(privatePayment, paid), "same-payment", false) == paid)
+        check("renewal: a deleted source cannot fall back to a record in the other space",
+            Ledger.scopedRecord(listOf(family, personal + ("isDeleted" to true)), "same", true) == null)
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

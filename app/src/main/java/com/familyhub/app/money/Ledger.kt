@@ -38,6 +38,14 @@ object Ledger {
     fun id(r: Map<String, Any?>): String = r.s("id")
     fun type(r: Map<String, Any?>): String = r.s("type").uppercase().ifBlank { "EXPENSE" }
     fun live(r: Map<String, Any?>): Boolean = !r.b("isDeleted")
+    fun isPersonal(r: Map<String, Any?>): Boolean = r.b("_private")
+    fun scopedKey(r: Map<String, Any?>): Pair<Boolean, String> = isPersonal(r) to id(r)
+
+    fun scopedRecord(
+        rows: List<Map<String, Any?>>, recordId: String, personal: Boolean
+    ): Map<String, Any?>? = if (recordId.isBlank()) null else rows.firstOrNull {
+        live(it) && id(it) == recordId && isPersonal(it) == personal
+    }
     fun amount(r: Map<String, Any?>): Double = r.n("amountInr") ?: 0.0
 
     /**
@@ -131,7 +139,7 @@ object Ledger {
     // ---------- matching records to accounts and cards ----------
 
     private fun sameScope(a: Map<String, Any?>, b: Map<String, Any?>): Boolean =
-        a.b("_private") == b.b("_private")
+        isPersonal(a) == isPersonal(b)
 
     private fun matchesAccount(ref: Map<String, Any?>, account: Map<String, Any?>, idField: String, titleField: String): Boolean {
         val savedId = ref.s(idField)
@@ -469,7 +477,8 @@ object Ledger {
         val sourceCollection: String,
         val sourceId: String,
         val paidTxnId: String?,
-        val category: String
+        val category: String,
+        val personal: Boolean
     )
 
     private fun monthKey(at: Long): String {
@@ -526,11 +535,11 @@ object Ledger {
         fun status(paid: Boolean, due: Long) = if (paid) "PAID" else if (due < today) "OVERDUE" else "UNPAID"
 
         // Saved bills and EMIs (including ones created by marking a generated due paid, moving or skipping it).
-        val materialised = HashSet<String>()
+        val materialised = HashSet<Pair<Boolean, String>>()
         for (t in expenses) {
             val ty = type(t)
             val dueKey = t.s("dueKey")
-            if (dueKey.isNotBlank()) materialised.add(dueKey)
+            if (dueKey.isNotBlank()) materialised.add(isPersonal(t) to dueKey)
             if (!live(t)) continue
             // Merged into the bank payment it duplicates (EmiLink): that payment shows the due instead.
             if (t.s("mergedInto").isNotBlank()) continue
@@ -542,7 +551,7 @@ object Ledger {
                 Due(
                     dueKey.ifBlank { "exp:" + id(t) }, t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else "bill" },
                     t.s("title"), amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
-                    "expenses", id(t), if (paid) id(t) else null, t.s("category")
+                    "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t)
                 )
             )
         }
@@ -558,7 +567,7 @@ object Ledger {
                 if (due <= stAt) due = dayOfMonth(stAt, cardDueDay(card), 1)
                 if (due < from || due > to) continue
                 val key = "card:${id(card)}:${monthKey(due)}"
-                if (key in materialised) continue
+                if ((isPersonal(card) to key) in materialised) continue
                 val isCurrent = stAt == st.lastStatementMillis
                 val amountDue = if (isCurrent) st.statementAmount else if (stAt > now) st.unbilled else 0.0
                 if (amountDue <= 0.0 && stAt <= now && !isCurrent) continue
@@ -568,7 +577,7 @@ object Ledger {
                 out.add(
                     Due(key, "card", st.title + " bill", if (isCurrent) st.statementAmount else amountDue,
                         if (isCurrent) st.minDue else null, due, status(paid, due), card.l("snoozedUntilMillis"),
-                        "items", id(card), null, "Credit card")
+                        "items", id(card), null, "Credit card", isPersonal(card))
                 )
             }
         }
@@ -578,13 +587,13 @@ object Ledger {
             for (inst in ls.schedule) {
                 if (inst.dueMillis < from || inst.dueMillis > to) continue
                 val key = "loan:${id(loan)}:${inst.no}"
-                if (key in materialised) continue
+                if ((isPersonal(loan) to key) in materialised) continue
                 val st = when {
                     inst.status == "PAID" -> "PAID"
                     inst.status == "OVERDUE" || (inst.status == "PARTIAL" && inst.dueMillis < startOfDay(now)) -> "OVERDUE"
                     else -> "UNPAID"
                 }
-                out.add(Due(key, "emi", "${ls.title} EMI ${inst.no}/${ls.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", id(loan), null, "Loan & EMI"))
+                out.add(Due(key, "emi", "${ls.title} EMI ${inst.no}/${ls.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", id(loan), null, "Loan & EMI", isPersonal(loan)))
             }
         }
 
@@ -595,8 +604,8 @@ object Ledger {
             var (k, d) = occurrenceAtOrAfter(start, every, from)
             while (d <= to && k < 1200) {
                 val key = "sub:${id(sub)}:${monthKey(d)}"
-                if (key !in materialised) {
-                    out.add(Due(key, "subscription", sub.s("title"), sub.n("amountInr") ?: 0.0, null, d, status(false, d), sub.l("snoozedUntilMillis"), "items", id(sub), null, "Subscriptions"))
+                if ((isPersonal(sub) to key) !in materialised) {
+                    out.add(Due(key, "subscription", sub.s("title"), sub.n("amountInr") ?: 0.0, null, d, status(false, d), sub.l("snoozedUntilMillis"), "items", id(sub), null, "Subscriptions", isPersonal(sub)))
                 }
                 k++
                 d = addMonths(start, every.coerceAtLeast(1) * k)
@@ -607,8 +616,8 @@ object Ledger {
             val d = pol.l("premiumDueMillis") ?: continue
             if (d < from || d > to) continue
             val key = "policy:${id(pol)}:${monthKey(d)}"
-            if (key in materialised) continue
-            out.add(Due(key, "policy", pol.s("title") + " premium", pol.n("amountInr") ?: 0.0, null, d, status(false, d), pol.l("snoozedUntilMillis"), "items", id(pol), null, "Insurance"))
+            if ((isPersonal(pol) to key) in materialised) continue
+            out.add(Due(key, "policy", pol.s("title") + " premium", pol.n("amountInr") ?: 0.0, null, d, status(false, d), pol.l("snoozedUntilMillis"), "items", id(pol), null, "Insurance", isPersonal(pol)))
         }
         return out.sortedWith(compareBy<Due> { it.dueMillis }.thenBy { it.title })
     }
