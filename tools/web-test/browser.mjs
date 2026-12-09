@@ -315,6 +315,14 @@ try {
   assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#chat"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#money"]').count(), 1);
+  await open("ai");
+  assert.equal(await page.locator("#agentHub").evaluate(node => node.open), false);
+  await page.locator("#agentHub summary").click();
+  await page.getByRole("searchbox", { name: "Search agents" }).waitFor();
+  await page.locator("#taskCentre summary").click();
+  await page.locator("#taskCentre").getByRole("link", { name: "Projects", exact: true }).click();
+  await waitForRoute("records/project");
+  await open("apps");
   const moreTools = page.locator(".app-category-card").filter({ has: page.getByRole("heading", { name: "Studio & Tools", exact: true }) }).locator("details");
   assert.equal(await moreTools.locator('a[href="#memories"]').isVisible(), false, "extra tools start collapsed");
   await moreTools.locator("summary").click();

@@ -224,7 +224,7 @@ fun SuggestedTasksCard(env: AppEnv, familyView: Boolean) {
     val version by AgentTaskStore.version
     val key = if (familyView) "family:${env.familyId}" else "personal"
     val enabled = remember(env.uid, key, version) { AgentTaskStore.homeSuggestionsEnabled(ctx, env.uid, key) }
-    val suggestions = remember(env.uid, key, env.data, version, enabled) {
+    val suggestions = remember(env.uid, key, env.data, env.userDoc, env.members, version, enabled) {
         if (enabled) AgentRouting.suggestions(ctx, env, max = 3, familyView = familyView) else emptyList()
     }
     GlassCard {
@@ -260,6 +260,7 @@ private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDism
 }
 
 /** Tasks: suggested, needs you, running and done, like a personal agent's to-do list. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AgentTasksScreen(env: AppEnv) {
     val ctx = LocalContext.current
@@ -275,9 +276,14 @@ fun AgentTasksScreen(env: AppEnv) {
         ask = ""
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(com.familyhub.app.core.theme.Lang.w("Tasks"), env.onBack)
+        ScreenTopBar("SARAH Companion", env.onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { env.navigate("projects") }, label = { Text("Projects") })
+                    AssistChip(onClick = { env.navigate("ai_memory") }, label = { Text("AI memory") })
+                    AssistChip(onClick = { env.navigate("approvals") }, label = { Text("Approvals") })
+                }
                 OutlinedTextField(ask, { ask = it }, Modifier.fillMaxWidth(), placeholder = { Text("Give me a task, for example \"book cab to office\"") },
                     leadingIcon = { Icon(Icons.Outlined.SmartToy, null) }, singleLine = true,
                     trailingIcon = { IconButton(onClick = { go(ask) }, enabled = ask.isNotBlank()) { Icon(Icons.Outlined.ArrowUpward, "Start task") } },

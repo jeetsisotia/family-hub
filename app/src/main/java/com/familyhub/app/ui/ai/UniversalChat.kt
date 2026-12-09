@@ -573,7 +573,8 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "AI", onBack = env.onBack, compact = true) {
+        ScreenTopBar(title = "SARAH", onBack = env.onBack, compact = true) {
+            IconButton(onClick = { env.navigate("agent_tasks") }) { Icon(Icons.Outlined.TaskAlt, contentDescription = "SARAH Companion") }
             IconButton(onClick = { showHistory = true }) { Icon(Icons.Outlined.History, contentDescription = "Conversations") }
             IconButton(onClick = { current = null; input = ""; attachment = null }) { Icon(Icons.Outlined.AddComment, contentDescription = "New conversation") }
             IconButton(onClick = { env.navigate("ai_settings") }) { Icon(Icons.Outlined.Settings, contentDescription = "AI settings") }
@@ -595,9 +596,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Works now, on this phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     listOf(
-                        Triple("assistant_family", "SARAH actions", "Money questions, expenses, reminders, lists and tasks, no key needed"),
                         Triple("agent_hub", "Agent Hub", "Trips, jobs, cabs and other agents, with what each can do"),
-                        Triple("agent_tasks", "AI tasks", "Tasks in progress and what needs you"),
                         Triple("omni", "Search everything", "Find any record, page or setting")
                     ).forEach { (route, title, note) ->
                         GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate(route) }) {

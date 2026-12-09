@@ -421,7 +421,7 @@
 
       <!-- Assistant -->
       <section data-view="ai" class="view hidden">
-        <details class="card agent-hub" id="agentHub" open>
+        <details class="card agent-hub" id="agentHub">
           <summary><strong>Agent Hub</strong> <span class="small muted" id="agentHubCount"></span></summary>
           <input id="agentSearch" type="search" class="wide" placeholder="Search agents (e.g. EMI, flights, resume)" aria-label="Search agents">
           <div class="agent-groups" id="agentGroups" role="group" aria-label="Agent groups"></div>
@@ -430,7 +430,9 @@
           <ul id="agentList" class="list agent-list" aria-live="polite"></ul>
         </details>
         <details class="card" id="taskCentre">
-          <summary><strong>AI tasks from your phone</strong> <span class="small muted" id="taskCentreCount"></span></summary>
+          <summary><strong>SARAH Companion</strong> <span class="small muted" id="taskCentreCount"></span></summary>
+          <div class="row wrap"><a class="btn" href="#records/project">Projects</a></div>
+          <h4>AI tasks from Android</h4>
           <p class="small muted" id="taskCentreNote">Turn on “Show tasks on the web” in the phone app (AI tasks), then enter the same passphrase here. Your tasks are unlocked in this browser only and are never stored here.</p>
           <form id="taskCentreForm" class="row wrap" autocomplete="off">
             <input id="taskCentrePass" type="password" placeholder="Passphrase from the phone" aria-label="Task passphrase" autocomplete="off">
