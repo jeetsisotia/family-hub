@@ -46,6 +46,13 @@ object Ledger {
     ): Map<String, Any?>? = if (recordId.isBlank()) null else rows.firstOrNull {
         live(it) && id(it) == recordId && isPersonal(it) == personal
     }
+    fun instrumentRouteKey(record: Map<String, Any?>): String =
+        (if (isPersonal(record)) "private:" else "family:") + id(record)
+
+    fun instrumentForRoute(rows: List<Map<String, Any?>>, type: String, key: String): Map<String, Any?>? =
+        rows.singleOrNull { live(it) && it.s("type") == type &&
+            (if (key.startsWith("private:") || key.startsWith("family:")) instrumentRouteKey(it) == key else id(it) == key) }
+
     fun amount(r: Map<String, Any?>): Double = r.n("amountInr") ?: 0.0
 
     /**
@@ -222,6 +229,9 @@ object Ledger {
         return matchesAccount(t, account, "accountId", "account")
     }
 
+    fun isTransferDestination(t: Map<String, Any?>, account: Map<String, Any?>): Boolean =
+        type(t) == "TRANSFER" && sameScope(t, account) && matchesAccount(t, account, "toAccountId", "toAccount")
+
     fun touchesCard(t: Map<String, Any?>, card: Map<String, Any?>): Boolean {
         if (!sameScope(t, card)) return false
         val savedId = t.s("cardId")
@@ -261,7 +271,7 @@ object Ledger {
             val ty = type(t)
             val a = paiseOf(t)
             // Money arriving from a transfer.
-            if (ty == "TRANSFER" && sameScope(t, account) && matchesAccount(t, account, "toAccountId", "toAccount")) {
+            if (isTransferDestination(t, account)) {
                 inflow += a
                 continue
             }
@@ -287,7 +297,7 @@ object Ledger {
         val outstanding: Double, val available: Double?,
         val lastStatementMillis: Long, val nextStatementMillis: Long, val dueMillis: Long,
         val statementAmount: Double, val paidSinceStatement: Double, val amountDue: Double, val minDue: Double,
-        val unbilled: Double, val history: List<CardCycle>
+        val unbilled: Double, val history: List<CardCycle>, val creditBalance: Double, val minimumIsEstimate: Boolean
     )
 
     data class CardCycle(val statementMillis: Long, val spent: Double, val paid: Double, val closing: Double)
@@ -359,8 +369,10 @@ object Ledger {
             val p = payment(t)
             if (at <= lastSt) { chargesToStatement += c; paidToStatement += p } else { unbilled += c; paidSince += p }
         }
-        val statementP = max(0L, openingP + chargesToStatement - paidToStatement)
-        val outstandingP = max(0L, statementP + unbilled - paidSince)
+        val closingP = openingP + chargesToStatement - paidToStatement
+        val statementP = max(0L, closingP)
+        val netP = closingP + unbilled - paidSince
+        val outstandingP = max(0L, netP)
         val dueP = max(0L, statementP - paidSince)
         // Card statements usually ask for 5% (at least ₹200, in whole rupees) unless a bill alert said otherwise.
         val minFromAlert = card.n("lastMinDue")?.takeIf { (card.l("lastMinDueFor") ?: 0L) >= lastSt - 5 * DAY }?.let { paise(it) }
@@ -386,7 +398,7 @@ object Ledger {
         }
         return CardStatus(
             id(card), card.s("title"), limit, outstanding, limit?.let { rupees(max(0L, paise(it) - outstandingP)) },
-            lastSt, nextSt, due, statementAmount, rupees(paidSince), amountDue, minDue, rupees(unbilled), history
+            lastSt, nextSt, due, statementAmount, rupees(paidSince), amountDue, minDue, rupees(unbilled), history, rupees(max(0L, -netP)), minFromAlert == null
         )
     }
 

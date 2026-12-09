@@ -646,6 +646,22 @@ fun main() {
         check("imported renewal: uses the existing Web occurrence identity", Ledger.renewalDocumentId("sub:video:2028-02") == "web_due_sub%3Avideo%3A2028-02")
     }
 
+    run {
+        val shared = mapOf("id" to "same", "type" to "account", "title" to "Savings")
+        val privateAccount = shared + ("_private" to true)
+        val transfer = mapOf("type" to "TRANSFER", "toAccount" to "Savings", "_private" to true)
+        check("finance details: collisions require a scoped route and destination",
+            Ledger.instrumentForRoute(listOf(shared, privateAccount), "account", "same") == null &&
+                Ledger.instrumentForRoute(listOf(shared, privateAccount), "account", Ledger.instrumentRouteKey(privateAccount)) == privateAccount &&
+                !Ledger.isTransferDestination(transfer, shared) && Ledger.isTransferDestination(transfer, privateAccount))
+        val card = mapOf("id" to "credit", "type" to "card", "statementDay" to 5, "limitInr" to 5000)
+        val overpay = mapOf("type" to "CARD_PAYMENT", "cardId" to "credit", "dateMillis" to at(2026, 11, 3), "amountInr" to 800)
+        val charge = mapOf("type" to "EXPENSE", "cardId" to "credit", "dateMillis" to at(2026, 11, 8), "amountInr" to 500)
+        val status = Ledger.cardStatus(card, listOf(overpay, charge), at(2026, 11, 9))
+        check("card balance: statement credit offsets later charges",
+            status.outstanding == 0.0 && status.amountDue == 0.0 && status.unbilled == 500.0 && status.creditBalance == 300.0)
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

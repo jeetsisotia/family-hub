@@ -163,7 +163,8 @@ export function cardStatus(card, expenses, now = Date.now()) {
     if (n(tx, "dateMillis") <= lastStatementMillis) { billed += charge(tx); paidToStatement += payment(tx); }
     else { unbilled += charge(tx); paidSince += payment(tx); }
   }
-  const statement = Math.max(0, opening + billed - paidToStatement), outstanding = Math.max(0, statement + unbilled - paidSince), due = Math.max(0, statement - paidSince);
+  const closing = opening + billed - paidToStatement, statement = Math.max(0, closing);
+  const net = closing + unbilled - paidSince, outstanding = Math.max(0, net), due = Math.max(0, statement - paidSince);
   const minAlert = number(card.lastMinDue) !== null && n(card, "lastMinDueFor") >= lastStatementMillis - 5 * DAY ? paise(number(card.lastMinDue)) : null;
   const estimate = Math.max(20000, Math.floor((Math.floor((due * 5 + 50) / 100) + 50) / 100) * 100);
   const minDue = due <= 0 ? 0 : Math.min(due, minAlert ?? estimate);
@@ -182,7 +183,7 @@ export function cardStatus(card, expenses, now = Date.now()) {
   return { id: card.id, title: card.title || "Credit card", _private: !!card._private, limit, outstanding: rupees(outstanding),
     available: limit === null ? null : rupees(Math.max(0, paise(limit) - outstanding)), lastStatementMillis, nextStatementMillis, dueMillis,
     statementAmount: rupees(statement), paidSinceStatement: rupees(paidSince), amountDue: rupees(due), minDue: rupees(minDue),
-    minimumIsEstimate: minAlert === null, unbilled: rupees(unbilled), history };
+    minimumIsEstimate: minAlert === null, creditBalance: rupees(Math.max(0, -net)), unbilled: rupees(unbilled), history };
 }
 export function emi(principal, annualRate, months) {
   if (months <= 0) return 0;
@@ -371,7 +372,13 @@ export function dues(data, from, to, now = Date.now()) {
 }
 export function financeOverview(state, from, to, now = state.now ?? Date.now()) {
   const items = (state.items || []).filter(live), expenses = state.expenses || [], debit = items.filter((row) => row.type === "debit_card");
-  return { accounts: items.filter((row) => row.type === "account").map((row) => accountBalance(row, expenses, debit)),
+  return { accounts: items.filter((row) => row.type === "account").map((row) => {
+      const balance = accountBalance(row, expenses, debit, endOfDay(now));
+      const reported = number(row.lastSeenBalance), reportedAt = number(row.lastSeenBalanceAt);
+      if (reported === null || reportedAt === null || reportedAt < 1 || reportedAt > now) return balance;
+      const atReport = accountBalance(row, expenses, debit, endOfDay(reportedAt)).balance;
+      return { ...balance, reported, reportedAt, reportedSource: str(row, "lastSeenBalanceFrom"), reportedDifference: round2(reported - atReport) };
+    }),
     cards: items.filter((row) => row.type === "card").map((row) => cardStatus(row, expenses, now)),
     loans: items.filter((row) => row.type === "loan").map((row) => loanStatus(row, expenses, now)), dues: dues({ items, expenses }, from, to, now) };
 }

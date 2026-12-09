@@ -109,11 +109,13 @@ export function mountFinancePanel(container, adapter) {
       const overview = financeOverview(snapshot, startOfDay(first), endOfDay(end.getTime())), now = snapshot.now ?? Date.now();
       setHtml($("accounts"), overview.accounts.map((account) => `<article class="card"><div class="row wrap"><h3 class="grow">${esc(account.title)}</h3><span class="tag">${scopeName(account)}</span></div>
         <div class="finance-amount">${amount(account.balance)}</div><div class="small muted">${esc(account.kind)} · Calculated balance</div>
-        <div class="small muted">Opening ${amount(account.opening)} · In ${amount(account.moneyIn)} · Out ${amount(account.moneyOut)}</div></article>`).join("") || '<div class="card muted">Add bank, cash or wallet accounts in Money to see calculated balances.</div>');
+        <div class="small muted">Opening ${amount(account.opening)} · In ${amount(account.moneyIn)} · Out ${amount(account.moneyOut)}</div>
+        ${account.reported === undefined ? "" : `<p class="small muted">Reported ${amount(account.reported)} · ${date(account.reportedAt)}${account.reportedSource ? " · " + esc(account.reportedSource) : ""}. Difference at report date ${amount(account.reportedDifference)}.</p>`}</article>`).join("") || '<div class="card muted">Add bank, cash or wallet accounts in Money to see calculated balances.</div>');
       setHtml($("cards"), overview.cards.map((card) => `<article class="card"><div class="row wrap"><h3 class="grow">${esc(card.title)}</h3><span class="tag">${scopeName(card)}</span></div>
         <div class="grid two"><div><div class="small muted">Outstanding</div><div class="finance-amount">${amount(card.outstanding)}</div></div>
         <div><div class="small muted">Statement balance remaining · Due ${date(card.dueMillis)}</div><div class="finance-amount">${amount(card.amountDue)}</div></div></div>
         <p class="small muted">Statement ${amount(card.statementAmount)} · Payments since statement ${amount(card.paidSinceStatement)} · Unbilled ${amount(card.unbilled)}${card.available === null ? "" : ` · Available ${amount(card.available)}`}</p>
+        ${card.creditBalance > 0 ? `<p class="small muted">Excess credit ${amount(card.creditBalance)}</p>` : ""}
         <p class="small muted">${card.minimumIsEstimate ? "Estimated minimum" : "Recorded minimum"}: ${amount(card.minDue)}. Check the issuer's statement before paying.</p>
         <details><summary>Statement history</summary><div class="finance-table-wrap"><table><thead><tr><th>Statement</th><th>Charges</th><th>Payments</th><th>Closing</th></tr></thead><tbody>
           ${card.history.map((cycle) => `<tr><td>${date(cycle.statementMillis)}</td><td>${amount(cycle.spent)}</td><td>${amount(cycle.paid)}</td><td>${amount(cycle.closing)}</td></tr>`).join("")}

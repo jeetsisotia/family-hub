@@ -448,3 +448,26 @@ test("imported renewals share dates, eligibility and net refunds with Android", 
     assert.equal(due[0].renewalRefund, 99);
   }
 });
+
+test("card credit carries into the next cycle and reported account balances use their original date", () => {
+  const credit = { id: "credit", type: "card", statementDay: 5, limitInr: 5000 };
+  const rows = [
+    { type: "CARD_PAYMENT", cardId: credit.id, dateMillis: at("2026-11-03"), amountInr: 800 },
+    { type: "EXPENSE", cardId: credit.id, dateMillis: at("2026-11-08"), amountInr: 500 },
+  ];
+  const result = cardStatus(credit, rows, at("2026-11-09"));
+  assert.equal(result.outstanding, 0);
+  assert.equal(result.amountDue, 0);
+  assert.equal(result.unbilled, 500);
+  assert.equal(result.creditBalance, 300);
+  const reported = { ...account, lastSeenBalance: 49000, lastSeenBalanceAt: at("2026-11-03"), lastSeenBalanceFrom: "Statement" };
+  const expenses = [
+    { type: "EXPENSE", accountId: account.id, amountInr: 1000, dateMillis: at("2026-11-02") },
+    { type: "EXPENSE", accountId: account.id, amountInr: 500, dateMillis: at("2026-11-05") },
+    { type: "EXPENSE", accountId: account.id, amountInr: 200, dateMillis: at("2026-12-10") },
+  ];
+  const balance = financeOverview({ items: [reported], expenses }, ...range("2026-11"), at("2026-11-09")).accounts[0];
+  assert.equal(balance.balance, 48500);
+  assert.equal(balance.reportedDifference, 0);
+  assert.equal(balance.reportedSource, "Statement");
+});

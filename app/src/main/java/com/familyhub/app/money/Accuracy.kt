@@ -183,7 +183,7 @@ object Accuracy {
                 val app = Ledger.accountBalance(a, tx, debit, Ledger.endOfDay(at)).balance
                 val off = Ledger.round2(seen - app)
                 if (kotlin.math.abs(off) >= 1) out.add(Issue(1, "${a.s("title")}: differs from the bank by ${inr(off)}",
-                    "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + a.s("id")))
+                    "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + Ledger.instrumentRouteKey(a)))
             }
         }
         for (c in cards) {
