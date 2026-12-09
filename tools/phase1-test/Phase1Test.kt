@@ -79,5 +79,16 @@ fun main() {
     check("recurring: payee key ignores UPI noise", RecurringFinder.payeeKey("UPI/NETFLIX.COM/ref 12345") == RecurringFinder.payeeKey("Netflix.com"))
     check("recurring: never creates anything (suggestions only)", sug.all { it.ids.isNotEmpty() })
 
+    val refunded = (0..2).map { i -> pay("r$i", "Refunded service", 299.0, i * 30, mapOf("refundAmount" to 299.0)) }
+    check("recurring: fully refunded purchases are not suggestions", RecurringFinder.find(refunded).isEmpty())
+    val partial = (0..2).map { i -> pay("p$i", "Partial service", 299.0, i * 30, mapOf("refundAmount" to 99.0)) }
+    check("recurring: partial refunds use net amounts", RecurringFinder.find(partial).singleOrNull()?.amount == 200.0)
+    val pending = (0..2).map { i -> pay("u$i", "Unpaid service", 299.0, i * 30, mapOf("isPaid" to false)) }
+    check("recurring: unpaid entries do not count", RecurringFinder.find(pending).isEmpty())
+    for (status in listOf("Pending", "Failed", "Cancelled", "Canceled", "Reversed")) {
+        val entries = (0..2).map { i -> pay("s$i", "Unconfirmed service", 299.0, i * 30, mapOf("status" to status)) }
+        check("recurring: $status entries do not count", RecurringFinder.find(entries).isEmpty())
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }
