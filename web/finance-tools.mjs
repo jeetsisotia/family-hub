@@ -538,3 +538,82 @@ export function reorderCategories(names, index, delta) {
   moved.forEach((n, i) => { if (names.indexOf(n) !== i) out[n] = (i + 1) * 10; });
   return out;
 }
+
+const recurringNoise = new Set("upi imps neft rtgs pos ecom payment paid to via ref txn no order bill recharge autopay mandate si".split(" "));
+const recurringStatuses = new Set(["pending", "failed", "declined", "void", "cancelled", "canceled", "reversed"]);
+const recurringFrequencies = [
+  { cycle: "Weekly", months: 0, min: 5, max: 9, count: 4 },
+  { cycle: "Monthly", months: 1, min: 25, max: 36, count: 3 },
+  { cycle: "Quarterly", months: 3, min: 80, max: 100, count: 3 },
+  { cycle: "Yearly", months: 12, min: 340, max: 390, count: 2 },
+];
+const trackedTypes = new Set(["subscription", "reminder", "bill"]);
+const payeeKey = title => title.toLowerCase().normalize("NFC").split(/[^\p{L}\p{M}]+/u)
+  .filter(word => word.length >= 3 && !recurringNoise.has(word)).slice(0, 2).join(" ");
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+};
+const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+function calendarDay(at) {
+  const date = new Date(at), day = new Date(0);
+  day.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  return day.getTime() / DAY;
+}
+function recurringAmount(value) {
+  return typeof value === "number" || typeof value === "string" && value.trim() ? number(value) : null;
+}
+
+// Read-only calculation. Group and suppress payments within their own privacy space.
+export function recurringSuggestions(records, tracked = []) {
+  const out = [];
+  for (const privacy of [false, true]) {
+    const groups = new Map();
+    const trackedHere = tracked.filter(row => live(row) && trackedTypes.has(row.type) && !!row._private === privacy);
+    const subscriptionIds = new Set(trackedHere.filter(row => row.type === "subscription").map(row => str(row, "id")).filter(Boolean));
+    const known = trackedHere.flatMap(row => {
+        const source = str(row, "sourceKey");
+        return [payeeKey(str(row, "title")), source.startsWith("recurring:") ? source.slice(10).split("|")[0] : ""];
+      }).filter(Boolean);
+    for (const row of records) {
+      if (!!row._private !== privacy || !live(row) || subscriptionIds.has(row.subscriptionId) || row.notExpense === true || type(row) !== "EXPENSE" || !paid(row) ||
+          row.isRefund === true || str(row, "refundOf").trim() || recurringStatuses.has(str(row, "status").trim().toLowerCase()) ||
+          !Number.isSafeInteger(row.dateMillis) || row.dateMillis < 1 || row.dateMillis > 253402300799999) continue;
+      const gross = recurringAmount(row.amountInr), refund = row.refundAmount == null ? 0 : recurringAmount(row.refundAmount);
+      if (gross === null || gross < 0 || gross > 90071992547409 || refund === null || refund < 0 || refund > gross) continue;
+      const net = purchaseNetAmount(row);
+      if (net <= 0) continue;
+      const key = payeeKey(str(row, "title"));
+      if (!key || known.some(k => k === key || key.startsWith(k + " ") || k.startsWith(key + " "))) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ row, net, day: calendarDay(row.dateMillis) });
+    }
+    for (const [key, group] of groups) {
+      const byDay = new Map();
+      group.sort((a, b) => a.row.dateMillis - b.row.dateMillis || compareText(str(a.row, "id"), str(b.row, "id")));
+      for (const payment of group) if (!byDay.has(payment.day)) byDay.set(payment.day, payment);
+      if (byDay.size < 2) continue;
+      const rows = [...byDay.values()], mid = median(rows.map(payment => payment.net));
+      const similar = rows.filter(payment => Math.abs(payment.net - mid) <= mid * 0.15);
+      if (similar.length < 2) continue;
+      const gaps = similar.slice(1).map((payment, i) => payment.day - similar[i].day);
+      const gap = median(gaps), freq = recurringFrequencies.find(f => gap >= f.min && gap <= f.max);
+      if (!freq || similar.length < freq.count) continue;
+      const regular = gaps.filter(g => g >= freq.min && g <= freq.max).length / gaps.length;
+      if (regular < 0.75) continue;
+      const amounts = similar.map(payment => payment.net);
+      const spread = (Math.max(...amounts) - Math.min(...amounts)) / mid;
+      const confidence = regular * 0.6 + (1 - Math.min(spread, 1)) * 0.3 + Math.min(similar.length, 6) / 6 * 0.1;
+      const last = similar.at(-1).row, next = new Date(last.dateMillis);
+      next.setHours(12, 0, 0, 0);
+      if (!freq.months) next.setDate(next.getDate() + 7);
+      const nextMillis = freq.months ? addMonthsKeepingDay(next.getTime(), freq.months) : next.getTime();
+      if (new Date(nextMillis).getFullYear() > 9999) continue;
+      const suggestionKey = key + "|" + freq.cycle.toUpperCase();
+      out.push({ key: suggestionKey, scopedKey: (privacy ? "private:" : "family:") + suggestionKey,
+        title: last.title.trim(), amount: round2(mid), cycle: freq.cycle, count: similar.length, nextMillis, confidence,
+        ids: similar.map(payment => str(payment.row, "id")).filter(Boolean), _private: privacy });
+    }
+  }
+  return out.sort((a, b) => b.confidence - a.confidence || compareText(a.scopedKey, b.scopedKey));
+}

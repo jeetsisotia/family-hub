@@ -1,0 +1,17 @@
+title	space	firstDate	gapDays	count	gross	refund	status	paid	expected
+UPI / Música Stream	personal	2024-01-31	30	4	299.99	99.50		true	Monthly
+UPI / Música Stream	family	2024-01-31	30	2	299.99	99.50		true	-
+नियमित सेवा	family	2024-03-01	7	4	19	0		true	Weekly
+Quarterly service	family	2024-01-31	90	3	99	0		true	Quarterly
+Yearly service	family	2024-02-29	365	2	99	0		true	Yearly
+Refunded service	personal	2024-01-01	30	3	299	299		true	-
+Unpaid service	personal	2024-01-01	30	3	299	0		false	-
+Pending service	personal	2024-01-01	30	3	299	0	Pending	true	-
+Failed service	personal	2024-01-01	30	3	299	0	 Failed 	true	-
+Declined service	personal	2024-01-01	30	3	299	0	Declined	true	-
+Voided service	personal	2024-01-01	30	3	299	0	Void	true	-
+Cancelled service	personal	2024-01-01	30	3	299	0	Cancelled	true	-
+Canceled service	personal	2024-01-01	30	3	299	0	Canceled	true	-
+Reversed service	personal	2024-01-01	30	3	299	0	Reversed	true	-
+Invalid service	personal	2024-01-01	30	3	NaN	0		true	-
+Missing date	personal	invalid	30	3	100	0		true	-

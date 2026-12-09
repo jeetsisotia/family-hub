@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -501,6 +501,10 @@ function closeFamilyUi() {
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
+  const recurring = $("moneyRecurring");
+  recurring?.replaceChildren();
+  if (recurring) { recurring.onclick = null; recurringMarkup.delete(recurring); }
+  $("subList")?.replaceChildren();
   [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
@@ -4205,21 +4209,22 @@ function updateRecordFields() {
     input.required = !!required && visible;
     input.disabled = !editable;
   }
-  $("recPrivate").disabled = !editable || !canWriteRecord(false, type);
+  $("recPrivate").disabled = !!recEditing.suggestion || !editable || !canWriteRecord(false, type);
   $("recSave").disabled = !editable;
   $("recDelete").disabled = !editable;
   $("recExtra").querySelectorAll("button").forEach(button => { button.disabled = !editable; });
   if (!editable) { $("recError").textContent = "You have view access to this family section."; $("recError").classList.remove("hidden"); }
 }
-function openRecord(type, rec) {
+function openRecord(type, rec, suggestion = null) {
   const sp = SPECS[type]; if (!sp) return toast("Open this feature from App Hub.");
   const name = S.profile?.name || S.user?.displayName || "";
-  const draft = rec || getRecordDefaults(type, { userName: name });
-  recEditing = { type, rec: rec || null, scope: captureMutationScope() };
+  const defaults = getRecordDefaults(type, { userName: name });
+  const draft = rec || { ...defaults, ...(suggestion ? recurringRecordDraft(type, suggestion) : {}) };
+  recEditing = { type, rec: rec || null, scope: captureMutationScope(), suggestion };
   $("recHead").textContent = (rec ? "Edit " : "Add ") + sp.title.toLowerCase();
   $("recError").textContent = ""; $("recError").classList.add("hidden");
   const members = [...new Set([name, ...(S.members || []).filter(member => member.status === "ACTIVE").map(member => member.name)].filter(Boolean))];
-  const selectedPrivate = rec ? !!rec._private : !S.familyId || sp.privateDefault || S.space === "personal" || !canWriteRecord(false, type);
+  const selectedPrivate = suggestion ? suggestion._private : rec ? !!rec._private : !S.familyId || sp.privateDefault || S.space === "personal" || !canWriteRecord(false, type);
   const choices = panelState().items.filter(item => !!item._private === !!selectedPrivate);
   $("recFields").innerHTML = sp.fields.map(([key, label, kind, required]) => {
     const value = draft[key], meta = sp.fieldMeta?.[key] || {};
@@ -4236,7 +4241,8 @@ function openRecord(type, rec) {
   $("recPrivateRow").classList.toggle("hidden", !S.familyId);
   $("recPrivate").checked = !!selectedPrivate;
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
-  $("recExtra").innerHTML = rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
+  $("recExtra").innerHTML = suggestion ? `<p class="small muted">Saving will add this ${type} to ${suggestion._private ? "Only me" : "Family"}.</p>`
+    : rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
   updateRecordFields(); $("recDialog").showModal();
 }
 $("recFields").addEventListener("input", updateRecordFields);
@@ -4284,11 +4290,17 @@ async function saveCatalogRecord(editor, values, privateScope) {
   const { type, rec } = editor, scope = editor.scope || captureMutationScope(), spec = SPECS[type];
   assertMutationScope(scope);
   if (!canWriteRecord(privateScope, type) || rec && !canWriteRecord(!!rec._private, type)) throw new Error("You do not have edit access to this record.");
+  if (editor.suggestion && (!canTrackRecurring(editor.suggestion) || privateScope !== editor.suggestion._private || !inSpace(editor.suggestion) ||
+      !visibleRecurring().some(row => row.scopedKey === editor.suggestion.scopedKey))) {
+    throw new Error("This suggestion changed or is no longer visible. Reopen recurring payments.");
+  }
   const id = rec?.id || newId(), destination = recRef(spec.col, id, privateScope, scope);
   const audit = recordAudit(scope), shared = !privateScope || rec && !rec._private;
   await runTransaction(db, async transaction => {
     assertMutationScope(scope);
-    await checkTransactionAccess(transaction, scope, new Set(shared ? [itemSection(type)] : []));
+    const sections = new Set(shared ? [itemSection(type)] : []);
+    if (shared && editor.suggestion) sections.add("finance");
+    await checkTransactionAccess(transaction, scope, sections);
     const source = rec ? recRef(spec.col, id, !!rec._private, scope) : destination;
     const sourceSnap = await transaction.get(source);
     assertMutationScope(scope);
@@ -4306,7 +4318,7 @@ async function saveCatalogRecord(editor, values, privateScope) {
       } else transaction.update(source, { ...values, ...audit });
     } else {
       if (sourceSnap.exists()) throw new Error("This record was already saved. Reopen the list before adding another.");
-      transaction.set(destination, { type, ...values, ...audit, isDeleted: false, familyId: scope.familyId, createdByUid: scope.session.uid, createdByName: audit.updatedByName, createdAt: audit.updatedAt, ...(type === "reminder" ? { done: false } : {}) });
+      transaction.set(destination, { type, ...values, ...audit, isDeleted: false, familyId: scope.familyId, createdByUid: scope.session.uid, createdByName: audit.updatedByName, createdAt: audit.updatedAt, ...(type === "reminder" ? { done: false } : {}), ...(editor.suggestion ? { sourceKey: "recurring:" + editor.suggestion.key } : {}) });
     }
   });
   assertMutationScope(scope);
@@ -4372,8 +4384,79 @@ $("docList").addEventListener("click", (e) => { const li = e.target.closest("li[
 
 document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => openRecord(b.dataset.add, null)));
 $("srcEdit").addEventListener("click", () => { const r = editingSrc; $("srcDialog").close(); if (r) openRecord(SPECS[r.type] ? r.type : "account", r); });
+const recurringMoney = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const recurringRecordType = suggestion => suggestion.cycle === "Weekly" ? "reminder" : "subscription";
+function recurringRecordDraft(type, suggestion) {
+  const notes = `Suggested from ${suggestion.count} payments`;
+  return type === "reminder"
+    ? { title: `Pay ${suggestion.title} (about ${recurringMoney.format(suggestion.amount)})`, dateMillis: suggestion.nextMillis, repeat: "Weekly", notes }
+    : { title: suggestion.title, status: "Active", category: "Other", amountInr: suggestion.amount,
+        cycle: suggestion.cycle, renewalMillis: suggestion.nextMillis, notes };
+}
+function visibleRecurring() {
+  if (!S.user) return [];
+  const visible = row => row._private || DEMO || canSeeSection("finance");
+  return recurringSuggestions(allExpenses().filter(visible), itemsOf(["subscription", "bill", "reminder"]));
+}
+function recurringDismissalKey(personal) {
+  return "fh_recurring_dismissed:" + JSON.stringify([S.user.uid, personal ? null : S.familyId]);
+}
+function recurringDismissed(personal) {
+  try {
+    const keys = JSON.parse(localStorage.getItem(recurringDismissalKey(personal)) || "[]");
+    return new Set(Array.isArray(keys) ? keys : []);
+  } catch { return new Set(); }
+}
+function canTrackRecurring(suggestion) {
+  return canWriteRecord(suggestion._private, recurringRecordType(suggestion)) &&
+    (suggestion._private || DEMO || canEditSection("finance"));
+}
+const recurringMarkup = new WeakMap();
+function renderRecurring(container) {
+  if (!container || !S.user) return;
+  const scope = captureMutationScope(), space = S.space;
+  const spaces = [true, false].filter(personal => inSpace({ _private: personal }) && (personal || S.familyId));
+  const dismissed = new Map(spaces.map(personal => [personal, recurringDismissed(personal)]));
+  const rows = visibleRecurring().filter(row => !dismissed.get(row._private)?.has(row.key));
+  const html = `<section class="card"><h3>Possible recurring payments</h3>
+    <ul class="list">${rows.map((row, i) => `<li><div class="recurring-row"><div class="recurring-description"><b>${esc(row.title)}</b>
+      <div class="small muted">${row._private ? "Only me" : "Family"} · About ${recurringMoney.format(row.amount)} · ${row.cycle} · ${row.count} payments · Estimated next ${fmtDate(row.nextMillis)}</div></div>
+      <div class="row wrap">${canTrackRecurring(row) ? `<button type="button" class="btn" data-recurring-track="${i}">${row.cycle === "Weekly" ? "Review weekly reminder" : "Review subscription"}</button>` : ""}
+      <button type="button" class="btn" data-recurring-dismiss="${i}">Dismiss</button></div></div></li>`).join("") ||
+      '<li class="small muted">No new recurring payments found in this space.</li>'}</ul>
+    ${spaces.filter(personal => dismissed.get(personal).size).map(personal =>
+      `<button type="button" class="btn" data-recurring-restore="${personal}">Restore ${personal ? "Only me" : "Family"} suggestions</button>`).join("")}
+    </section>`;
+  if (recurringMarkup.get(container) !== html) {
+    container.innerHTML = html;
+    recurringMarkup.set(container, html);
+  }
+  container.onclick = event => {
+    const button = event.target.closest("button");
+    if (!button || !isMutationScopeCurrent(scope) || space !== S.space) return;
+    const { recurringTrack, recurringDismiss, recurringRestore } = button.dataset;
+    if (recurringRestore !== undefined) {
+      try { localStorage.removeItem(recurringDismissalKey(recurringRestore === "true")); }
+      catch { return toast("Could not restore suggestions on this device."); }
+      render(); return;
+    }
+    const row = rows[Number(recurringTrack ?? recurringDismiss)];
+    if (!row) return;
+    const current = visibleRecurring().find(item => item.scopedKey === row.scopedKey);
+    if (!current) return;
+    if (recurringDismiss !== undefined) {
+      const keys = recurringDismissed(current._private);
+      keys.add(current.key);
+      try { localStorage.setItem(recurringDismissalKey(current._private), JSON.stringify([...keys])); }
+      catch { return toast("Could not save this dismissal on this device."); }
+      render();
+    } else if (canTrackRecurring(current)) openRecord(recurringRecordType(current), null, current);
+  };
+}
+
 function renderMoneyExtras() {
   if (!$("subList")) return;
+  if (location.hash === "#money") renderRecurring($("moneyRecurring"));
   const subs = itemsOf(["subscription"]).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || num(a.renewalMillis) - num(b.renewalMillis));
   const perMonth = (r) => num(r.amountInr) / ({ Quarterly: 3, Yearly: 12 }[r.cycle] || 1);
   const live = subs.filter((r) => (r.status || "Active") === "Active");
@@ -4506,7 +4589,7 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
 }
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
   getState: () => ({ items: allItems() }), getCalendarEvents: allEvents, canWrite: canWriteRecord, onEdit: openRecord,
-  captureScope: captureMutationScope,
+  captureScope: captureMutationScope, renderRecurring,
   // Meeting notes as a Word document, built on this device (nothing is uploaded). Bound to the account, family,
   // space and read access that rendered the button.
   exportMeeting(id, privateScope, scope) {

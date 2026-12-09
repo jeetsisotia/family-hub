@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -375,4 +376,48 @@ test("refund changes retry safely, account for partial credits in paise and unli
   assert.throws(() => refundChange({ ...purchase, id: "another" }, linked), /another purchase/);
   assert.throws(() => refundChange(afterFirst, { ...second, amountInr: 499.96 }), /remaining/);
   assert.deepEqual(refundChange(purchase, { ...credit, refundOf: purchase.id }), first);
+});
+
+test("recurring suggestions use confirmed net amounts and never mix privacy spaces", () => {
+  const rows = Array.from({length:3}, (_,i) => ({id:"r"+i,title:"Music plan",type:"EXPENSE",amountInr:299,refundAmount:99,dateMillis:now+i*30*DAY,_private:true}));
+  assert.equal(recurringSuggestions(rows)[0].amount,200);
+  assert.equal(recurringSuggestions(rows)[0].cycle,"Monthly");
+  for (const status of ["pending","Failed"," Declined ","Void","reversed","cancelled","canceled"]) assert.deepEqual(recurringSuggestions(rows.map(r=>({...r,status}))),[]);
+  assert.deepEqual(recurringSuggestions(rows.map(r=>({...r,refundAmount:299}))),[]);
+  assert.deepEqual(recurringSuggestions(rows.map(r=>({...r,isPaid:false}))),[]);
+  assert.deepEqual(recurringSuggestions(rows.map((r,i)=>({...r,_private:i===0}))),[]);
+  assert.deepEqual(recurringSuggestions(rows,[{title:"Music plan",type:"subscription",_private:true}]),[]);
+  assert.equal(recurringSuggestions(rows,[{title:"Music plan",type:"subscription",_private:false}]).length,1);
+  assert.equal(recurringSuggestions([...rows, {...rows[0],id:"duplicate"}])[0].count,3);
+});
+
+test("Android and Web recurring fixtures agree on scope, frequency and amount", () => {
+  const input = readFileSync(new URL("../fixtures/recurring.tsv", import.meta.url), "utf8");
+  const expected = new Map();
+  const records = input.trimEnd().split("\n").slice(1).flatMap(line => {
+    const [title, space, first, interval, count, gross, refund, status, paid, cycle] = line.split("\t");
+    if (cycle !== "-") expected.set(`${space}:${title}`, { cycle, amount: Number(gross) - Number(refund) });
+    const [year, month, day] = first.split("-").map(Number);
+    return Array.from({ length: Number(count) }, (_, i) => ({
+      id: `${title}-${i}`, title, dateMillis: new Date(year, month - 1, day + i * Number(interval), 12).getTime(),
+      amountInr: gross, refundAmount: refund, status, isPaid: paid === "true", _private: space === "personal",
+    }));
+  });
+  const rows = recurringSuggestions(records);
+  assert.equal(rows.length, expected.size);
+  for (const row of rows) {
+    const match = expected.get(`${row._private ? "personal" : "family"}:${row.title}`);
+    assert.equal(row.cycle, match?.cycle);
+    assert.ok(Math.abs(row.amount - match?.amount) < 0.001);
+  }
+  const personal = rows.find(row => row._private);
+  for (const type of ["subscription", "reminder", "bill"]) {
+    const tracked = { title: "Renamed", type, sourceKey: "recurring:" + personal.key, _private: true };
+    assert.ok(recurringSuggestions(records, [tracked]).every(row => !row._private));
+    assert.ok(recurringSuggestions(records, [{ ...tracked, _private: false }]).some(row => row._private));
+  }
+  const linked = records.filter(row => row._private && row.title === personal.title).map(row => ({ ...row, subscriptionId: "saved" }));
+  const tracked = { id: "saved", title: "Renamed", type: "subscription", _private: true };
+  assert.deepEqual(recurringSuggestions(linked, [tracked]), []);
+  assert.equal(recurringSuggestions(linked, [{ ...tracked, _private: false }]).length, 1);
 });

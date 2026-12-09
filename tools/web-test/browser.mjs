@@ -665,6 +665,79 @@ try {
   await writeFile(path.join(artifacts,"all-pages-audit.json"),JSON.stringify(pageAudit,null,2));
   assert.deepEqual(pageErrors,[],JSON.stringify(pageErrors,null,2));
   findings.push({check:`All ${routes.length} real application pages audited in Chromium at 1440px, 390px and 320px, with ${2 * routes.length} screenshots`,passed:true});
+  // Seed synthetic ledger rows through a browser-only hook in the local module response.
+  await page.route(url => url.origin === origin && url.pathname === "/app.js", async route => {
+    const source = (await readFile(path.join(root, "app.js"), "utf8"))
+      .replace('DEMO ? "demo" : auth.currentUser?.uid', 'DEMO ? (window.recurringFixtureUid ?? "demo") : auth.currentUser?.uid');
+    await route.fulfill({ contentType: "text/javascript", body: source + `
+      window.recurringFixture = (uid, familyId) => {
+        closeFamilyUi();
+        window.recurringFixtureUid = uid;
+        accountSession.begin(uid);
+        S.user = uid ? { uid, displayName: "Fixture user" } : null;
+        S.familyId = familyId;
+        function series(title, count, gap) {
+          return Array.from({ length: count }, (_, index) => ({
+            id: title + index, title, amountInr: 299.50, refundAmount: 99,
+            dateMillis: new Date(2026, 0, 1 + index * gap, 12).getTime(), type: "EXPENSE"
+          }));
+        }
+        S.mine.expenses = uid ? series("Private Music <img src=x>", 3, 30) : [];
+        S.shared.expenses = uid ? series("Weekly Service", 4, 7) : [];
+        render();
+      };
+    ` });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("records/subscription");
+  await page.reload();
+  await waitForRoute("records/subscription");
+  await page.evaluate(() => window.recurringFixture("fixture-alice", "fixture-family"));
+  const suggestions = page.locator("[data-record-recurring]");
+  const privatePayment = suggestions.getByRole("listitem").filter({ hasText: "Private Music" });
+  const familyPayment = suggestions.getByRole("listitem").filter({ hasText: "Weekly Service" });
+  await privatePayment.waitFor({ state: "visible" });
+  assert.match(await privatePayment.textContent(), /Only me.*₹200\.50.*Monthly.*3 payments.*Estimated next/);
+  assert.match(await familyPayment.textContent(), /Family.*Weekly.*4 payments/);
+  assert.equal(await privatePayment.locator("img").count(), 0, "Merchant titles are rendered as text");
+  assert.equal(await page.locator("#recDialog").isVisible(), false);
+  await privatePayment.getByRole("button", { name: "Review subscription" }).click();
+  assert.equal(await page.locator('#recFields [data-k="amountInr"]').inputValue(), "200.5");
+  assert.equal(await page.locator('#recFields [data-k="cycle"]').inputValue(), "Monthly");
+  assert.equal(await page.locator("#recPrivate").isChecked(), true);
+  assert.equal(await page.locator("#recPrivate").isDisabled(), true);
+  await page.locator('#recDialog button[value="cancel"]').click();
+  await familyPayment.getByRole("button", { name: "Review weekly reminder" }).click();
+  assert.equal(await page.locator('#recFields [data-k="repeat"]').inputValue(), "Weekly");
+  assert.equal(await page.locator("#recPrivate").isChecked(), false);
+  await page.locator('#recDialog button[value="cancel"]').click();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await noOverflow("Recurring payments on mobile");
+  assert.ok((await privatePayment.locator(".recurring-description").boundingBox()).width > 200,
+    "Mobile suggestion text has room to wrap as words");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo({ top: 0, behavior: "instant" }); });
+  await screenshot("mobile-recurring-payments");
+  assert.equal(await page.evaluate(() => window.__firebaseTestWrites || 0), 0);
+  await privatePayment.getByRole("button", { name: "Dismiss" }).click();
+  await privatePayment.waitFor({ state: "hidden" });
+  await open("records/subscription");
+  await page.reload();
+  await waitForRoute("records/subscription");
+  await page.evaluate(() => window.recurringFixture("fixture-alice", "fixture-family"));
+  await familyPayment.waitFor({ state: "visible" });
+  assert.equal(await privatePayment.count(), 0, "Dismissal survives reload for the same account");
+  await page.evaluate(() => window.recurringFixture("fixture-bob", "fixture-family"));
+  await privatePayment.waitFor({ state: "visible" });
+  await familyPayment.getByRole("button", { name: "Dismiss" }).click();
+  await familyPayment.waitFor({ state: "hidden" });
+  await page.evaluate(() => window.recurringFixture("fixture-bob", "other-family"));
+  await familyPayment.waitFor({ state: "visible" });
+  await page.evaluate(() => window.recurringFixture(null, ""));
+  await privatePayment.waitFor({ state: "hidden" });
+  await familyPayment.waitFor({ state: "hidden" });
+  findings.push({ check: "Scoped recurring suggestions, review, dismissal, reload and sign-out", passed: true });
+
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
   assert.deepEqual(errors, [], "Browser runtime errors");

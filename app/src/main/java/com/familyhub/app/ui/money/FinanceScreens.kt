@@ -206,7 +206,7 @@ private fun statusColor(s: String) = when (s) { "PAID" -> Green; "OVERDUE" -> Re
 /** One due with its status; tap for Mark paid, Snooze, Reschedule, Edit, Delete, proof and the payment. */
 @Composable
 fun DueRow(env: AppEnv, d: Ledger.Due) {
-    var open by remember { mutableStateOf(false) }
+    var open by remember(env.uid, env.familyId, d.key, d.personal, d.sourceId) { mutableStateOf(false) }
     val now = System.currentTimeMillis()
     val snoozed = (d.snoozedUntil ?: 0L) > now && d.status != "PAID"
     GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), onClick = { open = true }) {
@@ -239,9 +239,11 @@ fun DueRow(env: AppEnv, d: Ledger.Due) {
 fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val accounts = env.data["items"].orEmpty().filter { it.str("type") == "account" }.map { it.str("title") }
+    val accounts = DueActions.paymentAccounts(env, d)
     var amount by remember { mutableStateOf(Ledger.round2(d.amount).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) }
-    var account by remember { mutableStateOf(accounts.firstOrNull().orEmpty()) }
+    var accountId by remember(env.uid, env.familyId, d.key, d.personal) {
+        mutableStateOf(accounts.firstOrNull()?.let(Ledger::id).orEmpty())
+    }
     var proof by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -275,6 +277,7 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
     GlassBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(d.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(if (d.personal) "Only me" else "Family", style = MaterialTheme.typography.labelMedium)
             Text("Due ${formatDate(d.dueMillis)} • ${inr(d.amount)}" + (d.minAmount?.let { " • minimum ${inr(it)}" } ?: ""), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             if (d.status != "PAID") {
                 GlassInputField(
@@ -290,14 +293,17 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                 if (accounts.isNotEmpty()) {
                     Text("Paid from", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        accounts.forEach { a -> GlassFilterChip(selected = account == a, onClick = { account = a }, label = { Text(a) }) }
+                        accounts.forEach { a ->
+                            val id = Ledger.id(a)
+                            GlassFilterChip(selected = accountId == id, onClick = { accountId = id }, label = { Text(a.str("title")) })
+                        }
                     }
                 } else Text("Add a bank account in Accounts to track which account paid.", style = MaterialTheme.typography.labelSmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { pick.launch("image/*") }) { Icon(Icons.Outlined.AttachFile, null); Text(if (proof == null) "Add payment proof" else "Proof added ✓") }
                 }
                 Button(
-                    onClick = { val a = amount.toDoubleOrNull() ?: d.amount; act { DueActions.markPaid(env, d, a, account, proof) } },
+                    onClick = { val a = amount.toDoubleOrNull() ?: d.amount; act { DueActions.markPaid(env, d, a, accountId, proof) } },
                     enabled = !busy && (amount.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()
                 ) { Icon(Icons.Outlined.TaskAlt, null); Spacer(Modifier.width(6.dp)); Text("Mark as paid") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -314,7 +320,7 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
             } else {
                 Text("Paid ✓", color = Green, fontWeight = FontWeight.Bold)
                 if (d.paidTxnId != null) {
-                    val rec = env.data["expenses"].orEmpty().firstOrNull { it.str("id") == d.paidTxnId }
+                    val rec = DueActions.paidRecord(env, d)
                     val proofImg = com.familyhub.app.ui.common.rememberPhoto(rec?.str("proofPhoto"))
                     if (proofImg != null) androidx.compose.foundation.Image(proofImg, contentDescription = "Payment proof", modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)))
                     else if (com.familyhub.app.ui.common.LocalPhotos.isLocal(rec?.str("proofPhoto"))) Text(com.familyhub.app.ui.common.photoElsewhereText(), style = MaterialTheme.typography.bodySmall)
@@ -326,13 +332,18 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
                     onDismiss()
-                    val src = if (d.sourceCollection == "expenses") env.data["expenses"].orEmpty().firstOrNull { it.str("id") == d.sourceId } else null
+                    val src = if (d.sourceCollection == "expenses") Ledger.scopedRecord(env.data["expenses"].orEmpty(), d.sourceId, d.personal) else null
                     val cardId = if (src == null) d.sourceId else src.str("cardId")
                     val loanId = if (src == null) d.sourceId else src.str("loanId")
+                    val items = env.data["items"].orEmpty().filter(Ledger::live)
+                    fun detailRoute(type: String, id: String, prefix: String, fallback: String): String {
+                        val matches = items.filter { it.str("type") == type && Ledger.id(it) == id }
+                        return if (id.isNotBlank() && matches.singleOrNull()?.let(Ledger::isPersonal) == d.personal) "$prefix:$id" else fallback
+                    }
                     env.navigate(
                         when (d.kind) {
-                            "card" -> if (cardId.isNotBlank()) "ccard:$cardId" else "cards"
-                            "emi" -> if (loanId.isNotBlank()) "loan:$loanId" else "finance"
+                            "card" -> detailRoute("card", cardId, "ccard", "cards")
+                            "emi" -> detailRoute("loan", loanId, "loan", "finance")
                             "subscription" -> "subscriptions"
                             "policy" -> "policies"
                             else -> "finance"
@@ -640,7 +651,7 @@ fun CreditCardsScreen(env: AppEnv) {
                 val ctxC = androidx.compose.ui.platform.LocalContext.current
                 if (payIt) {
                     val card = cards[i]
-                    DueSheet(env, Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card")) { payIt = false }
+                    DueSheet(env, Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))) { payIt = false }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardFace(c, cards[i], i) { env.navigate("ccard:" + cards[i].str("id")) }
@@ -713,7 +724,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     }
     val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }.toList().sortedByDescending { it.second }
     if (pay) {
-        val d = Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card")
+        val d = Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }
     }
     Column(Modifier.fillMaxSize()) {
@@ -787,7 +798,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val context = LocalContext.current
     payFor?.let { inst ->
         val st = if (inst.status == "PAID") "PAID" else if (inst.status == "OVERDUE") "OVERDUE" else "UNPAID"
-        val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", loanId, null, "Loan & EMI")
+        val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", loanId, null, "Loan & EMI", Ledger.isPersonal(loan))
         DueSheet(env, d) { payFor = null }
     }
     // D08: one EMI: its payment, bank payments that may be it (link, never a second entry), or record a payment.
@@ -871,10 +882,16 @@ fun TransferScreen(env: AppEnv) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val items = env.data["items"].orEmpty()
-    val accounts = items.filter { it.str("type") == "account" && Ledger.live(it) }.map { it.str("title") }
-    val cards = items.filter { it.str("type") == "card" && Ledger.live(it) }.map { it.str("title") }
-    var from by remember { mutableStateOf(accounts.firstOrNull().orEmpty()) }
-    var to by remember { mutableStateOf("") }
+    val instruments = items.filter { Ledger.live(it) && it.str("type") in listOf("account", "card") }
+    val accounts = instruments.filter { it.str("type") == "account" }
+    var fromKey by remember(env.uid, env.familyId) { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var toKey by remember(env.uid, env.familyId) { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val from = accounts.firstOrNull { Ledger.scopedKey(it) == fromKey } ?: accounts.firstOrNull()
+    val destinations = if (from == null) emptyList() else instruments.filter {
+        Ledger.isPersonal(it) == Ledger.isPersonal(from) && Ledger.id(it) != Ledger.id(from)
+    }
+    val to = destinations.firstOrNull { Ledger.scopedKey(it) == toKey }
+    var saving by remember { mutableStateOf(false) }
     var amount by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var at by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -888,11 +905,20 @@ fun TransferScreen(env: AppEnv) {
                 return@Column
             }
             Text("From", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { accounts.forEach { a -> GlassFilterChip(from == a, { from = a }, { Text(a) }) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                accounts.forEach { account ->
+                    GlassFilterChip(from == account, { fromKey = Ledger.scopedKey(account); toKey = null }, {
+                        Text(account.str("title") + if (Ledger.isPersonal(account)) " · Only me" else " · Family")
+                    })
+                }
+            }
             Text("To", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                accounts.filter { it != from }.forEach { a -> GlassFilterChip(to == a, { to = a }, { Text(a) }, leadingIcon = { Icon(Icons.Outlined.AccountBalance, null, Modifier.size(16.dp)) }) }
-                cards.forEach { c -> GlassFilterChip(to == "card:$c", { to = "card:$c" }, { Text(c) }, leadingIcon = { Icon(Icons.Outlined.CreditCard, null, Modifier.size(16.dp)) }) }
+                destinations.forEach { destination ->
+                    val icon = if (destination.str("type") == "card") Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance
+                    GlassFilterChip(to == destination, { toKey = Ledger.scopedKey(destination) }, { Text(destination.str("title")) },
+                        leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) })
+                }
             }
             GlassInputField(amount, { s -> amount = s.filter { it.isDigit() || it == '.' } }, label = { Text("Amount (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             GlassInputField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -903,19 +929,23 @@ fun TransferScreen(env: AppEnv) {
             Button(
                 onClick = {
                     val a = amount.toDoubleOrNull() ?: return@Button
+                    if (from == null || to == null || saving) return@Button
+                    saving = true
                     scope.launch {
                         try {
-                            DueActions.transfer(env, from, to.removePrefix("card:"), to.startsWith("card:"), a, at, note)
+                            DueActions.transfer(env, from, to, a, at, note)
                             android.widget.Toast.makeText(context, "Saved", android.widget.Toast.LENGTH_SHORT).show()
                             env.onBack()
                         } catch (e: Exception) {
                             android.widget.Toast.makeText(context, "Could not save: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                        } finally {
+                            saving = false
                         }
                     }
                 },
-                enabled = from.isNotBlank() && to.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0,
+                enabled = !saving && from != null && to != null && (amount.toDoubleOrNull() ?: 0.0) > 0,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (to.startsWith("card:")) "Pay card" else "Transfer") }
+            ) { Text(if (to?.str("type") == "card") "Pay card" else "Transfer") }
         }
     }
 }

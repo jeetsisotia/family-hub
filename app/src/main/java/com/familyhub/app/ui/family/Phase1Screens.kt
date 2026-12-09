@@ -186,63 +186,68 @@ private fun StatPill(label: String, n: Int, color: Color, modifier: Modifier) {
 
 private object RecurringPrefs {
     private fun p(ctx: Context) = ctx.getSharedPreferences("recurring_suggestions", Context.MODE_PRIVATE)
-    fun dismissed(ctx: Context, family: String): Set<String> = p(ctx).getStringSet("d_$family", emptySet()).orEmpty()
-    fun dismiss(ctx: Context, family: String, key: String) = p(ctx).edit().putStringSet("d_$family", dismissed(ctx, family) + key).apply()
-    fun restoreAll(ctx: Context, family: String) = p(ctx).edit().remove("d_$family").apply()
+    private fun namespace(uid: String, family: String, personal: Boolean) =
+        if (personal) "personal:${uid.length}:$uid" else "family:${uid.length}:$uid:$family"
+
+    fun dismissed(ctx: Context, uid: String, family: String, personal: Boolean): Set<String> =
+        p(ctx).getStringSet(namespace(uid, family, personal), emptySet()).orEmpty()
+
+    fun dismiss(ctx: Context, uid: String, family: String, personal: Boolean, key: String) =
+        p(ctx).edit().putStringSet(namespace(uid, family, personal), dismissed(ctx, uid, family, personal) + key).apply()
+
+    fun restoreAll(ctx: Context, uid: String, family: String, personal: Boolean) =
+        p(ctx).edit().remove(namespace(uid, family, personal)).apply()
 }
 
-/**
- * Payments that look recurring in the existing transactions, as suggestions. Track saves a Subscription (or a weekly
- * reminder) only after the person confirms the name, amount and frequency; transactions are never created.
- */
+/** Review recurring payments and confirm before creating a subscription or weekly reminder in the same space. */
 @Composable
 fun RecurringScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember(env.uid, env.familyId) { mutableStateOf(0) }
     val items = env.data["items"].orEmpty()
-    val tracked = remember(items) {
-        items.filter { it["type"] == "subscription" || it["type"] == "reminder" || it["type"] == "bill" }
-            .map { RecurringFinder.payeeKey((it["title"] as? String).orEmpty()) }.filter { it.isNotBlank() }.toSet() +
-            items.mapNotNull { (it["sourceKey"] as? String)?.removePrefix("recurring:")?.substringBefore('|') }.toSet()
+    val dismissed = remember(env.uid, env.familyId, refresh) {
+        listOf(false, true).associateWith { RecurringPrefs.dismissed(ctx, env.uid, env.familyId, it) }
     }
-    val dismissed = remember(refresh) { RecurringPrefs.dismissed(ctx, env.familyId) }
-    var justTracked by remember { mutableStateOf(setOf<String>()) }
-    val suggestions = remember(env.data["expenses"], tracked, dismissed, justTracked) {
-        RecurringFinder.find(env.data["expenses"].orEmpty(), tracked, dismissed).filter { it.key !in justTracked }
+    var justTracked by remember(env.uid, env.familyId) { mutableStateOf(setOf<String>()) }
+    val suggestions = remember(env.data["expenses"], items, dismissed, justTracked) {
+        RecurringFinder.findScoped(env.data["expenses"].orEmpty(), items, dismissed).filter { it.scopedKey !in justTracked }
     }
-    var confirm by remember { mutableStateOf<RecurringFinder.Suggestion?>(null) }
-    val fmt = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
+    var confirm by remember(env.uid, env.familyId) { mutableStateOf<RecurringFinder.Suggestion?>(null) }
+    val member = env.members.firstOrNull { it.uid == env.uid && it.status == "ACTIVE" }
+    val canEditTasks = member != null && com.familyhub.app.family.Permissions.canEdit(member.perms, "tasks", env.isAdmin)
+    fun canTrack(suggestion: RecurringFinder.Suggestion, weekly: Boolean): Boolean =
+        suggestion.personal || (canEditMoney(env) && (!weekly || canEditTasks))
+    val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Recurring payments", onBack = env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text("Found in your transactions: the same payee, a similar amount and regular gaps. These are suggestions only. " +
-                    "Track one to get renewal reminders; nothing is paid or added to Finance.",
+                Text("Review payments with similar amounts and regular dates. Save a subscription or weekly reminder in the same space.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (suggestions.isEmpty()) item {
                 EmptyState(Icons.Outlined.EventRepeat, "No new recurring payments found",
                     "Suggestions need at least 3 monthly, 4 weekly or 2 yearly payments to the same payee. Ones you already track or dismissed are left out.",
-                    actionLabel = if (dismissed.isNotEmpty()) "Show dismissed again" else null,
-                    onAction = if (dismissed.isNotEmpty()) ({ RecurringPrefs.restoreAll(ctx, env.familyId); refresh++ }) else null)
+                    actionLabel = if (dismissed.values.any { it.isNotEmpty() }) "Show dismissed again" else null,
+                    onAction = if (dismissed.values.any { it.isNotEmpty() }) ({ dismissed.keys.forEach { RecurringPrefs.restoreAll(ctx, env.uid, env.familyId, it) }; refresh++ }) else null)
             }
-            items(suggestions, key = { it.key }) { s ->
+            items(suggestions, key = { it.scopedKey }) { s ->
                 GlassCard(modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(s.payee, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("~" + inr(s.amount), fontWeight = FontWeight.SemiBold)
                         }
-                        Text("${s.frequency.label} · ${s.count} payments · last ${fmt.format(Date(s.lastMillis))} · next about ${fmt.format(Date(s.nextMillis))}",
+                        Text("${if (s.personal) "Only me" else "Family"} · ${s.frequency.label} · ${s.count} payments · last ${fmt.format(Date(s.lastMillis))} · next about ${fmt.format(Date(s.nextMillis))}",
                             style = MaterialTheme.typography.bodySmall)
                         Text(if (s.confidence >= 0.8) "Very regular" else "Fairly regular", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row {
-                            Button(onClick = { confirm = s }, enabled = canEditMoney(env)) { Text("Track") }
+                            Button(onClick = { confirm = s }, enabled = canTrack(s, s.frequency == RecurringFinder.Frequency.WEEKLY)) { Text("Track") }
                             Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = { RecurringPrefs.dismiss(ctx, env.familyId, s.key); refresh++ }) { Text("Dismiss") }
+                            TextButton(onClick = { RecurringPrefs.dismiss(ctx, env.uid, env.familyId, s.personal, s.key); refresh++ }) { Text("Dismiss") }
                         }
                     }
                 }
@@ -252,8 +257,10 @@ fun RecurringScreen(env: AppEnv) {
 
     confirm?.let { s ->
         var name by remember(s) { mutableStateOf(s.payee) }
-        var amount by remember(s) { mutableStateOf("%.0f".format(s.amount)) }
-        var freq by remember(s) { mutableStateOf(s.frequency.label) }
+        var amount by remember(s) { mutableStateOf("%.2f".format(Locale.ROOT, s.amount)) }
+        var frequency by remember(s) { mutableStateOf(s.frequency) }
+        val freq = frequency.label
+        val nextDate = RecurringFinder.nextDate(s.lastMillis, frequency)
         var saving by remember(s) { mutableStateOf(false) }
         GlassDialog(
             onDismissRequest = { if (!saving) confirm = null },
@@ -263,31 +270,34 @@ fun RecurringScreen(env: AppEnv) {
                     GlassInputField(name, { name = it.take(60) }, label = { Text("Name") }, singleLine = true)
                     GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    ChoiceChips(RecurringFinder.Frequency.values().map { it.label }, freq, { if (it.isNotBlank()) freq = it }, scroll = true)
-                    Text(if (freq == "Weekly") "Saves a weekly reminder. Nothing is paid or added to Finance."
-                        else "Saves it under Finance → Subscriptions with the next renewal on ${fmt.format(Date(s.nextMillis))}. Nothing is paid or added to Finance.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(if (s.personal) "Only me" else "Family", style = MaterialTheme.typography.labelMedium)
+                    ChoiceChips(RecurringFinder.Frequency.values().map { it.label }, freq, { label ->
+                        RecurringFinder.Frequency.values().firstOrNull { it.label == label }?.let { frequency = it }
+                    }, scroll = true)
+                    nextDate?.let {
+                        Text("Estimated next payment ${fmt.format(Date(it))}", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {
-                TextButton(enabled = !saving && name.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0, onClick = {
-                    if (!canEditMoney(env)) { Toast.makeText(ctx, "Finance editing is turned off for you.", Toast.LENGTH_LONG).show(); return@TextButton }
+                TextButton(enabled = !saving && nextDate != null && canTrack(s, freq == "Weekly") && suggestions.any { it.scopedKey == s.scopedKey } && name.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                    if (nextDate == null || !canTrack(s, freq == "Weekly") || suggestions.none { it.scopedKey == s.scopedKey }) return@TextButton
                     saving = true
                     val now = System.currentTimeMillis()
                     val amt = amount.toDouble()
                     val data: Map<String, Any?> = if (freq == "Weekly") mapOf(
-                        "type" to "reminder", "title" to "Pay $name (about ${inr(amt)})", "dateMillis" to s.nextMillis, "time" to "",
+                        "type" to "reminder", "title" to "Pay $name (about ${inr(amt)})", "dateMillis" to nextDate, "time" to "",
                         "repeat" to "Weekly", "done" to false, "notes" to "From recurring payment suggestions", "sourceKey" to "recurring:${s.key}",
                         "createdByUid" to env.uid, "createdByName" to env.profile.name, "createdAt" to now, "updatedAt" to now
                     ) else mapOf(
                         "type" to "subscription", "title" to name, "category" to "Other", "amountInr" to amt, "cycle" to freq,
-                        "renewalMillis" to s.nextMillis, "notes" to "Suggested from ${s.count} payments", "sourceKey" to "recurring:${s.key}",
+                        "renewalMillis" to nextDate, "notes" to "Suggested from ${s.count} payments", "sourceKey" to "recurring:${s.key}",
                         "createdByUid" to env.uid, "createdByName" to env.profile.name, "createdAt" to now, "updatedAt" to now
                     )
                     scope.launch {
                         try {
-                            env.repo.saveScoped(env.familyId, env.uid, "items", null, data, false)
-                            justTracked = justTracked + s.key
+                            env.repo.saveScoped(env.familyId, env.uid, "items", null, data, s.personal)
+                            justTracked = justTracked + s.scopedKey
                             Toast.makeText(ctx, "Saved: $name (${freq.lowercase()}).", Toast.LENGTH_SHORT).show()
                             confirm = null
                         } catch (e: Exception) {

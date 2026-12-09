@@ -587,3 +587,18 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 .tour-emoji { font-size: 3rem; line-height: 1.2; }
 ul.whats-new { list-style: none; padding: 0; margin: 4px 0 12px; }
 ul.whats-new li { margin: 6px 0; }
+
+/* Keep recurring-payment details readable beside or above their actions. */
+.recurring-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.recurring-description {
+  flex: 1 1 15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
