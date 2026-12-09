@@ -788,7 +788,7 @@ jobs:
           srch study none az_study; seen 'Learning' az_study "learning: flashcard study"
           srch research none az_res2; seen 'Research studio' az_res2 "research studio opens"
           srch capture_inbox none az_cap; seen 'Save to SARAH AI' az_cap "capture inbox: share target explained"
-          srch projects none az_proj; seen 'Projects' az_proj "projects module opens"
+          srch projects none az_proj; seen 'Goals and projects' az_proj "goals and projects module opens"
           srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
           adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.3
