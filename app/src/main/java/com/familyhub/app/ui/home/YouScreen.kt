@@ -179,14 +179,20 @@ private fun LibraryCategory(c: LibCategory, env: AppEnv, searching: Boolean, fam
 @Composable
 private fun YouGroup(title: String, rows: List<Triple<String, String, ImageVector>>, onOpen: (String) -> Unit, extra: (@Composable () -> Unit)? = null) {
     if (rows.isEmpty() && extra == null) return
-    com.familyhub.app.core.theme.GroupedSection(title = title) {
-        rows.forEachIndexed { index, (route, label, icon) ->
-            com.familyhub.app.core.theme.GroupedRow(
-                com.familyhub.app.core.theme.Lang.w(label), icon = icon,
-                tile = route.hashCode().ushr(1) % 9, divider = index < rows.lastIndex || extra != null
-            ) { onOpen(route) }
+    Column {
+        Text(
+            title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+        )
+        com.familyhub.app.core.theme.GroupedSection {
+            rows.forEachIndexed { index, (route, label, icon) ->
+                com.familyhub.app.core.theme.GroupedRow(
+                    com.familyhub.app.core.theme.Lang.w(label), icon = icon,
+                    tile = route.hashCode().ushr(1) % 9, divider = index < rows.lastIndex || extra != null
+                ) { onOpen(route) }
+            }
+            extra?.invoke()
         }
-        extra?.invoke()
     }
 }
 
