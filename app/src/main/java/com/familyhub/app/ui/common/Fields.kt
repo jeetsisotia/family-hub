@@ -60,7 +60,7 @@ fun ScreenTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(barColor.copy(alpha = barColor.alpha * barAlpha))
-            .padding(horizontal = 8.dp, vertical = if (collapsed) 4.dp else 8.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
@@ -83,7 +83,6 @@ fun ScreenTopBar(
         } else {
             // Long titles step down in size so they fit next to the buttons instead of being cut off.
             val styles = listOf(
-                MaterialTheme.typography.headlineLarge,
                 MaterialTheme.typography.headlineMedium,
                 MaterialTheme.typography.headlineSmall,
                 MaterialTheme.typography.titleLarge

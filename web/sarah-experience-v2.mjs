@@ -164,9 +164,7 @@ function syncNav(){
   if(document.body.dataset.sarahPage!==active){
     document.body.dataset.sarahPage=active;
     document.querySelector(".s2-brand-page-icon")?.replaceChildren(icon(active));
-    // Keep installed PWA browser chrome aligned with each workspace.
-    const chrome = document.querySelector('meta[name="theme-color"]');
-    if (chrome) chrome.content = document.documentElement.dataset.theme === "light" ? "#f6f6f6" : "#111111";
+
   }
   for(const panel of document.querySelectorAll(".section-jump[open]"))panel.open=false;
 }

@@ -74,7 +74,7 @@ class DemoActivity : FragmentActivity() {
         val route0 = if (pal != null) route00.removePrefix("pal:$pal:") else route00
         // "limited:" shows the screen as a member a Family Admin restricted (no Health, view-only Finance and Chat).
         val limited = route0.startsWith("limited:")
-        val route = route0.removePrefix("limited:")
+        val initialRoute = route0.removePrefix("limited:")
         com.familyhub.app.family.AccessState.set(
             if (limited) mapOf("health" to "none", "finance" to "view", "chat" to "view") else emptyMap(), !limited
         )
@@ -91,7 +91,17 @@ class DemoActivity : FragmentActivity() {
                 val baseEnv = androidx.compose.runtime.remember { DemoData.env(recordRepository, familyRepository, scope) }
                 // With the test database, Finance entries come live from it (the same listener the app uses).
                 val liveExpenses = if (store == "emulator") DemoStore.liveExpenses(recordRepository, baseEnv) else null
-                val env = if (liveExpenses == null) baseEnv else baseEnv.copy(data = baseEnv.data + ("expenses" to liveExpenses))
+                val previewRoutes = androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateListOf(initialRoute)
+                }
+                val route = previewRoutes.last()
+                val env = baseEnv.copy(
+                    data = if (liveExpenses == null) baseEnv.data else baseEnv.data + ("expenses" to liveExpenses),
+                    navigate = { next ->
+                        if (next in setOf("settings", "appearance", "app_design") && next != route) previewRoutes.add(next)
+                    },
+                    onBack = { if (previewRoutes.size > 1) previewRoutes.removeAt(previewRoutes.lastIndex) }
+                )
                 // "brandbar": the signed-in app's top bar, edge to edge as in MainActivity, so the emulator suite
                 // can check that it starts below the status bar.
                 if (route == "brandbar") {
@@ -236,7 +246,8 @@ class DemoActivity : FragmentActivity() {
                             )
                             route == "settings" -> com.familyhub.app.ui.modules.SettingsScreen(
                                 family = env.family, user = env.profile, isOwner = true,
-                                onBack = {}, onSignOut = {}, onOpen = {}
+                                onBack = env.onBack, onSignOut = {}, onOpen = env.navigate,
+                                initialQuery = ask.orEmpty().takeUnless { it == "none" }.orEmpty()
                             )
                             route == "family_tab" -> com.familyhub.app.ui.modules.FamilyScreen(
                                 family = env.family, members = env.members, currentUid = env.uid, isOwner = true,

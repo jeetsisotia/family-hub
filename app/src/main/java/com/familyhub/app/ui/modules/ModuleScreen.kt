@@ -296,6 +296,8 @@ fun ModuleScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isFinance && selected.isNotEmpty()) {
+                val fundingSpace = selectedRecs().filter { it.str("type") != "TRANSFER" }
+                    .map { it[PRIVATE_FLAG] == true }.distinct().singleOrNull()
                 com.familyhub.app.ui.money.BulkActionBar(
                     count = selected.size,
                     total = shown.size,
@@ -305,7 +307,8 @@ fun ModuleScreen(
                     onNotExpense = { b -> selectedRecs().forEach { setFields(it, mapOf("notExpense" to b)) }; selected = emptySet() },
                     onPrivate = { b -> selectedRecs().forEach { setPrivate(it, b) }; selected = emptySet() },
                     onDelete = { selectedRecs().forEach { remove(it) }; selected = emptySet() },
-                    sources = sources,
+                    sources = sources.filter { (it[PRIVATE_FLAG] == true) == fundingSpace },
+                    categoryItems = sources,
                     onPaidFrom = { f ->
                         val stamp = f + mapOf("updatedAt" to System.currentTimeMillis())
                         // Own transfers keep their accounts; only spending and income get the new source.

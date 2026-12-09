@@ -55,7 +55,7 @@ object PageStyles {
         "profile" to "family", "profile_hub" to "family",
         "memories_hub" to "memories",
         "task" to "tasks", "reminder" to "plan",
-        "settings" to "settings", "app_design" to "settings",
+        "settings" to "settings", "appearance" to "settings", "app_design" to "settings",
         "themes" to "settings", "home_hub" to "home",
         "life_hub" to "home", "search" to "search"
     )

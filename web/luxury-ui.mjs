@@ -9,10 +9,6 @@ function storedAppearance() {
 export function appearanceIsDark(choice = storedAppearance()) {
   return choice === "dark" || (choice === "system" && darkMedia.matches);
 }
-export function chromeColor(page) {
-  if (!appearanceIsDark()) return "#f8f4ec";
-  return ["money", "records", "insights", "ai", "settings"].includes(page) ? "#141822" : "#090a0d";
-}
 export function applyAppearance(choice = storedAppearance()) {
   const dark = appearanceIsDark(choice);
   const root = document.documentElement;
@@ -21,7 +17,7 @@ export function applyAppearance(choice = storedAppearance()) {
   root.dataset.luxury = dark ? "black-gold" : "champagne";
   root.style.colorScheme = dark ? "dark" : "light";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = chromeColor(document.body?.dataset.sarahPage || "home");
+  if (meta) meta.content = dark ? "#111111" : "#f6f6f6";
   for (const button of document.querySelectorAll("[data-appearance-choice]")) {
     button.setAttribute("aria-pressed", String(button.dataset.appearanceChoice === choice));
   }

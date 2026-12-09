@@ -652,13 +652,15 @@ fun TransactionsScreen(
     }
     if (pickPaid) {
         val scopeP = rememberCoroutineScope()
+        val recs = expenses.filter { it.str("id") in selected && it.str("type") != "TRANSFER" }
+        val spaces = recs.map { it[PRIVATE_FLAG] == true }.distinct()
+        val funding = env.data["items"].orEmpty().filter { (it[PRIVATE_FLAG] == true) == spaces.singleOrNull() }
         GlassDialog(
             onDismissRequest = { pickPaid = false },
             title = { Text("Paid from, for ${selected.size} entries") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { PaidFromPicker(emptyMap(), env.data["items"].orEmpty(), indent = 0) { f ->
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { PaidFromPicker(emptyMap(), funding, indent = 0) { f ->
                 pickPaid = false
                 val stamp = f + mapOf("updatedAt" to System.currentTimeMillis())
-                val recs = expenses.filter { it.str("id") in selected && it.str("type") != "TRANSFER" }
                 scopeP.launch {
                     try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", recs.map { it to stamp }); com.familyhub.app.core.theme.Haptics.success(ctx); selected = emptySet() }
                     catch (e: Exception) { android.widget.Toast.makeText(ctx, "Couldn't change: ${e.message}", android.widget.Toast.LENGTH_LONG).show() }

@@ -179,17 +179,14 @@ private fun LibraryCategory(c: LibCategory, env: AppEnv, searching: Boolean, fam
 @Composable
 private fun YouGroup(title: String, rows: List<Triple<String, String, ImageVector>>, onOpen: (String) -> Unit, extra: (@Composable () -> Unit)? = null) {
     if (rows.isEmpty() && extra == null) return
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-    GlassCard {
-        Column {
-            rows.forEachIndexed { i, (r, t, ic) ->
-                ListItem(headlineContent = { Text(com.familyhub.app.core.theme.Lang.w(t)) }, leadingContent = { Icon(ic, null) },
-                    trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { onOpen(r) })
-                if (i < rows.size - 1 || extra != null) HorizontalDivider(Modifier.padding(start = 56.dp))
-            }
-            extra?.invoke()
+    com.familyhub.app.core.theme.GroupedSection(title = title) {
+        rows.forEachIndexed { index, (route, label, icon) ->
+            com.familyhub.app.core.theme.GroupedRow(
+                com.familyhub.app.core.theme.Lang.w(label), icon = icon,
+                tile = route.hashCode().ushr(1) % 9, divider = index < rows.lastIndex || extra != null
+            ) { onOpen(route) }
         }
+        extra?.invoke()
     }
 }
 
@@ -240,8 +237,7 @@ fun YouScreen(env: AppEnv) {
     ).filter { routeVisible(it.first) }
     val personalRows = listOf(
         Triple("arrange_home", "Customize Home", Icons.Outlined.Dashboard),
-        Triple("arrange", "Customize All modules", Icons.Outlined.Apps),
-        Triple("app_design", "Accessibility", Icons.Outlined.Accessibility)
+        Triple("arrange", "Customize All modules", Icons.Outlined.Apps)
     )
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -286,7 +282,7 @@ fun YouScreen(env: AppEnv) {
             }
         }
         item {
-            YouGroup("Settings", listOf(Triple("settings", "Settings", Icons.Outlined.Settings)), env.navigate)
+            YouGroup("Preferences", listOf(Triple("settings", "Settings", Icons.Outlined.Settings)), env.navigate)
         }
         item {
             Text("Help & About", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))

@@ -6,7 +6,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,11 +41,24 @@ fun PageBrandBar(
     atChats: Boolean = false
 ) {
     val accent = PageStyles.accent(page)
+    val ink = MaterialTheme.colorScheme.primary
+    val pageIcon = when (page) {
+        "home" -> Icons.Outlined.Home
+        "money", "insights" -> Icons.Outlined.AccountBalanceWallet
+        "ai" -> Icons.Outlined.AutoAwesome
+        "chat", "inbox" -> Icons.Outlined.ChatBubbleOutline
+        "family", "memories" -> Icons.Outlined.Groups
+        "health" -> Icons.Outlined.FavoriteBorder
+        "plan", "tasks", "today" -> Icons.Outlined.CalendarToday
+        "docs", "records", "notes" -> Icons.Outlined.Description
+        "settings" -> Icons.Outlined.Settings
+        else -> Icons.Outlined.Apps
+    }
     // The bar's colour runs up behind the status bar, but its content starts below it, so signal, time
     // and battery stay visible (owner, 4 Dec 2026).
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f)) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(
-            modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp)
+            modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(52.dp)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -59,8 +81,11 @@ fun PageBrandBar(
                 maxLines = 1
             )
             Box(
-                modifier = Modifier.width(2.dp).height(18.dp).background(accent)
-            )
+                Modifier.size(25.dp).background(ink.copy(alpha = 0.12f), RoundedCornerShape(7.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(pageIcon, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+            }
             Text(
                 title,
                 modifier = Modifier.weight(1f),
@@ -79,7 +104,7 @@ fun PageBrandBar(
                     if (unreadChats > 0) Badge { Text(if (unreadChats > 99) "99+" else unreadChats.toString()) }
                 }) {
                     Icon(Icons.Outlined.ChatBubbleOutline, if (unreadChats == 0) "Open chat" else "Open chat, $unreadChats unread",
-                        tint = MaterialTheme.colorScheme.onSurface)
+                        tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }

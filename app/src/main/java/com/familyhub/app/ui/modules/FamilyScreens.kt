@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -420,7 +421,8 @@ fun SettingsScreen(
     isOwner: Boolean,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
-    onOpen: ((String) -> Unit)? = null
+    onOpen: ((String) -> Unit)? = null,
+    initialQuery: String = ""
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
     if (confirmSignOut) {
@@ -440,17 +442,29 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Settings", onBack = onBack)
         val ctx = LocalContext.current
-        // UAT build 244: searchable, in six groups, without what lives elsewhere (account and family on You, budget in
-        // Money Insights, invite code in Members and invitations, version and updates in You → Help & About). The page
-        // colours follow the page and the phone's light or dark setting automatically, so there is no theme switch.
-        var query by remember { mutableStateOf("") }
+        var query by remember { mutableStateOf(initialQuery) }
         val q = query.trim().lowercase()
         fun shows(vararg words: String) = q.isEmpty() || words.any { it.lowercase().contains(q) }
-        var brief by remember { mutableStateOf(com.familyhub.app.work.MorningBriefWorker.enabled(ctx)) }
+        val display = arrayOf("Appearance", "Theme", "System", "Light mode", "Dark mode", "Accessibility", "Text size", "Feedback")
+        val notifications = arrayOf("Notifications", "Morning brief", "Time", "Private widgets", "Widget")
+        val ai = arrayOf("AI & Intelligence", "AI providers", "Gemini", "OpenRouter", "Groq", "AI settings", "AI memory")
+        val connected = arrayOf("Connected Apps", "Gmail", "Calendar", "Connectors")
+        val data = arrayOf("Data & Storage", "Data & backup", "Backup", "Restore", "Recently deleted", "Reset")
+        val devices = arrayOf("Devices & Web", "Web", "Computer", "Send the link")
+        val advanced = arrayOf("Advanced", "Sign out", "Switch Google account", "Account", "Plugins")
+        val worker = com.familyhub.app.work.MorningBriefWorker
+        var brief by remember { mutableStateOf(worker.enabled(ctx)) }
+        var briefTime by remember { mutableIntStateOf(worker.time(ctx)) }
+        val displayedTime = android.text.format.DateFormat.getTimeFormat(ctx).format(
+            java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, briefTime / 60)
+                set(java.util.Calendar.MINUTE, briefTime % 60)
+            }.time
+        )
         var privateWidgets by remember { mutableStateOf(com.familyhub.app.widget.HomeWidgets.isPrivate(ctx)) }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 com.familyhub.app.core.theme.GlassInputField(
@@ -461,17 +475,35 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (shows("Notifications", "Morning brief", "Private widgets", "widget")) item {
+            if (onOpen != null && shows(*display)) item {
+                com.familyhub.app.core.theme.GroupedSection(title = "Display") {
+                    com.familyhub.app.core.theme.GroupedRow(
+                        "Appearance", note = "System, Light or Dark", icon = Icons.Outlined.Palette, tile = 5
+                    ) { onOpen("appearance") }
+                    com.familyhub.app.core.theme.GroupedRow(
+                        "Accessibility", note = "Text size and feedback", icon = Icons.Outlined.Accessibility, tile = 4, divider = false
+                    ) { onOpen("app_design") }
+                }
+            }
+            if (shows(*notifications)) item {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Notifications",
                     footer = "Add \"Family overview\" or \"Shopping list\" from your phone's widget picker. Health items are never shown. Private widgets show only counts, no names."
                 ) {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
-                        title = "Morning brief at 7:30",
+                        title = "Morning brief",
                         checked = brief,
-                        onChange = { brief = it; com.familyhub.app.work.MorningBriefWorker.setEnabled(ctx, it) },
+                        onChange = { brief = it; worker.setEnabled(ctx, it) },
                         divider = true
                     )
+                    com.familyhub.app.core.theme.GroupedRow(
+                        "Morning brief time", icon = Icons.Outlined.Schedule, tile = 3, value = displayedTime
+                    ) {
+                        android.app.TimePickerDialog(ctx, { _, hour, minute ->
+                            briefTime = hour * 60 + minute
+                            worker.setTime(ctx, briefTime)
+                        }, briefTime / 60, briefTime % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
+                    }
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Private widgets",
                         checked = privateWidgets,
@@ -481,25 +513,25 @@ fun SettingsScreen(
                 }
             }
             if (onOpen != null) {
-                if (shows("AI & Intelligence", "AI providers", "Gemini", "OpenRouter", "Groq", "AI settings", "AI memory")) item {
+                if (shows(*ai)) item {
                     com.familyhub.app.core.theme.GroupedSection(title = "AI & Intelligence") {
                         com.familyhub.app.core.theme.GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
                         com.familyhub.app.core.theme.GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
                         com.familyhub.app.core.theme.GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
                     }
                 }
-                if (shows("Connected Apps", "Gmail", "Calendar", "connectors")) item {
+                if (shows(*connected)) item {
                     com.familyhub.app.core.theme.GroupedSection(title = "Connected Apps") {
                         com.familyhub.app.core.theme.GroupedRow("Connected apps", note = "Accounts SARAH AI may read with your permission", icon = Icons.Outlined.Link, tile = 5, divider = false) { onOpen("connectors") }
                     }
                 }
-                if (shows("Data & Storage", "Data & backup", "backup", "restore", "recently deleted", "reset")) item {
+                if (shows(*data)) item {
                     com.familyhub.app.core.theme.GroupedSection(title = "Data & Storage") {
                         com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
                     }
                 }
             }
-            if (shows("Devices & Web", "web", "computer", "Send the link")) item {
+            if (shows(*devices)) item {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Devices & Web",
                     footer = "Open it in Chrome or Edge on Windows, Linux or a Chromebook and sign in with the same Google account. Use the install icon in the address bar to keep it as an app."
@@ -513,7 +545,7 @@ fun SettingsScreen(
                     }
                 }
             }
-            if (shows("Advanced", "Sign out", "switch Google account", "account", "Plugins")) item {
+            if (shows(*advanced)) item {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Advanced",
                     footer = "Your family's data lives in your own private Firebase project and is visible only to approved family members. " +
@@ -531,10 +563,9 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (q.isNotEmpty() && !shows("Notifications", "Morning brief", "Private widgets", "widget", "AI & Intelligence", "AI providers", "Gemini",
-                    "AI settings", "AI memory", "Connected Apps", "connectors", "Data & Storage", "Data & backup", "backup", "restore",
-                    "Devices & Web", "web", "computer", "Advanced", "Sign out", "account", "Plugins")) item {
-                Text("Nothing in Settings matches \"$query\". Language, accessibility, layout and privacy are on the You page.",
+            if (q.isNotEmpty() && !shows(*notifications, *devices, *advanced) &&
+                (onOpen == null || !shows(*display, *ai, *connected, *data))) item {
+                Text("Nothing in Settings matches \"$query\".",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
