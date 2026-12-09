@@ -98,6 +98,16 @@ fun inboxChecks() {
     val r = S.parseInbox(list)
     check("inbox: 2 transactions, OTP skipped, copy dropped", r.txns.size == 2, r.txns.map { it.key })
     check("inbox: bank from the sender (HDFC, Axis)", r.txns.map { it.bank }.toSet() == setOf("HDFC Bank", "Axis Bank"), r.txns.map { it.bank })
+    check("originals: the original sender, raw body and received time are retained for eligible transactions",
+        r.originals.size == 2 && r.originals.values.contains(list.first()) && r.originals.values.contains(list.last()))
+    check("originals: duplicated inbox metadata and OTPs do not become retained sources",
+        r.originals.values.none { it.id == 2L || it.id == 3L })
+    val exact = list.first().copy(body = "  " + list.first().body + "\r\n ")
+    check("originals: normalization leaves the actual source body verbatim",
+        S.parseInbox(listOf(exact)).originals.values.single().body == exact.body)
+    check("originals: pasted text never claims verified device provenance",
+        S.parse(exact.body, now).originals.isEmpty())
+
 }
 
 

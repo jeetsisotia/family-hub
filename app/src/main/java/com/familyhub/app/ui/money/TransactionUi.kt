@@ -237,7 +237,9 @@ fun TransactionSheet(
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
-    onUnlinkRenewal: ((Rec) -> Unit)? = null
+    onUnlinkRenewal: ((Rec) -> Unit)? = null,
+    originalOwnerUid: String = "",
+    originalFamilyId: String = ""
 ) {
     val type = rec.str("type").ifBlank { "EXPENSE" }
     val kind = if (type == "INCOME") com.familyhub.app.money.FinanceMonth.Kind.INCOME else com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
@@ -395,6 +397,10 @@ fun TransactionSheet(
             val notes = rec.str("notes")
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+            val sourceKey = rec.str("sourceKey")
+            if (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank()) {
+                OriginalSmsNote(originalOwnerUid, originalFamilyId, rec[PRIVATE_FLAG] == true, sourceKey)
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             if (renewal) {

@@ -480,6 +480,8 @@ fun ModuleScreen(
         if (sheetRec != null) {
             com.familyhub.app.ui.money.TransactionSheet(
                 rec = sheetRec,
+                originalOwnerUid = uid,
+                originalFamilyId = familyId,
                 all = records,
                 sources = sources,
                 onDismiss = { sheetKey = null },

@@ -193,6 +193,8 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     }
     TransactionSheet(
         rec = rec,
+        originalOwnerUid = env.uid,
+        originalFamilyId = env.familyId,
         all = all,
         onDismiss = onDismiss,
         onEdit = { onDismiss(); onEdit(rec) },

@@ -624,6 +624,7 @@
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
       <p id="txRefundSummary" class="small muted" hidden></p>
+      <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
       <button id="txRenewalUnlink" class="btn hidden" type="button">Unlink subscription renewal</button>
       <details id="txRefundControls" hidden>
         <summary>Link or unlink a refund</summary>
@@ -792,7 +793,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=238"></script>
+  <script type="module" src="app.js?v=239"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

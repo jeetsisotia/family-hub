@@ -2,6 +2,8 @@ package com.familyhub.app.ui.money
 
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.SmsInbox
+import com.familyhub.app.money.SmsOriginals
+import com.familyhub.app.money.SmsText
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -337,6 +339,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     }
 
     // Bank SMS on this phone (the "with SMS reading" edition, opt-in): bank senders only, never OTPs, all on the phone.
+    var smsOriginals by remember(env.uid) { mutableStateOf<Map<String, SmsText.InboxSms>>(emptyMap()) }
+    var smsSourceAccess by remember(env.uid) { mutableStateOf<SmsInbox.Access?>(null) }
     var smsOn by remember(env.uid) { mutableStateOf(SmsInbox.access(context, env.uid) != null) }
     val smsOtherAccount = SmsInbox.linkedElsewhere(context, env.uid)
     var pendingSmsPermission by remember(env.uid) { mutableStateOf<AiSession.Lease?>(null) }
@@ -350,6 +354,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                     com.familyhub.app.money.SmsText.parseInbox(SmsInbox.read(context, access, since))
                 }
                 if (!SmsInbox.isCurrent(context, access)) return@launch
+                smsOriginals = r.originals
+                smsSourceAccess = access
                 accept(r.txns, "SMS")
                 acceptAlerts(r.alerts, "SMS")
                 SmsInbox.markRead(context, access, System.currentTimeMillis())
@@ -425,6 +431,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             var linked = 0
             var review = 0
             var failed = 0
+            var originalsUnavailable = 0
             val personal = visibility == "Only me"
             val history = env.data["expenses"].orEmpty()
             val allItems = env.data["items"].orEmpty()
@@ -436,11 +443,20 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 data["memberName"] = env.profile.name
                 data["createdAt"] = System.currentTimeMillis()
                 try {
-                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, items, history)) {
+                    val result = env.repo.importExpense(env.familyId, env.uid, data, personal, items, history)
+                    when (result) {
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.SAVED -> ok++
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.LINKED -> { ok++; linked++ }
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.ALREADY_SAVED -> Unit
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.NEEDS_REVIEW -> review++
+                    }
+                    val original = smsOriginals[t.key]
+                    val grant = smsSourceAccess
+                    if (original != null && grant != null && result != com.familyhub.app.data.remote.RecordRepository.ImportResult.NEEDS_REVIEW) {
+                        val retained = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            SmsOriginals.retain(context, grant, env.familyId, personal, t.key, original)
+                        }
+                        if (!retained) originalsUnavailable++
                     }
                 } catch (e: Exception) {
                     failed++
@@ -452,7 +468,9 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             busy = false
             Toast.makeText(context, "${com.familyhub.app.ui.common.plural(ok, "transaction")} added to Finance", Toast.LENGTH_SHORT).show()
-            message = "$ok added · $linked renewals linked" + (if (review > 0) " · $review already have a renewal to review" else "") + (if (failed > 0) " · $failed could not be saved" else "")
+            message = "$ok added · $linked renewals linked" + (if (review > 0) " · $review already have a renewal to review" else "") +
+                (if (failed > 0) " · $failed could not be saved" else "") +
+                (if (originalsUnavailable > 0) " · $originalsUnavailable original messages could not be kept on this device" else "")
         }
     }
 
@@ -521,7 +539,10 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                     smsPermission.launch(Manifest.permission.READ_SMS)
                                 } else if (SmsInbox.setEnabled(context, lease, on)) {
                                     smsOn = on
-                                    if (on) scanSms()
+                                    if (on) scanSms() else {
+                                        smsOriginals = emptyMap()
+                                        smsSourceAccess = null
+                                    }
                                 }
                             })
                         }

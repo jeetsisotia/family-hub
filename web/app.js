@@ -2114,6 +2114,7 @@ function openTx(rec) {
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   refundEdits = refundOptions(rec);
   const linked = !!rec && (hasRefundLink(rec) || rec.importedRenewal === true);
+  $("txOriginalSms").hidden = typeof rec?.sourceKey !== "string" || !rec.sourceKey.startsWith("sms-");
   $("txRenewalUnlink").classList.toggle("hidden", rec?.importedRenewal !== true);
   $("txRenewalUnlink").textContent = "Unlink subscription renewal";
   delete $("txRenewalUnlink").dataset.armed;
