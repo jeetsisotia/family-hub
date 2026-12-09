@@ -1,4 +1,4 @@
-import { APP_DIRECTORY, appSearchNames } from "../../web/app-sections.mjs";
+import { APP_DIRECTORY, appSearchNames, smartDockCards } from "../../web/app-sections.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -112,7 +112,7 @@ function appHarness(credentialStore = new Map()) {
   }
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
-    APP_DIRECTORY, appSearchNames,
+    APP_DIRECTORY, appSearchNames, smartDockCards,
     ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
@@ -1917,4 +1917,13 @@ test("statement import atomically claims the subscription and keeps one private 
   assert.equal(db.get("users/alice/items/music").renewalClaims["2026-01"], "statement_first");
   assert.equal(db.has("users/alice/expenses/statement_retry"), false);
   assert.ok([...db.keys()].every(path => path.startsWith("users/alice/")));
+});
+
+test("Smart Dock ranks due, pinned and time-based shortcuts without crossing family scope", () => {
+  const morning = smartDockCards(8, true, false, "finance", ["assistant"]);
+  assert.deepEqual(morning.map(card => card.id), ["finance", "reminders", "calendar", "health"]);
+  assert.equal(morning.find(card => card.id === "calendar").reason, "Start of the day");
+  const evening = smartDockCards(20, false, true, "health");
+  assert.deepEqual(evening.map(card => card.id), ["calendar", "finance", "assistant"]);
+  assert.equal(evening[0].reason, "Review today's plans");
 });

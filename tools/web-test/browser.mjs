@@ -107,6 +107,21 @@ try {
   await noOverflow("Desktop Sync Center");
   await screenshot("desktop-sync-center");
   await open("home");
+  const dock = page.locator("#smartDock");
+  await dock.getByRole("button", { name: "Collapse" }).click();
+  await page.reload();
+  await waitForRoute("home");
+  assert.equal(await dock.getByRole("button", { name: "Expand" }).isVisible(), true);
+  await dock.getByRole("button", { name: "Expand" }).click();
+  const firstDockCard = dock.locator(".smart-dock-card").first();
+  const dockTitle = await firstDockCard.getByRole("link").textContent();
+  await firstDockCard.getByRole("button", { name: "Pin", exact: true }).click();
+  await firstDockCard.getByRole("button", { name: "Unpin" }).waitFor();
+  await firstDockCard.getByRole("button", { name: "Dismiss" }).click();
+  await dock.getByRole("link", { name: dockTitle }).waitFor({ state: "detached" });
+  await dock.getByRole("button", { name: "Restore dismissed" }).click();
+  await firstDockCard.getByRole("link", { name: dockTitle }).waitFor();
+  findings.push({ check: "Smart Dock persists collapse and restores scoped pinned suggestions", passed: true });
   await page.locator("#sync").click();
   await waitForRoute("settings","Settings");
   assert.equal(await page.locator("#syncCenter").isVisible(),true,

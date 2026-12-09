@@ -267,6 +267,15 @@ fun suggesterChecks() {
     val first = s.first { it.title.contains("Electricity") }
     check("suggest: dismissed stays hidden", T.suggest(sig, now, setOf(first.id)).none { it.id == first.id })
     check("suggest: capped", T.suggest(sig, now, max = 2).size == 2)
+    check("suggest: an explicit limit of zero produces no suggestions", T.suggest(sig, now, max = 0).isEmpty())
+    val localZone = java.time.ZoneId.of("America/New_York")
+    val beforeClockChange = java.time.ZonedDateTime.of(2026, 3, 7, 9, 0, 0, 0, localZone)
+    val next = T.nextOccurrence(beforeClockChange.toInstant().toEpochMilli(), 1, localZone)
+    check("schedule: daily keeps the same local hour after a clock change",
+        next == beforeClockChange.plusDays(1).toInstant().toEpochMilli())
+    check("schedule: weekly stays on the same local weekday and hour",
+        T.nextOccurrence(beforeClockChange.toInstant().toEpochMilli(), 7, localZone) ==
+            beforeClockChange.plusWeeks(1).toInstant().toEpochMilli())
 }
 
 fun disappearingChecks() {

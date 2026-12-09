@@ -30,6 +30,19 @@ export const appSearchNames = {
   notes:"private notes", learning:"learn flashcards study"
 };
 
+// Local recommendations from authorized Home data, with no network requests.
+export function smartDockCards(hour, hasDue, family, pinned, dismissed = []) {
+  const agenda = hour >= 5 && hour <= 11 ? "Start of the day" : hour >= 17 ? "Review today's plans" : "Today's plan";
+  const cards = [];
+  if (hasDue) cards.push({ id: "reminders", title: "Review reminders", reason: "Something is due soon", route: "records/reminder" });
+  cards.push({ id: "calendar", title: "Open calendar", reason: agenda, route: "plan" });
+  if (!family) cards.push({ id: "health", title: "Open Health", reason: "Review your daily activity", route: "health" });
+  cards.push({ id: "finance", title: "Open Money", reason: "Review transactions in this space", route: "money" });
+  cards.push({ id: "assistant", title: "Ask SARAH", reason: "Get help with a question", route: "ai" });
+  return cards.filter(card => !dismissed.includes(card.id))
+    .sort((a, b) => Number(b.id === pinned) - Number(a.id === pinned));
+}
+
 export const HOME_WIDGETS = Object.freeze({ calendar: "Today", home_hub: "Quick access", finance: "Money", assistant: "SARAH" });
 
 export function homeLayout(order, hidden) {

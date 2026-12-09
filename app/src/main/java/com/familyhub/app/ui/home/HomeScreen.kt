@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +64,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /** A shortcut the person can put on Home. */
 /**
@@ -155,14 +158,17 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
                 items(layout, key = { it }) { widget ->
                     when (widget) {
                         "calendar" -> TodayBlock(env, fam, mine, alerts, accent)
-                        "home_hub" -> QuickBlock(env, fam, accent) { editing = true }
+                        "home_hub" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            QuickBlock(env, fam, accent) { editing = true }
+                            SmartDockWidget(env, fam, alerts.any { it.dateMillis in 1..System.currentTimeMillis() + DAY_MS })
+                        }
                         "finance" -> MoneyBlock(env, mine, fam, alerts)
                         "assistant" -> AiBlock(env)
                         else -> Unit
                     }
                 }
                 item { WeatherCard(env) }
-                item { com.familyhub.app.ui.platform.SuggestedTasksCard(env) }
+                item { com.familyhub.app.ui.platform.SuggestedTasksCard(env, familyView = fam) }
                 item { HeadlinesCard(env) }
                 if (fam) item { FamilyBlock(env, chatBadge) }
             }
@@ -347,6 +353,67 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SmartDockWidget(env: AppEnv, family: Boolean, hasDue: Boolean) {
+    if (env.uid.isBlank()) return
+    val local = prefs(LocalContext.current)
+    val key = if (family) "dock:${env.uid}:family:${env.familyId}" else "dock:${env.uid}:personal"
+    val date = java.time.LocalDate.now().toString()
+    var expanded by remember(key) { mutableStateOf(local.getBoolean("$key:expanded", true)) }
+    var pinned by remember(key) { mutableStateOf(local.getString("$key:pin", null)) }
+    var dismissed by remember(key, date) {
+        mutableStateOf(local.getStringSet("$key:dismissed", emptySet()).orEmpty()
+            .filter { it.startsWith("$date:") }.map { it.substringAfter(':') }.toSet())
+    }
+    val cards = SmartDock.cards(Calendar.getInstance().get(Calendar.HOUR_OF_DAY), hasDue, family, pinned, dismissed)
+    GlassCard {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Smart Dock", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = {
+                    expanded = !expanded
+                    local.edit().putBoolean("$key:expanded", expanded).apply()
+                }) { Text(if (expanded) "Collapse" else "Expand") }
+            }
+            if (expanded && cards.isNotEmpty()) androidx.compose.runtime.key(key, cards.map { it.id }) {
+                val pager = rememberPagerState { cards.size }
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth()) { index ->
+                    val card = cards[index]
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(card.reason, style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = { env.navigate(card.route) }) { Text(card.title) }
+                            TextButton(onClick = {
+                                pinned = if (pinned == card.id) null else card.id
+                                local.edit().putString("$key:pin", pinned).apply()
+                            }) { Text(if (pinned == card.id) "Unpin" else "Pin") }
+                            TextButton(onClick = {
+                                dismissed += card.id
+                                local.edit().putStringSet("$key:dismissed", dismissed.map { "$date:$it" }.toSet()).apply()
+                            }) { Text("Dismiss") }
+                        }
+                    }
+                }
+                if (cards.size > 1) {
+                    val scope = rememberCoroutineScope()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(enabled = pager.currentPage > 0, onClick = {
+                            scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                        }) { Text("Previous") }
+                        TextButton(enabled = pager.currentPage < cards.lastIndex, onClick = {
+                            scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                        }) { Text("Next") }
+                    }
+                }
+            }
+            if (expanded && dismissed.isNotEmpty()) TextButton(onClick = {
+                dismissed = emptySet()
+                local.edit().remove("$key:dismissed").apply()
+            }) { Text("Restore dismissed") }
         }
     }
 }
