@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
+import com.familyhub.app.core.ai.AiSession
+import com.familyhub.app.core.security.AccountScope
+import com.familyhub.app.safety.SafetyNotify
+import java.util.UUID
 
 /**
  * Reads bank and card SMS from this phone's inbox, only when the person turned "Read bank SMS" on and allowed it.
@@ -13,15 +17,58 @@ import androidx.core.content.ContextCompat
  */
 object SmsInbox {
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fh_sms", Context.MODE_PRIVATE)
-    fun enabled(c: Context) = prefs(c).getBoolean("on", false)
-    fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("on", on).apply()
+    private const val OWNER = "owner_v2"
+    private const val GRANT = "grant_v2"
+    const val NOTIFICATION_ID = 4501
+    class Access internal constructor(internal val lease: AiSession.Lease, internal val grant: String)
+
     fun allowed(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
-    fun lastRead(c: Context) = prefs(c).getLong("last", 0L)
-    fun setLastRead(c: Context, at: Long) = prefs(c).edit().putLong("last", at).apply()
+
+    fun linkedElsewhere(c: Context, uid: String): Boolean =
+        !SmsConsent.canChange(prefs(c).getString(OWNER, null), uid)
+
+    @Synchronized
+    fun setEnabled(c: Context, lease: AiSession.Lease, on: Boolean): Boolean {
+        if (AiSession.leaseFor(lease.uid) != lease || linkedElsewhere(c, lease.uid)) return false
+        val edit = prefs(c).edit()
+        if (on) {
+            if (!allowed(c)) return false
+            edit.putString(OWNER, AccountScope.key(lease.uid)).putString(GRANT, UUID.randomUUID().toString())
+        } else {
+            edit.remove(OWNER).remove(GRANT)
+            SafetyNotify.cancel(c, NOTIFICATION_ID)
+        }
+        edit.apply()
+        return true
+    }
+
+    @Synchronized
+    fun access(c: Context, uid: String): Access? {
+        val lease = AiSession.leaseFor(uid) ?: return null
+        val grant = prefs(c).getString(GRANT, null) ?: return null
+        return Access(lease, grant).takeIf { isCurrent(c, it) }
+    }
+
+    fun isCurrent(c: Context, access: Access): Boolean {
+        if (AiSession.leaseFor(access.lease.uid) != access.lease || !allowed(c)) return false
+        val p = prefs(c)
+        return SmsConsent.canRead(p.getString(OWNER, null), access.lease.uid, p.getString(GRANT, null), access.grant)
+    }
+
+    private fun mark(name: String, access: Access) = name + ":" + AccountScope.key(access.lease.uid)
+    fun lastRead(c: Context, access: Access) = prefs(c).getLong(mark("last_v2", access), 0L)
+    fun lastNotified(c: Context, access: Access) = prefs(c).getLong(mark("notified_v2", access), 0L)
+    fun markRead(c: Context, access: Access, at: Long) = saveMark(c, access, "last_v2", at)
+    fun markNotified(c: Context, access: Access, at: Long) = saveMark(c, access, "notified_v2", at)
+
+    @Synchronized
+    private fun saveMark(c: Context, access: Access, name: String, at: Long) {
+        if (isCurrent(c, access)) prefs(c).edit().putLong(mark(name, access), at).apply()
+    }
 
     /** Bank SMS received since [sinceMillis], newest first, at most [max]. */
-    fun read(c: Context, sinceMillis: Long, max: Int = 3000): List<SmsText.InboxSms> {
-        if (!enabled(c) || !allowed(c)) return emptyList()
+    fun read(c: Context, access: Access, sinceMillis: Long, max: Int = 3000): List<SmsText.InboxSms> {
+        if (!isCurrent(c, access)) return emptyList()
         val out = ArrayList<SmsText.InboxSms>()
         runCatching {
             c.contentResolver.query(
@@ -37,6 +84,6 @@ object SmsInbox {
                 }
             }
         }
-        return out
+        return out.takeIf { isCurrent(c, access) }.orEmpty()
     }
 }

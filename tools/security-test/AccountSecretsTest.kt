@@ -1,6 +1,7 @@
 import com.familyhub.app.core.security.AccountScope
 import com.familyhub.app.core.security.AccountSecretCipher
 import com.familyhub.app.core.security.AccountSessionGate
+import com.familyhub.app.money.SmsConsent
 import java.util.Base64
 import javax.crypto.KeyGenerator
 
@@ -52,6 +53,16 @@ fun main() {
     listOf("", "${parts[1]}:${parts[2]}", "v1:${parts[1]}:${parts[2]}", "v2:not-base64!:???", "v2::", "$encrypted:extra").forEach {
         rejects("Malformed or owner-ambiguous legacy ciphertext must be rejected") { AccountSecretCipher.decrypt(key, ownerA, it) }
     }
+
+    val smsOwner = AccountScope.key("Aa")
+    expect(SmsConsent.canChange(null, "Aa"), "An account can explicitly opt in on an unbound device")
+    expect(!SmsConsent.canRead(null, "Aa", null, null), "An unscoped legacy toggle cannot grant SMS access")
+    expect(SmsConsent.canRead(smsOwner, "Aa", "original", "original"), "Only the owner with the current grant can read")
+    expect(!SmsConsent.canChange(smsOwner, "BB"), "A new account cannot take over the linked phone inbox")
+    expect(!SmsConsent.canRead(smsOwner, "BB", "original", "original"), "A UID collision cannot inherit inbox access")
+    expect(!SmsConsent.canRead(smsOwner, "", "original", "original"), "Signed-out accounts cannot read bank SMS")
+    expect(!SmsConsent.canRead(smsOwner, "Aa", "replacement", "original"), "Re-enabling access invalidates the previous grant")
+    expect(!SmsConsent.canRead(null, "Aa", null, "original"), "Revoking access ends an in-progress SMS read")
 
     val gate = AccountSessionGate()
     expect(!gate.permits("Aa"), "A fresh process must not expose an unverified browser profile")

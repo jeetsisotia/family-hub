@@ -1,6 +1,7 @@
 package com.familyhub.app.ui.money
 
 import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.SmsInbox
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -332,24 +333,36 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     }
 
     // Bank SMS on this phone (the "with SMS reading" edition, opt-in): bank senders only, never OTPs, all on the phone.
-    var smsOn by remember { mutableStateOf(com.familyhub.app.money.SmsInbox.enabled(context)) }
+    var smsOn by remember(env.uid) { mutableStateOf(SmsInbox.access(context, env.uid) != null) }
+    val smsOtherAccount = SmsInbox.linkedElsewhere(context, env.uid)
+    var pendingSmsPermission by remember(env.uid) { mutableStateOf<AiSession.Lease?>(null) }
     fun scanSms() {
+        val access = SmsInbox.access(context, env.uid) ?: return
         busy = true
         scope.launch {
-            val since = System.currentTimeMillis() - days.toLong().coerceAtMost(3650L) * 86_400_000L
-            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.familyhub.app.money.SmsText.parseInbox(com.familyhub.app.money.SmsInbox.read(context, since))
+            try {
+                val since = System.currentTimeMillis() - days.toLong().coerceAtMost(3650L) * 86_400_000L
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.familyhub.app.money.SmsText.parseInbox(SmsInbox.read(context, access, since))
+                }
+                if (!SmsInbox.isCurrent(context, access)) return@launch
+                accept(r.txns, "SMS")
+                acceptAlerts(r.alerts, "SMS")
+                SmsInbox.markRead(context, access, System.currentTimeMillis())
+                if (r.txns.isEmpty() && r.alerts.isEmpty()) message = "No new bank SMS found in the last ${if (days >= 3650) "years" else "$days days"}."
+            } finally {
+                busy = false
             }
-            accept(r.txns, "SMS")
-            acceptAlerts(r.alerts, "SMS")
-            com.familyhub.app.money.SmsInbox.setLastRead(context, System.currentTimeMillis())
-            if (r.txns.isEmpty() && r.alerts.isEmpty()) message = "No new bank SMS found in the last ${if (days >= 3650) "years" else "$days days"}."
-            busy = false
         }
     }
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) { com.familyhub.app.money.SmsInbox.setEnabled(context, true); smsOn = true; scanSms() }
-        else message = "SMS access wasn't allowed. If Android says it's a restricted setting: App info → ⋮ → Allow restricted settings, then try again."
+        val lease = pendingSmsPermission
+        pendingSmsPermission = null
+        if (!ok) message = "SMS access wasn't allowed."
+        else if (lease != null && SmsInbox.setEnabled(context, lease, true)) {
+            smsOn = true
+            scanSms()
+        }
     }
 
     // One tap: SMS, the phone's calendars (Google calendars synced from Gmail included) and Gmail if connected.
@@ -488,12 +501,18 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(smsOn && com.familyhub.app.money.SmsInbox.allowed(context), enabled = com.familyhub.app.BuildConfig.SMS_READER && !busy, onCheckedChange = { on ->
-                                if (!on) { com.familyhub.app.money.SmsInbox.setEnabled(context, false); smsOn = false }
-                                else if (com.familyhub.app.money.SmsInbox.allowed(context)) { com.familyhub.app.money.SmsInbox.setEnabled(context, true); smsOn = true; scanSms() }
-                                else smsPermission.launch(Manifest.permission.READ_SMS)
+                            Switch(smsOn && SmsInbox.allowed(context), enabled = com.familyhub.app.BuildConfig.SMS_READER && !busy && !smsOtherAccount, onCheckedChange = { on ->
+                                val lease = AiSession.leaseFor(env.uid) ?: return@Switch
+                                if (on && !SmsInbox.allowed(context)) {
+                                    pendingSmsPermission = lease
+                                    smsPermission.launch(Manifest.permission.READ_SMS)
+                                } else if (SmsInbox.setEnabled(context, lease, on)) {
+                                    smsOn = on
+                                    if (on) scanSms()
+                                }
                             })
                         }
+                        if (smsOtherAccount) Text("Bank SMS reading is linked to a different SARAH account on this phone.", style = MaterialTheme.typography.bodySmall)
                         if (com.familyhub.app.BuildConfig.SMS_READER && smsOn && com.familyhub.app.money.SmsInbox.allowed(context)) {
                             TextButton(onClick = { scanSms() }, enabled = !busy) { Text("Read bank SMS now") }
                         }
