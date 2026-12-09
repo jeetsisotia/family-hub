@@ -1,4 +1,4 @@
-import { APP_DIRECTORY, appSearchNames } from "./app-sections.mjs";
+import { APP_DIRECTORY, appSearchNames, HOME_WIDGETS, homeLayout, primaryTabFor } from "./app-sections.mjs";
 import { reactions as gifReactions, sharedGif, gifLabel, normalizeGifText } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
@@ -14,8 +14,8 @@ import { availablePrivateChats, memberForPrivateChat } from "./chat-conversation
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
-import { mountRecordsPanel, recordDirectoryMarkup, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories } from "./finance-tools.mjs";
+import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -94,7 +94,7 @@ const T = (r) => String(r.type || "EXPENSE").toUpperCase();
 const isSpend = (r) => !r.isDeleted && r.notExpense !== true && (T(r) === "EXPENSE" || ((T(r) === "BILL" || T(r) === "EMI") && r.isPaid !== false));
 const isIncome = (r) => !r.isDeleted && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
 const isRefund = (r) => !r.isDeleted && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
-const spendAmt = (r) => Math.max(0, num(r.amountInr) - num(r.refundAmount));
+const spendAmt = purchaseNetAmount;
 const spentOf = (rows) => Math.max(0, rows.filter(isSpend).reduce((s, r) => s + spendAmt(r), 0) - rows.filter(isRefund).reduce((s, r) => s + num(r.amountInr), 0));
 const incomeOf = (rows) => rows.filter(isIncome).reduce((s, r) => s + num(r.amountInr), 0);
 const isMove = (r) => ["TRANSFER", "CARD_PAYMENT", "ADJUSTMENT", "SAVING"].includes(T(r));
@@ -114,6 +114,7 @@ const stickerHtml = (id, px = 110) => { const [e, a, b, label] = STICKERS[id]; r
 const previewText = (t) => { const s = stickerOf(t); return s ? STICKERS[s][0] + " Sticker" : gifLabel(t) || t; };
 
 // ---------- state ----------
+let spendingDrilldown = null;
 const S = {
   user: null, profile: null, families: [], familyId: "",
   access: null,
@@ -146,7 +147,7 @@ function panelState() {
 // Page accents and artwork: sarah-experience-v2.mjs. Light, dark or Follow phone: luxury-ui.mjs.
 
 // ---------- navigation ----------
-const TITLES = { home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
+const TITLES = { "records/vehicle": "Vehicles", home: "Home", today: "Today", inbox: "Family Inbox", apps: "App Hub", records: "Your records", notes: "Private notes", products: "Saved products", memories: "Memories", money: "Money", insights: "Insights", chat: "Family chat", plan: "Planner", tasks: "Tasks and shopping", trips: "Travel", family: "Family", health: "Health", docs: "Documents", decisions: "Family decisions", learning: "Learning", tools: "Everyday tools", studio: "Photo studio", outdoor: "Outdoor activity", ai: "Assistant", search: "Search", settings: "Settings" };
 function show(tab) {
   const requested = tab;
   const recordType = tab.startsWith("records/") ? tab.slice(8) : null;
@@ -159,16 +160,18 @@ function show(tab) {
   if (tab !== "memories" && $("memoryDialog").open) { clearMemoryViewer(); $("memoryDialog").close(); }
   if (tab !== "money" && $("statementDialog").open) { clearStatement(); $("statementDialog").close(); }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.dataset.view !== tab));
-  document.querySelectorAll(".nav").forEach((button) => {
-    const current = button.dataset.tab === tab;
-    const active = current || (button.dataset.tab === "apps" && ["records", "decisions", "learning", "tools", "studio", "outdoor"].includes(tab)) || (button.dataset.tab === "more" && ["apps", "records", "notes", "products", "memories", "decisions", "learning", "tools", "studio", "outdoor", "settings"].includes(tab));
-    button.classList.toggle("active", active);
+  document.querySelectorAll(".nav[data-tab]").forEach((button) => {
+    const current = button.closest("#bottom") ? button.dataset.tab === primaryTabFor(tab) : button.dataset.tab === tab;
+    button.classList.toggle("active", current);
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   $("title").textContent = recordType && RECORD_SPECS[recordType] ? RECORD_SPECS[recordType].moduleTitle : TITLES[tab] || "";
   const route = recordType && tab === "records" ? requested : tab;
-  if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
+  if (location.hash !== "#" + route) {
+    if (location.hash && route === requested) history.pushState(null, "", "#" + route);
+    else history.replaceState(null, "", "#" + route);
+  }
   if (tab === "records") recordsPanel?.show(recordType || recordsPanel.type);
   if (tab === "chat") { renderCallHistory(); setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30); }
   if (tab === "search") $("q").focus();
@@ -177,39 +180,41 @@ function show(tab) {
   render();
 }
 document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => { vibrate(); show(b.dataset.tab); }));
-// Bottom bar "More" opens a small sheet with the remaining sections.
-const more = document.querySelector('#bottom [data-tab="more"]');
-more.addEventListener("click", (e) => {
-  e.stopImmediatePropagation();
-  let sheet = $("moreSheet");
-  if (!sheet) {
-    sheet = document.createElement("div"); sheet.id = "moreSheet"; sheet.className = "sheet card";
-    sheet.innerHTML = ["today", "inbox", "apps", "notes", "products", "memories", "studio", "outdoor", "insights", "plan", "tasks", "trips", "family", "health", "docs", "ai", "search", "settings"].map((t) => `<button class="btn" data-go="${t}">${TITLES[t]}</button>`).join("");
-    sheet.addEventListener("click", (ev) => { const go = ev.target.dataset.go; if (go) { sheet.remove(); show(go); } });
-    document.body.appendChild(sheet);
-  } else sheet.remove();
-}, true);
-
+let lastDirectoryMarkup = "";
 function renderAppDirectory() {
   const words = $("appSearch").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const sections = APP_DIRECTORY.flatMap(([title, tabs]) => {
-    const matches = tabs.filter((tab) => {
-      const text = [title, TITLES[tab], appSearchNames[tab]].join(" ").toLowerCase();
-      return words.every((word) => text.includes(word));
+  const records = new Map();
+  for (const item of allItems()) {
+    if (!item.isDeleted) records.set(item.type, (records.get(item.type) || 0) + 1);
+  }
+  const sections = APP_DIRECTORY.flatMap(([title, routes]) => {
+    const matches = routes.flatMap(route => {
+      const type = route.startsWith("records/") ? route.slice(8) : "";
+      const spec = RECORD_SPECS[type];
+      const name = TITLES[route] || spec?.moduleTitle;
+      const terms = [title, name, appSearchNames[route], type, spec?.title, ...(spec?.fields.map(field => field[1]) || [])].join(" ").toLowerCase();
+      if (!words.every(word => terms.includes(word))) return [];
+      const count = records.get(type) || 0;
+      return `<a class="btn" href="#${route}"><span>${esc(name)}</span>${spec ? `<small>${count} ${count === 1 ? "record" : "records"}</small>` : ""}</a>`;
     });
-    return matches.length ? [[title, matches]] : [];
+    if (!matches.length) return [];
+    const visible = words.length ? matches : matches.slice(0, 4);
+    const remaining = matches.slice(visible.length);
+    return `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${visible.join("")}</div>${remaining.length ? `<details class="app-directory-more"><summary>Show ${remaining.length} more</summary><div class="app-links">${remaining.join("")}</div></details>` : ""}</section>`;
   });
-  $("appDirectory").innerHTML = sections.map(([title, tabs]) =>
-    `<section class="card app-category-card"><h3>${esc(title)}</h3><div class="app-links">${(words.length ? tabs : tabs.slice(0, 4)).map((tab) =>
-      `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div>${!words.length && tabs.length > 4 ? `<details class="app-directory-more"><summary>Show ${tabs.length - 4} more</summary><div class="app-links">${tabs.slice(4).map(tab => `<a class="btn" href="#${tab}">${esc(TITLES[tab])}</a>`).join("")}</div></details>` : ""}</section>`).join("");
-  const catalog = recordDirectoryMarkup(allItems(), $("appSearch").value);
-  $("recordDirectory").innerHTML = catalog;
-  const recordIntro = document.querySelector('[data-view="apps"] .directory-intro');
-  if (recordIntro) recordIntro.hidden = !catalog;
-  $("appDirectoryStatus").textContent = sections.length || catalog ? "" : "No apps or tools match your search.";
+  const markup = sections.join("");
+  if (markup !== lastDirectoryMarkup) {
+    const directory = $("appDirectory");
+    const expanded = new Set([...directory.querySelectorAll("details[open]")].map(details => details.closest("section").querySelector("h3").textContent));
+    directory.innerHTML = markup;
+    for (const details of directory.querySelectorAll("details")) {
+      details.open = expanded.has(details.closest("section").querySelector("h3").textContent);
+    }
+    lastDirectoryMarkup = markup;
+  }
+  $("appDirectoryStatus").textContent = sections.length ? "" : "No apps or tools match your search.";
 }
 $("appSearch").addEventListener("input", renderAppDirectory);
-$("homeAppHub").addEventListener("click", () => show("apps"));
 renderAppDirectory();
 localPhotoPanel = mountLocalMedia($("localPhotoWorkspace"));
 localOutdoorPanel = mountOutdoorTrack($("localOutdoorWorkspace"));
@@ -306,7 +311,7 @@ function startDemo() {
   const tx = (title, cat, amt, days, extra = {}) => ({ id: title + days, type: "EXPENSE", title, category: cat, amountInr: amt, dateMillis: sampleAt(days), account: "None", card: "None", paymentMethod: "UPI", ...extra });
   S.shared.expenses = [
     tx("DMart", "Groceries", 2450, 1, { card: "HDFC Millennia", paymentMethod: "Credit card" }),
-    tx("Swiggy", "Dining", 640, 2), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
+    tx("Swiggy", "Dining", 640, 2, { refundAmount: 140 }), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
     tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
     { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: sampleAt(2), account: "SBI Savings", card: "HDFC Millennia", cardId: "c1", accountId: "a1" },
     { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" }
@@ -466,6 +471,8 @@ let profileUnsub = null, lastActive = null, aiSynced = false;
 
 /** Tear down account-scoped listeners and media before clearing data on logout/account change. */
 function closeFamilyUi() {
+  spendingDrilldown = null;
+  $("txCategoryFilter").value = "";
   stopChatListeners();
   activeChatId="family";demoFamilyMessages=null;
   $("chatConversation").dataset.optionsSignature="";
@@ -497,7 +504,6 @@ function closeFamilyUi() {
   [recordsPanel, financePanel, dataPanel, healthPanel, familyPanel, lifePanel, learningPanel].forEach(panel => panel?.reset?.());
   S.sel.clear(); S.selecting = false; updateBulk();
   $("msgMenu").classList.add("hidden"); $("aiMenu").classList.add("hidden");
-  $("moreSheet")?.remove();
 }
 
 function resetRealtimeSession() {
@@ -865,6 +871,87 @@ function listen() {
   }, "family membership", { serverOnly: true, onError: () => { memberReady = false; applyAccess(); } });
 }
 
+let homeLayoutEdit = null;
+function renderHomeLayout() {
+  const dashboard = $("homeWidgets");
+  const nodes = new Map(Array.from(dashboard.children, node => [node.dataset.homeWidget, node]));
+  let at = dashboard.firstElementChild;
+  for (const widget of homeLayout(S.profile?.homeOrder, S.profile?.homeHidden)) {
+    const node = nodes.get(widget.id);
+    if (!node) continue;
+    node.hidden = widget.hidden;
+    if (node !== at) dashboard.insertBefore(node, at);
+    at = node.nextElementSibling;
+  }
+}
+
+function renderHomeLayoutEditor() {
+  const rows = homeLayoutEdit.rows;
+  $("homeLayoutRows").innerHTML = rows.map(({ id, hidden }, index) => {
+    const label = HOME_WIDGETS[id];
+    return `<div class="row wrap"><label class="check grow"><input type="checkbox" data-home-visible="${index}" ${hidden ? "" : "checked"}>${label}</label>
+      <button type="button" class="btn" data-home-move="-1" data-index="${index}" aria-label="Move ${label} up" ${index === 0 ? "disabled" : ""}>↑</button>
+      <button type="button" class="btn" data-home-move="1" data-index="${index}" aria-label="Move ${label} down" ${index === rows.length - 1 ? "disabled" : ""}>↓</button></div>`;
+  }).join("");
+}
+
+$("homeLayoutOpen").addEventListener("click", () => {
+  if (!S.user) return;
+  homeLayoutEdit = { scope: DEMO ? null : captureMutationScope(), rows: homeLayout(S.profile?.homeOrder, S.profile?.homeHidden) };
+  $("homeLayoutStatus").textContent = "";
+  $("homeLayoutSave").disabled = false;
+  renderHomeLayoutEditor();
+  $("homeLayoutDialog").showModal();
+});
+$("homeLayoutRows").addEventListener("change", event => {
+  const index = event.target.dataset.homeVisible;
+  if (index !== undefined && homeLayoutEdit?.rows[index]) homeLayoutEdit.rows[index].hidden = !event.target.checked;
+});
+$("homeLayoutRows").addEventListener("click", event => {
+  const button = event.target.closest("[data-home-move]");
+  if (!button || !homeLayoutEdit) return;
+  const rows = homeLayoutEdit.rows;
+  const index = Number(button.dataset.index), target = index + Number(button.dataset.homeMove);
+  if (!rows[index] || !rows[target]) return;
+  [rows[index], rows[target]] = [rows[target], rows[index]];
+  renderHomeLayoutEditor();
+  const next = $("homeLayoutRows").querySelector(`[data-home-move="${button.dataset.homeMove}"][data-index="${target}"]:not(:disabled)`);
+  (next || $("homeLayoutRows").querySelector(`[data-home-visible="${target}"]`))?.focus();
+});
+$("homeLayoutReset").addEventListener("click", () => {
+  if (!homeLayoutEdit) return;
+  homeLayoutEdit.rows = homeLayout();
+  renderHomeLayoutEditor();
+});
+$("homeLayoutCancel").addEventListener("click", () => $("homeLayoutDialog").close());
+$("homeLayoutDialog").addEventListener("close", () => { homeLayoutEdit = null; });
+$("homeLayoutForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const edit = homeLayoutEdit;
+  if (!edit) return;
+  const legacy = key => (Array.isArray(S.profile?.[key]) ? S.profile[key] : []).filter(id => !Object.hasOwn(HOME_WIDGETS, id));
+  const fields = { homeOrder: [...edit.rows.map(row => row.id), ...legacy("homeOrder")],
+    homeHidden: [...edit.rows.filter(row => row.hidden).map(row => row.id), ...legacy("homeHidden")] };
+  $("homeLayoutSave").disabled = true;
+  $("homeLayoutStatus").textContent = "Saving…";
+  try {
+    if (!DEMO) {
+      assertMutationScope(edit.scope);
+      await setDoc(doc(db, "users", edit.scope.session.uid), fields, { merge: true });
+      assertMutationScope(edit.scope);
+    }
+    if (homeLayoutEdit !== edit) return;
+    S.profile = { ...S.profile, ...fields };
+    renderHomeLayout();
+    $("homeLayoutDialog").close();
+  } catch (error) {
+    if (homeLayoutEdit === edit) {
+      $("homeLayoutStatus").textContent = mutationMessage(error);
+      $("homeLayoutSave").disabled = false;
+    }
+  }
+});
+
 // ---------- rendering ----------
 let renderQueued = false;
 function render() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; doRender(); }); }
@@ -892,6 +979,7 @@ function doRender() {
   const due = rems.filter((r) => !r.done && num(r.dateMillis) < Date.now() + DAY).length;
 
   if (tab === "home") {
+    renderHomeLayout();
     $("hSpent").textContent = inr(spent);
     $("hIncome").textContent = inr(income);
     $("hDue").textContent = String(due);
@@ -899,7 +987,8 @@ function doRender() {
     const fc = forecast(ex);
     $("hBudget").textContent = (budget ? `${Math.round((spent / budget) * 100)}% of ${inr(budget)} budget · ` : "") +
       `Month end: about ${inr(fc.projected)}` + (budget && fc.projected > budget ? ` (${inr(fc.projected - budget)} over)` : "");
-    const last = S.messages[S.messages.length - 1];
+    const last = S.space === "personal" ? null : S.messages.at(-1);
+    $("hChat").closest(".stat").hidden = S.space === "personal";
     $("hChat").textContent = last ? `${last.senderName || ""}: ${last.deletedForAll ? "Message deleted" : previewText(last.text)}` : "No messages yet";
     bars($("hCats"), byCategory(thisMonth.filter(isSpend)));
     const upcoming = [
@@ -1031,13 +1120,17 @@ function byCategory(rows) {
 }
 function bars(el, pairs) {
   const max = Math.max(1, ...pairs.map((p) => p[1]));
-  el.innerHTML = pairs.length ? pairs.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div><b>${inr(v)}</b></div>`).join("") : `<p class="muted">No spending this month yet.</p>`;
+  el.innerHTML = pairs.length ? pairs.map(([k, v]) => `<button type="button" class="bar btn" data-spend-category="${esc(k)}"><span>${esc(k)}</span><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${Math.max(2, (v / max) * 100)}%"></span></span><b>${inr(v)}</b></button>`).join("") : `<p class="muted">No spending this month yet.</p>`;
 }
+$("hCats").addEventListener("click", event => {
+  const button = event.target.closest("[data-spend-category]");
+  if (!button || !S.user) return;
+  spendingDrilldown = { category: button.dataset.spendCategory, month: monthKey(Date.now()) };
+  show("money");
+});
 // Same matching as the phone (Ledger.touchesCard / touchesAccount): by saved id first, then by name.
 function touches(t, item) {
-  if (item.type === "account") return (t.accountId && t.accountId === item.id) || (!!item.title && t.account === item.title);
-  const ref = t.cardId || t.card;
-  return !!ref && ref !== "None" && (ref === item.id || ref === item.title);
+  return item.type === "account" ? touchesAccount(t, item) : touchesCard(t, item);
 }
 function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
 
@@ -1052,15 +1145,34 @@ function renderMoney(ex) {
   const srcs = [...new Set(ex.map(sourceOf).filter(Boolean))].sort();
   const sOpts = `<option value="">All cards and accounts</option>` + srcs.map((s) => `<option>${esc(s)}</option>`).join("");
   if (srcSel.dataset.sig !== sOpts) { const v = srcSel.value; srcSel.innerHTML = sOpts; srcSel.dataset.sig = sOpts; srcSel.value = v; }
+  const categorySel = $("txCategoryFilter");
+  const categories = [...new Set(ex.filter(isSpend).map(row => row.category || "Other"))].sort();
+  const currentCategory = categorySel.value;
+  const categoryOptions = '<option value="">All transaction types</option>' +
+    categories.map(category => `<option value="${esc(category)}">${esc(category)}</option>`).join("");
+  if (categorySel.dataset.sig !== categoryOptions) {
+    categorySel.innerHTML = categoryOptions;
+    categorySel.dataset.sig = categoryOptions;
+    categorySel.value = categories.includes(currentCategory) ? currentCategory : "";
+  }
+  if (spendingDrilldown) {
+    monthSel.value = spendingDrilldown.month;
+    categorySel.value = spendingDrilldown.category;
+    srcSel.value = "";
+    $("txFilter").value = "";
+    spendingDrilldown = null;
+  }
+  const category = categorySel.value;
   const q = $("txFilter").value.trim().toLowerCase();
   const rows = ex.filter((r) => (monthSel.value === "all" || monthKey(num(r.dateMillis)) === monthSel.value) &&
     (!srcSel.value || sourceOf(r) === srcSel.value) &&
+    (!category || (isSpend(r) && (r.category || "Other") === category)) &&
     (!q || [r.title, r.category, r.notes, sourceOf(r), r.memberName].join(" ").toLowerCase().includes(q)));
   const spent = spentOf(rows);
   const income = incomeOf(rows);
   $("mSpent").textContent = inr(spent); $("mIncome").textContent = inr(income); $("mCount").textContent = String(rows.length);
   S.shownTx = rows;
-  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}">${S.selecting ? `<input type="checkbox" class="sel" aria-label="Select" ${S.sel.has(r.id + "|" + !!r._private) ? "checked" : ""}>` : ""}<div class="grow"><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(r.amountInr)}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
+  $("txList").innerHTML = rows.slice(0, 300).map((r) => `<li data-id="${esc(r.id)}" data-priv="${!!r._private}">${S.selecting ? `<input type="checkbox" class="sel" aria-label="Select" ${S.sel.has(r.id + "|" + !!r._private) ? "checked" : ""}>` : ""}<div class="grow"><b>${esc(r.title || r.category)}</b>${r._private ? ' <span class="tag">Only me</span>' : ""}<div class="small muted">${esc(r.category || "")} · ${esc(sourceOf(r) || "Untagged")} · ${fmtDate(num(r.dateMillis))}</div></div><span class="amt ${T(r) === "INCOME" ? "in" : isMove(r) ? "move" : ""}">${T(r) === "INCOME" ? "+" : isMove(r) ? "⇄ " : "−"}${inr(isSpend(r) ? spendAmt(r) : r.amountInr)}${isSpend(r) && spendAmt(r) !== num(r.amountInr) ? `<br><small class="muted">Original ${inr(r.amountInr)}</small>` : ""}</span></li>`).join("") || `<li class="muted">No transactions match.</li>`;
   const mkNow = monthKey(Date.now());
   const usedOf = (r) => ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === mkNow && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
   const src = itemsOf(FIN_TYPES).sort((a, b) => usedOf(b) - usedOf(a) || String(a.title).localeCompare(String(b.title)));
@@ -1070,7 +1182,7 @@ function renderMoney(ex) {
     return `<li data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
   }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
 }
-["txFilter", "txMonth", "txSource"].forEach((id) => $(id).addEventListener("input", render));
+["txFilter", "txMonth", "txSource", "txCategoryFilter"].forEach((id) => $(id).addEventListener("input", render));
 
 function renderChat() {
   const uid = S.user.uid;
@@ -1650,15 +1762,17 @@ $("space").addEventListener("change", (e) => { S.space = e.target.value; localSt
 $("evDate").value = todayStr();
 $("evForm").addEventListener("submit", async (e) => {
   e.preventDefault(); if (DEMO) return toast("Demo: nothing is saved");
-  const title = $("evTitle").value.trim(); if (!title) return;
-  const [y, m, d] = $("evDate").value.split("-").map(Number); const [hh, mm] = ($("evTime").value || "09:00").split(":").map(Number);
-  const mins = Number($("evDur").value); const start = mins >= 1440 ? new Date(y, m - 1, d, 0, 0).getTime() : new Date(y, m - 1, d, hh, mm).getTime();
+  const event = eventFromForm({
+    title: $("evTitle").value, date: $("evDate").value, time: $("evTime").value,
+    minutes: $("evDur").value, repeat: $("evRepeat").value, category: $("evCat").value, reminder: 30,
+  });
+  if (event.error) return toast(event.error);
   const priv = $("evPrivate").checked || !S.familyId || S.space === "personal";
-  const data = { title, familyId: priv ? "" : S.familyId, category: "Family", startTimeMillis: start, endTimeMillis: start + mins * 60000, recurrence: normRepeat($("evRepeat").value), isDeleted: false,
-    reminderMinutesBefore: 30, createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
+  const data = { ...event.value, familyId: priv ? "" : S.familyId, isDeleted: false,
+    createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", notes: "", createdAt: Date.now(), updatedAt: Date.now() };
   const id = newId(); const ref = priv ? doc(db, "users", S.user.uid, "events", id) : doc(db, "families", S.familyId, "events", id);
   $("evTitle").value = "";
-  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); showMonthOf(start); } catch (err) { toast("Could not add: " + err.code); }
+  try { await setDoc(ref, data); toast("Event added. It shows on the phone at once."); showMonthOf(data.startTimeMillis); } catch (err) { toast("Could not add: " + err.code); }
 });
 
 // ---------- calendar: month view, next occurrences, edit and delete (same records and fields as the phone) ----------
@@ -1825,6 +1939,25 @@ function paidOptions() {
   return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
     itemsOf(FIN_TYPES).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
 }
+function refundOptions(rec) {
+  if (!rec || !(rec._private || canEditSection("finance") || DEMO)) return [];
+  const same = allExpenses().filter(row => !!row._private === !!rec._private && row.id !== rec.id);
+  const options = [];
+  for (const row of same) {
+    const purchase = T(rec) === "INCOME" ? row : rec;
+    const credit = T(rec) === "INCOME" ? rec : row;
+    const unlink = credit.refundOf === purchase.id;
+    if (!unlink && Math.abs(num(credit.dateMillis) - num(purchase.dateMillis)) > 60 * DAY) continue;
+    if (!unlink && num(credit.dateMillis) < num(purchase.dateMillis) - DAY) continue;
+    try {
+      if (refundChange(purchase, credit, unlink)) options.push({ row, purchase, credit, unlink });
+      if (unlink && refundChange(purchase, credit, false)) options.push({ row, purchase, credit, unlink: false, repair: true });
+    } catch { /* Ineligible records stay out of the picker. */ }
+  }
+  return options;
+}
+
+let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
   $("txPaid").innerHTML = paidOptions();
@@ -1838,6 +1971,14 @@ function openTx(rec) {
   document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
+  const refundSummary = $("txRefundSummary");
+  const net = rec && isSpend(rec) ? spendAmt(rec) : null;
+  refundSummary.hidden = net === null || net === num(rec.amountInr);
+  refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;
+  if (rec && hasRefundLink(rec)) {
+    refundSummary.hidden = false;
+    refundSummary.textContent = [refundSummary.textContent, "Unlink refunds before editing or deleting this entry."].filter(Boolean).join(" ");
+  }
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
   fillCategorySelect($("txCategory"), t === "INCOME" ? "INCOME" : "EXPENSE", rec ? (rec.category || "Other") : "Groceries");
@@ -1851,6 +1992,17 @@ function openTx(rec) {
   $("txPaid").dataset.initial = $("txPaid").value;
   // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
+  refundEdits = refundOptions(rec);
+  const linked = !!rec && hasRefundLink(rec);
+  const controls = $("txRefundControls");
+  controls.hidden = refundEdits.length === 0;
+  controls.open = false;
+  $("txRefundStatus").textContent = "";
+  $("txRefundChoice").innerHTML = refundEdits.map(({ row, unlink, repair }, index) =>
+    `<option value="${index}">${unlink ? "Unlink" : repair ? "Repair total" : "Link"} · ${esc(row.title || "Transaction")} · ${inr(row.amountInr)} · ${esc(fmtDate(row.dateMillis))}</option>`).join("");
+  $("txRefundApply").disabled = false;
+  $("txSave").disabled = linked;
+  $("txDelete").disabled = linked;
   $("txDialog").showModal(); $("txTitle").focus();
 }
 $("btnAddTx").addEventListener("click", () => openTx(null));
@@ -1878,6 +2030,52 @@ const txRef = (rec, scope = captureMutationScope()) => {
   assertMutationScope(scope);
   return rec._private ? doc(db, "users", scope.session.uid, "expenses", rec.id) : doc(db, "families", scope.familyId, "expenses", rec.id);
 };
+
+$("txRefundApply").addEventListener("click", async () => {
+  const edit = refundEdits[Number($("txRefundChoice").value)];
+  if (!edit) return;
+  if (DEMO) { $("txRefundStatus").textContent = "Demo: nothing is saved."; return; }
+  const { purchase, credit, unlink } = edit;
+  const scope = captureMutationScope();
+  const activeEdit = editing;
+  const button = $("txRefundApply");
+  button.disabled = true;
+  const now = Date.now();
+  try {
+    if (!purchase._private && !canEditSection("finance")) throw new Error("You have view access to Finance.");
+    const purchaseRef = txRef(purchase, scope), creditRef = txRef(credit, scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!purchase._private) {
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const first = await transaction.get(purchaseRef);
+      const second = await transaction.get(creditRef);
+      assertMutationScope(scope);
+      if (!first.exists() || !second.exists()) throw new Error("Purchase or refund credit is missing.");
+      const patch = refundChange(
+        { ...first.data(), id: purchase.id, _private: !!purchase._private },
+        { ...second.data(), id: credit.id, _private: !!credit._private }, unlink
+      );
+      if (patch) {
+        transaction.update(purchaseRef, { ...patch.purchase, updatedAt: now });
+        transaction.update(creditRef, { ...patch.credit, updatedAt: now });
+      }
+    });
+    if (isMutationScopeCurrent(scope) && editing === activeEdit) {
+      $("txDialog").close();
+      toast(unlink ? "Refund unlinked" : "Refund linked");
+    }
+  } catch (error) {
+    if (isMutationScopeCurrent(scope) && editing === activeEdit) {
+      $("txRefundStatus").textContent = error.code === "unavailable"
+        ? "Connect to the internet and try again." : "Could not change refund: " + (error.message || error.code);
+    }
+  } finally {
+    if (editing === activeEdit) button.disabled = false;
+  }
+});
 
 // Preserve the original until its copy succeeds. Every reference is bound before any network wait.
 async function copyThenRemove(source, destination, data, scope, tombstone = {}) {
@@ -1980,7 +2178,9 @@ $("btnCatMergeUndo").addEventListener("click", async () => {
 $("txDelete").addEventListener("click", async () => {
   const b = $("txDelete");
   if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
-  const rec = editing; $("txDialog").close(); vibrate();
+  const rec = editing;
+  if (!rec || hasRefundLink(rec)) return;
+  $("txDialog").close(); vibrate();
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   try {
     // Same as the phone: "Only me" entries go at once; family entries are hidden (admins can restore them).
@@ -1992,6 +2192,7 @@ $("txDelete").addEventListener("click", async () => {
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
+  if (editing && hasRefundLink(editing)) { toast("Unlink refunds before editing this entry."); return; }
   const amt = Number($("txAmount").value);
   if (!(amt > 0)) { toast("Enter an amount"); return; }
   const kind = document.querySelector('input[name="kind"]:checked').value;
@@ -2034,6 +2235,7 @@ $("txForm").addEventListener("submit", async (e) => {
 // like the phone's saveScoped: the new copy is written first, then the old one is removed (or hidden, if only an
 // admin may delete it), so nothing is lost if a step fails.
 async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope()) {
+  if (hasRefundLink(rec)) throw new Error("Unlink refunds before moving this transaction.");
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   assertMutationScope(scope);
   const data = { ...rec, ...changes, updatedAt: Date.now() }; delete data.id; delete data._private;
@@ -2325,7 +2527,7 @@ $("btnPrint").addEventListener("click", () => window.print());
 let gPending = 0;
 document.addEventListener("keydown", (e) => {
   const tag = (e.target.tagName || "").toLowerCase();
-  if (e.key === "Escape") { const sh = $("moreSheet"); if (sh) sh.remove(); return; }
+  if (e.key === "Escape") return;
   if (tag === "input" || tag === "textarea" || tag === "select" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") || !S.user) return;
   const go = { h: "home", m: "money", c: "chat", r: "plan", d: "docs", a: "ai", s: "settings" };
   if (gPending && go[e.key]) { e.preventDefault(); gPending = 0; show(go[e.key]); return; }
@@ -4231,7 +4433,7 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
   assertMutationScope(scope); return result;
 }
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
-  getState: () => ({ items: allItems() }), canWrite: canWriteRecord, onEdit: openRecord,
+  getState: () => ({ items: allItems() }), getCalendarEvents: allEvents, canWrite: canWriteRecord, onEdit: openRecord,
   captureScope: captureMutationScope,
   // Meeting notes as a Word document, built on this device (nothing is uploaded). Bound to the account, family,
   // space and read access that rendered the button.

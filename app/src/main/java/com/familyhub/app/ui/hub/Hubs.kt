@@ -12,14 +12,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
@@ -57,6 +55,7 @@ object Hubs {
         listOf(
             HubItem("periods", "Periods", Icons.Outlined.WaterDrop),
             HubItem("medicines", "Medicines", Icons.Outlined.Medication),
+            HubItem("reminders", "Reminders", Icons.Outlined.Alarm),
             HubItem("food", "Food diary", Icons.Outlined.Restaurant),
             HubItem("vitals", "Vitals", Icons.Outlined.MonitorHeart),
             HubItem("gym", "Gym & workout plans", Icons.Outlined.FitnessCenter),
@@ -311,99 +310,11 @@ fun HubTiles(all: List<HubItem>, onOpen: (String) -> Unit, counts: (String) -> I
     }
 }
 
-private val AppHubSections = listOf(
-    "SARAH AI & agents" to listOf(
-        HubItem("assistant", "Ask SARAH AI", Icons.Outlined.AutoAwesome),
-        HubItem("agent", "AI tasks", Icons.Outlined.AutoAwesome),
-        HubItem("agent_tasks", "Agent task history", Icons.Outlined.EventNote),
-        HubItem("omni", "AI command center", Icons.Outlined.SpaceDashboard),
-        HubItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
-        HubItem("model_lab", "Model lab", Icons.Outlined.Science),
-        HubItem("ai_providers", "AI providers", Icons.Outlined.Tune),
-        HubItem("automations", "Automations", Icons.Outlined.AutoAwesome)
-    ),
-    "Chats & family" to listOf(
-        HubItem("chats", "Messages", Icons.Outlined.ChatBubbleOutline),
-        HubItem("calls", "Calls", Icons.Outlined.Call),
-        HubItem("family", "Family", Icons.Outlined.Groups),
-        HubItem("family_inbox", "Family inbox", Icons.Outlined.Inbox),
-        HubItem("decisions", "Family decisions", Icons.Outlined.HowToVote),
-        HubItem("safety", "Family safety", Icons.Outlined.Shield)
-    ),
-    "Plans, work & documents" to listOf(
-        HubItem("planner", "Daily planner", Icons.Outlined.Today),
-        HubItem("calendar", "Calendar", Icons.Outlined.CalendarMonth),
-        HubItem("reminders_hub", "Reminders", Icons.Outlined.Alarm),
-        HubItem("notes", "Family notes", Icons.Outlined.StickyNote2),
-        HubItem("documents", "Documents", Icons.Outlined.Description),
-        HubItem("meeting_notes", "Meeting notes", Icons.Outlined.Groups),
-        HubItem("projects", "Projects", Icons.Outlined.AccountTree),
-        HubItem("capture_inbox", "Captured items", Icons.Outlined.Inbox)
-    ),
-    "Learn, code & research" to listOf(
-        HubItem("study", "Learning", Icons.Outlined.School),
-        HubItem("flashcards", "Flashcards", Icons.Outlined.Style),
-        HubItem("research", "Research studio", Icons.Outlined.TravelExplore),
-        HubItem("knowledge", "Knowledge vault", Icons.Outlined.AutoStories),
-        HubItem("agent_jobs", "Job applications", Icons.Outlined.Work),
-        HubItem("career_profile", "Career profile", Icons.Outlined.Badge)
-    ),
-    "Money & business" to listOf(
-        HubItem("finance", "Money dashboard", Icons.Outlined.AccountBalanceWallet),
-        HubItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
-        HubItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
-        HubItem("due_calendar", "Bills due", Icons.Outlined.EventNote),
-        HubItem("reports", "Finance reports", Icons.Outlined.Description),
-        HubItem("budget_planner", "Budgets", Icons.Outlined.Savings),
-        HubItem("money_intel", "Money insights", Icons.Outlined.PieChart)
-    ),
-    "Health & wellbeing" to listOf(
-        HubItem("health_hub", "Health & fitness", Icons.Outlined.FavoriteBorder),
-        HubItem("gym", "Gym & fitness coach", Icons.Outlined.FitnessCenter),
-        HubItem("medicines", "Medicines", Icons.Outlined.Medication),
-        HubItem("vitals", "Vitals", Icons.Outlined.MonitorHeart)
-    ),
-    "Travel & places" to listOf(
-        HubItem("travel", "Trips", Icons.Outlined.FlightTakeoff),
-        HubItem("agent_trip", "Plan a trip", Icons.Outlined.FlightTakeoff),
-        HubItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi),
-        HubItem("places", "Saved places", Icons.Outlined.Place)
-    ),
-    "Home, shopping & memories" to listOf(
-        HubItem("home_hub", "Home & living", Icons.Outlined.HomeWork),
-        HubItem("shopping", "Shopping lists", Icons.Outlined.ShoppingCart),
-        HubItem("wishlist", "Saved products", Icons.Outlined.FavoriteBorder),
-        HubItem("orders", "Orders & returns", Icons.Outlined.LocalShipping),
-        HubItem("life_hub", "Family life", Icons.Outlined.FamilyRestroom),
-        HubItem("memories", "Photo memories", Icons.Outlined.PhotoLibrary)
-    ),
-    "Apps, services & privacy" to listOf(
-        HubItem("browser", "Browser", Icons.Outlined.Language),
-        HubItem("services", "Services", Icons.Outlined.GridView),
-        HubItem("tools", "Utilities", Icons.Outlined.Handyman),
-        HubItem("connectors", "Connected apps", Icons.Outlined.Link),
-        HubItem("plugins", "Plugins", Icons.Outlined.Extension),
-        HubItem("app_design", "App design", Icons.Outlined.Apps),
-        HubItem("privacy", "Privacy center", Icons.Outlined.Lock),
-        HubItem("approvals", "Approvals", Icons.Outlined.Shield)
-    )
-)
-
 /** A hub's own screen: a short intro and a grouped list of its screens. */
 @Composable
 fun HubScreen(hub: Hub, env: AppEnv) {
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
-    val isAppHub = hub == Hubs.apps
-    var query by rememberSaveable(hub.route) { mutableStateOf("") }
-    val words = query.trim().split(Regex("\\s+")).filter(String::isNotBlank)
-    val sections = (if (isAppHub) AppHubSections else listOf(null to hub.items)).mapNotNull { (title, items) ->
-        val visible = items.filter { item ->
-            routeVisible(item.route, access) && words.all { word ->
-                item.title.contains(word, ignoreCase = true) || title?.contains(word, ignoreCase = true) == true
-            }
-        }
-        if (visible.isEmpty()) null else title to visible
-    }
+    val visible = hub.items.filter { routeVisible(it.route, access) }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = hub.title, onBack = env.onBack)
         androidx.compose.foundation.lazy.LazyColumn(
@@ -418,30 +329,15 @@ fun HubScreen(hub: Hub, env: AppEnv) {
                     modifier = Modifier.padding(start = 4.dp)
                 )
             }
-            if (isAppHub) item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search all existing apps and tools") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }
-                )
-            }
-            if (sections.isEmpty() && isAppHub) item {
-                Text(if (words.isEmpty()) "No apps available." else "No apps or tools match your search.")
-            }
-            sections.forEach { (title, visible) ->
-                item(key = title ?: hub.route) {
-                    com.familyhub.app.core.theme.GroupedSection(title = title) {
-                        visible.forEachIndexed { i, item ->
-                            val count = hubCount(env, item.route)
-                            com.familyhub.app.core.theme.GroupedRow(
-                                item.title, icon = item.icon, tile = i,
-                                value = count?.let { "$it" },
-                                divider = i < visible.lastIndex
-                            ) { env.navigate(item.route) }
-                        }
+            if (visible.isNotEmpty()) item(key = hub.route) {
+                com.familyhub.app.core.theme.GroupedSection {
+                    visible.forEachIndexed { i, item ->
+                        val count = hubCount(env, item.route)
+                        com.familyhub.app.core.theme.GroupedRow(
+                            item.title, icon = item.icon, tile = i,
+                            value = count?.let { "$it" },
+                            divider = i < visible.lastIndex
+                        ) { env.navigate(item.route) }
                     }
                 }
             }

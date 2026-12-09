@@ -1,4 +1,6 @@
-import { RECORD_SPECS, RECORD_GROUPS, recordDateToMillis } from "./record-catalog.mjs";
+import { RECORD_SPECS, recordDateToMillis } from "./record-catalog.mjs";
+import { APP_DIRECTORY } from "./app-sections.mjs";
+import { occasionsFromCalendar } from "./calendar-events.mjs";
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const money = value => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(value) || 0);
@@ -14,17 +16,6 @@ const groupPaths = {
   learning: '<path d="M12 5c-3-3-7-2-10-1v16c3-1 7-2 10 1 3-3 7-2 10-1V4c-3-1-7-2-10 1Zm0 0v16"/>',
 };
 export function recordIcon(group) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${groupPaths[group] || groupPaths.tools}</svg>`; }
-
-export function recordDirectoryMarkup(items = [], search = "") {
-  const words = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const counts = new Map();
-  for (const item of items) if (!item.isDeleted) counts.set(item.type, (counts.get(item.type) || 0) + 1);
-  return RECORD_GROUPS.map(group => {
-    const specs = Object.entries(RECORD_SPECS).filter(([type, spec]) => spec.group === group.id && words.every(word => `${type} ${spec.moduleTitle} ${spec.title} ${group.title} ${spec.fields.map(field => field[1]).join(" ")}`.toLowerCase().includes(word)));
-    if (!specs.length) return "";
-    return `<section class="directory-group"><h3>${escape(group.title)}</h3><div class="module-grid">${specs.map(([type, spec]) => `<a class="module-link" href="#records/${type}"><span class="module-symbol">${recordIcon(group.id)}</span><span><strong>${escape(spec.moduleTitle)}</strong><small>${counts.get(type) || 0} ${counts.get(type) === 1 ? "record" : "records"}</small></span><span class="arrow" aria-hidden="true">↗</span></a>`).join("")}</div></section>`;
-  }).join("");
-}
 
 export function recordShortcutMarkup(group) {
   return Object.entries(RECORD_SPECS).filter(([, spec]) => spec.group === group).map(([type, spec]) => `<a href="#records/${type}">${escape(spec.moduleTitle)}</a>`).join("");
@@ -55,7 +46,8 @@ export function mountRecordsPanel(container, adapter) {
     const spec = RECORD_SPECS[activeType];
     if (resetLayout || container.dataset.recordType !== activeType) {
       container.dataset.recordType = activeType;
-      container.innerHTML = `<div class="records-toolbar"><div class="intro"><p class="section-kicker">${escape(RECORD_GROUPS.find(group => group.id === spec.group)?.title || "Your records")}</p><h3>${escape(spec.moduleTitle)}</h3><p>${escape(spec.emptyText || `Keep your ${spec.moduleTitle.toLowerCase()} up to date across your devices.`)}</p></div><button class="btn primary" data-record-action="add">＋ Add ${escape(spec.title.toLowerCase())}</button></div><div class="records-filter"><input type="search" data-record-search placeholder="Search ${escape(spec.moduleTitle.toLowerCase())}" aria-label="Search records"><select data-record-sort aria-label="Sort records"><option value="updated">Recently updated</option><option value="name">Name</option><option value="date">Next date</option></select><span class="small muted" data-record-count aria-live="polite"></span></div><div data-record-list class="record-grid"></div><p class="small muted" data-record-notice></p>`;
+      const workspace = APP_DIRECTORY.find(([, routes]) => routes.includes(`records/${activeType}`))?.[0];
+      container.innerHTML = `<div class="records-toolbar"><div class="intro"><p class="section-kicker">${escape(workspace || "Your records")}</p><h3>${escape(spec.moduleTitle)}</h3><p>${escape(spec.emptyText || `Keep your ${spec.moduleTitle.toLowerCase()} up to date across your devices.`)}</p></div><button class="btn primary" data-record-action="add">＋ Add ${escape(spec.title.toLowerCase())}</button></div><div class="records-filter"><input type="search" data-record-search placeholder="Search ${escape(spec.moduleTitle.toLowerCase())}" aria-label="Search records"><select data-record-sort aria-label="Sort records"><option value="updated">Recently updated</option><option value="name">Name</option><option value="date">Next date</option></select><span class="small muted" data-record-count aria-live="polite"></span></div><div data-record-calendar></div><div data-record-list class="record-grid"></div><p class="small muted" data-record-notice></p>`;
       container.querySelector("[data-record-search]").value = search;
       container.querySelector("[data-record-sort]").value = sort;
     }
@@ -65,13 +57,18 @@ export function mountRecordsPanel(container, adapter) {
       const text = spec.fields.map(([key]) => String(record[key] ?? "")).join(" ").toLowerCase();
       return words.every(word => text.includes(word));
     });
+    const calendar = activeType === "birthday" ? occasionsFromCalendar(adapter.getCalendarEvents?.()) : [];
+    const visibleOccasions = calendar.filter(event => words.every(word => `${event.title} ${event.category}`.toLowerCase().includes(word)));
+    container.querySelector("[data-record-calendar]").innerHTML = visibleOccasions.length
+      ? `<section class="card"><h3>From Calendar</h3><ul class="list">${visibleOccasions.map(event =>
+        `<li><div><b>${escape(event.title)}</b><div class="small muted">${escape(event.category)} · ${escape(date(event.date))}${event._private ? " · Only me" : ""}</div></div></li>`).join("")}</ul><a class="btn" href="#plan">Open Calendar</a></section>` : "";
     const nextDate = record => Math.min(...(spec.dateKeys || []).map(({ key }) => millis(record[key])).filter(Boolean), Infinity);
     rows.sort((a, b) => sort === "name" ? String(a[spec.titleKey] || "").localeCompare(String(b[spec.titleKey] || "")) : sort === "date" ? nextDate(a) - nextDate(b) : millis(b.updatedAt || b.createdAt) - millis(a.updatedAt || a.createdAt));
     exportScope = activeType === "meeting_note" ? adapter.captureScope() : undefined;
     rowByKey.clear(); rows.forEach(record => rowByKey.set(keyFor(record), record));
     const add = container.querySelector('[data-record-action="add"]');
     add.disabled = !canAdd();
-    container.querySelector("[data-record-count]").textContent = `${rows.length}${rows.length !== all.length ? ` of ${all.length}` : ""} ${all.length === 1 ? "record" : "records"}`;
+    container.querySelector("[data-record-count]").textContent = visibleOccasions.length && !rows.length ? "" : `${rows.length}${rows.length !== all.length ? ` of ${all.length}` : ""} ${all.length === 1 ? "record" : "records"}`;
     container.querySelector("[data-record-notice]").textContent = spec.note || "";
     container.querySelector("[data-record-list]").innerHTML = rows.length ? rows.map(record => {
       const title = record[spec.titleKey || "title"] || spec.title;
@@ -81,7 +78,7 @@ export function mountRecordsPanel(container, adapter) {
       if (record.status) details.push(`<div><dt>Status</dt><dd>${escape(record.status)}</dd></div>`);
       const complete = spec.doneKey ? Boolean(record[spec.doneKey]) : false;
       return `<article class="card record-card"><div class="record-card-head"><h3>${escape(title)}</h3><span class="tag">${record._private ? "Only me" : "Family"}</span></div>${subtitle ? `<p class="record-subtitle">${escape(subtitle.length > 260 ? subtitle.slice(0, 257) + "…" : subtitle)}</p>` : ""}${details.length ? `<dl class="record-details">${details.join("")}</dl>` : ""}<div class="record-actions"><button class="btn" data-record-action="edit" data-record-key="${escape(keyFor(record))}">${allowed(record) ? "Edit details" : "View details"}</button>${spec.doneKey ? `<button class="btn ${complete ? "" : "primary"}" data-record-action="toggle" data-record-key="${escape(keyFor(record))}" ${allowed(record) ? "" : "disabled"}>${complete ? "Mark incomplete" : "Mark complete"}</button>` : ""}${activeType === "medicine" || activeType === "habit" || activeType === "workout" || activeType === "food" ? '<a class="btn" href="#health">Daily tracking</a>' : ""}${["account", "card", "loan", "policy", "subscription"].includes(activeType) ? '<a class="btn" href="#money">Balances & payments</a>' : ""}${activeType === "meeting_note" ? `<button class="btn" data-record-action="docx" data-record-key="${escape(keyFor(record))}">Download Word document</button>` : ""}${activeType === "flashcard" ? '<a class="btn" href="#learning">Study cards</a>' : ""}</div></article>`;
-    }).join("") : `<div class="record-empty"><h3>${search ? "No matching records" : `Your ${escape(spec.moduleTitle.toLowerCase())} start here`}</h3><p>${search ? "Try another name, date or detail." : escape(spec.emptyText || `Add your first ${spec.title.toLowerCase()} and it will be available on your other devices.`)}</p>${!search && canAdd() ? `<button class="btn primary" data-record-action="add">Add ${escape(spec.title.toLowerCase())}</button>` : ""}</div>`;
+    }).join("") : visibleOccasions.length ? "" : `<div class="record-empty"><h3>${search ? "No matching records" : `Your ${escape(spec.moduleTitle.toLowerCase())} start here`}</h3><p>${search ? "Try another name, date or detail." : escape(spec.emptyText || `Add your first ${spec.title.toLowerCase()} and it will be available on your other devices.`)}</p>${!search && canAdd() ? `<button class="btn primary" data-record-action="add">Add ${escape(spec.title.toLowerCase())}</button>` : ""}</div>`;
   }
 
   const onInput = event => {

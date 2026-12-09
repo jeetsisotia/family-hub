@@ -31,7 +31,6 @@ object PageStyles {
         "settings" to 0xFF9299A3
     )
 
-    private val charcoalPages = setOf("money", "records", "insights", "ai", "settings")
 
     private val aliases = mapOf(
         "finance" to "money", "finance_all" to "money",
@@ -64,9 +63,7 @@ object PageStyles {
     private val palettes by lazy {
         accents.mapValues { (page, value) ->
             val accent = Color(value)
-            // The web uses #141822 for these five dark workspaces;
-            // the remaining views use the black-gold luxury shell.
-            val background = if (page in charcoalPages) Color(0xFF141822) else Color(0xFF090A0D)
+            val background = Color(0xFF111111)
             Palettes.make(
                 id = "sarah_$page",
                 name = page.replaceFirstChar { it.uppercase() },
@@ -114,9 +111,11 @@ object PageStyles {
     fun titleFor(tab: String, route: String?): String {
         val raw = (route ?: tab).lowercase().replace('-', '_')
         return when {
+            raw == "explore" -> "Explore"
             raw == "you" || raw == "profile" || raw == "profile_hub" -> "You"
             raw == "browse" || raw == "browser" || raw.startsWith("browser:") || raw.startsWith("webagent:") -> "Browser"
-            raw == "apps_hub" || raw == "all_modules" || raw == "more" || raw == "apps" -> "App Hub"
+            raw == "apps_hub" || raw == "apps" -> "Explore"
+            raw == "all_modules" || raw == "more" -> "All modules"
             else -> pageTitle(routeFor(tab, route))
         }
     }
@@ -135,7 +134,7 @@ object PageStyles {
         else -> page.replaceFirstChar { it.uppercase() }
     }
 
-    val LIGHT_BASE = Color(0xFFF8F4EC)
+    val LIGHT_BASE = Color(0xFFF6F6F6)
     /** The darkest accent-tinted surface in light mode (chips, selected rows). */
     val LIGHT_TINT = Color(0xFFDEDEDB)
 

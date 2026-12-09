@@ -3,7 +3,7 @@ import {
   GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, gymVolume,
 } from "./health-tools.mjs";
 import { recordDateInput, recordDateToMillis } from "./record-catalog.mjs";
-import { summarizePrivateSteps } from "./steps-activity.mjs";
+import { stepTrend, summarizePrivateSteps } from "./steps-activity.mjs";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const dateLabel = (millis) => Number.isFinite(millis) ? new Date(millis).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Date not recorded";
@@ -53,6 +53,17 @@ export function mountHealthPanel(container, adapter) {
       [data-health-panel] .health-exercise-library{max-height:320px;overflow:auto}
       [data-health-panel] .health-set-row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
       [data-health-panel] .health-table-wrap{overflow-x:auto}
+      [data-h="stepRing"]{width:64px;height:64px;display:grid;place-items:center;border-radius:50%;color:var(--fg);
+        background:radial-gradient(circle closest-side,var(--card) 74%,transparent 76%),conic-gradient(var(--good) var(--step-progress,0%),var(--line) 0);}
+      [data-h="stepRing"][hidden]{display:none}
+      [data-h="stepDays"]{display:flex;overflow-x:auto;padding:4px;margin-bottom:8px;gap:4px}
+      [data-h="stepDays"] li{flex:1 0 44px;display:block;border:0;padding:0}
+      [data-h="stepDays"] li:only-child:not(:has(button)){flex:1 0 auto}
+      .step-mark{width:100%;height:122px;display:grid;grid-template-rows:1fr auto;gap:6px;justify-items:center;
+        background:none;color:var(--fg);border:1px solid transparent;border-radius:8px;padding:4px;cursor:pointer}
+      .step-mark[aria-pressed="true"]{border-color:var(--accent);background:var(--surface,var(--card))}
+      .step-mark .step-bar{width:65%;height:max(3px,var(--step-value));align-self:end;border-radius:5px 5px 0 0;background:var(--good)}
+      .step-mark[data-missing] .step-bar{background:var(--line)}
     </style>
     <div class="card"><div class="eyebrow">Small daily check-ins</div><h3>Your health journal</h3>
       <p class="small muted">Log what you did and see the records you entered. Water, periods and gym sessions are saved Only me. Medicine and habit check-ins keep each record's chosen privacy.</p>
@@ -72,12 +83,12 @@ export function mountHealthPanel(container, adapter) {
     <section data-health-view="steps" class="hidden">
       <article class="card hidden" data-h="stepBoard"><h3>Steps shared by your family</h3><ul class="list" data-h="stepMembers"></ul></article>
       <div class="health-summary">
-        <article class="card"><div class="small muted">Today's synced steps · Only me</div><div class="health-number" data-h="stepTodayDetail">—</div><p class="small muted" data-h="stepGoal">Daily goal comes from your phone.</p></article>
+        <article class="card"><div class="small muted">Today's synced steps · Only me</div><div class="row wrap"><span data-h="stepRing" hidden></span><div class="health-number" data-h="stepTodayDetail">—</div></div><p class="small muted" data-h="stepGoal">Daily goal comes from your phone.</p></article>
         <article class="card"><div class="small muted">Steps in recorded days · last 7 days</div><div class="health-number" data-h="stepSeven">—</div><p class="small muted" data-h="stepCoverage">No days synced yet.</p></article>
       </div>
-      <article class="card"><div class="row wrap"><h3 class="grow">Your last 7 days</h3><span class="tag">Only me</span></div>
-        <p class="small muted" data-h="stepLastSync"></p><ul class="list health-list" data-h="stepDays" aria-label="Last seven days of step counts"></ul>
-        <p class="small muted">This view shows date-verified totals synced by an updated Android app. Older readings remain saved in activity history. Missing days are shown as not synced, never as zero. Health Connect sleep, heart-rate and other device-only readings stay on Android and are not uploaded to the web.</p>
+      <article class="card"><div class="row wrap"><h3 class="grow">Step trends</h3><label>Period <select data-h="stepPeriod"><option value="day">Day</option><option value="week" selected>Week</option><option value="month">Month</option><option value="year">Year</option></select></label><label>Ending on <input type="date" data-h="stepDate"></label></div>
+        <p class="small muted" data-h="stepLastSync"></p><ul class="list" data-h="stepDays" aria-label="Private step counts"></ul>
+        <p data-h="stepSelection" aria-live="polite"></p>
       </article>
     </section>
     <section data-health-view="periods" class="hidden">
@@ -123,6 +134,7 @@ export function mountHealthPanel(container, adapter) {
   const $ = (name) => container.querySelector(`[data-h="${name}"]`), listeners = [];
   const on = (node, event, handler) => { node.addEventListener(event, handler); listeners.push(() => node.removeEventListener(event, handler)); };
   const setHtml = (node, html) => { if (node.dataset.rendered !== html) { node.innerHTML = html; node.dataset.rendered = html; } };
+  let selectedStep = "", stepEnd = "";
   let tab = "today", contextKey = "", revision = 0, disposed = false, busy = false, monthOffset = 0, periodEditor = null, gymSession = null, restUntil = 0;
   let doseMap = new Map(), habitMap = new Map(), periodMap = new Map(), itemMap = new Map();
   const allowed = (privateScope, type) => !!adapter.canWrite(!!privateScope, type);
@@ -145,6 +157,9 @@ export function mountHealthPanel(container, adapter) {
     if ($("periodDialog").open) $("periodDialog").close();
     $("gymSession").classList.add("hidden"); $("gymMinutes").value = ""; $("setForm").reset();
     $("periodState").textContent = ""; say(""); doseMap.clear(); habitMap.clear(); periodMap.clear(); itemMap.clear();
+    selectedStep = ""; stepEnd = ""; $("stepPeriod").value = "week";
+    $("stepRing").hidden = true; $("stepRing").textContent = ""; $("stepRing").style.removeProperty("--step-progress");
+    $("stepSelection").textContent = "";
     $("stepBoard").classList.add("hidden");
     for (const name of ["stepToday","stepTodayDetail","stepTodayNote","stepGoal","stepSeven","stepCoverage","stepLastSync","water","dosesCount","minutes","adherence","waterNote","periodSummary","periodEstimate","foodToday","foodMissing","foodAverage","foodDays","bests"]) $(name).textContent = "";
     for (const name of ["stepDays","stepMembers","doses","habits","periods","calendar","gymHistory","foods","sets"]) { $(name).innerHTML = ""; delete $(name).dataset.rendered; }
@@ -219,16 +234,37 @@ export function mountHealthPanel(container, adapter) {
       stepReport.recordedDays + " of " + stepReport.days.length + " days have recorded readings.";
     $("stepLastSync").textContent = !privateSpace ? "Private daily step logs are only visible in Personal or Everything." :
       lastStepUpload + " Missing dates do not imply you took zero steps.";
-    setHtml($("stepDays"),!privateSpace ? '<li class="muted">Step records are private to your account.</li>' :
-      stepReport.days.slice().reverse().map((row) => {
-        const date = new Date(row.day + "T12:00:00");
-        const label = date.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
-        const value = row.recorded ? count(row.steps) + " steps" : "Not synced";
-        const goal = row.recorded && row.goal !== null ? " · goal " + count(row.goal) : "";
-        return '<li><div><b>' + esc(label) + '</b><div class="small muted">' + esc(value + goal) + '</div></div>' +
-          (row.recorded && row.goal !== null ? '<progress aria-label="' + esc(label) + ' goal progress" value="' +
-          Math.min(row.steps,row.goal) + '" max="' + row.goal + '"></progress>' : "") + '</li>';
+    const ring = $("stepRing");
+    const goal = recordedToday ? stepReport.today.goal : null;
+    const percent = goal === null ? null : Math.round(stepReport.today.steps * 100 / goal);
+    ring.hidden = percent === null;
+    ring.textContent = percent === null ? "" : percent + "%";
+    ring.style.setProperty("--step-progress", Math.min(percent ?? 0, 100) + "%");
+    ring.setAttribute("aria-label", percent === null ? "" : percent + "% of daily step goal");
+    ring.setAttribute("role", "img");
+    const period = $("stepPeriod").value;
+    $("stepPeriod").disabled = !privateSpace;
+    const trendDate = $("stepDate");
+    trendDate.disabled = !privateSpace;
+    trendDate.max = recordDateInput(snapshot.now);
+    if (stepEnd > trendDate.max) stepEnd = "";
+    trendDate.value = stepEnd || trendDate.max;
+    const end = stepEnd ? recordDateToMillis(stepEnd) : snapshot.now;
+    const points = privateSpace ? stepTrend(snapshot.activity, end, period) : [];
+    const selected = points.find(point => point.day === selectedStep) ?? points.findLast(point => point.steps !== null) ?? points.at(-1);
+    const dateLabel = point => new Date(point.day + (period === "year" ? "-01T12:00:00" : "T12:00:00"))
+      .toLocaleDateString(undefined, period === "year" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" });
+    const describe = point => dateLabel(point) + " · " + (point.steps === null ? "No synced reading" : count(point.steps) + " steps");
+    const peak = Math.max(1, ...points.map(point => point.steps ?? 0));
+    setHtml($("stepDays"), !privateSpace ? '<li class="muted">Step records are private to your account.</li>' :
+      points.map(point => {
+        const label = period === "year" ? dateLabel(point).split(" ")[0].slice(0, 3) : point.day.slice(-2);
+        return '<li><button type="button" class="step-mark" data-step-day="' + esc(point.day) + '" aria-label="' + esc(describe(point)) +
+          '"' + (point.steps === null ? ' data-missing' : '') + '><span class="step-bar" aria-hidden="true" style="--step-value:' +
+          (100 * (point.steps ?? 0) / peak) + '%"></span><small aria-hidden="true">' + esc(label) + '</small></button></li>';
       }).join(""));
+    for (const button of $("stepDays").querySelectorAll("[data-step-day]")) button.setAttribute("aria-pressed", String(button.dataset.stepDay === selected?.day));
+    $("stepSelection").textContent = selected ? describe(selected) : "";
     $("water").textContent = overview.water.recorded ? `${count(overview.water.value)} glasses` : "—";
     $("waterNote").textContent = snapshot.space === "family" ? "Switch to Personal or Everything to see your private log." : overview.water.recorded ? "Your glasses entered today." : "No water logged today.";
     $("waterMinus").disabled = busy || !personal || !overview.water.recorded || overview.water.value <= 0;
@@ -303,6 +339,7 @@ export function mountHealthPanel(container, adapter) {
   on(container, "click", (event) => {
     const button = event.target.closest("button"); if (!button || !container.contains(button) || button.disabled) return;
     if (button.dataset.healthTab) show(button.dataset.healthTab);
+    if (button.dataset.stepDay) { selectedStep = button.dataset.stepDay; render(); }
     if (button.dataset.healthAdd) adapter.openRecord?.(button.dataset.healthAdd, null);
     if (button.dataset.healthEdit) { const row = itemMap.get(button.dataset.healthEdit); if (row) adapter.openRecord?.(row.type, row); }
     if (button.dataset.healthDose != null) { const dose = doseMap.get(button.dataset.healthDose); if (dose) void commit({ kind: "medicine-taken", record: selector(dose.medicine), time: dose.time, day: healthDayKey(state().now), taken: !dose.taken }); }
@@ -311,6 +348,12 @@ export function mountHealthPanel(container, adapter) {
     if (button.dataset.healthRest) { restUntil = Date.now() + Number(button.dataset.healthRest) * 1000; tick(); }
     if (button.dataset.healthRemoveSet != null && gymSession && !busy) { gymSession.sets.splice(Number(button.dataset.healthRemoveSet), 1); renderSession(); }
     if (button.dataset.healthExercise) { $("exercise").value = button.dataset.healthExercise; $("exerciseHelp").textContent = GYM_EXERCISES.find((row) => row.name === button.dataset.healthExercise)?.how || ""; if (gymSession) $("reps").focus(); }
+  });
+  on($("stepPeriod"), "change", () => { selectedStep = ""; render(); });
+  on($("stepDate"), "change", event => {
+    stepEnd = event.target.validity.valid ? event.target.value : "";
+    selectedStep = "";
+    render();
   });
   on($("waterPlus"), "click", () => void commit({ kind: "water", delta: 1, day: healthDayKey(state().now), operationId: operationId() }));
   on($("waterMinus"), "click", () => void commit({ kind: "water", delta: -1, day: healthDayKey(state().now), operationId: operationId() }));

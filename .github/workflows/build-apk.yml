@@ -11,7 +11,7 @@ on:
         required: false
         default: false
       legacy_upgrade_checks:
-        description: Also test the published SMS upgrade on API 28
+        description: Also test API 28 and historical Build 269 editions
         type: boolean
         required: false
         default: false
@@ -299,6 +299,14 @@ jobs:
           for r in home finance transactions insights cards import; do demo "$r" "" 6 scroll; done
           for r in dark:home dark:finance dark:transactions; do demo "$r" "" 6 scroll; done
           for r in dark:more dark:settings dark:categories dark:duplicates dark:safety dark:health_hub solid:home; do demo "$r" "" 6 no; done
+          # Confirm the dark surface is actually drawn under the light text.
+          if light_luma=$(convert shots/demo_settings.jpg -colorspace Gray -format '%[fx:mean]' info:) &&
+             dark_luma=$(convert shots/demo_dark_settings.jpg -colorspace Gray -format '%[fx:mean]' info:) &&
+             awk -v light="$light_luma" -v dark="$dark_luma" 'BEGIN { exit !(light >= 0.6 && dark <= 0.4) }'; then
+            echo "CHECK Settings backgrounds are readable in Light and Dark: PASS" | tee -a shots/checks.txt
+          else
+            echo "CHECK Settings backgrounds are readable in Light and Dark: FAIL" | tee -a shots/checks.txt
+          fi
           for r in form_expense form_edit_expense sheet_transaction dark:form_expense dark:sheet_transaction; do demo "$r" "" 7 no; done
           for r in home_scrolled dark:home_scrolled; do demo "$r" "" 8 no; done
           demo assistant "Find_duplicate_transactions" 60 up
@@ -715,7 +723,7 @@ jobs:
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'Family Centre' az_you "you: grouped (Family Centre first)"; notseen 'Open App Hub' az_you "you: no second App Hub button (UAT 244)"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
-          srch apps_hub none az_hub; seen 'MONEY' az_hub "apps: App Hub groups every tool by area"; seen 'Find anything in' az_hub "apps: App Hub search"
+          srch apps_hub none az_hub; seen 'Money' az_hub "apps: App Hub groups every tool by area"; seen 'Search workspaces' az_hub "apps: App Hub search"
           srch settings none az_appearance; seen 'Search settings' az_appearance "settings: searchable (UAT 244)"; notseen 'Follow phone' az_appearance "settings: no manual theme switch, themes are automatic (UAT 244)"; notseen 'Invite code' az_appearance "settings: family details are not repeated"; notseen 'Titanium' az_appearance "settings: page accents stay fixed (no palette picker)"
           # The signed-in top bar must start below the status bar so signal, time and battery stay visible.
           adb shell am start -W -n $PKG/.DemoActivity --es route brandbar >/dev/null 2>&1; sleep 6; screen_text brandbar >/dev/null
@@ -725,12 +733,11 @@ jobs:
           # The top bar names the selected tab (You was "Family", Browse was "App Hub"); Home hides its own Home button.
           grep -q 'content-desc="Go to Home"' shots/brandbar.xml && seen_home=1 || seen_home=0
           if [ "$seen_home" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK top bar: no redundant Home button on Home: $r" | tee -a shots/checks.txt
-          for pair in YOU:You BROWSE:Browser CHATS:Chat AI:Assistant; do
+          for pair in YOU:You EXPLORE:Explore BROWSE:Browser CHATS:Chat AI:Assistant; do
             tab=${pair%%:*}; want=${pair#*:}
             adb shell am start -W -n $PKG/.DemoActivity --es route brandbar --es tab $tab >/dev/null 2>&1; sleep 4; screen_text "brandbar-$tab" >/dev/null
-            # UAT build 244: one header shortcut (App Hub); Home is the bottom tab, never repeated in the header.
-            if grep -q "text=\"$want\"" "shots/brandbar-$tab.xml" && grep -q 'content-desc="Open app library"' "shots/brandbar-$tab.xml" && ! grep -q 'content-desc="Go to Home"' "shots/brandbar-$tab.xml"; then r=PASS; else r=FAIL; fi
-            echo "CHECK top bar: $tab tab is titled $want with only the App Hub shortcut: $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
+            if grep -q "text=\"$want\"" "shots/brandbar-$tab.xml" && grep -q 'content-desc="Open chat"' "shots/brandbar-$tab.xml" && ! grep -q 'content-desc="Go to Home"' "shots/brandbar-$tab.xml"; then r=PASS; else r=FAIL; fi
+            echo "CHECK top bar: $tab tab is titled $want with direct chat access: $r" | tee -a shots/checks.txt; adb shell am force-stop $PKG
           done
           # The chosen theme reaches every page: screenshots of Home, You and Money in other themes.
           srch pal:peacock:home none th_peacock_home; seen 'Search or ask' th_peacock_home "theme: Peacock on Home"
@@ -890,13 +897,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ${{ fromJSON(inputs.legacy_upgrade_checks && '[34,28]' || '[34]') }}
-        baseline: [269]
-        # Build 269 had two editions. Test migration from both with the single SMS candidate.
-        edition: [sms, standard]
-        exclude:
-          - api: 28
-            edition: standard
+        include: ${{ fromJSON(inputs.legacy_upgrade_checks && '[{"api":34,"baseline":277,"edition":"sms"},{"api":28,"baseline":277,"edition":"sms"},{"api":34,"baseline":269,"edition":"sms"},{"api":34,"baseline":269,"edition":"standard"},{"api":28,"baseline":269,"edition":"sms"}]' || '[{"api":34,"baseline":277,"edition":"sms"}]') }}
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -958,8 +959,10 @@ jobs:
           set -euo pipefail
           test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
           cat identity.txt upgrade/checks.txt
-          # 3 identity checks, 11 emulator retention checks, 2 fixture checks and 2 permission checks.
-          expected=18
+          # Three identity, eleven install/retention and two permission checks.
+          expected=16
+          # Historical Build 269 additionally exercises synthetic legacy preferences.
+          if [ "${{ matrix.baseline }}" = 269 ]; then expected=18; fi
           pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
           echo "Upgrade from Build ${{ matrix.baseline }} on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }

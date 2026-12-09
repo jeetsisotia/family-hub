@@ -19,6 +19,7 @@ case "$BASELINE_VERSION:$EDITION" in
   262:sms) BASELINE_SHA256=0f02e33b2b12ba8149a2f3b20cd501f3c6a3a44439717f111911a4f347440ce4 ;;
   269:sms) BASELINE_SHA256=1873d8039efd32ba1c7ab0593b2e2e8f403edcf4245e0a66dca79c41aa9a2ffe ;;
   269:standard) BASELINE_SHA256=96b683f08b446f98391e50ecda8b6f9e5417b7078ddad1726fa29dc243ec1d76 ;;
+  277:sms) BASELINE_SHA256=2a673bc68bf1b2dcdd2db2478a507ed89356c85c226c4fffd40916925273a18f ;;
   *) echo "::error::Unsupported baseline build or APK edition"; exit 2 ;;
 esac
 

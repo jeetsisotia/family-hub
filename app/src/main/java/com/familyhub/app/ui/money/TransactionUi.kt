@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.num
@@ -85,7 +86,8 @@ fun TransactionRow(
     val category = rec.str("category").ifBlank { if (type == "INCOME") "Salary" else "Other" }
     val excluded = rec.bool("notExpense")
     val refund = rec.num("refundAmount") ?: 0.0
-    val amount = rec.num("amountInr") ?: 0.0
+    val amount = Ledger.amount(rec)
+    val displayAmount = Ledger.transactionDisplayAmount(rec)
     val isDue = (type == "BILL" || type == "EMI") && !rec.bool("isPaid")
     val date = rec.lng("dateMillis")?.let { SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(it)) }.orEmpty()
     val details = listOf(category, rec.str("paymentMethod"), date, rec.str("memberName"))
@@ -159,7 +161,7 @@ fun TransactionRow(
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    (if (type == "INCOME") "+" else "") + rupee(amount),
+                    (if (type == "INCOME") "+" else "") + rupee(displayAmount),
                     fontWeight = FontWeight.Bold,
                     color = when {
                         excluded -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -169,9 +171,9 @@ fun TransactionRow(
                     textDecoration = if (excluded) TextDecoration.LineThrough else null,
                     maxLines = 1
                 )
-                if (refund > 0) {
+                if (displayAmount != amount) {
                     Text(
-                        "net " + rupee((amount - refund).coerceAtLeast(0.0)),
+                        "Original " + rupee(amount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -188,11 +190,11 @@ fun TransactionRow(
 /** Refund candidates for a spend: credits within 60 days after it, not already merged, not larger than it. */
 fun refundCandidates(spend: Rec, all: List<Rec>): List<Rec> {
     val t = spend.lng("dateMillis") ?: 0L
-    val amount = spend.num("amountInr") ?: 0.0
+    val remaining = Ledger.paise(Ledger.spendAmount(spend))
     val merchant = spend.str("title").lowercase().take(6)
     return all.filter { r ->
-        recKey(r) != recKey(spend) && !r.bool("isDeleted") && r.str("type") == "INCOME" &&
-            r.str("refundOf").isBlank() && (r.num("amountInr") ?: 0.0) <= amount + 0.5 &&
+        (r[PRIVATE_FLAG] == true) == (spend[PRIVATE_FLAG] == true) && recKey(r) != recKey(spend) && !r.bool("isDeleted") &&
+            r.str("type") == "INCOME" && r.str("refundOf").isBlank() && Ledger.paiseOf(r) in 1L..remaining &&
             (r.lng("dateMillis") ?: 0L) in (t - 86_400_000L)..(t + 60L * 86_400_000L)
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
@@ -204,11 +206,11 @@ fun refundCandidates(spend: Rec, all: List<Rec>): List<Rec> {
 /** Spends a credit could be the refund of: within 60 days before it and at least as large. */
 fun refundTargets(refund: Rec, all: List<Rec>): List<Rec> {
     val t = refund.lng("dateMillis") ?: 0L
-    val amount = refund.num("amountInr") ?: 0.0
+    val credit = Ledger.paiseOf(refund)
     val merchant = refund.str("title").lowercase().take(6)
     return all.filter { r ->
-        recKey(r) != recKey(refund) && !r.bool("isDeleted") && r.str("type") != "INCOME" && r.str("type") != "SAVING" &&
-            (r.num("amountInr") ?: 0.0) + 0.5 >= amount + (r.num("refundAmount") ?: 0.0) &&
+        (r[PRIVATE_FLAG] == true) == (refund[PRIVATE_FLAG] == true) && recKey(r) != recKey(refund) && Ledger.isSpend(r) &&
+            credit in 1L..Ledger.paise(Ledger.spendAmount(r)) &&
             (r.lng("dateMillis") ?: 0L) in (t - 60L * 86_400_000L)..(t + 86_400_000L)
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
@@ -233,7 +235,8 @@ fun TransactionSheet(
     categoryItems: List<Rec> = sources,
     /** Writes several records in one batch (EMI link and unlink). Without it the EMI link action is hidden. */
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
-    byName: String = ""
+    byName: String = "",
+    onRefund: ((Rec, Rec, Boolean) -> Unit)? = null
 ) {
     val type = rec.str("type").ifBlank { "EXPENSE" }
     val kind = if (type == "INCOME") com.familyhub.app.money.FinanceMonth.Kind.INCOME else com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
@@ -280,7 +283,7 @@ fun TransactionSheet(
         )
     }
     val amount = rec.num("amountInr") ?: 0.0
-    val refund = rec.num("refundAmount") ?: 0.0
+    val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -341,7 +344,7 @@ fun TransactionSheet(
                     Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 }
                 Text(
-                    (if (type == "INCOME") "+" else "") + rupee(amount),
+                    (if (type == "INCOME") "+" else "") + rupee(displayAmount),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     color = if (type == "INCOME") Color(0xFF1B8A3A) else MaterialTheme.colorScheme.onSurface
                 )
@@ -363,6 +366,9 @@ fun TransactionSheet(
             GlassCard(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(16.dp), strong = true) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DetailRow("Type", typeLabel, "Status", status)
+                    if (displayAmount != amount) {
+                        DetailRow("Original purchase", rupee(amount), "Refund applied", rupee(amount - displayAmount))
+                    }
                     DetailRow("Category", if (needsCat) "$cat (not chosen yet)" else cat, "Space", if (rec[PRIVATE_FLAG] == true) "Only me" else "Family")
                     DetailRow("Paid from", source.ifBlank { "Not set" }, "Added by", rec.str("memberName").ifBlank { "—" })
                     com.familyhub.app.money.EmiLink.linkOf(rec)?.let { (lid, no) ->
@@ -379,7 +385,9 @@ fun TransactionSheet(
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             Spacer(modifier = Modifier.height(8.dp))
 
-            SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
+            if (!Ledger.hasRefundLink(rec)) {
+                SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
+            } else Text("Unlink refunds before editing or deleting this entry.")
             if (type != "TRANSFER" && type != "CARD_PAYMENT") {
                 SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
             }
@@ -404,55 +412,49 @@ fun TransactionSheet(
                 }
             }
             val excluded = rec.bool("notExpense")
-            SheetAction(
+            if (!Ledger.hasRefundLink(rec)) SheetAction(
                 if (excluded) Icons.Outlined.AddCircleOutline else Icons.Outlined.RemoveCircleOutline,
                 if (excluded) "Count it again" else if (type == "INCOME") "Not income (exclude from totals)" else "Not an expense",
                 note = if (excluded) "It's left out of spending and budgets now" else "Self transfers, card bill payments, money moved between your accounts"
             ) { onSet(rec, mapOf("notExpense" to !excluded)) }
 
-            if (type == "INCOME" && rec.str("refundOf").isBlank()) {
-                SheetAction(Icons.Outlined.CallMerge, "This is a refund…", note = "Merge it into the purchase it refunds") { showRefunds = !showRefunds }
-                if (showRefunds) {
-                    val targets = remember(all) { refundTargets(rec, all).take(8) }
-                    RefundPicker(targets, empty = "No earlier purchase of at least ${rupee(amount)} in the last 60 days.") { target ->
-                        onSet(target, mapOf("refundAmount" to (target.num("refundAmount") ?: 0.0) + amount))
-                        onSet(rec, mapOf("refundOf" to target.str("id"), "notExpense" to true))
-                        onDismiss()
+            if (onRefund != null) {
+                val linked = rec.str("refundOf")
+                val credits = if (Ledger.isSpend(rec)) all.filter {
+                    Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("refundOf") == rec.str("id")
+                } else emptyList()
+                val purchase = if (linked.isNotBlank()) all.firstOrNull {
+                    Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
+                } else null
+                if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
+                    SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
+                        showRefunds = !showRefunds
+                    }
+                    if (showRefunds) {
+                        val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
+                        RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
+                            if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+                        }
                     }
                 }
-            } else if (type != "INCOME") {
-                SheetAction(Icons.Outlined.CallMerge, "Merge a refund", note = "Pick the refund credit; only the net amount counts") { showRefunds = !showRefunds }
-                if (showRefunds) {
-                    val candidates = remember(all) { refundCandidates(rec, all).take(8) }
-                    RefundPicker(candidates, empty = "No credits found within 60 days after this purchase.") { r ->
-                        onSet(rec, mapOf("refundAmount" to refund + (r.num("amountInr") ?: 0.0)))
-                        onSet(r, mapOf("refundOf" to rec.str("id"), "notExpense" to true))
-                        onDismiss()
+                credits.forEach { credit ->
+                    SheetAction(Icons.Outlined.CallSplit, "Unlink refund", note = credit.str("title") + " · " + rupee(Ledger.amount(credit))) {
+                        onRefund(rec, credit, true)
                     }
                 }
-            }
-            if (refund > 0) {
-                SheetAction(Icons.Outlined.CallSplit, "Undo refund merge", note = "Counts the full ${rupee(amount)} again") {
-                    all.filter { it.str("refundOf") == rec.str("id") }.forEach { r ->
-                        onSet(r, mapOf("refundOf" to "", "notExpense" to false))
+                if (purchase != null) {
+                    if (Ledger.canRepairRefund(purchase, rec)) {
+                        SheetAction(Icons.Outlined.CallMerge, "Repair refund total") { onRefund(purchase, rec, false) }
                     }
-                    onSet(rec, mapOf("refundAmount" to 0.0))
-                    onDismiss()
-                }
-            }
-            if (rec.str("refundOf").isNotBlank()) {
-                SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") {
-                    all.firstOrNull { it.str("id") == rec.str("refundOf") }?.let { t ->
-                        onSet(t, mapOf("refundAmount" to ((t.num("refundAmount") ?: 0.0) - amount).coerceAtLeast(0.0)))
-                    }
-                    onSet(rec, mapOf("refundOf" to "", "notExpense" to false))
-                    onDismiss()
+                    SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") { onRefund(purchase, rec, true) }
                 }
             }
             if (onAskAi != null) {
                 SheetAction(Icons.Outlined.AutoAwesome, "Ask AI about this") { onAskAi() }
             }
-            SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
+            if (!Ledger.hasRefundLink(rec)) {
+                SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
+            }
         }
     }
 }

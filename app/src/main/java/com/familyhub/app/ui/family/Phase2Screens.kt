@@ -43,6 +43,8 @@ import com.familyhub.app.family.Subscriptions
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
 import com.familyhub.app.ui.common.ScreenTopBar
+import com.familyhub.app.ui.modules.nextOccurrence
+import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.money.inr
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -60,6 +62,7 @@ fun ModuleOverview(route: String, env: AppEnv) {
     when (route) {
         "documents" -> DocExpiryCard(env)
         "calendar" -> CalendarOverview(env)
+        "birthdays" -> BirthdaysFromCalendar(env)
         "subscriptions" -> SubscriptionsOverview(env)
         "maintenance", "vehicles" -> ServiceOverview(env, route)
         "goals" -> GoalsOverview(env)
@@ -67,7 +70,7 @@ fun ModuleOverview(route: String, env: AppEnv) {
     }
 }
 
-val ModuleOverviewRoutes = setOf("documents", "calendar", "subscriptions", "maintenance", "vehicles", "goals", "challenges")
+val ModuleOverviewRoutes = setOf("documents", "calendar", "birthdays", "subscriptions", "maintenance", "vehicles", "goals", "challenges")
 
 // ---------------------------------------------------------------------------------------------------------------
 // Smart shopping and household lists
@@ -224,6 +227,34 @@ private fun ShopItemDialog(env: AppEnv, existing: Rec?, defaultList: String, lis
 // ---------------------------------------------------------------------------------------------------------------
 // Family Calendar 2.0 (above the calendar list)
 // ---------------------------------------------------------------------------------------------------------------
+
+@Composable
+private fun BirthdaysFromCalendar(env: AppEnv) {
+    val events = env.data["events"].orEmpty()
+    val today = startOfDay(System.currentTimeMillis())
+    val occasions = remember(events, today) {
+        OccasionProjection.fromCalendar(events)
+            .map { it to nextOccurrence(it.startTimeMillis, it.recurrence, today) }
+            .sortedWith(compareBy({ it.second < today }, { it.second }))
+    }
+    if (occasions.isEmpty()) return
+    val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
+    GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("From Calendar", style = MaterialTheme.typography.titleMedium)
+            for ((event, date) in occasions) {
+                Column {
+                    Text(event.title, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        listOfNotNull(event.category, dateFormat.format(Date(date)), "Only me".takeIf { event.isPrivate }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+            TextButton(onClick = { env.navigate("calendar") }) { Text("Open Calendar") }
+        }
+    }
+}
 
 /** Month, week and agenda views with member and category filters and clash warnings. Uses the existing events. */
 @Composable

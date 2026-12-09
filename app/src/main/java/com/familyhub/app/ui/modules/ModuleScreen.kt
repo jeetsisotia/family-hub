@@ -483,6 +483,17 @@ fun ModuleScreen(
                 onEdit = { sheetKey = null; if (mayChange(sheetRec)) { editing = sheetRec; showForm = true } else error = VIEW_ONLY_TEXT },
                 onSet = { r, f -> setFields(r, f) },
                 onSetMany = if (!isFinance) null else { changes -> changes.forEach { (r, f) -> setFields(r, f) } },
+                onRefund = if (!isFinance) null else { purchase, credit, unlink ->
+                    if (!mayChange(purchase) || !mayChange(credit)) error = VIEW_ONLY_TEXT
+                    else scope.launch {
+                        try {
+                            repo.applyRefund(familyId, uid, purchase, credit, unlink)
+                            sheetKey = null
+                        } catch (e: Exception) {
+                            error = e.message ?: "Refund change failed. Try again online."
+                        }
+                    }
+                },
                 onDelete = { sheetKey = null; remove(sheetRec) },
                 // Remembered merchant categories are the person's own private records (in their backup too).
                 onRemember = if (!isFinance) null else { merchant, category ->

@@ -72,8 +72,21 @@ try {
     await page.waitForFunction(() => document.getElementById("evDialog").open);
     assert.equal(await page.inputValue("#evEditRepeat"), "YEARLY");
     await page.click("#evCancel");
+    await page.evaluate(() => { location.hash = "#records/birthday"; });
+    const fromCalendar = page.locator("[data-record-calendar]");
+    const sharedBirthday = fromCalendar.getByText("Asha's birthday", { exact: true });
+    await sharedBirthday.waitFor();
+    await page.locator("#space").selectOption("personal", { force: true });
+    await sharedBirthday.waitFor({ state: "hidden" });
+    await page.locator("#space").selectOption("family", { force: true });
+    await sharedBirthday.waitFor();
+    await fromCalendar.getByRole("link", { name: "Open Calendar" }).click();
+    await page.locator("#calGrid .cal-cell").first().waitFor();
+    assert.equal(await page.evaluate(() => location.hash), "#plan");
+    await page.selectOption("#evCat", "Birthday");
+    assert.equal(await page.inputValue("#evCat"), "Birthday");
     assert.equal(errors.length, 0, errors.join("; "));
-    console.log(`PASS ${width}px: repeating events, month grid, keyboard days and the editor`);
+    console.log(`PASS ${width}px: repeating events, month grid, editor and Birthdays projection`);
     await context.close();
   }
 } finally { await browser.close(); server.close(); }

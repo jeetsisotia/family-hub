@@ -40,7 +40,7 @@ body.sarah-v2 .view:not([data-view="home"]){animation:none!important}
 body.sarah-v2 .view[data-view="home"]{max-width:none!important}
 body.sarah-v2 .view:not([data-view="home"])>.suite-masthead,
 body.sarah-v2 .view>.sarah-cinema{display:none!important}
-body.sarah-v2 .view[data-view="home"]>.sarah-hero{display:none!important}
+[data-home-widget][hidden]{display:none!important}
 body.sarah-v2 .view[data-view="home"]>#sarahUniverse{display:none!important}
 body.sarah-v2 .view[data-view="home"]>.home-scroll-guide{
   width:min(100%,var(--s2-max));margin:50px auto 22px;
@@ -334,41 +334,29 @@ body.sarah-v2 #s2HomeHero::before{
 .s2-preview-right{bottom:10%;right:-4%;transform:rotate(6deg)}
 /* Preserve real, existing app launchers and records. Change their presentation. */
 body.sarah-v2 .product-launchpad{
-  max-width:var(--s2-max)!important;margin:clamp(38px,5vw,74px) auto 0!important;
-  padding:0!important;border:0!important;box-shadow:none!important;
-  background:transparent!important
+  max-width:var(--s2-max)!important;margin:0 auto!important;padding:0!important;
+  border:0!important;box-shadow:none!important;background:transparent!important
 }
-body.sarah-v2 .product-launchpad-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:20px}
-body.sarah-v2 .product-launchpad-head h3{
-  font-size:clamp(29px,3.5vw,49px)!important;letter-spacing:-.065em!important;
-  font-weight:740!important;line-height:1.1!important;margin:0
-}
-body.sarah-v2 .product-launchpad-head p{font-size:14px!important;color:var(--muted);margin-top:8px!important}
-body.sarah-v2 .product-more{color:var(--accent);font-weight:730;font-size:13px;border-radius:999px!important;padding:10px 14px!important}
-body.sarah-v2 .product-launchpad-list{
-  display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:14px!important
-}
+body.sarah-v2 .product-launchpad-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+body.sarah-v2 .product-launchpad-head h3{font:700 1.15rem/1.2 system-ui,sans-serif;margin:0}
+body.sarah-v2 .product-more{color:var(--accent);font-weight:700;font-size:.85rem;padding:8px 12px!important}
+body.sarah-v2 .product-launchpad-list{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 body.sarah-v2 .product-app{
-  min-width:0!important;min-height:185px!important;padding:24px 20px!important;
-  display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:space-between;
-  gap:8px;text-align:left!important;border:1px solid var(--s2-hair)!important;border-radius:25px!important;
-  background:linear-gradient(144deg,color-mix(in srgb,var(--card) 94%,var(--accent)),var(--card))!important;
-  box-shadow:none!important;color:var(--fg)!important;
-  transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease
+  min-width:0!important;padding:12px!important;min-height:0!important;
+  display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start;
+  gap:5px;text-align:left!important;border:1px solid var(--line)!important;border-radius:14px!important;
+  background:var(--surface)!important;box-shadow:none!important;color:var(--fg)!important
 }
-body.sarah-v2 .product-app:hover{
-  transform:translateY(-5px)!important;border-color:color-mix(in srgb,var(--accent) 52%,transparent)!important;
-  box-shadow:0 24px 50px rgba(0,0,0,.13)!important
-}
+body.sarah-v2 .product-app:hover{border-color:var(--accent)!important}
 body.sarah-v2 .product-icon{
-  width:54px!important;height:54px!important;flex:0 0 54px!important;
-  border-radius:17px!important;display:grid;place-items:center;
-  background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 24%,var(--card)),color-mix(in srgb,var(--accent) 6%,var(--card)))!important;
-  color:var(--accent)!important;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--fg) 9%,transparent)!important
+  width:36px!important;height:36px!important;flex:0 0 36px!important;
+  border-radius:10px!important;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--accent) 12%,var(--surface))!important;
+  color:var(--accent)!important;box-shadow:none!important
 }
-body.sarah-v2 .product-icon svg{width:28px!important;height:28px!important;stroke:currentColor!important}
-body.sarah-v2 .product-app-label{font-size:18px!important;line-height:1.1;font-weight:740!important;letter-spacing:-.045em}
-body.sarah-v2 .product-app-sub{font-size:12px!important;line-height:1.35;color:var(--muted)!important}
+body.sarah-v2 .product-icon svg{width:21px!important;height:21px!important;stroke:currentColor!important}
+body.sarah-v2 .product-app-label{font-size:.9rem!important;line-height:1.2;font-weight:700}
+body.sarah-v2 .product-app-sub{font-size:.75rem!important;line-height:1.35;color:var(--muted)!important}
 body.sarah-v2 .product-actionbar{
   max-width:var(--s2-max);margin:14px auto 0!important;min-height:64px;
   border:1px solid var(--s2-hair)!important;border-radius:22px!important;
@@ -621,14 +609,7 @@ html[data-luxury="champagne"] body.sarah-v2 .s2-global-nav{background:color-mix(
   #s2HomeHero .s2-preview{display:none}
   #s2HomeHero .s2-scene-caption{display:none}
   .s2-scroll-cue{bottom:12px;font-size:8px}
-  body.sarah-v2 .product-launchpad{margin:33px auto 0!important}
-  body.sarah-v2 .product-launchpad-head h3{font-size:29px!important}
-  body.sarah-v2 .product-launchpad-list{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important}
-  body.sarah-v2 .product-app{min-height:151px!important;padding:17px 15px!important;border-radius:20px!important}
-  body.sarah-v2 .product-icon{width:45px!important;height:45px!important;flex-basis:45px!important;border-radius:14px!important}
-  body.sarah-v2 .product-icon svg{width:24px!important;height:24px!important}
-  body.sarah-v2 .product-app-label{font-size:16px!important}
-  body.sarah-v2 .product-app-sub{font-size:11px!important}
+  body.sarah-v2 .product-launchpad-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   body.sarah-v2 .product-actionbar{gap:7px;border-radius:18px!important;padding:10px!important}
   body.sarah-v2 .product-actionbar-title{flex-basis:100%}
   body.sarah-v2 .product-action{font-size:11px!important}
@@ -967,16 +948,14 @@ body[data-sarah-page="ai"]{--ai-art:url("ai-art/ai.svg")}
 body[data-sarah-page="search"]{--ai-art:url("ai-art/search.svg")}
 body[data-sarah-page="settings"]{--ai-art:url("ai-art/settings.svg")}
 
-body.sarah-v2{
- --sheet:color-mix(in srgb,var(--page-accent) 8%,var(--bg));
- --ink:var(--fg);--surface:color-mix(in srgb,var(--page-accent) 4%,var(--card));
- --brand-ink:color-mix(in srgb,var(--page-accent) 35%,var(--fg));
- background:var(--sheet);color:var(--ink)
+body.sarah-v2 {
+  --bg:#111111; --fg:#f5f5f5; --muted:#b8b8b8; --card:#1d1d1d; --chrome:#161616; --line:#404040;
+  --sheet:var(--bg); --surface:var(--card); --ink:var(--fg);
+  --brand-ink:color-mix(in srgb,var(--page-accent) 40%,var(--fg));
+  background:var(--sheet);color:var(--ink);
 }
-body.sarah-v2:is([data-sarah-page="money"],[data-sarah-page="records"],[data-sarah-page="insights"],[data-sarah-page="ai"],[data-sarah-page="settings"]){
- --bg:#141822;--fg:#faf5ec;--muted:#c7c9d4;--card:#232735;--chrome:#171b26;--line:#454955;
- --brand-ink:color-mix(in srgb,var(--page-accent) 57%,#fff);
- --accent:color-mix(in srgb,var(--page-accent) 64%,#fff);--on-accent:#141822;color-scheme:dark
+:root[data-theme="light"] body.sarah-v2 {
+  --bg:#f6f6f6; --fg:#171717; --muted:#595959; --card:#ffffff; --chrome:#fafafa; --line:#d9d9d9;
 }
 body.sarah-v2 #main{background:var(--sheet)}
 body.sarah-v2 .s2-brand :is(.s2-brand-name,.s2-brand-ai,.s2-brand-page-icon){color:var(--brand-ink)}
@@ -988,28 +967,33 @@ body.sarah-v2 .s2-brand-ai{margin-inline-start:-3px}
   body.sarah-v2 .s2-brand-icon{width:40px;height:40px;border-radius:10px}
   body.sarah-v2 .s2-brand :is(.s2-brand-name,.s2-brand-ai){font-size:17px}
 }
-body.sarah-v2 #s2HomeHero,body.sarah-v2 .s2-category-hero{
- position:relative;isolation:isolate;background:linear-gradient(105deg,var(--sheet) 28%,color-mix(in srgb,var(--page-accent) 22%,var(--sheet)));
- border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink)
+body.sarah-v2 #s2HomeHero,body.sarah-v2 .s2-category-hero {
+  color:var(--ink);
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:16px;
+  box-shadow:none;
 }
-body.sarah-v2 #s2HomeHero::after,body.sarah-v2 .s2-category-hero::before{
- content:"";position:absolute;inset:0 0 0 auto;width:42%;z-index:-1;pointer-events:none;
- background:var(--ai-art) center/cover no-repeat;
- mask-image:linear-gradient(90deg,transparent,#000 28%);
+body.sarah-v2 #s2HomeHero {
+  display:block; height:auto; min-height:0; margin:12px 0; width:100%; padding:clamp(14px,2.5vw,22px);
 }
-/* Keep the desktop home compact so actual app shortcuts are reachable on first view. */
-body.sarah-v2 #s2HomeHero{height:clamp(370px,40vw,560px);max-height:600px;min-height:0;padding-block:28px}
-body.sarah-v2 #s2HomeHero>.s2-scene{min-height:0;max-height:320px;height:min(29vw,320px)}
-body.sarah-v2 #s2HomeHero .s2-home-description{color:var(--fg)}
+body.sarah-v2 #s2HomeHero::before { content:none; }
+body.sarah-v2 #s2HomeHero .s2-hero-copy { max-width:none; gap:8px; }
+body.sarah-v2 #s2HomeHero .s2-home-description { color:var(--muted); }
 body.sarah-v2 #s2HomeHero .s2-home-headline,body.sarah-v2 #s2HomeHero .s2-home-headline::first-line,
-body.sarah-v2 .s2-category-copy h2{color:var(--ink);font:500 clamp(2rem,4vw,4.5rem)/1.06 Georgia,serif;letter-spacing:-.045em}
-body.sarah-v2 .s2-category-hero{display:grid;grid-template-columns:auto minmax(0,1fr) 33%;min-height:150px;gap:6px 15px;padding:20px}
-body.sarah-v2 .section-actions{grid-column:2;width:auto;margin:0;justify-self:start}
-body.sarah-v2 .section-emblem{grid-row:1/3;color:var(--brand-ink)}
-body.sarah-v2 .view :is(.card,.module-link){background-color:var(--surface);border-color:var(--line);color:var(--fg)}
-body.sarah-v2 .view h3{font-family:Georgia,serif;color:var(--ink)}
+body.sarah-v2 .s2-category-copy h2 { color:var(--ink);font:700 clamp(1.2rem,2.6vw,1.75rem)/1.2 system-ui,sans-serif;letter-spacing:-.025em }
+body.sarah-v2 .s2-category-hero {display:flex;flex-wrap:wrap;align-items:center;min-height:0;gap:10px;padding:12px 14px}
+body.sarah-v2 .section-actions {width:auto;margin-inline-start:auto}
+body.sarah-v2 .section-emblem {color:var(--brand-ink)}
+body.sarah-v2 .view :is(.card,.module-link) {background-color:var(--surface);border-color:var(--line);color:var(--fg)}
+body.sarah-v2 .view h3 {font-family:system-ui,sans-serif;color:var(--ink)}
+body.sarah-v2 .home-columns>.card {min-height:0!important;padding:16px!important}
+body.sarah-v2 .view .card:not(.chat):not(.stat) {padding:clamp(12px,1.5vw,16px)}
+body.sarah-v2 :is(.s2-global-chat,.s2-global-safety) {display:grid;place-items:center;width:44px;height:44px}
+:is(.s2-global-chat,.s2-global-safety) svg {width:21px;height:21px}
+body.sarah-v2 #s2GlobalNav {background:var(--chrome)}
 body.sarah-v2 .s2-button-outline{color:var(--brand-ink)!important;border-color:var(--page-accent)!important}
-body.sarah-v2 .chat-head{background:linear-gradient(90deg,var(--card) 40%,transparent),var(--ai-art) right center/auto 100% no-repeat,var(--card)}
+body.sarah-v2 .chat-head{background:var(--card)}
 .s2-global-link svg{display:none}
 @media(min-width:1024px){
  body.sarah-v2 #app:not(.hidden){padding-left:66px}
@@ -1019,26 +1003,13 @@ body.sarah-v2 .chat-head{background:linear-gradient(90deg,var(--card) 40%,transp
  .s2-global-link.s2-active{background:color-mix(in srgb,var(--page-accent) 18%,var(--card));color:var(--brand-ink)}
 }
 @media(max-width:760px){
- body.sarah-v2 #s2HomeHero{height:auto;max-height:none;min-height:210px;padding:24px 16px;grid-template-columns:1fr}
- body.sarah-v2 #s2HomeHero::after{width:38%;opacity:.95}
- body.sarah-v2 .s2-hero-copy{max-width:83%}
- body.sarah-v2 .s2-category-hero{min-height:104px;padding:12px;grid-template-columns:auto minmax(0,1fr) 15%;gap:5px 8px}
- body.sarah-v2 .s2-category-hero::before{width:24%;opacity:.9}
+ body.sarah-v2 #s2HomeHero{height:auto;max-height:none;min-height:0;padding:14px}
+ body.sarah-v2 .s2-category-hero{min-height:0;padding:10px;gap:6px 8px}
  body.sarah-v2 .section-actions{grid-column:2/4}
 }
 
-/* The illustrated landing has only one content column. Keep quick actions on
-   screen at desktop/tablet widths; visual artwork remains a pseudo-element. */
-@media (min-width: 761px) {
-  body.sarah-v2 #s2HomeHero {
-    display: flex;
-    align-items: center;
-    min-height: 340px;
-    max-height: 560px;
-    padding-block: 36px;
-  }
-  body.sarah-v2 #s2HomeHero .s2-hero-copy {
-    width: min(100%, 760px);
-    min-width: 0;
-  }
-}
+body.sarah-v2 #homeWidgets{display:grid;gap:16px}
+body.sarah-v2 #homeToday{padding-block:0}
+body.sarah-v2 #homeToday .today-heading{margin-bottom:8px;padding-bottom:0}
+body.sarah-v2 #homeToday .today-grid{gap:8px;margin-bottom:0}
+body.sarah-v2 #homeToday .today-item{padding:12px!important;min-height:100px!important;border-radius:14px!important}

@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.glass
 import com.familyhub.app.ui.modules.localNoon
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
 
@@ -175,7 +178,13 @@ fun ChoiceChips(options: List<String>, selected: String, onSelect: (String) -> U
 /** A field that opens a calendar to pick a date. Dates are stored at local noon. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DatePickField(label: String, value: Long?, onChange: (Long?) -> Unit, modifier: Modifier = Modifier) {
+fun DatePickField(
+    label: String,
+    value: Long?,
+    onChange: (Long?) -> Unit,
+    modifier: Modifier = Modifier,
+    latest: Long? = null
+) {
     var open by remember { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxWidth()) {
         GlassInputField(
@@ -191,11 +200,22 @@ fun DatePickField(label: String, value: Long?, onChange: (Long?) -> Unit, modifi
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open = true }
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = label) { open = true }
         )
     }
     if (open) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = value)
+        fun pickerDate(millis: Long): Long = Instant.ofEpochMilli(millis)
+            .atZone(ZoneId.systemDefault()).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val lastDate = latest?.let(::pickerDate)
+        val selectableDates = remember(lastDate) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = lastDate == null || utcTimeMillis <= lastDate
+            }
+        }
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = value?.let(::pickerDate),
+            selectableDates = selectableDates
+        )
         DatePickerDialog(
             onDismissRequest = { open = false },
             confirmButton = {

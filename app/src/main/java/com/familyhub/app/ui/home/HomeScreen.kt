@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,7 +43,9 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.glass
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.stringList
 import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.modules.AlertItem
@@ -117,12 +120,24 @@ private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("f
  * below: what is shown, the accent colour and the AI's context. At most five blocks, each feature appears once:
  * Today, Quick actions, AI, Money and (in Family) the family glance. Everything else lives in the You library.
  */
+internal val HomeWidgets = listOf(
+    com.familyhub.app.ui.navigation.SecondaryDestination("calendar", "Today", Icons.Outlined.Today),
+    com.familyhub.app.ui.navigation.SecondaryDestination("home_hub", "Quick access", Icons.Outlined.Apps),
+    com.familyhub.app.ui.navigation.SecondaryDestination("finance", "Money", Icons.Outlined.AccountBalanceWallet),
+    com.familyhub.app.ui.navigation.SecondaryDestination("assistant", "SARAH", Icons.Outlined.AutoAwesome)
+)
+
 @Composable
 fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
     val ctx = LocalContext.current
     remember { Space.load(ctx); 0 }
     var family by Space.family
-    var editing by remember { mutableStateOf(false) }
+    var editing by remember(env.uid, env.familyId) { mutableStateOf(false) }
+    val layout = remember(env.userDoc) {
+        val precedence = env.userDoc.stringList("homeOrder").distinct().withIndex().associate { it.value to it.index }
+        val hidden = env.userDoc.stringList("homeHidden").toSet()
+        HomeWidgets.map { it.route }.filterNot { it in hidden }.sortedBy { precedence[it] ?: Int.MAX_VALUE }
+    }
     val personalAlerts = remember(env.data, env.userDoc) {
         (allAlerts(homeSpaceRecords(env.data, familyView = false)) + profileAlerts(env.userDoc)).sortedBy { it.dateMillis }
     }
@@ -137,23 +152,18 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
             val mine = remember(fam) { homeSpaceFilter(fam) }
             val alerts = if (fam) familyAlerts else personalAlerts
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                item { TodayBlock(env, fam, mine, alerts, accent) }
-                item { QuickBlock(env, fam, accent) { editing = true } }
-                item {
-                    OutlinedButton(
-                        onClick = { env.navigate(com.familyhub.app.ui.hub.Hubs.apps.route) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Apps, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Explore App Hub")
+                items(layout, key = { it }) { widget ->
+                    when (widget) {
+                        "calendar" -> TodayBlock(env, fam, mine, alerts, accent)
+                        "home_hub" -> QuickBlock(env, fam, accent) { editing = true }
+                        "finance" -> MoneyBlock(env, mine, fam, alerts)
+                        "assistant" -> AiBlock(env)
+                        else -> Unit
                     }
                 }
                 item { WeatherCard(env) }
                 item { com.familyhub.app.ui.platform.SuggestedTasksCard(env) }
-                item { AiBlock(env) }
                 item { HeadlinesCard(env) }
-                item { MoneyBlock(env, mine, fam, alerts) }
                 if (fam) item { FamilyBlock(env, chatBadge) }
             }
         }
@@ -388,7 +398,10 @@ private fun MoneyBlock(env: AppEnv, mine: (Rec) -> Boolean, family: Boolean, ale
     val monthStart = FinanceMonth.month(System.currentTimeMillis()).from
     val view = remember(expenses, family, monthStart) { FinanceMonth.view(expenses, monthStart, mine) }
     val months = remember(expenses, family, monthStart) {
-        (5 downTo 1).map { k -> FinanceMonth.view(expenses, FinanceMonth.month(monthStart, -k).from, mine).spent } + view.spent
+        (5 downTo 1).map { offset ->
+            val range = FinanceMonth.month(monthStart, -offset)
+            Ledger.totals(expenses, range.from, range.to, mine).spent
+        } + view.spent
     }
     val next = if (family) alerts.firstOrNull { !it.overdue } else null
     GlassCard(onClick = { env.navigate("finance") }) {

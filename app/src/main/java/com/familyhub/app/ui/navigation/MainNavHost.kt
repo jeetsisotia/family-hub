@@ -24,23 +24,18 @@ import com.familyhub.app.ui.modules.AllModules
 import com.familyhub.app.ui.modules.HiddenFromMore
 import com.familyhub.app.ui.hub.Hubs
 
-/**
- * ALZÉRA navigation (29 Nov 2026): Home · Chats · AI · Browse · You. Every other area has one home in the You
- * library (Finance, Health, Family and All modules keep their own pages; while one is open the bar highlights You).
- */
+/** The four primary destinations. Existing deep links retain their own routes. */
 enum class PrimaryTab(val label: String, val icon: ImageVector, val inBar: Boolean = true) {
     HOME("Home", Icons.Outlined.Home),
-    CHATS("Chats", Icons.Outlined.ChatBubbleOutline),
-    AI("AI", Icons.Outlined.AutoAwesome),
-    BROWSE("Browse", Icons.Outlined.Language),
+    EXPLORE("Explore", Icons.Outlined.Apps),
+    AI("SARAH", Icons.Outlined.AutoAwesome),
     YOU("You", Icons.Outlined.AccountCircle),
+    CHATS("Chat", Icons.Outlined.ChatBubbleOutline, inBar = false),
+    BROWSE("Browser", Icons.Outlined.Language, inBar = false),
     FINANCE("Finance", Icons.Outlined.AccountBalanceWallet, inBar = false),
     HEALTH("Health", Icons.Outlined.FavoriteBorder, inBar = false),
     FAMILY("Family", Icons.Outlined.Groups, inBar = false),
     MORE("All modules", Icons.Outlined.GridView, inBar = false);
-
-    /** The bar item to highlight for this page (Finance, Health, Family and All modules open from You). */
-    val barTab: PrimaryTab get() = if (inBar) this else YOU
 
     companion object {
         val BAR: List<PrimaryTab> = entries.filter { it.inBar }

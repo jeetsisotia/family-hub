@@ -5,8 +5,8 @@ html[data-theme="light"]{color-scheme:light}
 html[data-theme="light"] body,
 html[data-theme="light"] body.sarah-v2,
 html[data-theme="light"] body.sarah-v2:is([data-sarah-page="money"],[data-sarah-page="records"],[data-sarah-page="insights"],[data-sarah-page="ai"],[data-sarah-page="settings"]){
-  --bg:#f8f4ec;--fg:#2b261f;--muted:#6b6257;--card:rgba(255,252,246,.96);--chrome:rgba(249,245,238,.94);
-  --line:rgba(119,94,62,.18);--sheet:#fffdf8;--ink:#2b261f;
+  --bg:#f6f6f6;--fg:#171717;--muted:#595959;--card:#fff;--chrome:#fafafa;
+  --line:#d9d9d9;--sheet:#f6f6f6;--ink:#171717;
   --brand-ink:color-mix(in srgb,var(--page-accent) 80%,#000);
   --accent:var(--page-accent,#8a6630);--on-accent:#fff;
   color-scheme:light;
@@ -53,7 +53,6 @@ html:not([data-theme="light"]) .appearance-choice button[aria-pressed="true"]{co
 /* Phones: one step smaller (owner, 4 Dec 2026: "text and icons too big"). Both appearances. */
 @media(max-width:430px){
   body.sarah-v2 #s2HomeHero .s2-home-headline{font-size:clamp(1.7rem,7.2vw,2.05rem)!important;margin-bottom:10px!important}
-  body.sarah-v2 .view .product-launchpad-head h3{font-size:1.45rem!important}
   body.sarah-v2 .product-launchpad-list{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important}
   body.sarah-v2 .product-launchpad .product-app{min-height:0!important;height:auto!important;aspect-ratio:auto!important;padding:12px 10px!important;gap:8px!important}
   body.sarah-v2 .product-launchpad .product-app-label{font-size:14px!important}

@@ -70,7 +70,7 @@ try {
       assert.ok(contrast(rgb(c.fg), rgb(c.bg)) >= 7, `${view}: light text contrast`);
       const probe = await page.evaluate(a => { const s = document.createElement("span"); s.style.color = a; document.body.append(s); const v = getComputedStyle(s).color; s.remove(); return v; }, c.accent);
       assert.ok(contrast(rgb(probe), rgb(c.bg)) >= 4.5, `${view}: page accent ${c.accent} reads on the light background`);
-      assert.equal(c.meta, "#f8f4ec", `${view}: browser bar matches light`);
+      assert.deepEqual(rgb(c.bg), c.meta.slice(1).match(/.{2}/g).map(value => parseInt(value, 16)), `${view}: browser bar matches light`);
     }
     assert.equal(errors.length, 0, errors.join("; "));
     console.log(`PASS ${scheme} phone: follows the phone, Light and Dark apply and persist, accents readable in light`);

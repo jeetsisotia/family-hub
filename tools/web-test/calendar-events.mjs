@@ -76,3 +76,15 @@ test("birthday records appear as yearly occasions, matching Android OccasionProj
   assert.equal(occasionsFromItems([{ ...birthday, type: "note" }]).length, 0);
   assert.equal(occasionsFromItems([{ ...birthday, title: " " }]).length, 0);
 });
+
+test("Birthdays lists existing Calendar occasions and keeps their scope", async () => {
+  const { occasionsFromCalendar } = await import("../../web/calendar-events.mjs");
+  const birthday = { title: " Asha ", category: " birthday ", startTimeMillis: at(2024, 2, 29), recurrence: "YEARLY", _private: true, notes: "private detail" };
+  const anniversary = { title: "Anniversary dinner", category: "Anniversary", startTimeMillis: at(2026, 2, 26, 19) };
+  assert.deepEqual(occasionsFromCalendar([birthday, anniversary,
+    { ...birthday, isDeleted: true }, { ...birthday, category: "Appointment" }, { ...birthday, startTimeMillis: null }
+  ], at(2026, 2, 22)), [
+    { title: "Anniversary dinner", category: "Anniversary", date: at(2026, 2, 26, 19), _private: false },
+    { title: "Asha", category: "Birthday", date: at(2026, 2, 28), _private: true }
+  ]);
+});

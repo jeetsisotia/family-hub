@@ -227,6 +227,7 @@ object Palettes {
         val a = if (dark) pal.accentDark else pal.accent
         val onA = if (a.luminance() > 0.45f) Color(0xFF16130C) else Color.White
         return base.copy(
+            background = if (dark) pal.baseDark.first() else pal.baseLight.first(),
             primary = a, onPrimary = onA,
             primaryContainer = if (dark) lerp(a, Color.Black, 0.68f) else lerp(a, Color.White, 0.84f),
             onPrimaryContainer = if (dark) lerp(a, Color.White, 0.72f) else lerp(a, Color.Black, 0.62f),

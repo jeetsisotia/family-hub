@@ -162,6 +162,63 @@ fun main() {
         at(2026, 11, 1), at(2026, 11, 30), now)
     check("three spends of 0.10 add up to exactly 0.30", month3.spent == 0.3, month3.spent)
 
+    val namedAccount = acct + ("id" to "second-account")
+    val namedCard = card + ("id" to "second-card")
+    val linkedAccount = mapOf("accountId" to "a1", "account" to acct["title"])
+    val linkedCard = mapOf("cardId" to "c1", "card" to card["title"])
+    check("stable account ID wins over a conflicting name",
+        Ledger.touchesAccount(linkedAccount, acct, emptyList()) && !Ledger.touchesAccount(linkedAccount, namedAccount, emptyList()))
+    check("stable card ID wins over a conflicting name and is scoped",
+        Ledger.touchesCard(linkedCard, card) && !Ledger.touchesCard(linkedCard, namedCard) &&
+            !Ledger.touchesCard(linkedCard, card + ("_private" to true)))
+    val incoming = mapOf("type" to "TRANSFER", "amountInr" to 30.0, "dateMillis" to now,
+        "toAccountId" to "a1", "toAccount" to acct["title"])
+    check("incoming transfer follows a stable scoped destination",
+        Ledger.accountBalance(acct, listOf(incoming), emptyList()).moneyIn == 30.0 &&
+            Ledger.accountBalance(namedAccount, listOf(incoming), emptyList()).moneyIn == 0.0 &&
+            Ledger.accountBalance(acct + ("_private" to true), listOf(incoming), emptyList()).moneyIn == 0.0)
+
+    val leapMarch = at(2028, 3, 5)
+    val endOfMonthCard = card + ("statementDay" to 31)
+    val endOfMonthRows = listOf(
+        mapOf("cardId" to "c1", "amountInr" to 100.0, "dateMillis" to at(2028, 2, 29)),
+        mapOf("cardId" to "c1", "amountInr" to 25.0, "dateMillis" to at(2028, 3, 5)),
+        mapOf("cardId" to "c1", "amountInr" to 999.0, "dateMillis" to at(2028, 3, 6)),
+        mapOf("cardId" to "second-card", "amountInr" to 80.0, "dateMillis" to at(2028, 2, 24))
+    )
+    val endOfMonthStatus = Ledger.cardStatus(endOfMonthCard, endOfMonthRows, leapMarch)
+    val otherCardStatus = Ledger.cardStatus(namedCard + ("statementDay" to 20), endOfMonthRows, leapMarch)
+    check("independent cycles honor leap month-end and exclude future-dated purchases",
+        endOfMonthStatus.lastStatementMillis == Ledger.endOfDay(at(2028, 2, 29)) &&
+            endOfMonthStatus.statementAmount == 100.0 && endOfMonthStatus.unbilled == 25.0 &&
+            otherCardStatus.lastStatementMillis == Ledger.endOfDay(at(2028, 2, 20)) && otherCardStatus.unbilled == 80.0)
+
+    val purchase = mapOf("id" to "refund-purchase", "type" to "EXPENSE", "amountInr" to 640.0)
+    val firstCredit = mapOf("id" to "first-credit", "type" to "INCOME", "amountInr" to 140.05)
+    val secondCredit = firstCredit + mapOf("id" to "second-credit", "amountInr" to 499.95)
+    val firstLink = checkNotNull(Ledger.refundChange(purchase, firstCredit, false))
+    val afterFirst = purchase + firstLink.purchase
+    val linkedCredit = firstCredit + firstLink.credit
+    check("refund retry before commit computes the same pair",
+        Ledger.refundChange(purchase, firstCredit, false) == firstLink)
+    check("refund retry after commit does not double count",
+        Ledger.refundChange(afterFirst, linkedCredit, false) == null && Ledger.spendAmount(afterFirst) == 499.95)
+    val allRefunded = afterFirst + checkNotNull(Ledger.refundChange(afterFirst, secondCredit, false)).purchase
+    check("two partial credits hit exact purchase total", Ledger.spendAmount(allRefunded) == 0.0)
+    val removed = checkNotNull(Ledger.refundChange(allRefunded, linkedCredit + ("amountInr" to 1.0), true))
+    check("unlink removes only the captured amount and leaves the credit a refund",
+        Ledger.spendAmount(allRefunded + removed.purchase) == 140.05 && Ledger.isRefund(firstCredit + removed.credit) &&
+            Ledger.refundChange(allRefunded + removed.purchase, linkedCredit + removed.credit, true) == null)
+    check("cross-space links and duplicate credit across purchases are rejected",
+        runCatching { Ledger.refundChange(purchase, firstCredit + ("_private" to true), false) }.isFailure &&
+            runCatching { Ledger.refundChange(purchase + ("id" to "other"), linkedCredit, false) }.isFailure)
+    check("a pending refund cannot be linked",
+        runCatching { Ledger.refundChange(purchase, firstCredit + ("status" to "pending"), false) }.isFailure)
+    check("an extra paisa is rejected",
+        runCatching { Ledger.refundChange(afterFirst, secondCredit + ("amountInr" to 499.96), false) }.isFailure)
+    check("a one-sided legacy link with zero aggregate can be repaired",
+        Ledger.refundChange(purchase, firstCredit + ("refundOf" to purchase["id"]), false) == firstLink)
+
     // ---------- refunds are not income ----------
     val refundTx = listOf(
         mapOf("id" to "r1", "type" to "INCOME", "title" to "Salary", "amountInr" to 50000.0, "dateMillis" to at(2026, 11, 1)),
@@ -174,6 +231,10 @@ fun main() {
     val merged = refundTx.toMutableList().also { it[1] = it[1] + ("refundAmount" to 2000.0); it[2] = it[2] + ("refundOf" to "r2") }
     val ms = Ledger.summary(mapOf("expenses" to merged, "items" to emptyList()), at(2026, 11, 1), at(2026, 11, 30), now)
     check("a merged refund is not counted twice", ms.spent == 0.0 && ms.income == 50000.0, ms.spent)
+    check("transaction displays the net purchase while preserving original and posted amounts",
+        Ledger.transactionDisplayAmount(merged[1]) == 0.0 &&
+            Ledger.transactionDisplayAmount(merged[1] + ("refundAmount" to 0.10)) == 1999.90 &&
+            Ledger.amount(merged[1]) == 2000.0 && Ledger.transactionDisplayAmount(merged[2]) == 2000.0)
 
     // ---------- one category for the same merchant (like Axio) ----------
     check("SWIGGY and 'Swiggy order from Meghana Foods' are the same merchant", MerchantRules.same("SWIGGY", "Swiggy order from Meghana Foods"))

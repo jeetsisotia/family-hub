@@ -65,7 +65,7 @@ val ExtraRouteIds: Set<String> = setOf(
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
-private val DetailPrefixes = listOf("agent_hub:", "acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
+private val DetailPrefixes = listOf("transactions_category:", "agent_hub:", "acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
 
 fun isExtraRoute(route: String?): Boolean =
     route != null && (route in ExtraRouteIds || DetailPrefixes.any { route.startsWith(it) })
@@ -73,6 +73,17 @@ fun isExtraRoute(route: String?): Boolean =
 @Composable
 fun ExtraRoute(route: String, env: AppEnv) {
     when {
+        route.startsWith("transactions_category:") -> {
+            val parts = route.removePrefix("transactions_category:").split(':', limit = 3)
+            androidx.compose.runtime.key(route) {
+                com.familyhub.app.ui.money.TransactionsScreen(
+                    env, initialCategory = android.net.Uri.decode(parts.getOrElse(2) { "" }),
+                    initialOffset = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(-1200, 1200) ?: 0,
+                    dashboardFamily = parts.firstOrNull() == "family"
+                )
+            }
+            return
+        }
         route.startsWith("acct:") -> { AccountDetailScreen(env, route.removePrefix("acct:")); return }
         route.startsWith("ccard:") -> { CardDetailScreen(env, route.removePrefix("ccard:")); return }
         route.startsWith("loan:") -> { LoanDetailScreen(env, route.removePrefix("loan:")); return }
@@ -121,20 +132,26 @@ fun ExtraRoute(route: String, env: AppEnv) {
             },
             onBack = env.onBack
         )
-        "arrange_home" -> ArrangeScreen(
-            order = env.userDoc.stringList("homeOrder"),
-            hidden = env.userDoc.stringList("homeHidden").toSet(),
-            onSave = { order, hidden ->
-                env.repo.updateUserDoc(env.uid, mapOf("homeOrder" to order, "homeHidden" to hidden))
-                env.onBack()
-            },
-            onBack = env.onBack,
-            all = com.familyhub.app.ui.hub.HomeCategories.map {
-                com.familyhub.app.ui.navigation.SecondaryDestination(it.route, it.title, it.icon)
-            },
-            title = "Arrange Home",
-            help = "Use the arrows to move the categories on Home up or down. Turn the switch off to hide one."
-        )
+        "arrange_home" -> {
+            val ids = com.familyhub.app.ui.home.HomeWidgets.map { it.route }.toSet()
+            val savedOrder = env.userDoc.stringList("homeOrder")
+            val savedHidden = env.userDoc.stringList("homeHidden")
+            ArrangeScreen(
+                order = savedOrder,
+                hidden = savedHidden.filter { it in ids }.toSet(),
+                onSave = { order, hidden ->
+                    env.repo.updateUserDoc(env.uid, mapOf(
+                        "homeOrder" to order + savedOrder.filterNot { it in ids },
+                        "homeHidden" to hidden + savedHidden.filterNot { it in ids }
+                    ))
+                    env.onBack()
+                },
+                onBack = env.onBack,
+                all = com.familyhub.app.ui.home.HomeWidgets,
+                title = "Arrange Home",
+                help = "Move widgets up or down. Turn a widget off to hide it from Home."
+            )
+        }
         // The universal assistant; FamilyHub actions (add expenses, reminders and so on, with confirmation) stay in the
         // family assistant, which page AI buttons open directly.
         "assistant" -> com.familyhub.app.ui.ai.UniversalChatScreen(env)

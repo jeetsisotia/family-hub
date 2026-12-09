@@ -359,6 +359,40 @@ async function run() {
     showSpace("all");
     pass("The PWA exchanges active-family changes through the phone’s profile contract and isolates Personal records");
 
+    await select("alice");
+    show("money");
+    el("txMonth").value = "all";
+    change(el("txMonth"), "input");
+    const purchaseRow = () => el("txList").querySelector('[data-id="purchase"][data-priv="false"]');
+    await until(purchaseRow, "The refund purchase did not sync");
+    purchaseRow().click();
+    check(el("txRefundChoice").options.length === 1 && el("txRefundChoice").textContent.includes("Alice partial refund"),
+      "A Personal credit with the same id was offered for a Family purchase");
+    const purchase = () => fixture().expense("alice", "purchase", false);
+    const familyCredit = () => fixture().expense("alice", "credit", false);
+    const privateCredit = () => fixture().expense("alice", "credit", true);
+    const apply = () => el("txRefundApply").click();
+    fixture().refundFailure = "before";
+    apply();
+    await until(() => el("txRefundStatus").textContent.includes("try again"), "The interruption was not shown");
+    check(!purchase().refundAmount && !familyCredit().refundOf, "An interrupted transaction wrote one side of the link");
+    fixture().refundFailure = "after";
+    apply();
+    await until(() => purchase().refundAmount === 140 && familyCredit().refundOf === "purchase" &&
+      !el("txRefundApply").disabled, "The committed refund or interruption did not reach the app");
+    const committedWrites = fixture().writes.length;
+    apply();
+    await until(() => !el("txDialog").open, "Retry did not finish");
+    check(fixture().writes.length === committedWrites && purchase().refundAmount === 140,
+      "Retrying after an interrupted acknowledgment applied the refund twice");
+    await until(() => purchaseRow()?.textContent.includes("Original"), "The purchase did not show its refund");
+    purchaseRow().click();
+    apply();
+    await until(() => !el("txDialog").open, "Unlink did not finish");
+    check(purchase().refundAmount === 0 && !familyCredit().refundOf && familyCredit().isRefund &&
+      !privateCredit().refundOf && privateCredit().amountInr === 120, "Unlink changed the wrong credit or did not restore the purchase");
+    pass("Refunds commit together, survive interrupted acknowledgment, unlink safely and preserve Personal isolation");
+
     await until(() => frame.contentWindow.navigator.serviceWorker.controller, "The actual service worker did not control the app");
     const names = await caches.keys(), shellName = names.find((name) => name.startsWith("sara-web-"));
     check(shellName, "The application shell was not cached");
