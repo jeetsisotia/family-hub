@@ -136,6 +136,68 @@ object Ledger {
     fun hasRefundLink(row: Map<String, Any?>): Boolean =
         row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
 
+    private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
+    private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+    private val unconfirmedRenewal = setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED")
+
+    private fun renewalMerchant(value: String): String =
+        java.text.Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC)
+            .split(renewalSeparator).filter { it.isNotBlank() && it !in renewalNoise }.joinToString(" ")
+
+    /** The same occurrence identity is used by imports and the due editor on both platforms. */
+    fun renewalDocumentId(key: String): String =
+        "web_due_" + java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
+            .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
+
+    data class RenewalMatch(val subscriptionId: String, val key: String, val dueMillis: Long) {
+        fun fields(): Map<String, Any?> =
+            mapOf("subscriptionId" to subscriptionId, "dueKey" to key, "dueKind" to "subscription", "dueDateMillis" to dueMillis, "importedRenewal" to true)
+    }
+
+    fun matchImportedRenewal(entry: Map<String, Any?>, items: List<Map<String, Any?>>, now: Long): RenewalMatch? {
+        if (!live(entry) || type(entry) != "EXPENSE" || entry["isPaid"] != true || entry.b("notExpense") ||
+            entry.b("isRefund") || hasRefundLink(entry) || entry.s("dueKey").isNotBlank() ||
+            entry.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return null
+        val amount = amount(entry)
+        val date = entry.l("dateMillis") ?: return null
+        if (!amount.isFinite() || amount <= 0 || amount > 1e10 || date !in 1..endOfDay(now)) return null
+        val merchant = renewalMerchant(entry.s("merchant").ifBlank { entry.s("title") })
+        if (merchant.length < 3 || merchant in setOf("payment", "refund", "unknown", "other")) return null
+        val start = startOfDay(date - 3 * DAY)
+        val end = endOfDay(date + 3 * DAY)
+        return items.mapNotNull { sub ->
+            if (!sameScope(entry, sub) || !live(sub) || sub.s("type") != "subscription" ||
+                sub.s("status").let { it.isNotBlank() && !it.equals("Active", true) } ||
+                id(sub).isBlank() || !amount(sub).isFinite() || paiseOf(sub) != paise(amount) ||
+                listOf(sub.s("title"), sub.s("provider")).none { renewalMerchant(it) == merchant }) return@mapNotNull null
+            val cycle = sub.s("cycle").trim().lowercase(java.util.Locale.ROOT)
+            if (cycle !in setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")) return@mapNotNull null
+            val anchor = sub.l("renewalMillis")?.takeIf { it in 1..end } ?: return@mapNotNull null
+            val due = nextOccurrence(anchor, cycleMonths(cycle), start)
+            if (due !in start..end) return@mapNotNull null
+            RenewalMatch(id(sub), subscriptionDueKey(sub, due), due)
+        }.singleOrNull()
+    }
+
+    /** Auto-apply only an explicit confirmed refund whose reference matches the original charge. */
+    fun renewalRefundPurchase(credit: Map<String, Any?>, expenses: List<Map<String, Any?>>): Map<String, Any?>? {
+        val reference = credit.s("refNo").trim()
+        val date = credit.l("dateMillis") ?: return null
+        val merchant = renewalMerchant(credit.s("merchant").ifBlank { credit.s("title") })
+        if (!isRefund(credit) || credit["isPaid"] != true || reference.length < 6 || merchant.length < 3 ||
+            credit.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return null
+        return expenses.singleOrNull { purchase ->
+            val charged = purchase.l("dateMillis") ?: return@singleOrNull false
+            purchase.b("importedRenewal") && sameScope(purchase, credit) && isSpend(purchase) &&
+                purchase.s("refNo").trim().equals(reference, true) &&
+                renewalMerchant(purchase.s("merchant").ifBlank { purchase.s("title") }) == merchant &&
+                startOfDay(date) >= startOfDay(charged) && date - charged <= 60 * DAY &&
+                amount(credit).isFinite() && paiseOf(credit) in 1..paise(spendAmount(purchase))
+        }
+    }
+
+    private fun subscriptionDueKey(sub: Map<String, Any?>, due: Long): String = "sub:${id(sub)}:${monthKey(due)}"
+
     // ---------- matching records to accounts and cards ----------
 
     private fun sameScope(a: Map<String, Any?>, b: Map<String, Any?>): Boolean =
@@ -478,12 +540,13 @@ object Ledger {
         val sourceId: String,
         val paidTxnId: String?,
         val category: String,
-        val personal: Boolean
+        val personal: Boolean,
+        val renewalRefund: Double = 0.0
     )
 
     private fun monthKey(at: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = at }
-        return "%04d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+        return "%04d-%02d".format(java.util.Locale.ROOT, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
     }
 
     /**
@@ -550,8 +613,9 @@ object Ledger {
             out.add(
                 Due(
                     dueKey.ifBlank { "exp:" + id(t) }, t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else "bill" },
-                    t.s("title"), amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
-                    "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t)
+                    t.s("title"), if (paid && t.s("dueKind") == "subscription") spendAmount(t) else amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
+                    "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t),
+                    if (paid && t.s("dueKind") == "subscription") rupees(paise(t.n("refundAmount") ?: 0.0)) else 0.0
                 )
             )
         }
@@ -603,7 +667,7 @@ object Ledger {
             val every = cycleMonths(sub.s("cycle"))
             var (k, d) = occurrenceAtOrAfter(start, every, from)
             while (d <= to && k < 1200) {
-                val key = "sub:${id(sub)}:${monthKey(d)}"
+                val key = subscriptionDueKey(sub, d)
                 if ((isPersonal(sub) to key) !in materialised) {
                     out.add(Due(key, "subscription", sub.s("title"), sub.n("amountInr") ?: 0.0, null, d, status(false, d), sub.l("snoozedUntilMillis"), "items", id(sub), null, "Subscriptions", isPersonal(sub)))
                 }

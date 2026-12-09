@@ -126,7 +126,7 @@ export function mountFinancePanel(container, adapter) {
       setHtml($("dues"), displayed.map((due) => {
         const info = duePaymentInfo(due, snapshot, now), key = esc(dueIdentity(due)), canEdit = permitted(due._private) && due.status !== "PAID" && !due.projected;
         const snoozed = due.snoozedUntil && due.snoozedUntil > now ? ` · Snoozed until ${date(due.snoozedUntil)}` : "";
-        return `<li><div><b>${esc(due.title)}</b> <span class="tag">${scopeName(due)}</span><div class="small muted">${date(due.dueMillis)} · ${due.projected ? "Projected" : due.status === "PAID" ? "Paid" : due.status === "OVERDUE" ? "Overdue" : "Upcoming"}${snoozed}</div>
+        return `<li><div><b>${esc(due.title)}</b> <span class="tag">${scopeName(due)}</span><div class="small muted">${date(due.dueMillis)} · ${due.projected ? "Projected" : due.renewalRefund > 0 ? (due.amount === 0 ? "Refunded" : "Partly refunded") : due.status === "PAID" ? "Paid" : due.status === "OVERDUE" ? "Overdue" : "Upcoming"}${snoozed}</div>
           <div class="small">${amount(due.amount)}${due.kind === "card" && due.status !== "PAID" ? ` · Remaining ${amount(info.remaining)}` : ""}</div>${due.warning ? `<p class="small muted">${esc(due.warning)}</p>` : ""}</div>
           ${canEdit ? `<div class="finance-actions">${!due.warning && !info.unavailable && (info.remaining > 0 || due.amount === 0) ? `<button class="btn primary" type="button" data-due-action="pay" data-due-key="${key}">Record paid</button>` : ""}
             <button class="btn" type="button" data-due-action="snooze" data-due-key="${key}">Snooze</button><button class="btn" type="button" data-due-action="reschedule" data-due-key="${key}">Change date</button>

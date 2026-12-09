@@ -236,7 +236,8 @@ fun TransactionSheet(
     /** Writes several records in one batch (EMI link and unlink). Without it the EMI link action is hidden. */
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     byName: String = "",
-    onRefund: ((Rec, Rec, Boolean) -> Unit)? = null
+    onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
+    onUnlinkRenewal: ((Rec) -> Unit)? = null
 ) {
     val type = rec.str("type").ifBlank { "EXPENSE" }
     val kind = if (type == "INCOME") com.familyhub.app.money.FinanceMonth.Kind.INCOME else com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
@@ -286,6 +287,15 @@ fun TransactionSheet(
     val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember { mutableStateOf(false) }
+    var confirmRenewal by remember { mutableStateOf(false) }
+    val renewal = rec["importedRenewal"] == true
+    if (confirmRenewal) GlassDialog(
+        onDismissRequest = { confirmRenewal = false },
+        title = { Text("Unlink this renewal?") },
+        text = { Text("The transaction and its refunds stay in Finance. The scheduled renewal will appear as open again.") },
+        confirmButton = { TextButton(onClick = { confirmRenewal = false; onUnlinkRenewal?.invoke(rec) }) { Text("Unlink renewal") } },
+        dismissButton = { TextButton(onClick = { confirmRenewal = false }) { Text("Cancel") } }
+    )
     var confirmDelete by remember { mutableStateOf(false) }
     val date = rec.lng("dateMillis")?.let { SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()).format(Date(it)) }.orEmpty()
 
@@ -385,13 +395,15 @@ fun TransactionSheet(
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             Spacer(modifier = Modifier.height(8.dp))
 
-            if (!Ledger.hasRefundLink(rec)) {
+            if (renewal) {
+                if (onUnlinkRenewal != null) SheetAction(Icons.Outlined.CallSplit, "Unlink subscription renewal") { confirmRenewal = true }
+            } else if (!Ledger.hasRefundLink(rec)) {
                 SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
             } else Text("Unlink refunds before editing or deleting this entry.")
             if (type != "TRANSFER" && type != "CARD_PAYMENT") {
                 SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
             }
-            if (onSetMany != null && loans.isNotEmpty() && type != "INCOME" && type != "TRANSFER" && type != "CARD_PAYMENT" &&
+            if (!renewal && onSetMany != null && loans.isNotEmpty() && type != "INCOME" && type != "TRANSFER" && type != "CARD_PAYMENT" &&
                 rec.str("mergedInto").isBlank() && (com.familyhub.app.money.EmiLink.linkOf(rec) == null || com.familyhub.app.money.EmiLink.isBankLinked(rec))
             ) {
                 val linked = com.familyhub.app.money.EmiLink.isBankLinked(rec)
@@ -412,7 +424,7 @@ fun TransactionSheet(
                 }
             }
             val excluded = rec.bool("notExpense")
-            if (!Ledger.hasRefundLink(rec)) SheetAction(
+            if (!renewal && !Ledger.hasRefundLink(rec)) SheetAction(
                 if (excluded) Icons.Outlined.AddCircleOutline else Icons.Outlined.RemoveCircleOutline,
                 if (excluded) "Count it again" else if (type == "INCOME") "Not income (exclude from totals)" else "Not an expense",
                 note = if (excluded) "It's left out of spending and budgets now" else "Self transfers, card bill payments, money moved between your accounts"
@@ -452,7 +464,7 @@ fun TransactionSheet(
             if (onAskAi != null) {
                 SheetAction(Icons.Outlined.AutoAwesome, "Ask AI about this") { onAskAi() }
             }
-            if (!Ledger.hasRefundLink(rec)) {
+            if (!renewal && !Ledger.hasRefundLink(rec)) {
                 SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
             }
         }

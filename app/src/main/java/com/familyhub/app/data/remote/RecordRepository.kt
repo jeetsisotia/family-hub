@@ -10,6 +10,8 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
+import com.familyhub.app.money.Ledger
+import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -242,10 +244,121 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     private fun guardRefundEdit(collection: String, record: Rec?, keys: Set<String>? = null) {
-        if (collection != "expenses" || record == null || !com.familyhub.app.money.Ledger.hasRefundLink(record)) return
-        require(keys != null && keys.none {
+        if (collection != "expenses" || record == null) return
+        if (record["importedRenewal"] == true) require(keys != null && keys.none {
+            it in setOf("isDeleted", "amountInr", "dateMillis", "type", "isPaid", "notExpense", "dueKey", "dueDateMillis", "dueKind", "subscriptionId", "importedRenewal")
+        }) { "Unlink the subscription renewal before changing this entry." }
+        if (Ledger.hasRefundLink(record)) require(keys != null && keys.none {
             it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund")
         }) { "Unlink refunds before changing this transaction." }
+    }
+
+    enum class ImportResult { SAVED, LINKED, ALREADY_SAVED, NEEDS_REVIEW }
+
+    private fun com.google.firebase.firestore.Transaction.checkFinanceScope(
+        auth: FirebaseAuth, account: FirebaseUser, familyId: String, personal: Boolean
+    ) {
+        check(auth.currentUser === account) { "The signed-in account changed." }
+        if (!personal) {
+            check(familyId.isNotBlank() && get(userRef(account.uid)).getString("activeFamilyId") == familyId) {
+                "The active family changed."
+            }
+        }
+    }
+
+    private fun renewalClaims(raw: Any?): Map<String, String> = (raw as? Map<*, *>)?.mapNotNull { (key, value) ->
+        if (key is String && value is String) key to value else null
+    }?.toMap().orEmpty()
+
+    /** Claim an occurrence on its existing subscription document. Keep the import's canonical expense ID. */
+    suspend fun importExpense(
+        familyId: String, uid: String, data: Rec, personal: Boolean, items: List<Rec>, expenses: List<Rec>
+    ): ImportResult {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to import transactions." }
+        val sourceKey = (data["sourceKey"] as? String).orEmpty()
+        require(sourceKey.isNotBlank()) { "This import is missing its source identifier." }
+        val digest = MessageDigest.getInstance("SHA-256").digest(sourceKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+        val collection = target(familyId, uid, "expenses", personal)
+        val expense = collection.document("android_import_$digest")
+        val scoped = data + (PRIVATE_FLAG to personal)
+        val now = System.currentTimeMillis()
+        val candidate = Ledger.matchImportedRenewal(scoped, items, now)
+        val existing = expenses.filter { Ledger.isPersonal(it) == personal && Ledger.live(it) }
+        if (existing.any { it["sourceKey"] == sourceKey }) return ImportResult.ALREADY_SAVED
+        val refundCandidate = Ledger.renewalRefundPurchase(scoped, existing)
+        return firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            if (tx.get(expense).exists()) return@runTransaction ImportResult.ALREADY_SAVED
+            val sub = candidate?.let { target(familyId, uid, "items", personal).document(it.subscriptionId) }
+            val savedSub = sub?.let { tx.get(it).data }
+            val match = if (sub != null && savedSub != null)
+                Ledger.matchImportedRenewal(scoped, listOf(savedSub + mapOf("id" to sub.id, PRIVATE_FLAG to personal)), now)
+            else null
+            if (match != null && sub != null && savedSub != null) {
+                val claims = renewalClaims(savedSub["renewalClaims"])
+                val slot = match.key.substringAfterLast(':')
+                val already = claims[slot] as? String
+                val recorded = tx.get(collection.document(Ledger.renewalDocumentId(match.key))).exists()
+                if (already != null || recorded || expenses.any { Ledger.isPersonal(it) == personal && it["dueKey"] == match.key }) {
+                    return@runTransaction ImportResult.NEEDS_REVIEW
+                }
+                check(auth.currentUser === account) { "The signed-in account changed." }
+                tx.update(sub, "renewalClaims", claims + (slot to expense.id))
+                tx.set(expense, clean(data + match.fields()))
+                return@runTransaction ImportResult.LINKED
+            }
+            val purchaseRef = refundCandidate?.let { collection.document(Ledger.id(it)) }
+            val purchase = purchaseRef?.let { ref ->
+                tx.get(ref).data?.let { it + mapOf("id" to ref.id, PRIVATE_FLAG to personal) }
+            }
+            val patch = if (purchase != null && Ledger.renewalRefundPurchase(scoped, listOf(purchase)) != null)
+                Ledger.refundChange(purchase, scoped + ("id" to expense.id), false) else null
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (purchaseRef != null && patch != null) tx.update(purchaseRef, patch.purchase + ("updatedAt" to now))
+            tx.set(expense, clean(data + patch?.credit.orEmpty()))
+            ImportResult.SAVED
+        }.await()
+    }
+
+    suspend fun unlinkImportedRenewal(familyId: String, uid: String, expense: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid })
+        val personal = Ledger.isPersonal(expense)
+        val expenseRef = target(familyId, uid, "expenses", personal).document(Ledger.id(expense))
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(expenseRef).data)
+            check(current["importedRenewal"] == true && current["subscriptionId"] == expense["subscriptionId"] &&
+                current["dueKey"] == expense["dueKey"]) { "This renewal link changed." }
+            val subRef = target(familyId, uid, "items", personal).document(current["subscriptionId"] as String)
+            val claims = renewalClaims(tx.get(subRef).get("renewalClaims"))
+            val slot = (current["dueKey"] as String).substringAfterLast(':')
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (claims[slot] == expenseRef.id) tx.update(subRef, "renewalClaims", claims - slot)
+            tx.update(expenseRef, mapOf("importedRenewal" to false, "subscriptionId" to null, "dueKey" to null,
+                "dueKind" to null, "dueDateMillis" to null, "updatedAt" to System.currentTimeMillis()))
+        }.await()
+    }
+
+    /** Use the Web due editor's deterministic ID for native subscription payment, snooze, and skip. */
+    suspend fun saveSubscriptionDue(familyId: String, uid: String, due: Ledger.Due, data: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid })
+        val subRef = target(familyId, uid, "items", due.personal).document(due.sourceId)
+        val ref = target(familyId, uid, "expenses", due.personal).document(Ledger.renewalDocumentId(due.key))
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, due.personal)
+            val sub = checkNotNull(tx.get(subRef).data) { "This subscription changed." }
+            val existing = tx.get(ref)
+            check(Ledger.live(sub) && sub["type"] == "subscription" && !existing.exists() &&
+                (sub["renewalClaims"] as? Map<*, *>)?.containsKey(due.key.substringAfterLast(':')) != true) {
+                "This renewal was already recorded. Refresh the due calendar."
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.set(ref, clean(data))
+        }.await()
     }
 
     /** Saves a record for the family or privately. Moving it between the two keeps the same id. */
@@ -267,6 +380,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         // Remembered so the assistant can offer Undo on a record it has just added.
         if (existing == null) lastCreated = Created(collection, ref.id, private)
         if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
+            require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
+                "Unlink recorded renewals before moving this subscription."
+            }
             val merged = HashMap<String, Any?>(clean(existing))
             merged.putAll(clean(data))
             ref.set(merged).await()

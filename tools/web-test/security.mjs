@@ -1889,3 +1889,32 @@ test("the family timeline shows only shared family records, and nothing in the p
   assert.equal(h.node("timelineList").innerHTML, "");
   assert.equal(h.node("timelineCard").hidden, true);
 });
+
+test("statement import atomically claims the subscription and keeps one private expense across import files", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const day = "2026-01-31";
+  const sub = { id: "music", type: "subscription", title: "Music", isDeleted: false, amountInr: 299, cycle: "Monthly",
+    renewalMillis: new Date(2026, 0, 31, 12).getTime() };
+  const db = new Map([["users/alice/items/music", sub]]);
+  h.state.transact = callback => callback({
+    get: async ref => ({ exists: () => db.has(ref.path.join("/")), data: () => db.get(ref.path.join("/")) }),
+    set: (ref, data) => db.set(ref.path.join("/"), data),
+    update: (ref, data) => db.set(ref.path.join("/"), { ...db.get(ref.path.join("/")), ...data })
+  });
+  h.run(`privateExpensesReady = true; S.mine.items = ${JSON.stringify([sub])};`);
+  const importPayment = async id => {
+    h.run(`statementDraft = { uid: "alice", session: accountSession.capture(), reviewed: true, rows: [
+      { id: "${id}", day: "${day}", title: "Music", type: "EXPENSE", minor: 29900, reference: "PAYMENT01" }] };`);
+    chooseStatementRows(h, [0]);
+    await h.node("statementSave").handlers.get("click")();
+  };
+  await importPayment("statement_first");
+  await importPayment("statement_retry");
+  const payment = db.get("users/alice/expenses/statement_first");
+  assert.equal(payment.dueKey, "sub:music:2026-01");
+  assert.equal(payment.importedRenewal, true);
+  assert.equal(db.get("users/alice/items/music").renewalClaims["2026-01"], "statement_first");
+  assert.equal(db.has("users/alice/expenses/statement_retry"), false);
+  assert.ok([...db.keys()].every(path => path.startsWith("users/alice/")));
+});

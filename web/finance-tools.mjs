@@ -253,6 +253,56 @@ export function loanStatus(loan, expenses, now = Date.now()) {
     warning: principal < 0 || rate < 0 || !tenure || payment <= principal * monthlyRate ? "Confirm the loan amount, rate, EMI and tenure before recording instalments." : "" };
 }
 
+const renewalNoise = new Set(["upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for"]);
+const unconfirmedRenewal = new Set(["PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED"]);
+const renewalMerchant = value => value.toLowerCase().normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u)
+  .filter(word => word && !renewalNoise.has(word)).join(" ");
+const subscriptionDueKey = (sub, due) => `sub:${sub.id}:${monthKey(due)}`;
+
+export function matchImportedRenewal(entry, items, now = Date.now()) {
+  if (!live(entry) || type(entry) !== "EXPENSE" || entry.isPaid !== true || entry.notExpense ||
+      entry.isRefund || hasRefundLink(entry) || str(entry, "dueKey") ||
+      unconfirmedRenewal.has(str(entry, "status").trim().toUpperCase())) return null;
+  const amount = n(entry, "amountInr"), date = n(entry, "dateMillis");
+  if (amount <= 0 || amount > 1e10 || date < 1 || date > endOfDay(now)) return null;
+  const merchant = renewalMerchant(str(entry, "merchant") || str(entry, "title"));
+  if (merchant.length < 3 || ["payment", "refund", "unknown", "other"].includes(merchant)) return null;
+  const start = startOfDay(date - 3 * DAY), end = endOfDay(date + 3 * DAY), matches = [];
+  for (const sub of items) {
+    if (!sameScope(entry, sub) || !live(sub) || sub.type !== "subscription" || !sub.id ||
+        sub.status && str(sub, "status").toLowerCase() !== "active" ||
+        n(sub, "amountInr") > 1e10 || n(sub, "amountInr") <= 0 || paise(n(sub, "amountInr")) !== paise(amount) ||
+        ![str(sub, "title"), str(sub, "provider")].some(value => renewalMerchant(value) === merchant)) continue;
+    const cycle = str(sub, "cycle").trim().toLowerCase(), anchor = n(sub, "renewalMillis");
+    if (!["", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly"].includes(cycle) ||
+        anchor < 1 || anchor > end) continue;
+    const step = cycleMonths(cycle);
+    let due = anchor, count = 0;
+    while (due < start && count < 1200) due = addMonthsKeepingDay(anchor, step * ++count);
+    if (due >= start && due <= end) matches.push({
+      subscriptionId: sub.id, dueKey: subscriptionDueKey(sub, due), dueKind: "subscription", dueDateMillis: due, importedRenewal: true
+    });
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function renewalRefundPurchase(credit, expenses) {
+  const reference = str(credit, "refNo").trim().toLowerCase(), date = n(credit, "dateMillis");
+  const merchant = renewalMerchant(str(credit, "merchant") || str(credit, "title"));
+  if (type(credit) !== "INCOME" || !live(credit) || !credit.isRefund || credit.refundOf || credit.isPaid !== true ||
+      reference.length < 6 || merchant.length < 3 || date < 1 ||
+      unconfirmedRenewal.has(str(credit, "status").trim().toUpperCase())) return null;
+  const matches = expenses.filter(purchase => {
+    const charged = n(purchase, "dateMillis"), gross = n(credit, "amountInr");
+    return charged > 0 && purchase.importedRenewal && live(purchase) && type(purchase) === "EXPENSE" &&
+      !purchase.notExpense && sameScope(credit, purchase) && str(purchase, "refNo").trim().toLowerCase() === reference &&
+      renewalMerchant(str(purchase, "merchant") || str(purchase, "title")) === merchant &&
+      startOfDay(date) >= startOfDay(charged) && date - charged <= 60 * DAY &&
+      gross > 0 && gross <= purchaseNetAmount(purchase);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
   const output = [], materialised = new Set(), today = startOfDay(now);
   const status = (isPaid, at) => isPaid ? "PAID" : at < today ? "OVERDUE" : "UNPAID";
@@ -262,7 +312,8 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
     if (!live(tx) || tx.mergedInto || (!key && !["BILL", "EMI"].includes(kind))) continue;
     const at = number(tx.dueDateMillis) ?? number(tx.dateMillis); if (at === null || at < from || at > to) continue;
     const isPaid = ["BILL", "EMI"].includes(kind) ? paid(tx) : true;
-    add({ key: key || `exp:${tx.id}`, kind: tx.dueKind || (kind === "EMI" ? "emi" : "bill"), title: tx.title || "Bill", amount: n(tx, "amountInr"),
+    add({ key: key || `exp:${tx.id}`, kind: tx.dueKind || (kind === "EMI" ? "emi" : "bill"), title: tx.title || "Bill", amount: isPaid && tx.dueKind === "subscription" ? purchaseNetAmount(tx) : n(tx, "amountInr"),
+      renewalRefund: isPaid && tx.dueKind === "subscription" ? n(tx, "refundAmount") : 0,
       minAmount: number(tx.minDue), dueMillis: at, status: status(isPaid, at), snoozedUntil: number(tx.snoozedUntilMillis),
       sourceCollection: "expenses", sourceId: tx.id, paidTxnId: isPaid ? tx.id : null, category: tx.category || "Bills" });
   }
@@ -298,7 +349,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
     const step = cycleMonths(sub.cycle); let k = 0, at = start;
     while (at < from && k < 1200) at = addMonthsKeepingDay(start, step * ++k);
     while (at <= to && k < 1200) {
-      const key = `sub:${sub.id}:${monthKey(at)}`;
+      const key = subscriptionDueKey(sub, at);
       if (!materialised.has(key)) add({ key, kind: "subscription", title: sub.title || "Subscription", amount: n(sub, "amountInr"), minAmount: null,
         dueMillis: at, status: status(false, at), snoozedUntil: number(sub.snoozedUntilMillis), sourceCollection: "items", sourceId: sub.id,
         paidTxnId: null, category: "Subscriptions" });
@@ -449,6 +500,10 @@ export function financePlan(intent, state) {
   const markerRef = ref("expenses", generatedDueId(selected.key), selected._private);
   const selectedSource = read(ref(selected.sourceCollection, selected.sourceId, selected._private));
   const marker = read(markerRef);
+  if (selected.kind === "subscription" && selected.sourceCollection === "items" &&
+      selectedSource?.renewalClaims?.[selected.key.split(":").at(-1)]) {
+    throw new Error("This renewal was already recorded. Refresh the due calendar.");
+  }
   const paymentRef = intent.kind === "pay" ? ref("expenses", `web_pay_${intent.operationId}`, selected._private) : null;
   if (paymentRef) {
     const previous = read(paymentRef);

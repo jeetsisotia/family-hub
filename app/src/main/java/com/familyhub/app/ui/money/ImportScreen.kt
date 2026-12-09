@@ -39,6 +39,7 @@ import com.familyhub.app.money.CalendarReader
 import com.familyhub.app.money.ParsedAlert
 import com.familyhub.app.money.ParsedTxn
 import com.familyhub.app.money.PhoneEvent
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.StatementImport
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.*
@@ -404,7 +405,13 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
         busy = true
         scope.launch {
             var ok = 0
-            val items = env.data["items"].orEmpty()
+            var linked = 0
+            var review = 0
+            var failed = 0
+            val personal = visibility == "Only me"
+            val history = env.data["expenses"].orEmpty()
+            val allItems = env.data["items"].orEmpty()
+            val items = allItems.filter { Ledger.isPersonal(it) == personal }
             for (t in chosen) {
                 val data = StatementImport.entryFor(t, items, (category[t.key] ?: t.category).ifBlank { "Other" })
                 data["sourceKey"] = t.key
@@ -412,10 +419,14 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 data["memberName"] = env.profile.name
                 data["createdAt"] = System.currentTimeMillis()
                 try {
-                    env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, visibility == "Only me")
-                    ok++
+                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, items, history)) {
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.SAVED -> ok++
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.LINKED -> { ok++; linked++ }
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.ALREADY_SAVED -> Unit
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.NEEDS_REVIEW -> review++
+                    }
                 } catch (e: Exception) {
-                    // keep going; the rest are still added
+                    failed++
                 }
             }
             // Remember the latest balance each account's alerts reported, for matching the balance later.
@@ -424,7 +435,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             busy = false
             Toast.makeText(context, "${com.familyhub.app.ui.common.plural(ok, "transaction")} added to Finance", Toast.LENGTH_SHORT).show()
-            message = "$ok added. They now show in Finance and Money Insights."
+            message = "$ok added · $linked renewals linked" + (if (review > 0) " · $review already have a renewal to review" else "") + (if (failed > 0) " · $failed could not be saved" else "")
         }
     }
 

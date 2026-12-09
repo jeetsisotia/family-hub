@@ -220,7 +220,7 @@ fun DueRow(env: AppEnv, d: Ledger.Due) {
                 Text(
                     listOfNotNull(
                         formatDate(d.dueMillis),
-                        when { d.status == "PAID" -> "Paid"; d.status == "OVERDUE" -> "Overdue"; snoozed -> "Snoozed till " + formatDate(d.snoozedUntil); else -> "Unpaid" },
+                        when { d.renewalRefund > 0 && d.amount == 0.0 -> "Refunded"; d.renewalRefund > 0 -> "Partly refunded"; d.status == "PAID" -> "Paid"; d.status == "OVERDUE" -> "Overdue"; snoozed -> "Snoozed till " + formatDate(d.snoozedUntil); else -> "Unpaid" },
                         d.minAmount?.takeIf { it > 0 && d.status != "PAID" }?.let { "min " + inr(it) }
                     ).joinToString(" • "),
                     style = MaterialTheme.typography.labelSmall,
@@ -318,7 +318,7 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                     }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.EditCalendar, null); Spacer(Modifier.width(6.dp)); Text("Reschedule") }
             } else {
-                Text("Paid ✓", color = Green, fontWeight = FontWeight.Bold)
+                Text(if (d.renewalRefund > 0) "Refunded ${inr(d.renewalRefund)}" else "Paid ✓", color = Green, fontWeight = FontWeight.Bold)
                 if (d.paidTxnId != null) {
                     val rec = DueActions.paidRecord(env, d)
                     val proofImg = com.familyhub.app.ui.common.rememberPhoto(rec?.str("proofPhoto"))

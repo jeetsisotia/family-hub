@@ -204,6 +204,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not linked: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         },
+        onUnlinkRenewal = { payment ->
+            env.scope.launch {
+                try {
+                    env.repo.unlinkImportedRenewal(env.familyId, env.uid, payment)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Could not unlink this renewal.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onRefund = { purchase, credit, unlink ->
             env.scope.launch {
                 try {

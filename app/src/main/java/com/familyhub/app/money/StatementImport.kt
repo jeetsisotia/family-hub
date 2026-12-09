@@ -27,10 +27,14 @@ object StatementImport {
     private fun live(items: List<Map<String, Any?>>) = items.filter { it["isDeleted"] != true }
 
     private fun byLast4(items: List<Map<String, Any?>>, type: String, last4: String) =
-        if (last4.isBlank()) null else items.firstOrNull { it.s("type") == type && it.s("last4") == last4 }
+        if (last4.length != 4) null else items.singleOrNull { it.s("type") == type && it.s("last4") == last4 }
 
-    private fun accountOfDebit(items: List<Map<String, Any?>>, debit: Map<String, Any?>) =
-        items.firstOrNull { it.s("type") == "account" && ((debit.s("accountId").isNotBlank() && it.s("id") == debit.s("accountId")) || it.s("title") == debit.s("account")) }
+    private fun accountOfDebit(items: List<Map<String, Any?>>, debit: Map<String, Any?>): Map<String, Any?>? {
+        val id = debit.s("accountId")
+        val name = debit.s("account")
+        return items.singleOrNull { it.s("type") == "account" && Ledger.isPersonal(it) == Ledger.isPersonal(debit) &&
+            if (id.isNotBlank()) it.s("id") == id else name.isNotBlank() && it.s("title") == name }
+    }
 
     /** The only card from that bank, when the bank's own SMS does not name the card. */
     private fun cardOfBank(items: List<Map<String, Any?>>, bank: String): Map<String, Any?>? {
@@ -42,9 +46,13 @@ object StatementImport {
     /** A Finance entry for an SMS or email alert. */
     fun entryFor(t: ParsedTxn, allItems: List<Map<String, Any?>>, category: String): HashMap<String, Any?> {
         val items = live(allItems)
-        val credit = byLast4(items, "card", t.last4)
-        val debit = byLast4(items, "debit_card", t.last4)
-        val acct = byLast4(items, "account", t.last4) ?: debit?.let { accountOfDebit(items, it) }
+        val creditMatch = byLast4(items, "card", t.last4)
+        val debitMatch = byLast4(items, "debit_card", t.last4)
+        val credit = creditMatch.takeIf { t.method != "Debit card" && (debitMatch == null || t.method == "Credit card" || t.isCardPayment) }
+        val debit = debitMatch.takeIf { t.method != "Credit card" && (creditMatch == null || t.method == "Debit card") }
+        val acct = debit?.let { accountOfDebit(items, it) } ?: byLast4(items, "account", t.last4).takeIf {
+            creditMatch == null && debitMatch == null
+        }
         val type = typeFor(t)
         val m = HashMap<String, Any?>()
         m["type"] = type
@@ -61,7 +69,7 @@ object StatementImport {
         m["notes"] = "Added from bank ${if (t.source == "SMS") "SMS" else "email"}" + (if (t.last4.isNotBlank()) " (ending ${t.last4})" else "")
         when (type) {
             "CARD_PAYMENT" -> {
-                val card = credit ?: cardOfBank(items, t.bank)
+                val card = credit ?: cardOfBank(items, t.bank).takeIf { t.last4.isBlank() }
                 m["title"] = (card?.s("title") ?: t.bank.ifBlank { "Credit card" }) + " payment"
                 m["category"] = "Credit card"
                 if (card != null) { m["cardId"] = card.s("id"); m["card"] = card.s("title") }
@@ -159,7 +167,8 @@ object StatementImport {
             }
             !r.isCredit && StatementParser.isCardPayment(r.description) -> {
                 m["type"] = "CARD_PAYMENT"; m["category"] = "Credit card"; linkAccount()
-                val card = items.filter { it.s("type") == "card" && it.s("last4").length == 4 }.firstOrNull { c -> r.description.contains(c.s("last4")) }
+                val card = items.singleOrNull { it.s("type") == "card" && it.s("last4").length == 4 &&
+                    Regex("(?<![0-9])" + Regex.escape(it.s("last4")) + "(?![0-9])").containsMatchIn(r.description) }
                 m["title"] = (card?.s("title") ?: "Credit card") + " payment"
                 if (card != null) { m["cardId"] = card.s("id"); m["card"] = card.s("title") }
             }

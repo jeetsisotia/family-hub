@@ -486,6 +486,16 @@ fun ModuleScreen(
                 onEdit = { sheetKey = null; if (mayChange(sheetRec)) { editing = sheetRec; showForm = true } else error = VIEW_ONLY_TEXT },
                 onSet = { r, f -> setFields(r, f) },
                 onSetMany = if (!isFinance) null else { changes -> changes.forEach { (r, f) -> setFields(r, f) } },
+                onUnlinkRenewal = if (!isFinance || !mayChange(sheetRec)) null else { payment ->
+                    scope.launch {
+                        try {
+                            repo.unlinkImportedRenewal(familyId, uid, payment)
+                            sheetKey = null
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not unlink this renewal."
+                        }
+                    }
+                },
                 onRefund = if (!isFinance) null else { purchase, credit, unlink ->
                     if (!mayChange(purchase) || !mayChange(credit)) error = VIEW_ONLY_TEXT
                     else scope.launch {

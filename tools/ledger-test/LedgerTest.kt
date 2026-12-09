@@ -615,6 +615,37 @@ fun main() {
             Ledger.scopedRecord(listOf(family, personal + ("isDeleted" to true)), "same", true) == null)
     }
 
+    fun renewalDate(text: String): Long = text.split("-").map(String::toInt).let { at(it[0], it[1], it[2]) }
+    val renewalFixture = listOf(java.io.File("tools/fixtures/renewal-import.tsv"), java.io.File("../fixtures/renewal-import.tsv")).first { it.isFile }
+    for (line in renewalFixture.readLines().drop(1)) {
+        val (label, anchor, day, expected) = line.split('	')
+        val sub = mapOf("id" to "video", "type" to "subscription", "title" to "Música", "renewalMillis" to renewalDate(anchor),
+            "amountInr" to 299.0, "cycle" to if (label == "annual") "Yearly" else "Monthly", "_private" to true)
+        val tx = mapOf("type" to "EXPENSE", "title" to "UPI MÚSICA", "dateMillis" to renewalDate(day),
+            "isPaid" to true, "amountInr" to 299.0, "_private" to true)
+        val now = renewalDate(day)
+        val match = Ledger.matchImportedRenewal(tx, listOf(sub), now)
+        check("imported renewal: $label", match?.dueMillis == expected.takeUnless { it == "-" }?.let(::renewalDate))
+        check("imported renewal: competing subscriptions, different scopes and failed charges do not link",
+            Ledger.matchImportedRenewal(tx, listOf(sub, sub + ("id" to "duplicate")), now) == null &&
+            Ledger.matchImportedRenewal(tx, listOf(sub + ("_private" to false)), now) == null &&
+            Ledger.matchImportedRenewal(tx + ("status" to "Failed"), listOf(sub), now) == null)
+        if (match == null) continue
+        val paid = tx + match.fields() + mapOf("id" to "charge", "refNo" to "VALID123")
+        val credit = tx + mapOf("type" to "INCOME", "id" to "credit", "title" to "Refund from Música",
+            "refNo" to "VALID123", "isRefund" to true, "amountInr" to 99.0)
+        val purchase = Ledger.renewalRefundPurchase(credit, listOf(paid))
+        check("imported renewal: only same-scope explicit refund with matching original reference",
+            purchase == paid && Ledger.renewalRefundPurchase(credit + ("refNo" to "DIFFERENT"), listOf(paid)) == null &&
+                Ledger.renewalRefundPurchase(credit + ("_private" to false), listOf(paid)) == null)
+        val patch = Ledger.refundChange(paid, credit, false)!!
+        val due = Ledger.dues(mapOf("items" to listOf(sub), "expenses" to listOf(paid + patch.purchase)),
+            match.dueMillis, match.dueMillis, now).singleOrNull()
+        check("imported renewal: refunds reduce recorded payment without creating a second due",
+            due?.status == "PAID" && due.amount == 200.0 && due.renewalRefund == 99.0)
+        check("imported renewal: uses the existing Web occurrence identity", Ledger.renewalDocumentId("sub:video:2028-02") == "web_due_sub%3Avideo%3A2028-02")
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
