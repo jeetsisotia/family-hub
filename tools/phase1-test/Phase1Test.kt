@@ -85,7 +85,7 @@ fun main() {
     check("recurring: partial refunds use net amounts", RecurringFinder.find(partial).singleOrNull()?.amount == 200.0)
     val pending = (0..2).map { i -> pay("u$i", "Unpaid service", 299.0, i * 30, mapOf("isPaid" to false)) }
     check("recurring: unpaid entries do not count", RecurringFinder.find(pending).isEmpty())
-    for (status in listOf("Pending", "Failed", "Cancelled", "Canceled", "Reversed")) {
+    for (status in listOf("Pending", "Failed", "Cancelled", "Canceled", "Reversed", "Declined", "Void", "  FAILED  ")) {
         val entries = (0..2).map { i -> pay("s$i", "Unconfirmed service", 299.0, i * 30, mapOf("status" to status)) }
         check("recurring: $status entries do not count", RecurringFinder.find(entries).isEmpty())
     }

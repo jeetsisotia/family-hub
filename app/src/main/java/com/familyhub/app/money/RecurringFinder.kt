@@ -46,7 +46,7 @@ object RecurringFinder {
         val spends = records.filter {
             Ledger.isSpend(it) && Ledger.type(it) == "EXPENSE" && it["isPaid"] != false &&
                 (it["dateMillis"] as? Number) != null && Ledger.spendAmount(it) > 0.0 &&
-                (it["status"] as? String).orEmpty().lowercase(Locale.ROOT) !in setOf("pending", "failed", "cancelled", "canceled", "reversed")
+                (it["status"] as? String).orEmpty().trim().lowercase(Locale.ROOT) !in setOf("pending", "failed", "declined", "void", "cancelled", "canceled", "reversed")
         }
         val out = ArrayList<Suggestion>()
         for ((key, group) in spends.groupBy { payeeKey((it["title"] as? String).orEmpty()) }) {
