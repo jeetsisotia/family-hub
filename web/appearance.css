@@ -72,3 +72,11 @@ html:not([data-theme="light"]) :is(.danger,.menu .danger,.danger-btn){color:#ff7
 /* Home story illustration: keep its rows inside the phone frame. On phones the last rows overflowed below it
    as cream text on the light page (found by the contrast scan, 4 Dec 2026). */
 body.sarah-v2 .s2-story-device{overflow:hidden}
+
+/* Compact headings and one shared surface for Settings cards. */
+[data-view="settings"] > [hidden]{display:none!important}
+[data-view="settings"] > .card{margin-block:0 10px;padding:14px 16px;border-radius:16px}
+[data-view="settings"] > .card h3{font-size:1rem;line-height:1.35;margin:0 0 8px}
+[data-view="settings"] #settingsSearch{min-height:44px;margin-bottom:10px}
+[data-view="settings"] #appearanceCard h3:focus-visible{outline:2px solid var(--page-accent);outline-offset:3px;border-radius:4px}
+body.sarah-v2 .s2-brand .s2-brand-page-icon{color:var(--page-accent);border-inline-start:0;padding:5px;border-radius:8px;background:color-mix(in srgb,var(--page-accent) 12%,transparent)}

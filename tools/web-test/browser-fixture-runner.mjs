@@ -369,6 +369,18 @@ async function run() {
     check(el("txRefundChoice").options.length === 1 && el("txRefundChoice").textContent.includes("Alice partial refund"),
       "A Personal credit with the same id was offered for a Family purchase");
     const purchase = () => fixture().expense("alice", "purchase", false);
+    const funding = el("txPaid");
+    check(funding.value === "|" && funding.textContent.includes("Alice household account") &&
+      !funding.textContent.includes("Alice personal account"), "Family funding was guessed or mixed with Personal");
+    el("txPrivate").checked = true; change(el("txPrivate"), "change");
+    check(funding.value === "|" && funding.textContent.includes("Alice personal account") &&
+      !funding.textContent.includes("Alice household account"), "Changing to Personal reused a Family funding option");
+    el("txPrivate").checked = false; change(el("txPrivate"), "change");
+    funding.value = "account|funding";
+    el("txSave").click();
+    await until(() => purchase()?.account === "Alice household account", "The matching Family account did not save");
+    check(purchase().accountId === "funding" && !purchase().paymentMethod, "Linking a funding instrument guessed a payment rail");
+    purchaseRow().click();
     const familyCredit = () => fixture().expense("alice", "credit", false);
     const privateCredit = () => fixture().expense("alice", "credit", true);
     const apply = () => el("txRefundApply").click();

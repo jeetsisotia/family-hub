@@ -724,7 +724,24 @@ jobs:
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'Family Centre' az_you "you: grouped (Family Centre first)"; notseen 'Open App Hub' az_you "you: no second App Hub button (UAT 244)"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
           srch apps_hub none az_hub; seen 'Money' az_hub "apps: App Hub groups every tool by area"; seen 'Search workspaces' az_hub "apps: App Hub search"
-          srch settings none az_appearance; seen 'Search settings' az_appearance "settings: searchable (UAT 244)"; notseen 'Follow phone' az_appearance "settings: no manual theme switch, themes are automatic (UAT 244)"; notseen 'Invite code' az_appearance "settings: family details are not repeated"; notseen 'Titanium' az_appearance "settings: page accents stay fixed (no palette picker)"
+          srch settings none az_appearance; seen 'Search settings' az_appearance "settings: searchable"; seen 'Appearance' az_appearance "settings: Appearance is visible"; notseen 'Invite code' az_appearance "settings: family details are not repeated"; notseen 'Titanium' az_appearance "settings: page accents stay fixed"
+          srch settings dark found_theme; seen 'Appearance' found_theme "settings search: Dark finds Appearance"
+          srch app_design none access_appearance; seen 'Appearance' access_appearance "accessibility: links to Appearance"
+          srch appearance none open_appearance; seen 'System' open_appearance "appearance: System"; seen 'Light' open_appearance "appearance: Light"; seen 'Dark' open_appearance "appearance: Dark"
+          adb shell am start -W -n $PKG/.DemoActivity --es route appearance >/dev/null 2>&1; sleep 5
+          tap_text Dark mode_dark; sleep 2; shot appearance_selected_dark
+          adb shell am force-stop $PKG
+          adb shell am start -W -n $PKG/.DemoActivity --es route settings >/dev/null 2>&1; sleep 5
+          shot appearance_restarted_dark
+          adb shell am force-stop $PKG
+          adb shell am start -W -n $PKG/.DemoActivity --es route appearance >/dev/null 2>&1; sleep 5
+          tap_text Light mode_light; sleep 2; shot appearance_selected_light
+          tap_text System mode_system; adb shell am force-stop $PKG
+          if convert shots/appearance_selected_dark.jpg shots/appearance_restarted_dark.jpg shots/appearance_selected_light.jpg -colorspace Gray -format '%[fx:mean]\n' info: | awk 'NR<=2 && $1>0.4 {bad=1} NR==3 && $1<0.6 {bad=1} END {exit (bad || NR!=3)}'; then
+            echo "CHECK appearance: immediate theme and retained after process restart: PASS" | tee -a shots/checks.txt
+          else
+            echo "CHECK appearance: immediate theme and retained after process restart: FAIL" | tee -a shots/checks.txt
+          fi
           # The signed-in top bar must start below the status bar so signal, time and battery stay visible.
           adb shell am start -W -n $PKG/.DemoActivity --es route brandbar >/dev/null 2>&1; sleep 6; screen_text brandbar >/dev/null
           dens=$(adb shell wm density | tr -d '\r' | grep -o '[0-9]*$' | tail -1); logo_top=$(grep -o 'content-desc="SARAH AI logo[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/brandbar.xml | grep -o '\[[0-9]*,[0-9]*\]$' | tr -d '[]' | cut -d, -f2)
@@ -897,7 +914,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.legacy_upgrade_checks && '[{"api":34,"baseline":277,"edition":"sms"},{"api":28,"baseline":277,"edition":"sms"},{"api":34,"baseline":269,"edition":"sms"},{"api":34,"baseline":269,"edition":"standard"},{"api":28,"baseline":269,"edition":"sms"}]' || '[{"api":34,"baseline":277,"edition":"sms"}]') }}
+        include: ${{ fromJSON(inputs.legacy_upgrade_checks && '[{"api":34,"baseline":281,"edition":"sms"},{"api":34,"baseline":277,"edition":"sms"},{"api":28,"baseline":277,"edition":"sms"},{"api":34,"baseline":269,"edition":"sms"},{"api":34,"baseline":269,"edition":"standard"},{"api":28,"baseline":269,"edition":"sms"}]' || '[{"api":34,"baseline":281,"edition":"sms"}]') }}
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -931,6 +948,9 @@ jobs:
           asset="SARAH-AI-2.1.$BASELINE$suffix.apk"
           gh release download "build-$BASELINE" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir baseline
           mv "baseline/$asset" baseline.apk
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/build-$BASELINE" | jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest // empty')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s  baseline.apk\n' "${digest#sha256:}" | sha256sum -c -
 
       - name: Compare package, version and signer
         # Explicit bash runs with pipefail, so a failed check cannot pass through tee.

@@ -45,6 +45,8 @@ for (const [name, uid] of Object.entries(ids)) {
   records.set(`families/${familyId}/tasks/home-scope`, { type: "TASK", title: `${label} family task`, dueDateMillis: due, _private: true });
   records.set(`families/${alternate}/tasks/home-scope`, { type: "TASK", title: `${label} alternate task`, dueDateMillis: due });
   records.set(`families/${familyId}`, { name: `${label} fixture family`, ownerUid: uid });
+  records.set(`families/${familyId}/items/funding`, { type: "account", title: `${label} household account`, last4: "1234" });
+  records.set(`users/${uid}/items/funding`, { type: "account", title: `${label} personal account`, last4: "1234" });
   const testExpenses = `families/${familyId}/expenses`;
   records.set(`${testExpenses}/purchase`, { type: "EXPENSE", title: `${label} refund purchase`, amountInr: 640, dateMillis: due });
   records.set(`${testExpenses}/credit`, { type: "INCOME", title: `${label} partial refund`, amountInr: 140, dateMillis: due });

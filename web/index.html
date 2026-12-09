@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="chat-camera.css?v=3">
   <link rel="stylesheet" href="premium-navigation.css?v=4">
   <link rel="stylesheet" href="sarah-experience-v2.css?v=10">
-  <link rel="stylesheet" href="appearance.css?v=4">
+  <link rel="stylesheet" href="appearance.css?v=5">
 </head>
 <body>
   <div id="aurora" aria-hidden="true"></div>
@@ -477,22 +477,29 @@
 
       <!-- Settings -->
       <section data-view="settings" class="view hidden">
-        <div class="card" id="versionCard">
+        <input id="settingsSearch" type="search" class="wide" placeholder="Search settings" aria-label="Search settings">
+        <p id="settingsEmpty" class="small muted" role="status" hidden>No settings match your search.</p>
+        <div class="card appearance-card" id="appearanceCard" data-settings-keywords="theme light dark system display contrast">
+          <h3 tabindex="-1">Appearance</h3>
+          <div class="appearance-choice" role="group" aria-label="Appearance">
+            <button type="button" data-appearance-choice="system" aria-pressed="true">System</button>
+            <button type="button" data-appearance-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-appearance-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="small muted">System follows your device. Your choice is saved in this browser.</p>
+        </div>
+        <div class="card" data-settings-keywords="accessibility display contrast keyboard shortcuts">
+          <h3>Accessibility</h3>
+          <button class="btn" type="button" id="openAppearance">Appearance</button>
+          <p class="small muted"><b>/</b> search · <b>n</b> new transaction · <b>g</b> then <b>h</b> Home, <b>m</b> Money, <b>c</b> Chat, <b>r</b> Reminders, <b>d</b> Documents, <b>a</b> Assistant, <b>s</b> Settings · <b>Esc</b> close</p>
+        </div>
+        <div class="card" id="versionCard" data-settings-keywords="help about update version app tour">
           <h3>App version and what's new</h3>
           <div id="versionNotes" class="small"></div>
           <div class="row"><button class="btn" type="button" id="btnTourAgain">Take the app tour again</button></div>
         </div>
-        <div class="card appearance-card" id="appearanceCard">
-          <h3>Appearance</h3>
-          <div class="appearance-choice" role="group" aria-label="Appearance">
-            <button type="button" data-appearance-choice="system" aria-pressed="true">Follow phone</button>
-            <button type="button" data-appearance-choice="light" aria-pressed="false">Light</button>
-            <button type="button" data-appearance-choice="dark" aria-pressed="false">Dark</button>
-          </div>
-          <p class="small muted">Each page keeps its own colour. Saved in this browser.</p>
-        </div>
-        <div id="dataTools"></div>
-        <div class="card sync-center" id="syncCenter" data-sync-state="connecting">
+        <div id="dataTools" data-settings-keywords="data backup restore recently deleted reset"></div>
+        <div class="card sync-center" id="syncCenter" data-settings-keywords="android web synchronization sync offline pending" data-sync-state="connecting">
           <div class="sync-center-head"><h3>Android ↔ Web synchronization</h3><span id="syncHealthState" class="sync-center-status" role="status" aria-live="polite">Connecting…</span></div>
           <p id="syncHealthSummary" class="sync-center-summary">Checking the current account and family data sources.</p>
           <div class="sync-health-grid" aria-label="This browser sync overview">
@@ -505,19 +512,19 @@
           <p id="syncHealthVerifiedAt" class="sync-verified">No server confirmation in this session.</p>
           <p class="sync-center-help">Android and the web use the same Firebase records and follow the same active family. This screen only measures <strong>this browser’s</strong> listeners—not offline edits waiting on your phone. When Android reconnects and uploads a change, it appears here through the usual realtime listeners. Hardware-only features remain device-specific.</p>
         </div>
-        <div class="card">
+        <div class="card" data-settings-keywords="account sign out">
           <h3>Account</h3>
           <p id="who" class="muted"></p>
           <button class="btn" id="btnSignOut">Sign out</button>
         </div>
-        <div class="card">
+        <div class="card" data-settings-keywords="personalization welcome voice feedback">
           <h3>Welcome voice</h3>
-          <p class="small muted">Manage the optional welcome voice on this device. SARAH AI assigns each page its own visual identity automatically.</p>
+          <p class="small muted">Manage the welcome voice on this device.</p>
           <label class="check"><input type="checkbox" id="welcomeSound" checked> Welcome voice ("Welcome to SARAH AI") when the app opens</label>
           <button class="btn" type="button" id="btnPlayWelcome">▶ Play welcome</button>
           <p class="small muted">Browsers play sound only after you have used the page, so the first opening may be silent.</p>
         </div>
-        <div class="card">
+        <div class="card" data-settings-keywords="assistant ai provider gemini groq openrouter">
           <h3>Assistant</h3>
           <p class="small muted">Your key stays encrypted in this browser for your signed-in account. Saving a key alone does not enable cloud requests. Existing saved keys also need your confirmation below. Only free plans are offered; paid models are never used.</p>
           <label class="row small" for="aiProvider">AI provider
@@ -527,16 +534,14 @@
           <p class="small muted">This records your account configuration. The app cannot verify provider billing or guarantee a zero bill. Clear the checkbox before enabling billing or paid account features; clearing it pauses cloud AI immediately. Editing a key requires a new confirmation. Local assistance remains available.</p>
           <p class="small" id="geminiKeyStatus" role="status" aria-live="polite">Cloud AI paused.</p>
         </div>
-        <div class="card">
-          <h3>Reminder alerts in this browser</h3>
+        <div class="card" data-settings-keywords="notifications reminder alerts morning brief time schedule">
+          <h3>Notifications</h3>
+          <label class="check"><input id="briefEnabled" type="checkbox"> Morning brief</label>
+          <label class="row wrap">Morning brief time <input id="briefTime" type="time" value="07:30" required></label>
           <p class="small muted">Shows a notification when a reminder is due, while a SARAH AI tab or the installed app window is open. Browsers cannot alert when SARAH AI is closed; your phone app does that.</p>
           <button class="btn" id="btnNotify" type="button">Turn on</button> <span id="notifyState" class="small muted"></span>
         </div>
-        <div class="card">
-          <h3>Keyboard shortcuts</h3>
-          <p class="small muted"><b>/</b> search · <b>n</b> new transaction · <b>g</b> then <b>h</b> Home, <b>m</b> Money, <b>c</b> Chat, <b>r</b> Reminders, <b>d</b> Documents, <b>a</b> Assistant, <b>s</b> Settings · <b>Esc</b> close</p>
-        </div>
-        <div class="card">
+        <div class="card" data-settings-keywords="install as an app devices backup">
           <h3>Install as an app</h3>
           <p class="small muted">On Windows, Linux, Chromebook or Android: open this page in Chrome or Edge → menu → <b>Install SARAH AI</b>. It then opens in its own window from the Start menu or app launcher, with notifications.</p>
           <button class="btn" id="btnInstall" disabled>Install</button>
@@ -783,8 +788,8 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=234"></script>
-  <script type="module" src="luxury-ui.mjs?v=7"></script>
+  <script type="module" src="app.js?v=235"></script>
+  <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
   <script type="module" src="product-experience.mjs?v=3"></script>
@@ -792,6 +797,6 @@
   <script type="module" src="chat-rich.mjs?v=9"></script>
   <script type="module" src="chat-camera.mjs?v=3"></script>
   <script type="module" src="premium-navigation.mjs?v=1"></script>
-  <script type="module" src="sarah-experience-v2.mjs?v=7"></script>
+  <script type="module" src="sarah-experience-v2.mjs?v=8"></script>
 </body>
 </html>

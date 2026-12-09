@@ -13,8 +13,7 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
- * Morning brief at about 7:30: today's weather for your city (free) and a tap into Home for your plan, bills and tasks.
- * Off by default; turned on in You → Themes → Morning brief. Runs on the phone only, with no server.
+ * Daily weather and a shortcut to Home. Scheduled locally from Settings → Notifications.
  */
 class MorningBriefWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
@@ -40,18 +39,44 @@ class MorningBriefWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         private const val NAME = "morning_brief"
         private fun p(c: Context) = c.applicationContext.getSharedPreferences("fh_brief", Context.MODE_PRIVATE)
         fun enabled(c: Context) = p(c).getBoolean("on", false)
+        fun time(c: Context): Int = p(c).getInt("minuteOfDay", 450).coerceIn(0, 1439)
+
         fun setEnabled(c: Context, on: Boolean) {
             p(c).edit().putBoolean("on", on).apply()
-            runCatching {
-                val wm = WorkManager.getInstance(c)
-                if (!on) { wm.cancelUniqueWork(NAME); return }
-                val now = Calendar.getInstance()
-                val next = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 7); set(Calendar.MINUTE, 30); set(Calendar.SECOND, 0)
-                    if (before(now)) add(Calendar.DAY_OF_MONTH, 1) }
-                wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE,
-                    PeriodicWorkRequestBuilder<MorningBriefWorker>(24, TimeUnit.HOURS)
-                        .setInitialDelay(next.timeInMillis - now.timeInMillis, TimeUnit.MILLISECONDS).build())
+            schedule(c)
+        }
+
+        fun setTime(c: Context, minuteOfDay: Int) {
+            require(minuteOfDay in 0..1439)
+            p(c).edit().putInt("minuteOfDay", minuteOfDay).apply()
+            if (enabled(c)) schedule(c)
+        }
+
+        fun reset(c: Context) {
+            p(c).edit().remove("on").remove("minuteOfDay").apply()
+            schedule(c)
+        }
+
+        private fun schedule(c: Context) {
+            val wm = WorkManager.getInstance(c)
+            if (!enabled(c)) {
+                wm.cancelUniqueWork(NAME)
+                return
             }
+            val time = time(c)
+            val now = Calendar.getInstance()
+            val next = (now.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, time / 60)
+                set(Calendar.MINUTE, time % 60)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (!after(now)) add(Calendar.DAY_OF_MONTH, 1)
+            }
+            wm.enqueueUniquePeriodicWork(
+                NAME, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                PeriodicWorkRequestBuilder<MorningBriefWorker>(24, TimeUnit.HOURS)
+                    .setInitialDelay(next.timeInMillis - now.timeInMillis, TimeUnit.MILLISECONDS).build()
+            )
         }
     }
 }

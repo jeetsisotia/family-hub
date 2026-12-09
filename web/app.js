@@ -712,6 +712,8 @@ function updateSyncStatus() {
 }
 $("sync").addEventListener("click", () => {
   show("settings");
+  $("settingsSearch").value = "";
+  filterSettings();
   requestAnimationFrame(() => $("syncCenter")?.scrollIntoView({
     block: "start",
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
@@ -1935,10 +1937,29 @@ document.querySelectorAll('input[name="kind"]').forEach((radio) => radio.addEven
   const kind = document.querySelector('input[name="kind"]:checked').value; fillCategorySelect($("txCategory"), kind, $("txCategory").value);
 }));
 let editing = null; // the transaction being edited, or null when adding
-function paidOptions() {
-  return `<option value="UPI|">UPI (no card or account)</option><option value="Cash|">Cash</option><option value="Wallet|">Wallet</option><option value="FASTag|">FASTag</option>` +
-    itemsOf(FIN_TYPES).map((r) => `<option value="${r.type}|${esc(r.id)}">${esc(r.title)}${r.last4 && !String(r.title).includes(r.last4) ? " ••" + esc(r.last4) : ""}</option>`).join("");
+function fundingSources(privateSpace) {
+  return itemsOf(FIN_TYPES).filter(row => !!row._private === privateSpace);
 }
+function fillFunding(rec, privateSpace) {
+  const groups = [["card", "Credit cards"], ["debit_card", "Debit cards"], ["account", "Bank accounts"]];
+  const sources = fundingSources(privateSpace);
+  const options = groups.map(([type, name]) => {
+    const rows = sources.filter(row => row.type === type);
+    if (!rows.length) return "";
+    return `<optgroup label="${name}">${rows.map(row => `<option value="${type}|${esc(row.id)}">${esc(row.title)}${row.last4 && !String(row.title).includes(row.last4) ? " ••" + esc(row.last4) : ""}</option>`).join("")}</optgroup>`;
+  });
+  const picker = $("txPaid");
+  const methods = ["UPI", "Net banking", "Cash", "Wallet", "FASTag"];
+  picker.innerHTML = '<option value="|">Choose a funding source or method</option>' + options.join("") +
+    methods.map(method => `<option value="${method}|">${method}</option>`).join("");
+  const matched = rec && sources.filter(row => touches(rec, row));
+  const source = rec && (matched.find(row => row.type !== "account" && row.id === rec.cardId) ||
+    matched.find(row => row.type === "account" && row.id === rec.accountId) ||
+    (matched.length === 1 ? matched[0] : null));
+  picker.value = source ? source.type + "|" + source.id : methods.includes(rec?.paymentMethod) ? rec.paymentMethod + "|" : "|";
+}
+$("txPrivate").addEventListener("change", () => fillFunding(editing, $("txPrivate").checked || !S.familyId));
+
 function refundOptions(rec) {
   if (!rec || !(rec._private || canEditSection("finance") || DEMO)) return [];
   const same = allExpenses().filter(row => !!row._private === !!rec._private && row.id !== rec.id);
@@ -1960,7 +1981,6 @@ function refundOptions(rec) {
 let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
-  $("txPaid").innerHTML = paidOptions();
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
@@ -1982,13 +2002,7 @@ function openTx(rec) {
   const dt = rec ? new Date(num(rec.dateMillis)) : new Date();
   $("txDate").value = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
   fillCategorySelect($("txCategory"), t === "INCOME" ? "INCOME" : "EXPENSE", rec ? (rec.category || "Other") : "Groceries");
-  let paid = "UPI|";
-  if (rec) {
-    const item = itemsOf(FIN_TYPES).find((it) => touches(rec, it));
-    if (item) paid = item.type + "|" + item.id;
-    else if (["Cash", "Wallet", "FASTag"].includes(rec.paymentMethod)) paid = rec.paymentMethod + "|";
-  }
-  $("txPaid").value = paid; if (!$("txPaid").value) $("txPaid").value = "UPI|";
+  fillFunding(rec, $("txPrivate").checked || !S.familyId);
   $("txPaid").dataset.initial = $("txPaid").value;
   // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
@@ -2197,19 +2211,26 @@ $("txForm").addEventListener("submit", async (e) => {
   if (!(amt > 0)) { toast("Enter an amount"); return; }
   const kind = document.querySelector('input[name="kind"]:checked').value;
   const [ptype, pref] = $("txPaid").value.split("|");
-  const item = itemsOf(FIN_TYPES).find((r) => r.id === pref);
+  const privateSpace = $("txPrivate").checked || !S.familyId;
+  const item = fundingSources(privateSpace).find(r => r.type === ptype && r.id === pref);
   const cat = $("txCategory").value;
   const data = {
     title: $("txTitle").value.trim() || cat, amountInr: amt, category: cat, categoryConfirmed: true, dateMillis: noon($("txDate").value), updatedAt: Date.now(),
-    account: "None", card: "None", accountId: "", cardId: "", paymentMethod: "UPI"
+    account: "None", card: "None", accountId: "", cardId: "", cardKind: "", paymentMethod: ""
   };
   if (!editing || T(editing) === "EXPENSE" || T(editing) === "INCOME") data.type = kind;
-  if (item && item.type === "card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Credit card"; }
-  else if (item && item.type === "debit_card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Debit card"; }
-  else if (item && item.type === "account") { data.account = item.title; data.accountId = item.id; data.paymentMethod = editing && editing.paymentMethod && !["Credit card", "Debit card", "Cash"].includes(editing.paymentMethod) ? editing.paymentMethod : "UPI"; }
-  else if (["Cash", "Wallet", "FASTag"].includes(ptype)) data.paymentMethod = ptype;
-  if (editing && ($("txPaid").value === $("txPaid").dataset.initial || $("txPaid").classList.contains("hidden"))) {
-    ["account", "card", "accountId", "cardId", "paymentMethod"].forEach((k) => delete data[k]);
+  if (item && item.type === "card") { data.card = item.title; data.cardId = item.id; data.paymentMethod = "Credit card"; data.cardKind = "credit"; }
+  else if (item && item.type === "debit_card") {
+    data.card = item.title; data.cardId = item.id; data.paymentMethod = "Debit card"; data.cardKind = "debit";
+    const accounts = fundingSources(privateSpace).filter(row => row.type === "account" &&
+      (item.accountId ? row.id === item.accountId : item.account && row.title === item.account));
+    if (accounts.length === 1) { data.accountId = accounts[0].id; data.account = accounts[0].title; }
+  }
+  else if (item && item.type === "account") { data.account = item.title; data.accountId = item.id; data.paymentMethod = ["UPI", "Net banking"].includes(editing?.paymentMethod) ? editing.paymentMethod : ""; }
+  else if (["UPI", "Net banking", "Cash", "Wallet", "FASTag"].includes(ptype)) data.paymentMethod = ptype;
+  if (editing && ($("txPaid").classList.contains("hidden") ||
+      (privateSpace === !!editing._private && $("txPaid").value === $("txPaid").dataset.initial))) {
+    ["account", "card", "accountId", "cardId", "cardKind", "paymentMethod"].forEach((k) => delete data[k]);
   }
   $("txDialog").close(); vibrate();
   try {
@@ -2537,6 +2558,56 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n") { e.preventDefault(); show("money"); $("btnAddTx").click(); }
   else if (e.key === "?") toast("/ search · n new · g h Home, g m Money, g c Chat, g r Reminders");
 });
+function filterSettings() {
+  const words = $("settingsSearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let visible = 0;
+  for (const section of document.querySelectorAll("[data-settings-keywords]")) {
+    const text = section.dataset.settingsKeywords;
+    section.hidden = !words.every(word => text.includes(word));
+    if (!section.hidden) visible++;
+  }
+  $("settingsEmpty").hidden = visible !== 0;
+}
+$("settingsSearch").addEventListener("input", filterSettings);
+$("openAppearance").addEventListener("click", () => {
+  $("settingsSearch").value = "";
+  filterSettings();
+  $("appearanceCard").querySelector("h3").focus();
+});
+
+const briefTimeKey = "sarah:brief-time";
+const briefEnabledKey = "sarah:brief-on";
+const briefSentKey = "sarah:brief-last-day";
+function readBrief(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function saveBrief(key, value) {
+  try { localStorage.setItem(key, value); } catch {}
+}
+$("briefEnabled").checked = readBrief(briefEnabledKey) === "true";
+$("briefTime").value = readBrief(briefTimeKey) || "07:30";
+$("briefEnabled").addEventListener("change", () => {
+  saveBrief(briefEnabledKey, String($("briefEnabled").checked));
+});
+$("briefTime").addEventListener("change", () => {
+  if ($("briefTime").validity.valid) saveBrief(briefTimeKey, $("briefTime").value);
+});
+async function showMorningBrief(now) {
+  if (DEMO || readBrief(briefEnabledKey) !== "true") return;
+  const [hour, minute] = (readBrief(briefTimeKey) || "07:30").split(":").map(Number);
+  const date = new Date(now);
+  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
+  date.setHours(hour, minute, 0, 0);
+  if (readBrief(briefSentKey) === day || now < +date || now - +date >= 120000) return;
+  saveBrief(briefSentKey, day);
+  const options = { body: "Open SARAH AI for today's plan, bills and tasks.", icon: "icon-192.png", tag: "sarah-morning-brief" };
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration?.active) await registration.showNotification("Good morning: your day", options);
+    else new Notification("Good morning: your day", options);
+  } catch {}
+}
+
 const notified = new Set();
 function notifyState() { $("notifyState").textContent = !("Notification" in window) ? "Not supported in this browser" : Notification.permission === "granted" ? "On" : Notification.permission === "denied" ? "Blocked in browser settings" : "Off"; }
 notifyState();
@@ -2548,6 +2619,7 @@ function reminderAt(r) {
 setInterval(() => {
   if (!S.user || !("Notification" in window) || Notification.permission !== "granted") return;
   const now = Date.now();
+  void showMorningBrief(now);
   for (const r of remindersList()) {
     const at = reminderAt(r); if (r.done || at == null || notified.has(r.id + at)) continue;
     if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("SARAH AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }

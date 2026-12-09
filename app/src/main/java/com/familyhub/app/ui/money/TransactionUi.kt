@@ -403,7 +403,7 @@ fun TransactionSheet(
                 val now = rec.str("card").takeIf { it.isNotBlank() && it != "None" } ?: rec.str("account")
                 SheetAction(Icons.Outlined.CreditCard, "Paid from (card, account or method)",
                     note = listOf(now, rec.str("paymentMethod")).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Not tagged yet" }) { showPaid = !showPaid }
-                if (showPaid) PaidFromPicker(rec, sources) { f -> onSet(rec, f + mapOf("updatedAt" to System.currentTimeMillis())); showPaid = false }
+                if (showPaid) PaidFromPicker(rec, sources.filter { (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) }) { f -> onSet(rec, f + mapOf("updatedAt" to System.currentTimeMillis())); showPaid = false }
             }
             if (type == "BILL" || type == "EMI") {
                 val paid = rec.bool("isPaid")
@@ -594,7 +594,10 @@ internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPi
     val cards = live.filter { it.str("type") == "card" || it.str("type") == "debit_card" }
     val accounts = live.filter { it.str("type") == "account" }
     fun end(r: Rec) = r.str("last4").let { if (it.isBlank()) "" else " ••$it" }
-    fun accountOf(d: Rec) = accounts.firstOrNull { it.str("id") == d.str("accountId") || (d.str("account").isNotBlank() && it.str("title") == d.str("account")) }
+    fun accountOf(d: Rec) = accounts.filter { (it[PRIVATE_FLAG] == true) == (d[PRIVATE_FLAG] == true) }.singleOrNull {
+        if (d.str("accountId").isNotBlank()) it.str("id") == d.str("accountId")
+        else d.str("account").isNotBlank() && it.str("title") == d.str("account")
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -612,7 +615,7 @@ internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPi
                     f["accountId"] = a?.str("id") ?: ""; f["account"] = a?.str("title") ?: ""
                     onPick(f)
                 },
-                label = { Text(c.str("title") + end(c)) },
+                label = { Text((if (credit) "Credit card" else "Debit card") + " · " + c.str("title") + end(c)) },
                 leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
         }
@@ -620,10 +623,10 @@ internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPi
             GlassFilterChip(
                 selected = rec.str("accountId") == a.str("id") && rec.str("cardId").isBlank(),
                 onClick = {
-                    val m = rec.str("paymentMethod").takeIf { it == "UPI" || it == "Net banking" } ?: "UPI"
+                    val m = rec.str("paymentMethod").takeIf { it == "UPI" || it == "Net banking" }.orEmpty()
                     onPick(mapOf("accountId" to a.str("id"), "account" to a.str("title"), "cardId" to "", "card" to "None", "cardKind" to "", "paymentMethod" to m))
                 },
-                label = { Text(a.str("title") + end(a)) },
+                label = { Text("Bank account · " + a.str("title") + end(a)) },
                 leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
         }

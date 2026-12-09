@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 12, "build": 282, "web": true, "date": "9 Dec 2026", "title": "Update 2.2: Appearance and settings", "items": [
+      {"emoji": "🌗", "text": "Find System, Light and Dark in You → Settings → Appearance. The choice applies right away and stays saved."},
+      {"emoji": "⏰", "text": "Choose when you receive the morning brief in Settings → Notifications."},
+      {"emoji": "💳", "text": "Credit cards, debit cards and bank accounts are easier to distinguish when choosing a payment source."}
+    ]},
     {"id": 11, "build": 281, "web": true, "date": "9 Dec 2026", "title": "Update 2.1: redesigned Home and safer refunds", "items": [
       {"emoji": "🏠", "text": "Use Home, Explore, SARAH and You to find your way around. Arrange Home to choose the cards you want to see."},
       {"emoji": "📈", "text": "Explore step trends by date and tap a spending category to open the matching transactions."},

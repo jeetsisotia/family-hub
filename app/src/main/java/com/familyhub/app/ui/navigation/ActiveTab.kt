@@ -10,7 +10,7 @@ object ActiveTab {
     )
     private val YOU_ROUTES = setOf(
         "you", "profile", "profile_hub", "profile_tab", "settings", "families", "family", "privacy", "approvals", "spaces", "space_sharing",
-        "shared_with_me", "children", "arrange", "arrange_home", "customize_layout", "data_tools", "themes", "app_design", "activity",
+        "shared_with_me", "children", "arrange", "arrange_home", "customize_layout", "data_tools", "appearance", "themes", "app_design", "activity",
         "command_centre", "safety", "sos", "connectors", "plugins", "about"
     )
 

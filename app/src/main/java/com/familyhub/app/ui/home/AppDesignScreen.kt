@@ -34,12 +34,15 @@ import com.familyhub.app.ui.common.ScreenTopBar
 fun AppDesignScreen(env: AppEnv) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Accessibility & feedback", env.onBack)
+        ScreenTopBar("Accessibility", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
-                Text("Page colours, icons, surfaces and corners are applied automatically to match SARAH AI on the web.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                com.familyhub.app.core.theme.GroupedSection(title = "Display") {
+                    com.familyhub.app.core.theme.GroupedRow(
+                        "Appearance", note = "System, Light or Dark", icon = Icons.Outlined.Palette,
+                        tile = 5, divider = false
+                    ) { env.navigate("appearance") }
+                }
             }
             item {
                 val sizes = listOf(1f to "Standard", 1.15f to "Large", 1.3f to "Extra large")
