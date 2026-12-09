@@ -690,6 +690,8 @@ try {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await open("records/subscription");
+  await page.reload();
+  await waitForRoute("records/subscription");
   await page.evaluate(() => window.recurringFixture("fixture-alice", "fixture-family"));
   const suggestions = page.locator("[data-record-recurring]");
   const privatePayment = suggestions.getByRole("listitem").filter({ hasText: "Private Music" });
@@ -709,12 +711,19 @@ try {
   assert.equal(await page.locator('#recFields [data-k="repeat"]').inputValue(), "Weekly");
   assert.equal(await page.locator("#recPrivate").isChecked(), false);
   await page.locator('#recDialog button[value="cancel"]').click();
+  await page.setViewportSize({ width: 320, height: 844 });
   await noOverflow("Recurring payments on mobile");
+  assert.ok((await privatePayment.locator(".recurring-description").boundingBox()).width > 200,
+    "Mobile suggestion text has room to wrap as words");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo({ top: 0, behavior: "instant" }); });
   await screenshot("mobile-recurring-payments");
   assert.equal(await page.evaluate(() => window.__firebaseTestWrites || 0), 0);
   await privatePayment.getByRole("button", { name: "Dismiss" }).click();
   await privatePayment.waitFor({ state: "hidden" });
   await open("records/subscription");
+  await page.reload();
+  await waitForRoute("records/subscription");
   await page.evaluate(() => window.recurringFixture("fixture-alice", "fixture-family"));
   await familyPayment.waitFor({ state: "visible" });
   assert.equal(await privatePayment.count(), 0, "Dismissal survives reload for the same account");

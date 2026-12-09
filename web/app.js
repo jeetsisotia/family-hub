@@ -4419,10 +4419,10 @@ function renderRecurring(container) {
   const dismissed = new Map(spaces.map(personal => [personal, recurringDismissed(personal)]));
   const rows = visibleRecurring().filter(row => !dismissed.get(row._private)?.has(row.key));
   const html = `<section class="card"><h3>Possible recurring payments</h3>
-    <ul class="list">${rows.map((row, i) => `<li class="wrap"><div class="grow" style="overflow-wrap:anywhere"><b>${esc(row.title)}</b>
+    <ul class="list">${rows.map((row, i) => `<li><div class="recurring-row"><div class="recurring-description"><b>${esc(row.title)}</b>
       <div class="small muted">${row._private ? "Only me" : "Family"} · About ${recurringMoney.format(row.amount)} · ${row.cycle} · ${row.count} payments · Estimated next ${fmtDate(row.nextMillis)}</div></div>
       <div class="row wrap">${canTrackRecurring(row) ? `<button type="button" class="btn" data-recurring-track="${i}">${row.cycle === "Weekly" ? "Review weekly reminder" : "Review subscription"}</button>` : ""}
-      <button type="button" class="btn" data-recurring-dismiss="${i}">Dismiss</button></div></li>`).join("") ||
+      <button type="button" class="btn" data-recurring-dismiss="${i}">Dismiss</button></div></div></li>`).join("") ||
       '<li class="small muted">No new recurring payments found in this space.</li>'}</ul>
     ${spaces.filter(personal => dismissed.get(personal).size).map(personal =>
       `<button type="button" class="btn" data-recurring-restore="${personal}">Restore ${personal ? "Only me" : "Family"} suggestions</button>`).join("")}
