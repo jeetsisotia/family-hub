@@ -663,7 +663,10 @@ try {
         const period = page.locator('[data-h="stepPeriod"]');
         const space = page.locator("#space");
         const previousSpace = await space.inputValue();
+        const devices = page.locator('[data-h="connectedDevices"]');
         try {
+          await devices.waitFor({ state: "visible" });
+          assert.match(await devices.textContent(), /Manage Health Connect and wearable sources in Android/);
           for (const [range, length] of [["day", 1], ["month", 30], ["year", 12]]) {
             await period.selectOption(range);
             assert.equal(await page.locator("[data-step-day]").count(), length);
@@ -679,6 +682,7 @@ try {
           assert.ok((await page.locator('[data-h="stepSelection"]').textContent()).includes(" · "));
           await space.selectOption("family");
           await page.locator('[data-h="stepDays"]').getByText("Step records are private to your account.").waitFor();
+          await devices.waitFor({ state: "hidden" });
           assert.equal(await page.locator("[data-step-day]").count(), 0);
         } finally {
           await space.selectOption(previousSpace);
