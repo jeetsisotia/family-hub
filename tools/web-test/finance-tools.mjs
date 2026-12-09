@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -375,4 +375,17 @@ test("refund changes retry safely, account for partial credits in paise and unli
   assert.throws(() => refundChange({ ...purchase, id: "another" }, linked), /another purchase/);
   assert.throws(() => refundChange(afterFirst, { ...second, amountInr: 499.96 }), /remaining/);
   assert.deepEqual(refundChange(purchase, { ...credit, refundOf: purchase.id }), first);
+});
+
+test("recurring suggestions use confirmed net amounts and never mix privacy spaces", () => {
+  const rows = Array.from({length:3}, (_,i) => ({id:"r"+i,title:"Music plan",type:"EXPENSE",amountInr:299,refundAmount:99,dateMillis:now+i*30*DAY,_private:true}));
+  assert.equal(recurringSuggestions(rows)[0].amount,200);
+  assert.equal(recurringSuggestions(rows)[0].cycle,"Monthly");
+  for (const status of ["pending","Failed"," Declined ","Void","reversed","cancelled","canceled"]) assert.deepEqual(recurringSuggestions(rows.map(r=>({...r,status}))),[]);
+  assert.deepEqual(recurringSuggestions(rows.map(r=>({...r,refundAmount:299}))),[]);
+  assert.deepEqual(recurringSuggestions(rows.map(r=>({...r,isPaid:false}))),[]);
+  assert.deepEqual(recurringSuggestions(rows.map((r,i)=>({...r,_private:i===0}))),[]);
+  assert.deepEqual(recurringSuggestions(rows,[{title:"Music plan",_private:true}]),[]);
+  assert.equal(recurringSuggestions(rows,[{title:"Music plan",_private:false}]).length,1);
+  assert.equal(recurringSuggestions([...rows, {...rows[0],id:"duplicate"}])[0].count,3);
 });

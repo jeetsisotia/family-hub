@@ -538,3 +538,42 @@ export function reorderCategories(names, index, delta) {
   moved.forEach((n, i) => { if (names.indexOf(n) !== i) out[n] = (i + 1) * 10; });
   return out;
 }
+
+// Read-only recurring suggestions, partitioned by privacy space before grouping.
+// Keep frequency thresholds and net-amount tolerance aligned with RecurringFinder.kt.
+export function recurringSuggestions(records, tracked = []) {
+  const keyOf = title => String(title || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\b(upi|imps|neft|rtgs|pos|ecom|payment|paid|to|via|ref|txn|no|order|bill|recharge|autopay|mandate|si)\b/g, " ").split(/\s+/).filter(w => w.length >= 3).slice(0, 2).join(" ");
+  const median = values => { const s = [...values].sort((a,b) => a-b); return (s[Math.floor((s.length-1)/2)] + s[Math.floor(s.length/2)])/2; };
+  const frequencies = [["Weekly",7,5,9,4],["Monthly",30,25,36,3],["Quarterly",91,80,100,3],["Yearly",365,340,390,2]];
+  const out = [];
+  for (const privacy of [false,true]) {
+    const groups = new Map();
+    const known = tracked.filter(r => live(r) && !!r._private === privacy).map(r => keyOf(r.title)).filter(Boolean);
+    for (const r of records) {
+      if (!!r._private !== privacy || !live(r) || r.notExpense === true || type(r) !== "EXPENSE" || !paid(r) ||
+          !Number.isFinite(r.dateMillis) || ["pending","failed","declined","void","cancelled","canceled","reversed"].includes(str(r,"status").trim().toLowerCase())) continue;
+      let amount; try { amount = purchaseNetAmount(r); } catch { continue; }
+      if (!(amount > 0)) continue;
+      const key = keyOf(r.title);
+      if (!key || known.some(k => k.includes(key) || key.includes(k))) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({r,amount});
+    }
+    for (const [key, group] of groups) {
+      const seen = new Set();
+      const rows = group.sort((a,b) => a.r.dateMillis-b.r.dateMillis).filter(({r}) => {
+        const day = Math.trunc(r.dateMillis/DAY); if (seen.has(day)) return false; seen.add(day); return true;
+      });
+      if (rows.length < 2) continue;
+      const amount = median(rows.map(x => x.amount));
+      const similar = rows.filter(x => Math.abs(x.amount-amount) <= amount*0.15);
+      if (similar.length < 2) continue;
+      const gaps = similar.slice(1).map((x,i) => Math.trunc((x.r.dateMillis-similar[i].r.dateMillis)/DAY));
+      const gap = median(gaps), freq = frequencies.find(f => gap >= f[2] && gap <= f[3]);
+      if (!freq || similar.length < freq[4] || gaps.filter(g => g >= freq[2] && g <= freq[3]).length/gaps.length < 0.75) continue;
+      const last = similar[similar.length-1].r;
+      out.push({key: key+"|"+freq[0].toUpperCase(), title: last.title, amount, cycle:freq[0], count:similar.length, nextMillis:last.dateMillis+freq[1]*DAY, _private:privacy});
+    }
+  }
+  return out;
+}
