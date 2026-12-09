@@ -31,9 +31,15 @@ export const appSearchNames = {
 };
 
 // Local recommendations from authorized Home data, with no network requests.
-export function smartDockCards(hour, hasDue, family, pinned, dismissed = []) {
+export function smartDockHasDueGoal(items, now) {
+  const day = 86_400_000;
+  return items.some(item => item._private === true && item.type === "project" && item.planKind === "Goal" &&
+    !item.isDeleted && item.status !== "Done" && Number.isFinite(item.dueMillis) && item.dueMillis > 0 && item.dueMillis >= now - 30 * day && item.dueMillis <= now + 7 * day);
+}
+export function smartDockCards(hour, hasDue, family, pinned, dismissed = [], hasGoalDue = false) {
   const agenda = hour >= 5 && hour <= 11 ? "Start of the day" : hour >= 17 ? "Review today's plans" : "Today's plan";
   const cards = [];
+  if (!family && hasGoalDue) cards.push({ id: "goals", title: "Review goals", reason: "A goal deadline is near or overdue", route: "records/project" });
   if (hasDue) cards.push({ id: "reminders", title: "Review reminders", reason: "Something is due soon", route: "records/reminder" });
   cards.push({ id: "calendar", title: "Open calendar", reason: agenda, route: "plan" });
   if (!family) cards.push({ id: "health", title: "Open Health", reason: "Review your daily activity", route: "health" });

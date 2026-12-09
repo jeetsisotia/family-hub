@@ -160,7 +160,11 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
                         "calendar" -> TodayBlock(env, fam, mine, alerts, accent)
                         "home_hub" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             QuickBlock(env, fam, accent) { editing = true }
-                            SmartDockWidget(env, fam, alerts.any { it.dateMillis in 1..System.currentTimeMillis() + DAY_MS })
+                            val now = System.currentTimeMillis()
+                            SmartDockWidget(
+                                env, fam, alerts.any { it.route == "reminders" && it.dateMillis in (now - 30 * DAY_MS)..(now + DAY_MS) },
+                                !fam && SmartDock.hasDueGoal(env.data["items"].orEmpty(), now)
+                            )
                         }
                         "finance" -> MoneyBlock(env, mine, fam, alerts)
                         "assistant" -> AiBlock(env)
@@ -358,7 +362,7 @@ private fun QuickBlock(env: AppEnv, family: Boolean, accent: Color, onEdit: () -
 }
 
 @Composable
-private fun SmartDockWidget(env: AppEnv, family: Boolean, hasDue: Boolean) {
+private fun SmartDockWidget(env: AppEnv, family: Boolean, hasDue: Boolean, hasGoalDue: Boolean) {
     if (env.uid.isBlank()) return
     val local = prefs(LocalContext.current)
     val key = if (family) "dock:${env.uid}:family:${env.familyId}" else "dock:${env.uid}:personal"
@@ -369,7 +373,7 @@ private fun SmartDockWidget(env: AppEnv, family: Boolean, hasDue: Boolean) {
         mutableStateOf(local.getStringSet("$key:dismissed", emptySet()).orEmpty()
             .filter { it.startsWith("$date:") }.map { it.substringAfter(':') }.toSet())
     }
-    val cards = SmartDock.cards(Calendar.getInstance().get(Calendar.HOUR_OF_DAY), hasDue, family, pinned, dismissed)
+    val cards = SmartDock.cards(Calendar.getInstance().get(Calendar.HOUR_OF_DAY), hasDue, family, pinned, dismissed, hasGoalDue)
     GlassCard {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

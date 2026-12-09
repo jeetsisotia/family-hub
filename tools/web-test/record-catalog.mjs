@@ -2,6 +2,7 @@
 // removed or changed without updating the browser catalog or a named exception.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { smartDockCards, smartDockHasDueGoal } from "../../web/app-sections.mjs";
 import { fileURLToPath } from "node:url";
 import {
   RECORD_SPECS, SPECIALIZED_RECORDS, getRecordDefaults, isRecordFieldVisible,
@@ -159,6 +160,15 @@ assert.equal(getRecordDefaults("workout", { now, userName: "Asha" }).memberName,
 assert.equal(getRecordDefaults("reminder", { now }).dateMillis, noon);
 assert.equal(getRecordDefaults("birthday", { now }).repeat, "Yearly");
 assert.equal(getRecordDefaults("staff").repeat, "MONTHLY");
+assert.equal(getRecordDefaults("project").planKind, "Project");
+assert.equal(RECORD_SPECS.project.privateDefault, true);
+const goal = { type: "project", planKind: "Goal", status: "Planned", _private: true, dueMillis: now };
+assert.equal(serializeRecordValues("project", { ...getRecordDefaults("project"), title: "Read one book", planKind: "Goal" }).planKind, "Goal");
+assert.equal(smartDockHasDueGoal([goal], now), true);
+assert.equal(smartDockHasDueGoal([{ ...goal, _private: false }, { ...goal, status: "Done" }, { ...goal, dueMillis: null }], now), false);
+assert.equal(smartDockCards(8, false, false, null, [], true)[0].id, "goals");
+assert.ok(smartDockCards(8, false, true, "goals", [], true).every(card => card.id !== "goals"));
+
 
 const original = { id: "native-id", _private: true, type: "vehicle", title: "Car", createdByUid: "owner", familyId: "family", receiptPhoto: "device-photo", futureField: { list: [1, 2] } };
 const saved = mergeRecordValues("vehicle", { title: "My car", receiptPhoto: "attack", createdByUid: "other", familyId: "other", futureField: false }, { existing: original });

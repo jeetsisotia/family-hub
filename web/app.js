@@ -1,4 +1,4 @@
-import { APP_DIRECTORY, appSearchNames, HOME_WIDGETS, homeLayout, primaryTabFor, smartDockCards } from "./app-sections.mjs";
+import { APP_DIRECTORY, appSearchNames, HOME_WIDGETS, homeLayout, primaryTabFor, smartDockCards, smartDockHasDueGoal } from "./app-sections.mjs";
 import { reactions as gifReactions, sharedGif, gifLabel, normalizeGifText } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
@@ -892,7 +892,9 @@ function renderSmartDock(hasDue) {
   const dock = $("smartDock");
   if (!S.user) { dock.replaceChildren(); delete dock.dataset.rendered; return; }
   const { expanded, pinned, dismissed } = smartDockState();
-  const cards = smartDockCards(new Date().getHours(), hasDue, S.space === "family", pinned, dismissed);
+  const family = S.space === "family", now = new Date();
+  const hasGoalDue = !family && smartDockHasDueGoal(itemsOf(["project"]), now.getTime());
+  const cards = smartDockCards(now.getHours(), hasDue, family, pinned, dismissed, hasGoalDue);
   const markup = `<section class="card"><header class="smart-dock-heading"><h3>Smart Dock</h3>
     <button class="btn" type="button" data-dock="expand" aria-expanded="${expanded}">${expanded ? "Collapse" : "Expand"}</button></header>
     ${expanded ? `<div class="smart-dock-cards"${cards.length ? ' tabindex="0" aria-label="Contextual shortcuts"' : ""}>
@@ -1042,7 +1044,8 @@ function doRender() {
 
   if (tab === "home") {
     renderHomeLayout();
-    renderSmartDock(due > 0);
+    const soon = Date.now();
+    renderSmartDock(rems.some(r => !r.done && num(r.dateMillis) >= soon - 30 * DAY && num(r.dateMillis) <= soon + DAY));
     $("hSpent").textContent = inr(spent);
     $("hIncome").textContent = inr(income);
     $("hDue").textContent = String(due);

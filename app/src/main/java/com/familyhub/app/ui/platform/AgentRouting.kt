@@ -280,7 +280,7 @@ fun AgentTasksScreen(env: AppEnv) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { env.navigate("projects") }, label = { Text("Projects") })
+                    AssistChip(onClick = { env.navigate("projects") }, label = { Text("Goals and projects") })
                     AssistChip(onClick = { env.navigate("ai_memory") }, label = { Text("AI memory") })
                     AssistChip(onClick = { env.navigate("approvals") }, label = { Text("Approvals") })
                 }
