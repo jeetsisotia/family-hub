@@ -381,6 +381,17 @@
           <div class="row wrap"><h3 class="grow">Trips</h3><button id="tripNew" class="btn primary hidden" type="button">Add trip</button></div>
           <ul id="tripList" class="list"></ul>
         </div>
+        <form id="cabForm" class="card" aria-label="Book a cab">
+          <h3>Book a cab</h3>
+          <div class="row wrap">
+            <input id="cabDrop" class="grow" maxlength="200" placeholder="Where to? (optional)" aria-label="Drop address" autocomplete="off">
+            <button class="btn primary" type="button" data-cab="uber">Uber</button>
+            <button class="btn" type="button" data-cab="ola">Ola</button>
+            <button class="btn" type="button" data-cab="rapido">Rapido</button>
+            <button class="btn" type="button" data-cab="maps">Route in Maps</button>
+          </div>
+          <p id="cabNote" class="muted" role="status">Opens the service's own page in a new tab. SARAH sends nothing else.</p>
+        </form>
       </section>
 
       <!-- Reminders -->
