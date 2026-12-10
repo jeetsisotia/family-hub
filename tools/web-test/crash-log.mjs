@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { record, readLog, clearLog, install, reportText } from "../../web/crash-log.mjs";
+import { record, readLog, clearLog, install, reportText, sessionStorageFor } from "../../web/crash-log.mjs";
 
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) }; };
 
@@ -18,15 +18,32 @@ test("text is clipped and control characters removed; a broken store never throw
   assert.doesNotThrow(() => record({ getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); } }, "error", "e"));
   assert.deepEqual(readLog({ getItem: () => "not json" }), []);
 });
-test("install hooks error and unhandledrejection; clear empties; report lists entries", () => {
+test("install records only allowlisted error types and safe local script locations", () => {
   const s = store(), handlers = {};
-  install({ addEventListener: (n, f) => { handlers[n] = f; } }, s, () => 5);
-  handlers.error({ error: new Error("bad"), filename: "app.js", lineno: 7 });
-  handlers.unhandledrejection({ reason: "denied" });
+  install({ addEventListener: (n, f) => { handlers[n] = f; },
+    location: { href: "https://sarah.test/app/", origin: "https://sarah.test" } }, s, () => 5);
+  handlers.error({ error: new TypeError("account secret"), filename: "app.js?account=secret", lineno: 7 });
+  handlers.unhandledrejection({ reason: "old account secret" });
   const rows = readLog(s);
   assert.deepEqual(rows.map((r) => r.kind), ["error", "promise"]);
   assert.equal(rows[0].where, "app.js:7");
   const text = reportText(rows, "SARAH AI web", "UA");
-  assert.match(text, /SARAH AI web problem report/); assert.match(text, /bad/); assert.match(text, /denied/);
+  assert.match(text, /SARAH AI web problem report/); assert.match(text, /TypeError/); assert.match(text, /Unknown error/);
+  assert.doesNotMatch(text, /secret|TypeError:/);
   clearLog(s); assert.deepEqual(readLog(s), []); assert.equal(reportText([]), "");
+});
+
+test("problem reports are cleared on account and session changes and ignored while signed out", () => {
+  let account = "alice:1";
+  const storage = sessionStorageFor(() => account);
+  record(storage, "error", "TypeError");
+  assert.equal(readLog(storage).length, 1);
+  account = "bob:2";
+  assert.deepEqual(readLog(storage), []);
+  record(storage, "error", "Error");
+  account = null;
+  record(storage, "error", "ReferenceError");
+  assert.deepEqual(readLog(storage), []);
+  account = "alice:3";
+  assert.deepEqual(readLog(storage), []);
 });
