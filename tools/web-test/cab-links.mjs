@@ -39,3 +39,18 @@ test("maps link needs a place, and long text is capped", () => {
   assert.equal(cleanPlace("a".repeat(500)).length, 200);
   assert.equal(new URL(mapsLink("Delhi")).searchParams.get("destination"), "Delhi");
 });
+
+import { hotelLink } from "../../web/cab-links.mjs";
+test("hotel link needs a place and keeps valid dates and guests", () => {
+  assert.equal(hotelLink("  ", "2026-12-20", "2026-12-22", 2), null);
+  const u = new URL(hotelLink("Goa", "2026-12-20", "2026-12-22", 3));
+  assert.equal(u.origin + u.pathname, "https://www.google.com/travel/hotels/Goa");
+  assert.equal(u.searchParams.get("q"), "Hotels in Goa from 2026-12-20 to 2026-12-22 for 3 guests");
+  assert.equal(new URL(hotelLink("Goa", "", "", 0)).searchParams.get("q"), "Hotels in Goa");
+});
+test("hotel dates that are not real or are reversed are dropped, guests are bounded, text cannot escape", () => {
+  assert.equal(new URL(hotelLink("Goa", "20/12/2026", "x", 1)).searchParams.get("q"), "Hotels in Goa for 1 guest");
+  assert.equal(new URL(hotelLink("Goa", "2026-12-22", "2026-12-20", 99)).searchParams.get("q"), "Hotels in Goa from 2026-12-22 for 20 guests");
+  const u = new URL(hotelLink("x/../../evil?a=b#c", "", "", 0));
+  assert.equal(u.host, "www.google.com"); assert.equal(u.hash, ""); assert.ok(u.pathname.startsWith("/travel/hotels/"));
+});

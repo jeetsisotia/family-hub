@@ -401,6 +401,17 @@
           </div>
           <p id="cabNote" class="muted" role="status">Opens the service's own page in a new tab. SARAH sends nothing else.</p>
         </form>
+        <form id="hotelForm" class="card" aria-label="Find a hotel">
+          <h3>Find a hotel</h3>
+          <div class="row wrap">
+            <input id="hotelPlace" class="grow" maxlength="200" placeholder="City or area" aria-label="City or area" autocomplete="off" required>
+            <input id="hotelIn" type="date" aria-label="Check-in">
+            <input id="hotelOut" type="date" aria-label="Check-out">
+            <input id="hotelGuests" type="number" min="1" max="20" value="2" aria-label="Guests" style="max-width:5rem">
+            <button class="btn primary" type="submit">Search hotels</button>
+          </div>
+          <p id="hotelNote" class="muted" role="status">Opens Google Travel hotels in a new tab, where prices are shown live. SARAH sends nothing else.</p>
+        </form>
       </section>
 
       <!-- Reminders -->
@@ -893,7 +904,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=251"></script>
+  <script type="module" src="app.js?v=252"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

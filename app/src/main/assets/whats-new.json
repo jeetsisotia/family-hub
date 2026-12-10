@@ -9,6 +9,9 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 15, "build": 313, "web": true, "date": "10 Dec 2026", "title": "Find a hotel from the web", "items": [
+      {"emoji": "🏨", "text": "On the web, open Travel and use Find a hotel. Enter a city, dates and guests to open Google Travel hotels with your search."}
+    ]},
     {"id": 14, "build": 312, "web": true, "date": "10 Dec 2026", "title": "Card statements, private tags and renewal history", "items": [
       {"emoji": "💳", "text": "Import credit-card CSV statements on the web. Open a card cycle to see recorded fees, interest, GST, cashback and payments."},
       {"emoji": "🏷️", "text": "Add private notes, remarks and tags to a transaction. Filter by tag, tag several entries, or rename and merge tags."},

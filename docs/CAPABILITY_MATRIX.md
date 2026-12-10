@@ -44,7 +44,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Travel | Cab booking | Available | screen `agent_cab` | Available | screen `trips` |
 | Travel | Trips and tickets | Available | screen `travel` | Available | screen `trips` |
 | Travel | Packing list | Limited | assistant prompt | Limited | assistant prompt |
-| Travel | Hotel search | Planned | Not built: Needs a free travel connector. | Planned | Not built: Needs a free travel connector. |
+| Travel | Hotel search | Planned | Not built: Needs a free travel connector. | Available | screen `trips` |
 | Health | Gym coach | Available | screen `gym` | Available | screen `health` |
 | Health | Workout log | Available | screen `workouts` | Available | screen `records/workout` |
 | Health | Medicine reminders | Available | screen `medicines` | Available | screen `records/medicine` |
