@@ -37,6 +37,27 @@ fun main() {
     val auto = Accuracy.autoLinkFixes(items, tx, now).map { it.rec["id"] }.toSet()
     check("auto-link only imported entries", "t1" in auto && "t2" in auto && "t9" !in auto && "t8" !in auto)
     check("method words", Accuracy.methodFromText("NEFT to landlord") == "Net banking" && Accuracy.methodFromText("Big Bazaar") == null)
+    val privateCard = items[0] + mapOf("id" to "personal", "_private" to true)
+    val familyCard = items[0] + mapOf("id" to "family", "title" to "Family card")
+    val familyEntry = tx[0]
+    check("bank auto-link never reads a private card for a Family transaction", Accuracy.autoLinkFixes(listOf(privateCard), listOf(familyEntry), now).isEmpty())
+    check("same last four digits match the card in the transaction space",
+        Accuracy.autoLinkFixes(listOf(privateCard, familyCard), listOf(familyEntry), now).single().fields["cardId"] == "family")
+    check("ambiguous instruments in one space require manual selection",
+        Accuracy.autoLinkFixes(listOf(familyCard, familyCard + ("id" to "other")), listOf(familyEntry), now).isEmpty())
+    check("a mismatched issuer marked for review stays unlinked",
+        Accuracy.autoLinkFixes(listOf(familyCard), listOf(familyEntry + ("sourceReviewRequired" to true)), now).isEmpty())
+    check("unknown payment method stays unclassified",
+        Accuracy.linkFixes(items, listOf(e("unknown", "last4" to "9988", "paymentMethod" to "Other")), now)
+            .single().fields["paymentMethod"] == null)
+    val samePayment = familyEntry + mapOf("id" to "same", "refNo" to "BANKREF")
+    val firstPayment = familyEntry + ("refNo" to "BANKREF")
+    check("deduplication never links transactions across spaces",
+        com.familyhub.app.money.Duplicates.find(listOf(firstPayment, samePayment + ("_private" to true))).isEmpty())
+    check("deduplication still detects repeated payments within one space",
+        com.familyhub.app.money.Duplicates.find(listOf(firstPayment, samePayment)).size == 1)
+    check("deduplication preserves the canonical linked renewal",
+        com.familyhub.app.money.Duplicates.find(listOf(firstPayment + ("dueKey" to "subscription:a:2026-12"), samePayment)).isEmpty())
     val issues = Accuracy.check(items, tx, now)
     check("missing last4 flagged", issues.any { it.title.contains("without their last 4 digits") && it.count == 1 })
     check("not linked flagged", issues.any { it.title.contains("not linked") })
@@ -44,6 +65,7 @@ fun main() {
     openingChecks()
     recordingChecks()
     println(if (fails == 0) "ALL PASSED" else "$fails FAILED")
+    kotlin.system.exitProcess(if (fails == 0) 0 else 1)
 }
 
 fun onlyAccountChecks() {

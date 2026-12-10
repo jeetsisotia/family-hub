@@ -141,10 +141,9 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     // Possible duplicates: already in Finance (typed in, or from the other source), or found twice in this scan.
     val dupOf = remember { mutableStateMapOf<String, String>() }
 
-    fun accept(list: List<ParsedTxn>, source: String) {
-        val merged = (found.filter { it.source != source } + list).distinctBy { it.key }.sortedByDescending { it.dateMillis }
-        found = merged
-        val existing = expenses.filter { !(it["isDeleted"] == true) }
+    fun reviewTransactions(merged: List<ParsedTxn>, personal: Boolean) {
+        val existing = expenses.filter { Ledger.live(it) && Ledger.isPersonal(it) == personal }
+        val items = env.data["items"].orEmpty().filter { Ledger.isPersonal(it) == personal }
         val earlier = ArrayList<Pair<ParsedTxn, Map<String, Any?>>>()
         for (t in merged.sortedBy { if (it.source == "SMS") 0 else 1 }) {
             val cand = StatementImport.candidate(t)
@@ -157,13 +156,18 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             if (hit == null && twin == null) earlier.add(t to cand)
         }
-        for (t in list) {
+        for (t in merged) {
             // Unsure readings and likely duplicates start unticked; card payments and transfers are added as money moved.
             if (selected[t.key] == null) selected[t.key] = t.confidence != "LOW" && dupOf[t.key] == null
             if (category[t.key] == null) category[t.key] =
-                com.familyhub.app.money.MerchantRules.categoryFor(t.merchant, env.data["items"].orEmpty())
-                    ?: if (t.isCredit && t.category == "Other") "Other" else t.category
+                com.familyhub.app.money.MerchantRules.categoryFor(t.merchant, items) ?: t.category
         }
+    }
+
+    fun accept(list: List<ParsedTxn>, source: String) {
+        val merged = (found.filter { it.source != source } + list).distinctBy { it.key }.sortedByDescending { it.dateMillis }
+        found = merged
+        reviewTransactions(merged, visibility == "Only me")
         val newCount = list.count { it.key !in known && it.key !in ignored }
         message = when {
             list.isEmpty() -> "No bank transactions found in the last $days days."
@@ -478,7 +482,16 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                             { days = when (it) { "90 days" -> 90; "1 year" -> 365; "All" -> 1825; else -> 30 } }
                         )
                         Text("Save new entries for", style = MaterialTheme.typography.labelLarge)
-                        ChoiceChips(listOf("Only me", "Family"), visibility, { visibility = it.ifBlank { "Only me" } })
+                        ChoiceChips(listOf("Only me", "Family"), visibility, {
+                            val next = it.ifBlank { "Only me" }
+                            if (next != visibility) {
+                                visibility = next
+                                selected.clear()
+                                category.clear()
+                                dupOf.clear()
+                                reviewTransactions(found, next == "Only me")
+                            }
+                        })
                     }
                 }
             }

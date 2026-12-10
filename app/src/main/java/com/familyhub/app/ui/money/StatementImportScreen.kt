@@ -130,7 +130,7 @@ fun StatementImportScreen(env: AppEnv) {
             val scopedTarget = target?.takeIf { Ledger.isPersonal(it) == personal }
             for (r in chosen) {
                 // A category remembered for this merchant comes first, then the statement's own, then a guess.
-                val cat = com.familyhub.app.money.MerchantRules.categoryFor(StatementParser.merchantOf(r.description), items)
+                val cat = com.familyhub.app.money.MerchantRules.categoryFor(StatementParser.merchantOf(r.description), scopedItems)
                     ?: r.category.takeIf { it.isNotBlank() && it.lowercase() !in setOf("income", "expense", "others", "uncategorised", "uncategorized") }
                     ?: TxnParser.guessCategory(r.description) ?: "Other"
                 val data = StatementImport.entryForRow(r, scopedTarget, scopedItems, cat)

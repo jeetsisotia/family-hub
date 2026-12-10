@@ -112,7 +112,7 @@ object Duplicates {
             val key = shops.firstOrNull()
             if (key != null) {
                 val monthsSeen = records.filter { r ->
-                    Ledger.live(r) && Ledger.paiseOf(r) == Ledger.paiseOf(keep) && r !in g &&
+                    Ledger.live(r) && Ledger.isPersonal(r) == Ledger.isPersonal(keep) && Ledger.paiseOf(r) == Ledger.paiseOf(keep) && r !in g &&
                         Ledger.merchantKey(s(r, "merchant").ifBlank { s(r, "title") }).let { it.isNotEmpty() && (it.startsWith(key.take(5)) || key.startsWith(it.take(5))) }
                 }.mapNotNull { l(it, "dateMillis")?.let { d -> FinanceMonthKey.of(d) } }.distinct().size
                 if (monthsSeen >= 2) cautions += "A regular payment at this shop: make sure these are not two different months or bills"

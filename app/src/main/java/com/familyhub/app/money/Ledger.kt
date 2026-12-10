@@ -785,8 +785,9 @@ object Ledger {
      * on one day at different shops stay apart. Each group is sorted oldest first; groups are biggest first.
      */
     fun duplicateGroups(records: List<Map<String, Any?>>): List<List<Map<String, Any?>>> {
-        val rs = records.filter { live(it) && it.l("dateMillis") != null && paiseOf(it) > 0 }
-            .sortedBy { it.l("dateMillis") }
+        val rs = records.filter {
+            live(it) && it.l("dateMillis") != null && paiseOf(it) > 0 && it.s("dueKey").isBlank() && !hasRefundLink(it)
+        }.sortedBy { it.l("dateMillis") }
         val parent = IntArray(rs.size) { it }
         fun find(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
         for (i in rs.indices) {
@@ -794,7 +795,7 @@ object Ledger {
             var j = i + 1
             // sameTransaction only matches within a day and a half, so the sorted list needs a short look ahead.
             while (j < rs.size && (rs[j].l("dateMillis") ?: Long.MAX_VALUE) - ti <= DAY + DAY / 2) {
-                if (sameTransaction(rs[i], rs[j])) parent[find(j)] = find(i)
+                if (isPersonal(rs[i]) == isPersonal(rs[j]) && sameTransaction(rs[i], rs[j])) parent[find(j)] = find(i)
                 j++
             }
         }
