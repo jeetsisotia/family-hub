@@ -111,7 +111,7 @@ try {
   await dock.getByRole("button", { name: "Collapse" }).click();
   await page.reload();
   await waitForRoute("home");
-  assert.equal(await dock.getByRole("button", { name: "Expand" }).isVisible(), true);
+  await dock.getByRole("button", { name: "Expand" }).waitFor({ state: "visible", timeout: 10000 }); // isVisible() does not wait; the dock renders after sign-in state settles
   await dock.getByRole("button", { name: "Expand" }).click();
   const firstDockCard = dock.locator(".smart-dock-card").first();
   const dockTitle = await firstDockCard.getByRole("link").textContent();
@@ -906,5 +906,15 @@ try {
     return { mine, other, after: await c.loadProfile(st, "t1") };
   });
   assert.deepEqual(careerReal, { mine: { name: "Asha", skills: "SQL" }, other: {}, after: {} });
+  // Problem report: an uncaught error and a rejected promise are kept locally and shown in Settings.
+  await open("settings");
+  await page.evaluate(() => { localStorage.removeItem("sarah.crashlog.v1"); });
+  await page.evaluate(() => { setTimeout(() => { throw new Error("qa deliberate error"); }, 0); Promise.reject(new Error("qa deliberate rejection")); });
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem("sarah.crashlog.v1") || "[]")).length >= 2);
+  await page.evaluate(() => { location.hash = "#plan"; }); await page.evaluate(() => { location.hash = "#settings"; });
+  await page.waitForFunction(() => /2 problems recorded/.test(document.getElementById("problemNote").textContent));
+  assert.equal(await page.isEnabled("#problemCopy"), true);
+  await page.click("#problemClear");
+  assert.match(await page.textContent("#problemNote"), /No problems recorded/);
   await browser.close(); await new Promise(resolve => server.close(resolve));
 }

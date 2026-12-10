@@ -31,6 +31,7 @@ import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
 import * as taskCentre from "./task-centre.mjs";
 import * as career from "./career-profile.mjs";
+import * as crashLog from "./crash-log.mjs";
 import { quickAnswer } from "./free-data.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
@@ -564,6 +565,7 @@ function resetRealtimeSession() {
 onAuthStateChanged(auth, async (user) => {
   if (DEMO) return;
   const session = accountSession.begin(user?.uid || null);
+  renderProblems();
   aiRequestController?.abort(); aiRequestController = null;
   S.aiBusy = false; S.aiPending = ""; clearAiAttachment();
   $("app").classList.add("hidden");
@@ -4008,6 +4010,26 @@ function aiMsgEl(m) {
 // Only ciphertext is stored in the account (users/{uid}/private/taskSummary). Decrypted tasks live in this variable
 // only, are dropped on Lock, sign-out or an account change, and the passphrase is never kept.
 let taskView = null, taskFilter = "";
+const problemStorage = crashLog.sessionStorageFor(() => {
+  const session = accountSession.capture();
+  return session.uid === S.user?.uid && accountSession.isCurrent(session) ? `${session.uid}:${session.generation}` : null;
+});
+// Remove reports stored by the previous version under an origin-wide key.
+try { crashLog.clearLog(localStorage); } catch { /* storage blocked */ }
+crashLog.install(window, problemStorage);
+function renderProblems() {
+  const rows = crashLog.readLog(problemStorage);
+  $("problemNote").textContent = rows.length ? `${rows.length} problem${rows.length === 1 ? "" : "s"} recorded in this session. Latest: ${rows[rows.length - 1].message}` : "No problems recorded in this session.";
+  $("problemCopy").disabled = $("problemClear").disabled = !rows.length;
+}
+$("problemCopy").addEventListener("click", async () => {
+  const text = crashLog.reportText(crashLog.readLog(problemStorage), "SARAH AI web", navigator.userAgent);
+  if (!text) return;
+  try { await navigator.clipboard.writeText(text); toast("Problem report copied"); } catch { toast("Could not copy the problem report."); }
+});
+$("problemClear").addEventListener("click", () => { crashLog.clearLog(problemStorage); renderProblems(); });
+window.addEventListener("hashchange", () => { if (location.hash === "#settings") renderProblems(); });
+renderProblems();
 const careerStore = career.indexedDbStore();
 function careerForm() {
   const form = $("careerForm");
