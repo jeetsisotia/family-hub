@@ -511,7 +511,9 @@ fun TransactionsScreen(
     dashboardFamily: Boolean? = null
 ) {
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
-    var familyView by rememberSaveable { mutableStateOf(dashboardFamily == true) }
+    // Opened without a space (Latest > View all, search, shortcuts): follow the space chosen on Home / Finance, never the other one.
+    val spaceNow = Space.family.value && env.familyId.isNotBlank()
+    var familyView by rememberSaveable(env.uid, env.familyId) { mutableStateOf(dashboardFamily ?: spaceNow) }
     var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
     var custom by remember { mutableStateOf<FinanceMonth.Range?>(null) }
     var pickRange by remember { mutableStateOf(false) }
