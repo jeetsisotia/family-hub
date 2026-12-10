@@ -14,6 +14,7 @@ import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
+import * as splitSettlement from "../../web/split-settlement.mjs";
 import * as calendarEvents from "../../web/calendar-events.mjs";
 import { meetingDocument } from "../../web/meeting-docx.mjs";
 import * as shoppingTools from "../../web/shopping-tools.mjs";
@@ -115,7 +116,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames, smartDockCards,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, career: careerModule, crashLog: crashLogModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...splitSettlement, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, career: careerModule, crashLog: crashLogModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -747,6 +748,27 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
 });
 
 const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
+test("recording a confirmed settlement twice writes one payment in the opening private space", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const source = { id: "invoice", _private: true, type: "settle", title: "Lunch", amountInr: 100,
+    paidBy: "Asha", paidByUid: "a", splitSharesPaise: { a: 5000, b: 5000 }, updatedAt: 120 };
+  const members = [{ uid: "a", name: "Asha", status: "ACTIVE" }, { uid: "b", name: "Ravi", status: "ACTIVE" }];
+  h.run(`S.members = ${JSON.stringify(members)}; S.space = "personal";`);
+  h.state.read = async ref => {
+    const id = ref.path.at(-1);
+    const data = id === source.id ? source : h.writes.find(write => write.path.at(-1) === id)?.data;
+    return { exists: () => !!data, data: () => data };
+  };
+  const action = `recordSplitPayment({from:"member:b",to:"member:a",amount:50}, {personal:true,trip:""}, captureMutationScope(), [${JSON.stringify(source)}], settlementMembers())`;
+  await h.run(action);
+  await h.run(action);
+  assert.equal(h.writes.length, 1);
+  assert.deepEqual(h.writes[0].path.slice(0, 3), ["users", "alice", "items"]);
+  assert.equal(h.writes[0].data.isPayment, true);
+  assert.equal(h.writes[0].data.paidByUid, "b");
+  assert.equal(h.writes[0].data.splitSharesPaise.a, 5000);
+});
 test("an instrument type correction keeps linked history and preserves the same unused record", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
