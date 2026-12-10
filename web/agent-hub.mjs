@@ -77,7 +77,7 @@ export const AGENTS = Object.freeze([
   A("documents", "office", "Documents", "Your saved documents.", "documents files pdf", R("docs")),
   A("notes", "office", "Meeting notes", "Meeting minutes, downloadable as a Word document.", "notes meeting minutes docx word", R("records/meeting_note")),
   A("tools", "office", "Tools", "Calculators, converters and timers.", "calculator convert tools gst", R("tools")),
-  A("email", "office", "Email", "Search your Gmail or Outlook mail for the assistant (read-only).", "email gmail outlook mail", PLAN("Connect it in the Android app's Connected apps; not on the web yet.")),
+  A("email", "office", "Email", "Search your Gmail or Outlook mail for the assistant (read-only).", "email gmail outlook mail", { ...R("ai"), status: STATUS.LIMITED, note: "Gmail, read-only, on the Assistant page; Outlook is in the Android app." }),
   A("research", "research", "Research", "Research a topic and keep the sources.", "research sources compare",
     P("Research this topic with me. Ask for the topic, then separate what sources say from your own inference.")),
   A("browser", "research", "Browser agent", "Read a page safely and fill forms with approval.", "browser web page read", PLAN(ANDROID)),

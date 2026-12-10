@@ -25,6 +25,7 @@ import * as freeData from "../../web/free-data.mjs";
 import * as taskCentreModule from "../../web/task-centre.mjs";
 import * as careerModule from "../../web/career-profile.mjs";
 import * as crashLogModule from "../../web/crash-log.mjs";
+import * as gmailModule from "../../web/gmail-web.mjs";
 import * as taskSummaryModule from "../../web/task-summary.mjs";
 import * as whatsNewModule from "../../web/whats-new.mjs";
 import { announce as pushAnnounce } from "../../web/push.mjs";
@@ -115,7 +116,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames, smartDockCards,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, career: careerModule, crashLog: crashLogModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, career: careerModule, crashLog: crashLogModule, gmail: gmailModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -149,6 +150,9 @@ function appHarness(credentialStore = new Map()) {
     initializeApp: () => ({}), getAuth: () => auth, initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
+    GoogleAuthProvider: class { constructor() { this.scopes = []; } addScope(x) { this.scopes.push(x); } setCustomParameters(p) { this.params = p; }
+      static credentialFromResult(r) { return r?.credential || null; } },
+    reauthenticateWithPopup: async (u, provider) => state.reauth(u, provider),
     runTransaction: async (_, callback) => {
       if (state.transact) return state.transact(callback);
       const pending = [];
@@ -1643,6 +1647,30 @@ test("plan reminder box saves only a known repeat value, in the signed-in accoun
   assert.deepEqual([].concat(monthly.path).slice(0, 3), ["users", "alice", "items"]);
   assert.equal(monthly.data.repeat, "Monthly");
   assert.equal((await add("Every 2 seconds")).data.repeat, "None");
+});
+
+test("gmail: token only in memory, calls only Gmail, nothing to the AI until chosen, dropped on account change", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  let scopes;
+  h.state.reauth = async (u, provider) => { scopes = provider.scopes; assert.equal(u.uid, "alice"); return { credential: { accessToken: "gm-token" } }; };
+  const urls = [];
+  h.state.fetch = async (url, opt) => { urls.push(url); assert.equal(opt.headers.Authorization, "Bearer gm-token"); assert.equal(opt.credentials, "omit");
+    return new URL(url).pathname.endsWith("/messages") ? { ok: true, status: 200, json: async () => ({ messages: [{ id: "m1" }] }) }
+      : { ok: true, status: 200, json: async () => ({ id: "m1", snippet: "Rent due", payload: { headers: [{ name: "Subject", value: "<b>Rent</b>" }] } }) }; };
+  await h.node("gmailConnect").handlers.get("click")(); await tick();
+  assert.deepEqual(scopes, ["https://www.googleapis.com/auth/gmail.readonly"]);
+  h.node("gmailQuery").value = "rent";
+  await h.node("gmailSearch").handlers.get("submit")({ preventDefault() {} }); await tick();
+  assert.ok(urls.every((u) => new URL(u).host === "gmail.googleapis.com"));
+  assert.ok(h.node("gmailList").innerHTML.includes("&lt;b&gt;Rent"));
+  assert.equal(h.node("aiText").value, "");
+  assert.ok(![...h.storage.values()].some((v) => String(v).includes("gm-token")), "token never stored");
+  await h.state.authCallback(user("bob")); await tick();
+  assert.equal(h.node("gmailList").innerHTML, "");
+  const before = urls.length;
+  await h.node("gmailSearch").handlers.get("submit")({ preventDefault() {} }); await tick();
+  assert.equal(urls.length, before, "bob cannot use alice's Gmail access");
 });
 
 test("the local problem report is cleared on sign-out and when another account signs in", async () => {

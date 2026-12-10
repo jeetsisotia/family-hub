@@ -32,6 +32,7 @@ import * as agentHub from "./agent-hub.mjs";
 import * as taskCentre from "./task-centre.mjs";
 import * as career from "./career-profile.mjs";
 import * as crashLog from "./crash-log.mjs";
+import * as gmail from "./gmail-web.mjs";
 import { quickAnswer } from "./free-data.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
@@ -43,7 +44,7 @@ import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, 
 import { cabLink, mapsLink, hotelLink, CAB_SERVICES } from "./cab-links.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, reauthenticateWithPopup
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
@@ -286,6 +287,7 @@ $("btnSignOut").addEventListener("click", async () => {
   accountSession.begin(null);
   lockTaskCentre();
   lockCareerProfile();
+  lockGmail();
   aiRequestController?.abort();
   syncKeyUi();
   try { await signOut(auth); }
@@ -533,6 +535,7 @@ function closeFamilyUi() {
 }
 
 function resetRealtimeSession() {
+  lockGmail();
   aiRequestController?.abort(); aiRequestController = null;
   if (CALL.id) void endCall(true, true);
   else ringTone(false);
@@ -4056,6 +4059,55 @@ $("problemCopy").addEventListener("click", async () => {
 });
 $("problemClear").addEventListener("click", () => { crashLog.clearLog(problemStorage); renderProblems(); });
 renderProblems();
+// Gmail (read-only): the token is kept only in this variable, never stored, and dropped on any account change.
+let gmailToken = "", gmailUid = "", gmailResults = [], gmailController = null;
+function lockGmail() {
+  gmailToken = ""; gmailUid = ""; gmailResults = []; gmailController?.abort(); gmailController = null;
+  if ($("gmailList")) { $("gmailList").innerHTML = ""; $("gmailNote").textContent = "Not connected."; $("gmailSearch").classList.add("hidden"); $("gmailConnect").classList.remove("hidden"); $("gmailDisconnect").classList.add("hidden"); }
+}
+function renderGmail() {
+  $("gmailSearch").classList.toggle("hidden", !gmailToken); $("gmailConnect").classList.toggle("hidden", !!gmailToken); $("gmailDisconnect").classList.toggle("hidden", !gmailToken);
+  $("gmailList").innerHTML = gmailResults.map((m, i) => `<li><div><strong>${esc(m.subject)}</strong><div class="small muted">${esc(m.from)}${m.date ? " · " + esc(new Date(m.date).toLocaleDateString()) : ""}</div><div class="small">${esc(m.snippet)}</div></div><button class="btn" type="button" data-gmail-use="${i}">Put in assistant box</button></li>`).join("");
+}
+$("gmailConnect").addEventListener("click", async () => {
+  if (DEMO || !auth.currentUser) { $("gmailNote").textContent = "Sign in first."; return; }
+  const session = accountSession.capture();
+  const provider = new GoogleAuthProvider(); provider.addScope(gmail.GMAIL_SCOPE);
+  provider.setCustomParameters({ login_hint: auth.currentUser.email || "" });
+  try {
+    const result = await reauthenticateWithPopup(auth.currentUser, provider);
+    const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken || "";
+    if (!accountSession.isCurrent(session)) return;
+    if (!token) { $("gmailNote").textContent = "Google did not grant mail access."; return; }
+    gmailToken = token; gmailUid = session.uid; $("gmailNote").textContent = "Connected for this page only. Closing the tab disconnects.";
+    renderGmail();
+  } catch (e) {
+    $("gmailNote").textContent = e?.code === "auth/user-mismatch" ? "Choose the same Google account you are signed in with." :
+      e?.code === "auth/popup-closed-by-user" ? "Not connected." : "Could not connect Gmail: " + (e?.code || e?.message || "error");
+  }
+});
+$("gmailDisconnect").addEventListener("click", () => lockGmail());
+$("gmailSearch").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!gmailToken || gmailUid !== auth.currentUser?.uid) { lockGmail(); return; }
+  gmailController?.abort(); const controller = gmailController = new AbortController(), uid = gmailUid;
+  $("gmailNote").textContent = "Searching…";
+  try {
+    const found = await gmail.searchMail(gmailToken, $("gmailQuery").value, { signal: controller.signal, fetchImpl: (url, options) => fetch(url, options) });
+    if (controller !== gmailController || uid !== gmailUid) return;
+    gmailResults = found; $("gmailNote").textContent = found.length ? `${found.length} message${found.length === 1 ? "" : "s"}. Nothing is sent to the AI unless you choose one.` : "No messages match.";
+    renderGmail();
+  } catch (err) {
+    if (controller !== gmailController) return;
+    if (err instanceof gmail.GmailAuthError) { lockGmail(); $("gmailNote").textContent = "Gmail access expired. Connect again."; }
+    else $("gmailNote").textContent = "Could not search Gmail right now.";
+  }
+});
+$("gmailList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-gmail-use]"); const m = b && gmailResults[Number(b.dataset.gmailUse)]; if (!m) return;
+  $("aiText").value = `${gmail.messageText(m)}\n\n`; $("aiText").focus();
+  $("gmailNote").textContent = "Added to the assistant box. Review it before you send.";
+});
 const careerStore = career.indexedDbStore();
 function careerForm() {
   const form = $("careerForm");
