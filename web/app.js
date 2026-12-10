@@ -561,6 +561,7 @@ function resetRealtimeSession() {
   $("aiLog").replaceChildren(); $("aiLog").dataset.key = "";
   $("geminiKey").value = "";
   localStorage.removeItem("fh_family");
+  crashLog.clearLog(localStorage); // error text can include what the previous account was viewing
   aiSynced = false;
 }
 

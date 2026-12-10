@@ -1652,6 +1652,18 @@ test("task centre: unlocks with the right passphrase, refuses a wrong one, and d
   assert.equal(h.node("taskCentreList").innerHTML, "");
 });
 
+test("the local problem report is cleared on sign-out and when another account signs in", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  h.storage.set("sarah.crashlog.v1", JSON.stringify([{ t: 1, kind: "error", message: "alice's private note", count: 1 }]));
+  await h.node("btnSignOut").handlers.get("click")(); await tick();
+  assert.equal(h.storage.has("sarah.crashlog.v1"), false);
+  await h.state.authCallback(user("alice")); await tick();
+  h.storage.set("sarah.crashlog.v1", JSON.stringify([{ t: 1, kind: "error", message: "alice's private note", count: 1 }]));
+  await h.state.authCallback(user("bob")); await tick();
+  assert.equal(h.storage.has("sarah.crashlog.v1"), false);
+});
+
 test("built-in free connectors answer without any AI key and send only the typed pair, never family data", async () => {
   const h = appHarness(), urls = [];
   await h.state.authCallback(user("alice")); await tick();
