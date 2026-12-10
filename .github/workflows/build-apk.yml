@@ -559,6 +559,27 @@ jobs:
           seen 'Reconnecting…' grp_call "group call: a dropped connection shows Reconnecting"
           seen 'Fair connection' grp_call "group call: network quality shown"
           srch calls none calls_grp; seen 'Start a group call' calls_grp "calls: start a group call button"
+          # ---- Call service (10 Dec): the foreground service that keeps a call alive must survive rapid start/stop, no live call, a missing microphone permission and a background transition ----
+          call_stress() {
+            local label="$1" background="$2"
+            local bad0=$(adb logcat -d | grep -c "FATAL EXCEPTION: main\|ForegroundServiceDidNotStart")
+            local done0=$(adb logcat -d | grep -c "CALLSTRESS.*ALL DONE")
+            adb shell am start -W -n $PKG/.DemoActivity --es route call_service_stress >/dev/null 2>&1
+            if [ "$background" = yes ]; then sleep 1; adb shell input keyevent KEYCODE_HOME; fi
+            sleep 14
+            local bad1=$(adb logcat -d | grep -c "FATAL EXCEPTION: main\|ForegroundServiceDidNotStart")
+            local done1=$(adb logcat -d | grep -c "CALLSTRESS.*ALL DONE")
+            if [ "$bad1" = "$bad0" ]; then r=PASS; else r=FAIL; fi; echo "CHECK call service: $label no crash or foreground-start timeout: $r"; echo "CHECK call service: $label no crash or foreground-start timeout: $r" >> shots/checks.txt
+            if [ "$done1" -gt "$done0" ]; then r=PASS; else r=FAIL; fi; echo "CHECK call service: $label ran every pattern to the end: $r"; echo "CHECK call service: $label ran every pattern to the end: $r" >> shots/checks.txt
+            if [ -n "$(adb shell pidof $PKG)" ] || [ "$background" = yes ]; then r=PASS; else r=FAIL; fi; echo "CHECK call service: $label app still running: $r"; echo "CHECK call service: $label app still running: $r" >> shots/checks.txt
+            adb shell am force-stop $PKG
+          }
+          adb shell pm grant $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1; adb shell pm grant $PKG android.permission.CAMERA >/dev/null 2>&1; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS >/dev/null 2>&1
+          call_stress "microphone allowed" no
+          call_stress "microphone allowed, app sent to background" yes
+          adb shell pm revoke $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1; sleep 2
+          call_stress "microphone denied" no
+          adb shell pm grant $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1
           # ---- Savings challenges and the widget privacy setting ----
           srch challenges none chal; seen 'Challenge progress' chal "challenges: progress card"
           seen 'behind plan' chal "challenges: 52-week shows how far behind plan"

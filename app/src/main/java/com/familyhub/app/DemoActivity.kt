@@ -85,6 +85,7 @@ class DemoActivity : FragmentActivity() {
         com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
         com.familyhub.app.ui.home.Space.load(this)
+        if (route0 == "call_service_stress") com.familyhub.app.calling.CallServiceStress.run(this)
         setContent {
             FamilyHubTheme(darkTheme = if (dark) true else com.familyhub.app.core.theme.themeIsDark()) {
                 val scope = rememberCoroutineScope()
