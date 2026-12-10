@@ -9,6 +9,9 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 13, "build": 301, "web": true, "date": "10 Dec 2026", "title": "Book a cab from the web", "items": [
+      {"emoji": "🚕", "text": "On the web, open Travel and use Book a cab. Uber opens with your drop address filled in. Ola, Rapido and Google Maps routes open in a new tab."}
+    ]},
     {"id": 12, "build": 284, "web": true, "date": "9 Dec 2026", "title": "Update 2.2: Appearance and settings", "items": [
       {"emoji": "🌗", "text": "Find System, Light and Dark in You → Settings → Appearance. The choice applies right away and stays saved."},
       {"emoji": "⏰", "text": "Choose when you receive the morning brief in Settings → Notifications."},
