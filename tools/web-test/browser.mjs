@@ -869,5 +869,24 @@ try {
   const hotel = await page.evaluate(() => window.__opened[window.__opened.length - 1]);
   assert.equal(new URL(hotel).searchParams.get("q"), "Hotels in Goa from 2026-12-20 to 2026-12-22 for 2 guests");
   assert.equal(new URL(hotel).host, "www.google.com");
+  // Career profile card (Android parity): the form renders every field, and demo mode keeps nothing.
+  await open("ai");
+  await page.evaluate(() => { document.getElementById("careerProfile").open = true; });
+  assert.equal(await page.locator("#careerForm [data-career]").count(), 12);
+  await page.fill('[data-career="skills"]', "Kotlin");
+  await page.click("#careerUse");
+  assert.match(await page.inputValue("#aiText"), /Skills: Kotlin/);
+  await page.fill('[data-career="name"]', "Asha");
+  await page.click('#careerProfile button[type="submit"]');
+  assert.match(await page.textContent("#careerNote"), /Sign in/);
+  // The real IndexedDB store: round trip, account binding, and delete.
+  const careerReal = await page.evaluate(async () => {
+    const c = await import("./career-profile.mjs"); const st = c.indexedDbStore();
+    await c.saveProfile(st, "t1", { name: "Asha", skills: "SQL" });
+    const mine = await c.loadProfile(st, "t1"), other = await c.loadProfile(st, "t2");
+    await c.deleteProfile(st, "t1");
+    return { mine, other, after: await c.loadProfile(st, "t1") };
+  });
+  assert.deepEqual(careerReal, { mine: { name: "Asha", skills: "SQL" }, other: {}, after: {} });
   await browser.close(); await new Promise(resolve => server.close(resolve));
 }
