@@ -31,3 +31,19 @@ export function mapsLink(drop) {
   if (!place) return null;
   return `https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", destination: place })}`;
 }
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const day = (v) => (ISO_DAY.test(String(v ?? "")) && !Number.isNaN(Date.parse(v)) ? v : "");
+
+/** Google Travel hotel search for a place and optional dates and guests (the same page the Android app opens). */
+export function hotelLink(place, checkIn, checkOut, guests) {
+  const where = cleanPlace(place);
+  if (!where) return null;
+  const inD = day(checkIn), outD = day(checkOut);
+  const n = Math.max(1, Math.min(20, Math.trunc(Number(guests)) || 0));
+  let q = `Hotels in ${where}`;
+  if (inD && outD && outD > inD) q += ` from ${inD} to ${outD}`;
+  else if (inD) q += ` from ${inD}`;
+  if (Number(guests) > 0) q += ` for ${n} guest${n === 1 ? "" : "s"}`;
+  return `https://www.google.com/travel/hotels/${encodeURIComponent(where)}?${new URLSearchParams({ q })}`;
+}

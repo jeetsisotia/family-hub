@@ -864,5 +864,10 @@ try {
   assert.match(await page.textContent("#cabNote"), /Type where you are going/);
   assert.equal(await page.evaluate(() => window.__opened.length), 2);
   await noOverflow("trips with cab card");
+  await page.fill("#hotelPlace", "Goa"); await page.fill("#hotelIn", "2026-12-20"); await page.fill("#hotelOut", "2026-12-22");
+  await page.click('#hotelForm button[type="submit"]');
+  const hotel = await page.evaluate(() => window.__opened[window.__opened.length - 1]);
+  assert.equal(new URL(hotel).searchParams.get("q"), "Hotels in Goa from 2026-12-20 to 2026-12-22 for 2 guests");
+  assert.equal(new URL(hotel).host, "www.google.com");
   await browser.close(); await new Promise(resolve => server.close(resolve));
 }

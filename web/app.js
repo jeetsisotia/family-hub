@@ -38,7 +38,7 @@ import { PROVIDERS, compatBody, compatChunkText, acceptsAttachment, isProvider }
 import { parseSse, chunkText, groundingSources, searched as gSearched, safeSourceUrl, attachmentProblem, attachmentName, inlinePart } from "./ai-stream.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
-import { cabLink, mapsLink, CAB_SERVICES } from "./cab-links.mjs";
+import { cabLink, mapsLink, hotelLink, CAB_SERVICES } from "./cab-links.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -4565,6 +4565,13 @@ $("cabForm")?.addEventListener("click", (e) => {
   window.open(link.url, "_blank", "noopener,noreferrer");
   const name = b.dataset.cab === "maps" ? "Google Maps" : CAB_SERVICES.find((s) => s.id === b.dataset.cab).name;
   $("cabNote").textContent = link.prefilled ? `Opened ${name} with your drop address.` : `Opened ${name}. Enter your drop address there; this service cannot be pre-filled from the web.`;
+});
+$("hotelForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const url = hotelLink($("hotelPlace").value, $("hotelIn").value, $("hotelOut").value, $("hotelGuests").value);
+  if (!url) { $("hotelNote").textContent = "Type a city or area first."; return; }
+  window.open(url, "_blank", "noopener,noreferrer");
+  $("hotelNote").textContent = "Opened Google Travel hotels. Prices and availability are shown there.";
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (Object.hasOwn(TITLES, t) || t.startsWith("records/") && Object.hasOwn(RECORD_SPECS, t.slice(8))) show(t); });

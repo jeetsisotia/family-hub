@@ -65,7 +65,7 @@ test("favourites, recents and storage", () => {
 });
 
 test("cards escape text and show actions only for working agents", () => {
-  const planned = cardHtml(agent("hotels"), esc);
+  const planned = cardHtml(agent("browser"), esc);
   assert.ok(!planned.includes("data-agent-open"));
   assert.ok(cardHtml(agent("loans"), esc).includes('data-agent-open="loans"'));
   assert.ok(cardHtml(agent("tax"), esc).includes("Start in the assistant"));

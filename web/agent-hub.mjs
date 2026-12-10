@@ -60,7 +60,7 @@ export const AGENTS = Object.freeze([
   A("travel_records", "travel", "Trips and tickets", "Saved trips, tickets and bookings.", "tickets bookings travel records", R("trips")),
   A("packing", "travel", "Packing list", "A packing list for your trip.", "packing luggage checklist",
     P("Make a packing checklist for my trip. Ask where, when, how long and who is travelling.")),
-  A("hotels", "travel", "Hotel search", "Compare hotels with live prices.", "hotel stay booking", PLAN("Needs a free travel connector.")),
+  A("hotels", "travel", "Hotel search", "Search hotels for your dates on Google Travel.", "hotel stay booking", R("trips")),
   A("gym", "health", "Gym coach", "Workout plans and progression.", "gym workout fitness coach strength", R("health")),
   A("workouts", "health", "Workout log", "Record workouts.", "workout exercise log", R("records/workout")),
   A("medicines", "health", "Medicine reminders", "Medicines and doses on time.", "medicine medication pill dose", R("records/medicine")),
