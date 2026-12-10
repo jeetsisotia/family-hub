@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 14, "build": 307, "web": true, "date": "10 Dec 2026", "title": "Card statements, private tags and renewal history", "items": [
+      {"emoji": "💳", "text": "Import credit-card CSV statements on the web. Open a card cycle to see recorded fees, interest, GST, cashback and payments."},
+      {"emoji": "🏷️", "text": "Add private notes, remarks and tags to a transaction. Filter by tag, tag several entries, or rename and merge tags."},
+      {"emoji": "🧾", "text": "See confirmed subscription payments and the next expected renewal. You can keep a receipt photo in the browser and restore a reviewed duplicate."}
+    ]},
     {"id": 13, "build": 301, "web": true, "date": "10 Dec 2026", "title": "Review and reconcile Finance entries", "items": [
       {"emoji": "🧾", "text": "Use Review transactions to find possible duplicates, refunds, renewals and transfers that need attention."},
       {"emoji": "🏦", "text": "Review dated balances from bank statements before recording an adjustment. The adjustment does not count as spending."},
