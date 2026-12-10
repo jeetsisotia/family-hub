@@ -352,7 +352,7 @@ export function reconcileTransfer(entry, from, to) {
 }
 
 function duplicateReferenceKey(row) {
-  const reference = str(row, "refNo").trim().toLowerCase();
+  const reference = str(row, "statementReferenceKey") || str(row, "refNo").trim().toLowerCase();
   const amount = n(row, "amountInr");
   if (!row.id || !live(row) || !paid(row) || row.mergedInto || row.dueKey || hasRefundLink(row) ||
       row.isRefund === true || reference.length < 4 || amount <= 0 || amount > 1e10 ||
@@ -394,7 +394,7 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
     const kind = type(row);
     const scope = Boolean(row._private);
     const sources = instruments[Number(scope)];
-    const imported = Object.hasOwn(row, "refNo") || Object.hasOwn(row, "confidence") ||
+    const imported = row.hasStatementSource === true || Object.hasOwn(row, "refNo") || Object.hasOwn(row, "confidence") ||
       /^(Added from bank|From statement)/.test(str(row, "notes"));
     const key = duplicateReferenceKey(row);
     if (key) {
@@ -438,15 +438,18 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
 }
 
 export function renewalRefundPurchase(credit, expenses) {
-  const reference = str(credit, "refNo").trim().toLowerCase(), date = n(credit, "dateMillis");
+  const reference = str(credit, "refNo").trim().toLowerCase();
+  const referenceKey = str(credit, "statementReferenceKey"), date = n(credit, "dateMillis");
   const merchant = renewalMerchant(str(credit, "merchant") || str(credit, "title"));
   if (type(credit) !== "INCOME" || !live(credit) || !credit.isRefund || credit.refundOf || credit.isPaid !== true ||
-      reference.length < 6 || merchant.length < 3 || date < 1 ||
+      (!referenceKey && reference.length < 6) || merchant.length < 3 || date < 1 ||
       unconfirmedRenewal.has(str(credit, "status").trim().toUpperCase())) return null;
   const matches = expenses.filter(purchase => {
     const charged = n(purchase, "dateMillis"), gross = n(credit, "amountInr");
     return charged > 0 && purchase.importedRenewal && live(purchase) && type(purchase) === "EXPENSE" &&
-      !purchase.notExpense && sameScope(credit, purchase) && str(purchase, "refNo").trim().toLowerCase() === reference &&
+      !purchase.notExpense && sameScope(credit, purchase) &&
+      ((referenceKey && str(purchase, "statementReferenceKey") === referenceKey) ||
+        (reference.length >= 6 && str(purchase, "refNo").trim().toLowerCase() === reference)) &&
       renewalMerchant(str(purchase, "merchant") || str(purchase, "title")) === merchant &&
       date >= startOfDay(charged) && date <= endOfDay(shiftLocalDays(charged, 60)) &&
       gross > 0 && gross <= purchaseNetAmount(purchase);

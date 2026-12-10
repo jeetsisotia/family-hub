@@ -2201,6 +2201,27 @@ $("txRenewalUnlink").addEventListener("click", async () => {
   } finally { button.disabled = false; }
 });
 
+$("txStatementSourceButton").addEventListener("click", async () => {
+  const entry = editing, output = $("txStatementSource");
+  if (!entry?.hasStatementSource || DEMO) return;
+  const scope = captureMutationScope();
+  output.textContent = "Loading original statement entry…";
+  const stillOpen = () => editing === entry && $("txDialog").open && isMutationScopeCurrent(scope);
+  try {
+    const space = entry._private ? "personal" : "family:" + scope.familyId;
+    const sourceId = typeof entry.statementSourceBatch === "string" && /^statement_[a-f0-9]{64}(?:_[0-9]+)?$/.test(entry.statementSourceBatch)
+      ? "batch:" + space + ":" + entry.statementSourceBatch : space + ":" + entry.id;
+    const source = await getDoc(doc(db, "users", scope.session.uid, "statement_sources", sourceId));
+    if (!stillOpen()) return;
+    const note = sourceId.startsWith("batch:") ? source.data()?.rows?.[entry.id] : source.data();
+    output.textContent = note ? [note.narration, note.reference].filter(Boolean).join("\n") :
+      "The original statement entry is available only to the importing account.";
+  } catch (error) {
+    if (stillOpen()) output.textContent = "Could not load the statement entry. " + mutationMessage(error);
+  }
+});
+$("txDialog").addEventListener("close", () => { $("txStatementSource").textContent = ""; });
+
 let lastDuplicateReview = null;
 function showDuplicateReview(entry) {
   const options = entry && (entry._private || DEMO || canEditSection("finance"))
@@ -2209,6 +2230,7 @@ function showDuplicateReview(entry) {
   $("txDuplicateStatus").textContent = "";
   $("txDuplicateApply").textContent = "Review duplicate removal";
   delete $("txDuplicateApply").dataset.armed;
+  if (!options.length) return false;
   $("txDuplicateChoice").replaceChildren(new Option("Choose an entry", ""), ...options.map(option =>
     new Option([option.title || "Transaction", fmtDate(num(option.dateMillis)), inr(option.amountInr)].join(" · "), option.id)));
   return options.length > 0;
@@ -2368,6 +2390,8 @@ function openTx(rec) {
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   refundEdits = refundOptions(rec);
   const linked = !!rec && (hasRefundLink(rec) || rec.importedRenewal === true);
+  $("txStatementSourceButton").hidden = rec?.hasStatementSource !== true;
+  $("txStatementSource").textContent = "";
   $("txOriginalSms").hidden = typeof rec?.sourceKey !== "string" || !rec.sourceKey.startsWith("sms-");
   $("txRenewalUnlink").classList.toggle("hidden", rec?.importedRenewal !== true);
   $("txRenewalUnlink").textContent = "Unlink subscription renewal";
@@ -2787,7 +2811,7 @@ function statementReviewedRows(draft, rows, preserveSelection = false) {
   const existing = saved.filter((record) => !record.isDeleted).map((record) => ({
     id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
     type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100),
-    reference: record.statementReference || record.refNo || ""
+    reference: record.statementReference || record.refNo || "", referenceKey: record.statementReferenceKey || ""
   }));
   return rows.map((row, index) => {
     if (row.error) return row;
@@ -2947,7 +2971,7 @@ $("statementSave").addEventListener("click", async () => {
   const entries = selected.map((row) => ({
     id: row.id, ref: statementDoc(draft, "expenses", row.id),
     data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
-      statementReference: row.reference, refNo: row.reference, source: "statement_csv", paymentMethod: "Bank statement",
+      refNo: row.reference, statementReferenceKey: row.referenceKey || "", source: "statement_csv", paymentMethod: "Bank statement",
       ...(row.type === "INCOME" && /\brefund\b/i.test(row.title) ? { isRefund: true, notExpense: true } : {}),
       memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
       createdAt: now, isPaid: true, isDeleted: false, ...(row.merchant ? { merchant: row.merchant } : {}),
@@ -2999,6 +3023,8 @@ $("statementSave").addEventListener("click", async () => {
       if (statementReviewedRows(draft, draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
       const result = { saved: 0, linked: 0, review: 0, balanceConflict: false };
       const imported = [];
+      const originalRows = {};
+      const statementSourceBatch = entries[0].id;
       decisions.forEach((decision, i) => {
         if (!decision) return;
         const { data, match, holder, recorded } = decision;
@@ -3019,10 +3045,21 @@ $("statementSave").addEventListener("click", async () => {
           refund.record = { ...refund.record, ...patch.purchase };
           refund.fields = patch.purchase;
         }
-        transaction.set(entries[i].ref, { ...data, ...match, ...patch?.credit, ...accountFields });
-        imported.push(selected[i]);
+        const row = selected[i];
+        const { refNo: reference, title: narration, merchant, ...visible } = data;
+        originalRows[entries[i].id] = { narration, reference, postedAt: data.dateMillis, importedAt: now };
+        const title = (match ? holder?.sub?.title : "") || (!draft.family ? merchant : "") ||
+          (visible.type === "INCOME" ? "Statement credit" : "Statement debit");
+        transaction.set(entries[i].ref, { ...visible, title, hasStatementSource: true, statementSourceBatch,
+          ...(draft.family || !merchant ? {} : { merchant }), ...match, ...patch?.credit, ...accountFields });
+        imported.push(row);
         result.saved++;
       });
+      if (Object.keys(originalRows).length) {
+        const space = draft.family ? "family:" + draft.scope.familyId : "personal";
+        const source = doc(db, "users", draft.uid, "statement_sources", "batch:" + space + ":" + statementSourceBatch);
+        transaction.set(source, { rows: originalRows }, { merge: true });
+      }
       for (const refund of refundPurchases.values()) {
         if (refund.fields) transaction.update(refund.ref, { ...refund.fields, updatedAt: now });
       }

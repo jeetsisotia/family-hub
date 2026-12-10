@@ -108,7 +108,7 @@ fun StatementImportScreen(env: AppEnv) {
         rows.associate { r ->
             val key = StatementImport.importKeys(r, target, existing).source
             val cand = StatementImport.entryForRow(r, target, items, "Other") + mapOf("last4" to "")
-            val hit = if (key in knownKeys) "Already imported" else existing.firstOrNull { Ledger.sameTransaction(cand, it) }?.let { "Already in Finance: " + it.str("title") }
+            val hit = if (key in knownKeys || StatementImport.publicKey(key) in knownKeys) "Already imported" else existing.firstOrNull { Ledger.sameTransaction(cand, it) }?.let { "Already in Finance: " + it.str("title") }
             r.index to hit
         }
     }
@@ -140,7 +140,10 @@ fun StatementImportScreen(env: AppEnv) {
                 data["memberName"] = env.profile.name
                 data["createdAt"] = System.currentTimeMillis()
                 try {
-                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, scopedItems, history, priorStatementKey = keys.prior)) {
+                    val source = mapOf("narration" to r.description, "reference" to r.refNo,
+                        "postedAt" to r.dateMillis, "importedAt" to System.currentTimeMillis())
+                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, scopedItems, history,
+                        priorStatementKey = keys.prior, statementSource = source)) {
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.SAVED -> { ok++; imported += r }
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.LINKED -> { ok++; linked++; imported += r }
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.ALREADY_SAVED -> Unit

@@ -132,6 +132,15 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
         StatementImport.balanceUpdates(listOf(alert), listOf(axis)).isEmpty() &&
             StatementImport.balanceUpdates(listOf(alert), listOf(hdfc, hdfc + ("id" to "second"))).isEmpty() &&
             StatementImport.balanceUpdates(listOf(alert.copy(instrument = "credit")), listOf(hdfc)).isEmpty())
+    val posting = mapOf("id" to "first", "type" to "EXPENSE", "amountInr" to 125.0,
+        "dateMillis" to 1_800_000_000_000L, "refNo" to "Bank124567")
+    val masked = (posting - "refNo") + mapOf("id" to "second",
+        "statementReferenceKey" to Ledger.statementReferenceKey(" bank124567 "))
+    check("private statement references still identify the same confirmed posting", Ledger.sameTransaction(posting, masked))
+    check("different issuer references remain separate after the raw data is removed",
+        !Ledger.sameTransaction(posting, masked + ("statementReferenceKey" to Ledger.statementReferenceKey("Bank224567"))))
+    check("legacy import identifiers can be recognized without sharing their narration",
+        StatementImport.publicKey("stmt-with-private-description").matches(Regex("stmt-key-[a-f0-9]{64}")))
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }

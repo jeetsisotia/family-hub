@@ -271,6 +271,8 @@ object StatementImport {
         return ImportKeys("stmt-ref-$digest", prior)
     }
 
+    fun publicKey(source: String): String = "stmt-key-" + Ledger.statementReferenceKey(source)
+
     /** The key used before issuer references were included. */
     fun rowKey(r: StatementRow, target: Map<String, Any?>?): String =
         "stmt-" + (target?.s("id") ?: "none") + "-" + (r.dateMillis / 86_400_000L) + "-" + "%.2f".format(java.util.Locale.ROOT, r.amount) + "-" +

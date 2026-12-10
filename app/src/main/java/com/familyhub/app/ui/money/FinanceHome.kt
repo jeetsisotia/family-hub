@@ -191,8 +191,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+    val statementSource by key(env.uid, env.familyId, Ledger.scopedKey(rec)) {
+        produceState<String?>(null, rec["hasStatementSource"]) {
+            if (rec["hasStatementSource"] == true) {
+                value = runCatching { env.repo.statementSource(env.uid, env.familyId, rec) }.getOrNull()
+            }
+        }
+    }
     TransactionSheet(
         rec = rec,
+        statementSource = statementSource,
         originalOwnerUid = env.uid,
         originalFamilyId = env.familyId,
         all = all,

@@ -240,6 +240,7 @@ fun TransactionSheet(
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
     onUnlinkRenewal: ((Rec) -> Unit)? = null,
     onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
+    statementSource: String? = null,
     originalOwnerUid: String = "",
     originalFamilyId: String = ""
 ) {
@@ -420,6 +421,11 @@ fun TransactionSheet(
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             val sourceKey = rec.str("sourceKey")
+            if (statementSource != null) {
+                var expanded by remember(rec["id"]) { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }) { Text("Original statement entry") }
+                if (expanded) Text(statementSource, style = MaterialTheme.typography.bodySmall)
+            }
             if (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank()) {
                 OriginalSmsNote(originalOwnerUid, originalFamilyId, rec[PRIVATE_FLAG] == true, sourceKey)
             }

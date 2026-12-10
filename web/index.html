@@ -630,6 +630,8 @@
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
       <p id="txRefundSummary" class="small muted" hidden></p>
+      <button id="txStatementSourceButton" class="btn" type="button" hidden>Original statement entry</button>
+      <p id="txStatementSource" class="small muted" aria-live="polite"></p>
       <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
       <details id="txReconcile" hidden>
         <summary>Link or reconcile</summary>

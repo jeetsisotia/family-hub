@@ -109,6 +109,11 @@ async function digest(value) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export async function statementReferenceKey(value) {
+  const reference = String(value || "").trim().toLowerCase();
+  return reference.length >= 6 ? digest(reference) : "";
+}
+
 export async function statementId(row, occurrence = 1, source = "") {
   if (!Number.isInteger(occurrence) || occurrence < 1 || occurrence > statementLimit) throw new Error("Invalid statement occurrence.");
   const signature = statementSignature(row.day, row.title, row.type, row.minor);
@@ -127,7 +132,7 @@ export async function statementRowsWithIds(rows) {
     const key = JSON.stringify([statementSignature(row.day, row.title, row.type, row.minor), row.reference]);
     const occurrence = (counts.get(key) || 0) + 1;
     counts.set(key, occurrence);
-    return { ...row, id: await statementId(row, occurrence, source) };
+    return { ...row, id: await statementId(row, occurrence, source), referenceKey: await statementReferenceKey(row.reference) };
   }));
 }
 
@@ -152,6 +157,7 @@ export function statementPossibleMatch(row, existing) {
   const day = dateValue(String(row.day || "")), previousDay = dateValue(String(existing.day || ""));
   if (!day || !previousDay || Math.abs(Date.parse(day + "T00:00:00Z") - Date.parse(previousDay + "T00:00:00Z")) > 86400000) return false;
   const reference = String(row.reference || "").trim(), previous = String(existing.reference || "").trim();
+  if (row.referenceKey && existing.referenceKey) return row.referenceKey === existing.referenceKey;
   if (reference && previous) return reference === previous;
   const key = merchantKey(row.merchant || row.title);
   return !!key && key === merchantKey(existing.merchant || existing.title);

@@ -275,7 +275,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** Claim an occurrence on its existing subscription document. Keep the import's canonical expense ID. */
     suspend fun importExpense(
         familyId: String, uid: String, data: Rec, personal: Boolean, items: List<Rec>, expenses: List<Rec>,
-        priorStatementKey: String? = null
+        priorStatementKey: String? = null, statementSource: Rec? = null
     ): ImportResult {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to import transactions." }
@@ -288,11 +288,21 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             return collection.document("android_import_$digest")
         }
         val expense = importDocument(sourceKey)
+        val sourceRef = statementSource?.let { userRef(uid).collection("statement_sources")
+            .document((if (personal) "personal" else "family:" + familyId) + ":" + expense.id) }
+        val storedData = if (statementSource == null) data else data - setOf("notes", "refNo") + mapOf(
+            "hasStatementSource" to true, "source" to "statement_native",
+            "sourceKey" to StatementImport.publicKey(sourceKey),
+            "statementReferenceKey" to Ledger.statementReferenceKey(data["refNo"] as? String ?: "")
+        ) + (if (personal) emptyMap() else mapOf(
+            "title" to if (Ledger.type(data) == "INCOME") "Statement credit" else "Statement debit", "merchant" to ""
+        ))
         val scoped = data + (PRIVATE_FLAG to personal)
         val now = System.currentTimeMillis()
         val candidate = Ledger.matchImportedRenewal(scoped, items, now)
         val existing = expenses.filter { Ledger.isPersonal(it) == personal && Ledger.live(it) }
-        if (existing.any { it["sourceKey"] == sourceKey }) return ImportResult.ALREADY_SAVED
+        if (existing.any { it["sourceKey"] == sourceKey ||
+                (statementSource != null && it["sourceKey"] == StatementImport.publicKey(sourceKey)) }) return ImportResult.ALREADY_SAVED
         val refundCandidate = Ledger.renewalRefundPurchase(scoped, existing)
         return firestore.runTransaction { tx ->
             tx.checkFinanceScope(auth, account, familyId, personal)
@@ -303,7 +313,13 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                     val oldReference = StatementImport.stableReference((previous["refNo"] as? String).orEmpty())
                     val incomingReference = StatementImport.stableReference((data["refNo"] as? String).orEmpty())
                     if (oldReference != null && oldReference == incomingReference) return@runTransaction ImportResult.ALREADY_SAVED
-                    if (oldReference == null || incomingReference == null) return@runTransaction ImportResult.NEEDS_REVIEW
+                    if (oldReference == null || incomingReference == null) {
+                        if (incomingReference != null &&
+                            previous["statementReferenceKey"] == Ledger.statementReferenceKey(incomingReference)) {
+                            return@runTransaction ImportResult.ALREADY_SAVED
+                        }
+                        return@runTransaction ImportResult.NEEDS_REVIEW
+                    }
                 }
             }
             val sub = candidate?.let { target(familyId, uid, "items", personal).document(it.subscriptionId) }
@@ -321,7 +337,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 }
                 check(auth.currentUser === account) { "The signed-in account changed." }
                 tx.update(sub, "renewalClaims", claims + (slot to expense.id))
-                tx.set(expense, clean(data + match.fields()))
+                if (sourceRef != null && statementSource != null) tx.set(sourceRef, clean(statementSource))
+                val renewalTitle = if (sourceRef != null && !personal) mapOf("title" to savedSub["title"]) else emptyMap()
+                tx.set(expense, clean(storedData + match.fields() + renewalTitle))
                 return@runTransaction ImportResult.LINKED
             }
             val purchaseRef = refundCandidate?.let { collection.document(Ledger.id(it)) }
@@ -332,7 +350,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 Ledger.refundChange(purchase, scoped + ("id" to expense.id), false) else null
             check(auth.currentUser === account) { "The signed-in account changed." }
             if (purchaseRef != null && patch != null) tx.update(purchaseRef, patch.purchase + ("updatedAt" to now))
-            tx.set(expense, clean(data + patch?.credit.orEmpty()))
+            if (sourceRef != null && statementSource != null) tx.set(sourceRef, clean(statementSource))
+            tx.set(expense, clean(storedData + patch?.credit.orEmpty()))
             ImportResult.SAVED
         }.await()
     }
@@ -616,6 +635,21 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
+    }
+
+    suspend fun statementSource(uid: String, familyId: String, entry: Rec): String? {
+        val account = FirebaseAuth.getInstance().currentUser ?: return null
+        if (account.uid != uid || Ledger.id(entry).isBlank()) return null
+        val scope = if (Ledger.isPersonal(entry)) "personal" else "family:" + familyId
+        val batch = (entry["statementSourceBatch"] as? String)?.takeIf { it.startsWith("statement_") && '/' !in it }
+        val sourceId = if (batch == null) scope + ":" + Ledger.id(entry) else "batch:" + scope + ":" + batch
+        val source = userRef(uid).collection("statement_sources").document(sourceId).get().await()
+        if (FirebaseAuth.getInstance().currentUser !== account) return null
+        val rows = source.data?.get("rows") as? Map<*, *>
+        val note = if (batch == null) source.data else rows?.get(Ledger.id(entry)) as? Map<*, *>
+        return listOfNotNull(note?.get("narration") as? String,
+            (note?.get("reference") as? String)?.takeIf(String::isNotBlank))
+            .joinToString("\n").ifBlank { null }
     }
 
     suspend fun reviewDuplicates(familyId: String, uid: String, keep: Rec, selected: List<Rec>, undo: Boolean = false) {

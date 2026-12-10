@@ -744,6 +744,8 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
   assert.throws(() => statementCsv.parseStatementCsv('Date,Description,Debit,Credit\n2027-01-01,"unfinished'), /quoted field/);
 });
 
+const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
+
 test("statement import writes only selected owner records and retains existing rows", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
@@ -757,10 +759,10 @@ test("statement import writes only selected owner records and retains existing r
     set: (ref, data) => h.writes.push({ path: ref.path, data })
   });
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/statement_b");
-  assert.equal(h.writes[0].data.amountInr, 3.05);
-  assert.equal(h.writes[0].data.type, "INCOME");
+  assert.equal(expenseWrites(h).length, 1);
+  assert.equal(expenseWrites(h)[0].path.join("/"), "users/alice/expenses/statement_b");
+  assert.equal(expenseWrites(h)[0].data.amountInr, 3.05);
+  assert.equal(expenseWrites(h)[0].data.type, "INCOME");
 });
 
 function statementExpenses(h, records, metadata = { fromCache: false, hasPendingWrites: false }) {
@@ -805,8 +807,12 @@ test("statement duplicate review understands Android references and merchant tit
   assert.match(h.node("statementRows").innerHTML, /data-statement-row="0"><span>.*Possible duplicate/);
   chooseStatementRows(h, [0]);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1, "a reviewed possible duplicate remains selectable");
-  assert.equal(h.writes[0].data.refNo, "432112345678", "Android can compare the same reference");
+  assert.equal(expenseWrites(h).length, 1, "a reviewed possible duplicate remains selectable");
+  assert.equal(expenseWrites(h)[0].data.refNo, undefined);
+  assert.equal(expenseWrites(h)[0].data.statementReferenceKey, await statementCsv.statementReferenceKey("432112345678"));
+  const source = h.writes.find(write => write.path.includes("statement_sources"));
+  assert.equal(source.path.slice(0, 3).join("/"), "users/alice/statement_sources");
+  assert.match(Object.values(source.data.rows)[0].narration, /UPI.*SWIGGY.*swiggy@yesb/);
   assert.equal(statementCsv.statementPossibleMatch(
     { day: "2027-03-02", title: "UPI/DR/432112345678/SWIGGY/YESB/swiggy@yesb", type: "EXPENSE", minor: 64000, reference: "" },
     { day: "2027-03-02", title: "Swiggy", merchant: "Swiggy", type: "EXPENSE", minor: 64000, reference: "" }
@@ -833,11 +839,14 @@ test("confirmed identical statement rows save separately and uncertain-commit re
     return saved;
   };
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 2);
-  assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1));
+  assert.equal(expenseWrites(h).length, 2);
+  assert.notEqual(expenseWrites(h)[0].path.at(-1), h.writes[1].path.at(-1));
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 2, "retry must not overwrite either committed transaction");
-  statementExpenses(h, [...stored].map(([id, data]) => ({ id, ...data })));
+  assert.equal(expenseWrites(h).length, 2, "retry must not overwrite either committed transaction");
+  const sourceWrites = h.writes.filter(write => write.path.includes("statement_sources"));
+  assert.equal(sourceWrites.length, 1, "retry must not overwrite the selected source rows");
+  assert.equal(Object.keys(sourceWrites[0].data.rows).length, 2);
+  statementExpenses(h, [...stored].filter(([id]) => id.startsWith("statement_")).map(([id, data]) => ({ id, ...data })));
   await loadStatement(h, csv);
   assert.equal(h.run("statementDraft.rows.every((row) => row.alreadySaved)"), true);
   assert.equal(h.node("statementSave").disabled, true);
@@ -865,7 +874,7 @@ test("statement saving waits for a live owner snapshot and stops again when it b
   assert.equal(h.writes.length, 0, "unacknowledged owner writes cannot be treated as the complete server state");
   statementExpenses(h, []);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1);
+  assert.equal(expenseWrites(h).length, 1);
 });
 
 test("Family CSV review is opt-in and links only a same-family renewal with a live expense snapshot", async () => {
@@ -914,9 +923,16 @@ test("Family CSV review is opt-in and links only a same-family renewal with a li
     update: (ref, data) => db.set(ref.path.join("/"), { ...db.get(ref.path.join("/")), ...data })
   });
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.writes[0].path.join("/"), `families/family/expenses/${row.id}`);
-  assert.equal(h.writes[0].data.importedRenewal, true);
+  assert.equal(expenseWrites(h).length, 1);
+  assert.equal(expenseWrites(h)[0].path.join("/"), `families/family/expenses/${row.id}`);
+  assert.equal(expenseWrites(h)[0].data.refNo, undefined);
+  assert.equal(expenseWrites(h)[0].data.statementReference, undefined);
+  const provenancePath = `users/alice/statement_sources/batch:family:family:${row.id}`;
+  assert.equal(db.get(provenancePath).rows[row.id].narration, "UPI/DR/123456789/Music Plus/YESB");
+  assert.equal(db.get(provenancePath).rows[row.id].reference, "RFN123");
+  assert.doesNotMatch(JSON.stringify(expenseWrites(h)[0].data), /123456789|RFN123|YESB/);
+  assert.equal(h.writes.filter(write => write.path.includes("statement_sources")).length, 1);
+  assert.equal(expenseWrites(h)[0].data.importedRenewal, true);
   assert.equal(db.get(subPath).renewalClaims[day.slice(0, 7)], row.id);
   assert.equal(db.get(privatePath).renewalClaims[day.slice(0, 7)], "private-existing");
 });
@@ -982,9 +998,9 @@ test("the selected CSV account receives the posting and a newer dated balance at
   });
   chooseStatementRows(h, [0]);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.writes[0].data.accountId, "bank");
-  assert.equal(h.writes[0].data.account, "Savings");
+  assert.equal(expenseWrites(h).length, 1);
+  assert.equal(expenseWrites(h)[0].data.accountId, "bank");
+  assert.equal(expenseWrites(h)[0].data.account, "Savings");
   assert.equal(rows.get(ref).lastSeenBalance, -170.05);
   assert.equal(rows.get(ref).lastSeenBalanceAt, new Date(2026, 0, 31, 12).getTime());
   assert.equal(rows.get(ref).lastSeenBalanceFrom, "Statement");
@@ -995,7 +1011,7 @@ test("the selected CSV account receives the posting and a newer dated balance at
   h.node("statementAccount").handlers.get("change")();
   chooseStatementRows(h, [0]);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 2);
+  assert.equal(expenseWrites(h).length, 2);
   assert.equal(rows.get(ref).lastSeenBalance, -170.05, "an older statement cannot overwrite a newer report");
 });
 
@@ -1012,7 +1028,7 @@ test("a newly synced overlapping transaction requires another review before stat
   assert.match(h.node("statementStatus").textContent, /changed.*Review/);
   chooseStatementRows(h, [0]);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1, "an explicit second review can confirm a genuinely separate transaction");
+  assert.equal(expenseWrites(h).length, 1, "an explicit second review can confirm a genuinely separate transaction");
 });
 
 test("an owner-expenses listener failure invalidates statement readiness and ignores its late snapshot", async () => {

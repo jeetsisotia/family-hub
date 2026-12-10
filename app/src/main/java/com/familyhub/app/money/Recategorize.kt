@@ -35,7 +35,7 @@ object Recategorize {
      */
     fun imported(r: Map<String, Any?>): Boolean {
         val notes = (r["notes"] as? String).orEmpty()
-        return r.containsKey("refNo") || r.containsKey("confidence") ||
+        return r["hasStatementSource"] == true || r.containsKey("refNo") || r.containsKey("confidence") ||
             notes.startsWith("Added from bank") || notes.startsWith("From statement")
     }
 

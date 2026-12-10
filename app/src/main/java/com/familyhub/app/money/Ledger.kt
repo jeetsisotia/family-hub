@@ -247,17 +247,36 @@ object Ledger {
         }.sortedWith(compareBy<RenewalOption> { kotlin.math.abs(it.match.dueMillis - charged) }.thenBy { it.title })
     }
 
+    fun statementReferenceKey(value: String): String {
+        val reference = value.trim().lowercase(java.util.Locale.ROOT)
+        if (reference.length < 6) return ""
+        return java.security.MessageDigest.getInstance("SHA-256").digest(reference.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+    }
+
+    private fun matchingReference(a: Map<String, Any?>, b: Map<String, Any?>, minLength: Int): Boolean? {
+        val rawA = a.s("refNo").trim()
+        val rawB = b.s("refNo").trim()
+        val keyA = a.s("statementReferenceKey")
+        val keyB = b.s("statementReferenceKey")
+        if (keyA.isBlank() && keyB.isBlank()) {
+            return if (rawA.length >= minLength && rawB.length >= minLength) rawA.equals(rawB, true) else null
+        }
+        val first = keyA.ifBlank { statementReferenceKey(rawA) }
+        val second = keyB.ifBlank { statementReferenceKey(rawB) }
+        return if (first.isNotBlank() && second.isNotBlank()) first == second else null
+    }
+
     /** Auto-apply only an explicit confirmed refund whose reference matches the original charge. */
     fun renewalRefundPurchase(credit: Map<String, Any?>, expenses: List<Map<String, Any?>>): Map<String, Any?>? {
-        val reference = credit.s("refNo").trim()
         val date = credit.l("dateMillis") ?: return null
         val merchant = renewalMerchant(credit.s("merchant").ifBlank { credit.s("title") })
-        if (!isRefund(credit) || credit["isPaid"] != true || reference.length < 6 || merchant.length < 3 ||
+        if (!isRefund(credit) || credit["isPaid"] != true || merchant.length < 3 ||
             credit.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return null
         return expenses.singleOrNull { purchase ->
             val charged = purchase.l("dateMillis") ?: return@singleOrNull false
             purchase.b("importedRenewal") && sameScope(purchase, credit) && isSpend(purchase) &&
-                purchase.s("refNo").trim().equals(reference, true) &&
+                matchingReference(purchase, credit, 6) == true &&
                 renewalMerchant(purchase.s("merchant").ifBlank { purchase.s("title") }) == merchant &&
                 date in startOfDay(charged)..endOfDay(shiftLocalDays(charged, 60)) &&
                 amount(credit).isFinite() && paiseOf(credit) in 1..paise(spendAmount(purchase))
@@ -990,9 +1009,7 @@ object Ledger {
             val cb = b.s("cardId").ifBlank { b.s("card") }.takeIf { it != "None" }.orEmpty()
             return ca.isBlank() || cb.isBlank() || ca == cb
         }
-        val ra = a.s("refNo")
-        val rb = b.s("refNo")
-        if (ra.isNotBlank() && rb.isNotBlank()) return ra == rb
+        matchingReference(a, b, 1)?.let { return it }
         val la = a.s("last4")
         val lb = b.s("last4")
         if (la.isNotBlank() && lb.isNotBlank() && la != lb) return false
