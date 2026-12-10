@@ -56,7 +56,7 @@ export const AGENTS = Object.freeze([
   A("interview", "career", "Interview practice", "Practise questions for a role.", "interview questions practice mock",
     P("Run a mock interview with me. Ask for the role first, then one question at a time.")),
   A("trip", "travel", "Trip planner", "Plan trips with dates and travellers.", "trip flight holiday itinerary dubai", R("trips")),
-  A("cab", "travel", "Cab booking", "Open Uber, Ola or Rapido with pickup and drop.", "cab taxi uber ola rapido ride", PLAN(ANDROID)),
+  A("cab", "travel", "Cab booking", "Open Uber, Ola or Rapido with pickup and drop.", "cab taxi uber ola rapido ride", R("trips")),
   A("travel_records", "travel", "Trips and tickets", "Saved trips, tickets and bookings.", "tickets bookings travel records", R("trips")),
   A("packing", "travel", "Packing list", "A packing list for your trip.", "packing luggage checklist",
     P("Make a packing checklist for my trip. Ask where, when, how long and who is travelling.")),

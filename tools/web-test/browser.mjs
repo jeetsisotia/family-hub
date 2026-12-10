@@ -792,5 +792,21 @@ try {
   console.log(`ALL PASSED: cinematic product UI, ${routes.length} routes, sticky controls, editors, mobile chat and demo isolation.`);
 } finally {
   await writeFile(path.join(artifacts, "browser-errors.json"), JSON.stringify(errors, null, 2));
+  // Cab booking (Android parity): Uber opens prefilled, Ola cannot be prefilled and says so.
+  await open("trips");
+  await page.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; });
+  await page.fill("#cabDrop", "Cyber Hub, Gurugram");
+  await page.click('[data-cab="uber"]');
+  await page.click('[data-cab="ola"]');
+  const cab = await page.evaluate(() => ({ opened: window.__opened, note: document.getElementById("cabNote").textContent }));
+  assert.equal(cab.opened.length, 2, JSON.stringify(cab));
+  assert.equal(new URL(cab.opened[0]).searchParams.get("dropoff[formatted_address]"), "Cyber Hub, Gurugram");
+  assert.equal(cab.opened[1], "https://www.olacabs.com/");
+  assert.match(cab.note, /cannot be pre-filled/);
+  await page.fill("#cabDrop", "");
+  await page.click('[data-cab="maps"]');
+  assert.match(await page.textContent("#cabNote"), /Type where you are going/);
+  assert.equal(await page.evaluate(() => window.__opened.length), 2);
+  await noOverflow("trips with cab card");
   await browser.close(); await new Promise(resolve => server.close(resolve));
 }

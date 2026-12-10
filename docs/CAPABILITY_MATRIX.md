@@ -41,7 +41,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Career | Resume review | Limited | assistant prompt | Limited | assistant prompt |
 | Career | Interview practice | Limited | assistant prompt | Limited | assistant prompt |
 | Travel | Trip planner | Available | screen `agent_trip` | Available | screen `trips` |
-| Travel | Cab booking | Available | screen `agent_cab` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
+| Travel | Cab booking | Available | screen `agent_cab` | Available | screen `trips` |
 | Travel | Trips and tickets | Available | screen `travel` | Available | screen `trips` |
 | Travel | Packing list | Limited | assistant prompt | Limited | assistant prompt |
 | Travel | Hotel search | Planned | Not built: Needs a free travel connector. | Planned | Not built: Needs a free travel connector. |

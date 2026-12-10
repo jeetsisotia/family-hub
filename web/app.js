@@ -37,6 +37,7 @@ import { PROVIDERS, compatBody, compatChunkText, acceptsAttachment, isProvider }
 import { parseSse, chunkText, groundingSources, searched as gSearched, safeSourceUrl, attachmentProblem, attachmentName, inlinePart } from "./ai-stream.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
+import { cabLink, mapsLink, CAB_SERVICES } from "./cab-links.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
@@ -3724,6 +3725,15 @@ $("memoryDialog").addEventListener("cancel", clearMemoryViewer);
 let installEvt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("btnInstall").disabled = false; });
 $("btnInstall").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("btnInstall").disabled = true; });
+$("cabForm")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cab]"); if (!b) return;
+  const drop = $("cabDrop").value;
+  const link = b.dataset.cab === "maps" ? { url: mapsLink(drop), prefilled: true } : cabLink(b.dataset.cab, drop);
+  if (!link?.url) { $("cabNote").textContent = "Type where you are going first."; return; }
+  window.open(link.url, "_blank", "noopener,noreferrer");
+  const name = b.dataset.cab === "maps" ? "Google Maps" : CAB_SERVICES.find((s) => s.id === b.dataset.cab).name;
+  $("cabNote").textContent = link.prefilled ? `Opened ${name} with your drop address.` : `Opened ${name}. Enter your drop address there; this service cannot be pre-filled from the web.`;
+});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (Object.hasOwn(TITLES, t) || t.startsWith("records/") && Object.hasOwn(RECORD_SPECS, t.slice(8))) show(t); });
 window.addEventListener("online", () => {
