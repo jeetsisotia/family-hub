@@ -478,6 +478,20 @@
           <div id="agentRecentWrap" class="hidden"><h4>Recent</h4><ul id="agentRecent" class="list agent-list"></ul></div>
           <ul id="agentList" class="list agent-list" aria-live="polite"></ul>
         </details>
+        <details class="card" id="gmailCard">
+          <summary><strong>Email (Gmail, read-only)</strong></summary>
+          <p class="small muted">Search your Gmail from here. Access is read-only, lasts only while this page is open and is never saved. A message reaches the AI only if you put it in the assistant box.</p>
+          <div class="row wrap">
+            <button class="btn primary" type="button" id="gmailConnect">Connect Gmail</button>
+            <button class="btn hidden" type="button" id="gmailDisconnect">Disconnect</button>
+          </div>
+          <form id="gmailSearch" class="row wrap hidden" autocomplete="off">
+            <input id="gmailQuery" class="grow" type="search" maxlength="300" placeholder="e.g. from:bank statement" aria-label="Search mail">
+            <button class="btn" type="submit">Search</button>
+          </form>
+          <p id="gmailNote" class="small muted" role="status">Not connected.</p>
+          <ul id="gmailList" class="list"></ul>
+        </details>
         <details class="card" id="careerProfile">
           <summary><strong>Career profile</strong> <span class="small muted" id="careerProfileCount"></span></summary>
           <p class="small muted">Only what you write here is used. It is encrypted in this browser, never uploaded, never shared with your family, and leaves only if you copy it into the assistant yourself.</p>
@@ -937,7 +951,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=257"></script>
+  <script type="module" src="app.js?v=258"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

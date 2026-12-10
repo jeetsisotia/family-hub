@@ -78,3 +78,8 @@ test("routines is usable on the web as repeating reminders, honestly labelled Li
   assert.equal(r.status, "Limited"); assert.equal(r.route, "records/reminder"); assert.match(r.note, /Android/);
 });
 
+test("email is usable on the web as read-only Gmail, honestly labelled Limited", () => {
+  const e = agent("email");
+  assert.equal(e.status, "Limited"); assert.equal(e.route, "ai"); assert.match(e.note, /read-only/);
+});
+

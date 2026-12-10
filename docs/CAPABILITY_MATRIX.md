@@ -61,7 +61,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Office | Documents | Available | screen `documents` | Available | screen `docs` |
 | Office | Notes and meetings | Available | screen `notes` | Available | screen `records/meeting_note` |
 | Office | Tools | Available | screen `tools` | Available | screen `tools` |
-| Office | Email | Setup required | screen `connectors` (connect first) | Planned | Not built: Connect it in the Android app's Connected apps; not on the web. |
+| Office | Email | Setup required | screen `connectors` (connect first) | Limited | Assistant page: Gmail read-only, token in memory only; Outlook in the Android app |
 | Research | Research | Available | screen `research` | Limited | assistant prompt |
 | Research | Browser agent | Available | screen `browser` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
 | Research | Search everything | Available | screen `search` | Available | screen `search` |

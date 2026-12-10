@@ -139,7 +139,7 @@ function notify() { for (const listener of listeners) queueMicrotask(() => publi
 export const initializeApp = () => ({}), getAuth = () => auth, initializeFirestore = () => ({ path: [] });
 export const persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({});
 export class GoogleAuthProvider { setCustomParameters() {} }
-export const signInWithPopup = () => fixture.select("alice"), signInWithRedirect = signInWithPopup;
+export const signInWithPopup = () => fixture.select("alice"), signInWithRedirect = signInWithPopup, reauthenticateWithPopup = async () => { throw Object.assign(new Error("fixture"), { code: "auth/popup-closed-by-user" }); };
 export const signOut = () => fixture.select(null);
 export function onAuthStateChanged(_, callback) { authListeners.add(callback); queueMicrotask(() => callback(auth.currentUser)); return () => authListeners.delete(callback); }
 export const doc = (parent, ...parts) => ({ path: pathOf(parent, parts.length ? parts : [crypto.randomUUID()]), kind: "document" });
