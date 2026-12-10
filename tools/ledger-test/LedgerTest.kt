@@ -984,5 +984,18 @@ fun emiLinkChecks() {
         L.likelyPaidBy(kia + ("paidInstallments" to 0.0), st0.schedule[24], listOf(unlinked)) != null)
     check("EMI reminder: a different amount or a shop purchase does not hide the reminder",
         L.likelyPaidBy(kia + ("paidInstallments" to 0.0), st0.schedule[24], listOf(coffee, ach + mapOf("amountInr" to 2000.0))) == null)
+    val kia0 = kia + ("paidInstallments" to 0.0)
+    fun hides(t: Map<String, Any?>) = L.likelyPaidBy(kia0, st0.schedule[24], listOf(t)) != null
+    check("EMI reminder safety: an insurance debit of the same amount does not hide the EMI", !hides(unlinked + mapOf("title" to "ACH D- LIC premium")))
+    check("EMI reminder safety: a debit from another account that does not name the loan does not hide it",
+        !hides(unlinked + mapOf("account" to "SBI Savings", "title" to "ACH D- Racpc II Gurugram-no")))
+    check("EMI reminder safety: a debit from another account that names the loan does hide it",
+        hides(unlinked + mapOf("account" to "SBI Savings", "title" to "ACH D- KIA Seltos loan")))
+    check("EMI reminder safety: a debit 8 days away does not hide it", !hides(unlinked + mapOf("dateMillis" to now + 8 * 86_400_000L)))
+    check("EMI reminder safety: a refund or reversal of the same amount does not hide it",
+        !hides(unlinked + mapOf("isRefund" to true)) && !hides(unlinked + mapOf("type" to "INCOME")) && !hides(unlinked + mapOf("status" to "FAILED")))
+    check("EMI reminder safety: a debit already linked to another instalment is not reused",
+        !hides(unlinked + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 24.0)))
+    check("EMI reminder safety: a deleted entry does not hide it", !hides(unlinked + mapOf("isDeleted" to true)))
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
 }
