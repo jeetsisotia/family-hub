@@ -106,7 +106,7 @@ fun StatementImportScreen(env: AppEnv) {
     val knownKeys = remember(existing) { existing.mapNotNull { it["sourceKey"] as? String }.toSet() }
     val dup = remember(rows, existing, target) {
         rows.associate { r ->
-            val key = StatementImport.rowKey(r, target)
+            val key = StatementImport.importKeys(r, target, existing).source
             val cand = StatementImport.entryForRow(r, target, items, "Other") + mapOf("last4" to "")
             val hit = if (key in knownKeys) "Already imported" else existing.firstOrNull { Ledger.sameTransaction(cand, it) }?.let { "Already in Finance: " + it.str("title") }
             r.index to hit
@@ -127,18 +127,20 @@ fun StatementImportScreen(env: AppEnv) {
             val history = env.data["expenses"].orEmpty()
             val scopedItems = items.filter { Ledger.isPersonal(it) == personal }
             val scopedTarget = target?.takeIf { Ledger.isPersonal(it) == personal }
+            val scopedHistory = history.filter { Ledger.isPersonal(it) == personal }
             for (r in chosen) {
                 // A category remembered for this merchant comes first, then the statement's own, then a guess.
                 val cat = com.familyhub.app.money.MerchantRules.categoryFor(StatementParser.merchantOf(r.description), scopedItems)
                     ?: r.category.takeIf { it.isNotBlank() && it.lowercase() !in setOf("income", "expense", "others", "uncategorised", "uncategorized") }
                     ?: TxnParser.guessCategory(r.description) ?: "Other"
                 val data = StatementImport.entryForRow(r, scopedTarget, scopedItems, cat)
-                data["sourceKey"] = StatementImport.rowKey(r, scopedTarget)
+                val keys = StatementImport.importKeys(r, scopedTarget, scopedHistory)
+                data["sourceKey"] = keys.source
                 data["memberUid"] = env.uid
                 data["memberName"] = env.profile.name
                 data["createdAt"] = System.currentTimeMillis()
                 try {
-                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, scopedItems, history)) {
+                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, scopedItems, history, priorStatementKey = keys.prior)) {
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.SAVED -> { ok++; imported += r }
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.LINKED -> { ok++; linked++; imported += r }
                         com.familyhub.app.data.remote.RecordRepository.ImportResult.ALREADY_SAVED -> Unit
@@ -160,7 +162,7 @@ fun StatementImportScreen(env: AppEnv) {
             }
             busy = false
             Toast.makeText(context, "$ok added · $linked renewals linked" +
-                (if (review > 0) " · $review already have a renewal to review" else "") +
+                (if (review > 0) " · $review need a separate review" else "") +
                 (if (failed > 0) " · $failed could not be saved" else "") +
                 (if (reportFailed) " · reported balance could not be saved" else ""), Toast.LENGTH_SHORT).show()
             if (failed == 0 && review == 0) rows.forEach { selected[it.index] = false }

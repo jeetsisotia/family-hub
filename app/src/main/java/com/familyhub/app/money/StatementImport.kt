@@ -248,7 +248,30 @@ object StatementImport {
         return onDate.distinctBy { Ledger.paise(it.balance!!) }.singleOrNull()
     }
 
-    /** Stable key so the same statement line is never imported twice. */
+    private val issuerReference = Regex("[a-z0-9][a-z0-9_.-]{5,119}")
+    private val placeholderReferences = setOf("unknown", "notavailable", "noref", "not_applicable")
+
+    data class ImportKeys(val source: String, val prior: String?)
+
+    fun stableReference(raw: String): String? {
+        val value = raw.trim().lowercase(java.util.Locale.ROOT)
+        return value.takeIf { it.matches(issuerReference) && it !in placeholderReferences && it.any { c -> c in '1'..'9' } }
+    }
+
+    /** Separate genuine same-day, same-amount rows when their issuer references distinguish them. */
+    fun importKeys(row: StatementRow, target: Map<String, Any?>?, saved: List<Map<String, Any?>>): ImportKeys {
+        val prior = rowKey(row, target)
+        val reference = stableReference(row.refNo) ?: return ImportKeys(prior, null)
+        if (saved.any { it.s("sourceKey") == prior && stableReference(it.s("refNo")) == reference }) return ImportKeys(prior, null)
+        val day = java.time.Instant.ofEpochMilli(row.dateMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val identity = listOf(target?.s("id") ?: "none", day.toString(), Ledger.paise(row.amount).toString(),
+            if (row.isCredit) "credit" else "debit", reference).joinToString("\u0000")
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+        return ImportKeys("stmt-ref-$digest", prior)
+    }
+
+    /** The key used before issuer references were included. */
     fun rowKey(r: StatementRow, target: Map<String, Any?>?): String =
         "stmt-" + (target?.s("id") ?: "none") + "-" + (r.dateMillis / 86_400_000L) + "-" + "%.2f".format(java.util.Locale.ROOT, r.amount) + "-" +
             (if (r.isCredit) "c" else "d") + "-" + r.description.lowercase().filter { it.isLetterOrDigit() }.take(24)

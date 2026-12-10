@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
 import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.StatementImport
 import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
 import com.google.firebase.firestore.FieldValue
@@ -272,16 +273,20 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Claim an occurrence on its existing subscription document. Keep the import's canonical expense ID. */
     suspend fun importExpense(
-        familyId: String, uid: String, data: Rec, personal: Boolean, items: List<Rec>, expenses: List<Rec>
+        familyId: String, uid: String, data: Rec, personal: Boolean, items: List<Rec>, expenses: List<Rec>,
+        priorStatementKey: String? = null
     ): ImportResult {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to import transactions." }
         val sourceKey = (data["sourceKey"] as? String).orEmpty()
         require(sourceKey.isNotBlank()) { "This import is missing its source identifier." }
-        val digest = MessageDigest.getInstance("SHA-256").digest(sourceKey.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
         val collection = target(familyId, uid, "expenses", personal)
-        val expense = collection.document("android_import_$digest")
+        fun importDocument(key: String): com.google.firebase.firestore.DocumentReference {
+            val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+            return collection.document("android_import_$digest")
+        }
+        val expense = importDocument(sourceKey)
         val scoped = data + (PRIVATE_FLAG to personal)
         val now = System.currentTimeMillis()
         val candidate = Ledger.matchImportedRenewal(scoped, items, now)
@@ -291,6 +296,15 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         return firestore.runTransaction { tx ->
             tx.checkFinanceScope(auth, account, familyId, personal)
             if (tx.get(expense).exists()) return@runTransaction ImportResult.ALREADY_SAVED
+            if (priorStatementKey != null && priorStatementKey != sourceKey) {
+                val previous = tx.get(importDocument(priorStatementKey)).data
+                if (previous != null) {
+                    val oldReference = StatementImport.stableReference((previous["refNo"] as? String).orEmpty())
+                    val incomingReference = StatementImport.stableReference((data["refNo"] as? String).orEmpty())
+                    if (oldReference != null && oldReference == incomingReference) return@runTransaction ImportResult.ALREADY_SAVED
+                    if (oldReference == null || incomingReference == null) return@runTransaction ImportResult.NEEDS_REVIEW
+                }
+            }
             val sub = candidate?.let { target(familyId, uid, "items", personal).document(it.subscriptionId) }
             val savedSub = sub?.let { tx.get(it).data }
             val match = if (sub != null && savedSub != null)

@@ -65,6 +65,24 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
                 lastBalanceDay) == null &&
             StatementImport.reportedBalance(listOf(firstBalance, secondBalance), firstBalanceDay) == firstBalance)
 
+    val first = firstBalance.copy(refNo = "PAY-NP-0001")
+    val second = first.copy(index = 2, refNo = "PAY-NP-0002")
+    val account = mapOf("id" to "bank-account")
+    val existingKey = StatementImport.rowKey(first, account)
+    val firstKey = StatementImport.importKeys(first, account, emptyList())
+    val secondKey = StatementImport.importKeys(second, account, emptyList())
+    check("same-day purchases with distinct issuer references keep distinct import IDs",
+        StatementImport.rowKey(second, account) == existingKey && firstKey.source != secondKey.source &&
+            firstKey.prior == existingKey && secondKey.prior == existingKey)
+    val correctedLabel = first.copy(description = "Fuel stop", refNo = "  pay-np-0001 ")
+    check("an issuer reference survives changing the statement description",
+        StatementImport.importKeys(correctedLabel, account, emptyList()).source == firstKey.source)
+    val legacy = listOf(mapOf("sourceKey" to existingKey, "refNo" to first.refNo))
+    check("legacy imports retain their identity and do not block a different issuer reference",
+        StatementImport.importKeys(first, account, legacy).source == existingKey &&
+            StatementImport.importKeys(second, account, legacy) == secondKey &&
+            StatementImport.importKeys(first.copy(refNo = "000000"), account, emptyList()).source == existingKey)
+
     // A card statement with signed amounts and "Cr" credits.
     val cc = "Transaction Date;Details;Amount (INR)\n03 Nov 2026;AMAZON PAY;2,199.00\n04-Nov-26;REFUND AMAZON;500.00 Cr\n05 Nov 2026;PAYMENT RECEIVED - THANK YOU;12,601.00 Cr"
     val ct = StatementParser.readCsv(cc)
