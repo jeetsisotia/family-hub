@@ -914,7 +914,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.legacy_upgrade_checks && '[{"api":34,"baseline":290,"edition":"sms"},{"api":34,"baseline":277,"edition":"sms"},{"api":28,"baseline":277,"edition":"sms"},{"api":34,"baseline":269,"edition":"sms"},{"api":34,"baseline":269,"edition":"standard"},{"api":28,"baseline":269,"edition":"sms"}]' || '[{"api":34,"baseline":290,"edition":"sms"}]') }}
+        include: ${{ fromJSON(inputs.legacy_upgrade_checks && '[{"api":34,"baseline":298,"edition":"sms"},{"api":34,"baseline":277,"edition":"sms"},{"api":28,"baseline":277,"edition":"sms"},{"api":34,"baseline":269,"edition":"sms"},{"api":34,"baseline":269,"edition":"standard"},{"api":28,"baseline":269,"edition":"sms"}]' || '[{"api":34,"baseline":298,"edition":"sms"}]') }}
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
