@@ -870,6 +870,14 @@ fun main() {
                 summary.nextRenewal == day(2027, 4, 30) && Ledger.spendAmount(payment) == 299.0)
     }
     run {
+        val source = mapOf("id" to "cash", "title" to "Cash", "_private" to true)
+        check("source type changes preserve only linked same-space records, including archived and legacy rows",
+            !Ledger.instrumentHasHistory(source, listOf(mapOf("accountId" to "cash"))) &&
+                !Ledger.instrumentHasHistory(source, listOf(mapOf("accountId" to "other", "account" to "Cash", "_private" to true))) &&
+                Ledger.instrumentHasHistory(source, listOf(mapOf("toAccountId" to "cash", "isDeleted" to true, "_private" to true))) &&
+                Ledger.instrumentHasHistory(source, listOf(mapOf("account" to "Cash", "_private" to true))))
+    }
+    run {
         val row = mapOf<String, Any?>("type" to "EXPENSE", "merchant" to "Café नमस्ते", "amountInr" to 100.01, "refundAmount" to 1.01)
         val alias = row + mapOf("merchant" to "CAFE\u0301 नमस्ते@upi", "amountInr" to 0.11,
             "refundAmount" to 0.0, "dateMillis" to Ledger.importedNoon(2027, 2, 5))

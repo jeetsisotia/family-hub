@@ -747,6 +747,26 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
 });
 
 const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
+test("an instrument type correction keeps linked history and preserves the same unused record", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const card = { id: "card", _private: true, type: "card", title: "My card", bank: "HDFC", last4: "1234" };
+  h.run(`editingSrc = ${JSON.stringify(card)}; editingSourceScope = captureMutationScope();`);
+  h.node("srcType").value = "account";
+  h.node("srcType").selectedOptions = [{ text: "Bank account" }];
+  h.state.read = async ref => ({ exists: () => ref.path.at(-1) === card.id, data: () => card });
+  h.run(`S.mine.expenses = [{ id: "archived", isDeleted: true, cardId: "card" }]`);
+  const submit = h.node("srcForm").handlers.get("submit");
+  await submit({ preventDefault() {} });
+  assert.equal(h.updates.length, 0);
+  h.run("S.mine.expenses = []");
+  await submit({ preventDefault() {} });
+  assert.equal(h.updates[0].path.join("/"), "users/alice/items/card");
+  assert.equal(h.updates[0].data.type, "account");
+  assert.equal(h.updates[0].data.category, "Savings");
+  assert.equal(h.updates[0].data.isDeleted, undefined);
+  assert.equal(h.updates[0].data.last4, undefined);
+});
 test("merchant history reuses current account scope and keeps only the selected month", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));

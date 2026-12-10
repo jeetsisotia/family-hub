@@ -381,6 +381,20 @@ object Ledger {
         return legacy.isNotBlank() && legacy != "None" && (legacy == id(card) || legacy == card.s("title"))
     }
 
+    /** Type corrections must not reinterpret existing postings, including rows that may be restored. */
+    fun instrumentHasHistory(instrument: Map<String, Any?>, records: List<Map<String, Any?>>): Boolean {
+        val sourceId = id(instrument)
+        val title = instrument.s("title").takeUnless { it.isBlank() || it == "None" }
+        if (sourceId.isBlank()) return true
+        val links = listOf("cardId" to "card", "accountId" to "account", "toAccountId" to "toAccount")
+        return records.any { row ->
+            sameScope(row, instrument) && links.any { (id, label) ->
+                val linked = row.s(id)
+                linked == sourceId || (linked.isBlank() && title != null && row.s(label) == title)
+            }
+        }
+    }
+
     /** A transfer, adjustment, card settlement or card statement needs its original accounting links. */
     fun canPickPaymentSource(record: Map<String, Any?>): Boolean =
         live(record) && type(record) !in MOVES && record.s("dueKind") != "card" && !isSavedCardBill(record)

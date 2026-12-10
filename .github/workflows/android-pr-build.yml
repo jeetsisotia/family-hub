@@ -22,18 +22,34 @@ jobs:
         with:
           persist-credentials: false
 
+      # Conservative change detection: the job always runs and reports, but skips the Android build only when
+      # every changed file is web, web-test or documentation. Anything else (app, build, workflow, tools) builds.
+      - name: Decide whether Android code changed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD)
+          printf '%s\n' "$changed"
+          other=$(printf '%s\n' "$changed" | grep -vE '^(docs/|web/|tools/web-test/)|\.md$' | grep -c . || true)
+          if [ -n "$changed" ] && [ "$other" -eq 0 ]; then echo "android=false" >> "$GITHUB_OUTPUT"; echo "Only web or documentation changed: Android build skipped."; else echo "android=true" >> "$GITHUB_OUTPUT"; fi
+
       - name: Set up JDK 17
+        if: steps.scope.outputs.android == 'true'
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
+        if: steps.scope.outputs.android == 'true'
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "8.11.1"
 
       - name: Configure preinstalled Android SDK
+        if: steps.scope.outputs.android == 'true'
         run: |
           echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
@@ -41,14 +57,16 @@ jobs:
           echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
 
       - name: Install Android 16 SDK
+        if: steps.scope.outputs.android == 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
 
       # Keep R8 and lint from competing for the debug APK runner's heap.
       - name: Assemble the minified debug APK
+        if: steps.scope.outputs.android == 'true'
         run: gradle :app:assembleDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
 
       - name: Run Android lint
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.android == 'true' }}
         run: gradle :app:lintDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace

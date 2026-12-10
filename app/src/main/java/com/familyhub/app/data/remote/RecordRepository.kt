@@ -679,6 +679,26 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    suspend fun correctInstrumentType(familyId: String, uid: String, instrument: Rec, type: String) {
+        require(type == "account" || type == "debit_card")
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change this payment source." }
+        val personal = Ledger.isPersonal(instrument)
+        val ref = target(familyId, uid, "items", personal).document(Ledger.id(instrument))
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = tx.get(ref).data
+            check(current != null && Ledger.live(current) && current["type"] == "card" &&
+                listOf("bank", "last4", "title").all { current[it] == instrument[it] }) {
+                "The payment source changed. Reopen it to review its details."
+            }
+            val fields = mutableMapOf<String, Any?>("type" to type, "updatedAt" to System.currentTimeMillis())
+            if (type == "account" && (current["category"] as? String).isNullOrBlank()) fields["category"] = "Savings"
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(ref, fields)
+        }.await()
+    }
+
     data class TransactionNotes(val remark: String, val notes: String, val tags: List<String>, val revision: String)
 
     private fun transactionNotesRef(familyId: String, uid: String, entry: Rec): DocumentReference {
