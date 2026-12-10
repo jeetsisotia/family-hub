@@ -55,13 +55,13 @@ class CallService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Service commands can arrive after account changes independently of the cancelled call jobs.
-        // An old command must neither expose its former peer nor stop a newer valid call.
-        val name = currentCallForegroundName() ?: run {
-            stopSelfResult(startId)
-            return START_NOT_STICKY
-        }
-        if (!promote(build(name))) stopSelfResult(startId)
+        // Every startForegroundService() call, also one to a service that is already running, must be answered by a
+        // startForeground() call, or Android ends the app with ForegroundServiceDidNotStartInTimeException. So promote
+        // first, with the peer name only when the call is still valid (an old command after an account change must
+        // neither expose its former peer nor keep a newer call alive), and only then decide whether to stop.
+        val name = currentCallForegroundName()
+        val inForeground = promote(build(name.orEmpty()))
+        if (name == null || !inForeground) stopSelf()
         return START_NOT_STICKY
     }
 
