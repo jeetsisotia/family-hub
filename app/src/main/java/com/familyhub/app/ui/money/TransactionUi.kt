@@ -241,6 +241,7 @@ fun TransactionSheet(
     onUnlinkRenewal: ((Rec) -> Unit)? = null,
     onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
     statementSource: String? = null,
+    onPostingStatus: ((Ledger.PostingStatus) -> Unit)? = null,
     originalOwnerUid: String = "",
     originalFamilyId: String = ""
 ) {
@@ -422,6 +423,15 @@ fun TransactionSheet(
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             val sourceKey = rec.str("sourceKey")
+            if (onPostingStatus != null && Ledger.canChangePostingStatus(rec)) {
+                var expanded by remember(rec["id"]) { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }) { Text("Change posting status") }
+                if (expanded) {
+                    Ledger.PostingStatus.entries.forEach { status ->
+                        TextButton(onClick = { onPostingStatus(status) }) { Text(status.title) }
+                    }
+                }
+            }
             if (statementSource != null) {
                 var expanded by remember(rec["id"]) { mutableStateOf(false) }
                 TextButton(onClick = { expanded = !expanded }) { Text("Original statement entry") }

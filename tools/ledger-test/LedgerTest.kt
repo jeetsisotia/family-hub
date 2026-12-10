@@ -848,6 +848,9 @@ fun main() {
         unposted.none(Ledger::isPosted) && Ledger.accountBalance(unpostedBank, unposted, emptyList()).balance == 1000.0 &&
             Ledger.cardStatus(unpostedCard, unposted, unpostedDate).outstanding == 0.0 &&
             !Ledger.isRefund(authorizedRefund) && !Ledger.isSpend(unpostedExpense))
+    check("posting status follows the canonical ledger and linked renewals require reconciliation",
+        Ledger.postingStatusChange(unpostedExpense, Ledger.PostingStatus.POSTED)["isPaid"] == true &&
+            runCatching { Ledger.postingStatusChange(unpostedExpense + ("dueKey" to "renewal"), Ledger.PostingStatus.FAILED) }.isFailure)
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

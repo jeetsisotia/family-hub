@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DAY, isPosted, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
+  DAY, isPosted, postingStatusChange, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
   financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
@@ -663,4 +663,14 @@ test("a statement explains its recorded fees, interest, taxes and credits withou
   const result = Object.fromEntries(cardStatementBreakdown(cardCycleActivity(card, rows, status.lastStatementMillis)));
   assert.deepEqual(result, { "Purchases and other charges": 1000, Fees: 150, Interest: 34.25, GST: 27,
     Cashback: 50, Refunds: 25, Payments: 600 });
+});
+
+test("only unlinked expenses and credits can change posting status", () => {
+  const entry = { type: "EXPENSE", amountInr: 101, accountId: "bank" };
+  assert.deepEqual(postingStatusChange(entry, "PENDING"), { status: "PENDING", isPaid: false });
+  assert.equal(isPosted({ ...entry, ...postingStatusChange(entry, "FAILED") }), false);
+  assert.equal(isPosted({ ...entry, ...postingStatusChange({ ...entry, status: "FAILED" }, "POSTED") }), true);
+  for (const linked of [{ refundAmount: 0.01 }, { importedRenewal: true }, { dueKey: "renewal" }, { type: "TRANSFER" }]) {
+    assert.throws(() => postingStatusChange({ ...entry, ...linked }, "PENDING"), /linked/);
+  }
 });

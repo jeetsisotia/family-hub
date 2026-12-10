@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -2222,6 +2222,63 @@ $("txStatementSourceButton").addEventListener("click", async () => {
 });
 $("txDialog").addEventListener("close", () => { $("txStatementSource").textContent = ""; });
 
+function resetPostingEditor(record) {
+  const button = $("txPostingApply");
+  $("txPostingEdit").open = false;
+  $("txPostingEdit").hidden = !canChangePostingStatus(record) || !(record._private || DEMO || canEditSection("finance"));
+  $("txPostingChoice").value = record?.status === "FAILED" ? "FAILED" : isPosted(record || {}) ? "POSTED" : "PENDING";
+  $("txPostingMessage").textContent = "";
+  button.textContent = "Review status change";
+  delete button.dataset.armed;
+}
+$("txPostingChoice").addEventListener("change", () => {
+  const button = $("txPostingApply");
+  button.textContent = "Review status change";
+  $("txPostingMessage").textContent = "";
+  delete button.dataset.armed;
+});
+$("txPostingApply").addEventListener("click", async () => {
+  const entry = editing, button = $("txPostingApply"), status = $("txPostingChoice").value;
+  const output = $("txPostingMessage");
+  if (!canChangePostingStatus(entry)) return;
+  if (button.dataset.armed !== status) {
+    button.dataset.armed = status;
+    button.textContent = "Confirm status";
+    output.textContent = status === "POSTED" ? "A posted transaction can affect balances and spending." :
+      "This transaction stays in your history and stops affecting balances and spending.";
+    return;
+  }
+  if (DEMO) { output.textContent = "Demo: nothing is saved."; return; }
+  const scope = captureMutationScope();
+  button.disabled = true;
+  try {
+    const ref = txRef(entry, scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!entry._private) {
+        if (!canEditSection("finance")) throw new Error("You have view access to Finance.");
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const snapshot = await transaction.get(ref);
+      assertMutationScope(scope);
+      const current = snapshot.data();
+      if (!snapshot.exists() || ["status", "isPaid", "amountInr", "dateMillis", "type"].some(key => entry[key] !== current[key])) {
+        throw new Error("This transaction changed. Reopen it to check its posting status.");
+      }
+      transaction.update(ref, { ...postingStatusChange(current, status), updatedAt: Date.now() });
+    });
+    if (editing === entry && isMutationScopeCurrent(scope)) {
+      $("txDialog").close();
+      toast("Posting status saved.");
+    }
+  } catch (error) {
+    if (editing === entry && isMutationScopeCurrent(scope)) output.textContent = mutationMessage(error);
+  } finally {
+    if (editing === entry) button.disabled = false;
+  }
+});
+
 let lastDuplicateReview = null;
 function showDuplicateReview(entry) {
   const options = entry && (entry._private || DEMO || canEditSection("finance"))
@@ -2363,6 +2420,7 @@ $("txTransferApply").addEventListener("click", async () => {
 let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
+  resetPostingEditor(rec);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).

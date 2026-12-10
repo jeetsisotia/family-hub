@@ -73,6 +73,18 @@ object Ledger {
 
     fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
 
+    enum class PostingStatus(val title: String) { POSTED("Posted"), PENDING("Pending"), FAILED("Failed") }
+
+    fun canChangePostingStatus(record: Map<String, Any?>): Boolean =
+        live(record) && type(record) in setOf("EXPENSE", "INCOME") && !hasRefundLink(record) &&
+            !record.b("importedRenewal") && listOf("dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId")
+                .all { record.s(it).isBlank() }
+
+    fun postingStatusChange(record: Map<String, Any?>, status: PostingStatus): Map<String, Any?> {
+        require(canChangePostingStatus(record)) { "Review the linked payment or refund before changing posting status." }
+        return mapOf("status" to status.name, "isPaid" to (status == PostingStatus.POSTED))
+    }
+
     /** Counts as spending in reports and budgets. */
     fun isSpend(r: Map<String, Any?>): Boolean {
         if (!isPosted(r) || r.b("notExpense")) return false

@@ -84,6 +84,19 @@ export function purchaseNetAmount(row) {
   return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount"))));
 }
 export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+export function canChangePostingStatus(record) {
+  return Boolean(record) && live(record) && ["EXPENSE", "INCOME"].includes(type(record)) &&
+    !hasRefundLink(record) && !record.importedRenewal &&
+    ["dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId"].every(field => !str(record, field));
+}
+
+export function postingStatusChange(record, status) {
+  if (!canChangePostingStatus(record) || !["POSTED", "PENDING", "FAILED"].includes(status)) {
+    throw new Error("Review the linked payment or refund before changing posting status.");
+  }
+  return { status, isPaid: status === "POSTED" };
+}
+
 const canRepairRefund = (purchase, credit) => !!purchase.id && credit.refundOf === purchase.id &&
   sameScope(purchase, credit) && number(credit.refundAppliedPaise) === null && paise(n(purchase, "refundAmount")) === 0;
 

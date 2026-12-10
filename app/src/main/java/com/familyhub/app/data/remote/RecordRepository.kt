@@ -637,6 +637,24 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
 
+    suspend fun setPostingStatus(familyId: String, uid: String, entry: Rec, status: Ledger.PostingStatus) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change posting status." }
+        val personal = Ledger.isPersonal(entry)
+        val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(ref).data) { "Transaction not found." }
+            check(listOf("status", "isPaid", "amountInr", "dateMillis", "type").all { entry[it] == current[it] }) {
+                "This transaction changed. Reopen it to check its posting status."
+            }
+            val patch = Ledger.postingStatusChange(current, status)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(ref, patch + ("updatedAt" to now))
+        }.await()
+    }
+
     suspend fun statementSource(uid: String, familyId: String, entry: Rec): String? {
         val account = FirebaseAuth.getInstance().currentUser ?: return null
         if (account.uid != uid || Ledger.id(entry).isBlank()) return null

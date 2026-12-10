@@ -629,6 +629,16 @@
       <div class="row" id="txKindRow"><label class="check"><input type="radio" name="kind" value="EXPENSE" checked> Expense</label><label class="check"><input type="radio" name="kind" value="INCOME"> Income</label></div>
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
+      <details id="txPostingEdit" hidden>
+        <summary>Change posting status</summary>
+        <div class="stack">
+          <label>Posting status <select id="txPostingChoice">
+            <option value="POSTED">Posted</option><option value="PENDING">Pending</option><option value="FAILED">Failed</option>
+          </select></label>
+          <button class="btn" id="txPostingApply" type="button">Review status change</button>
+          <p class="small muted" id="txPostingMessage" aria-live="polite"></p>
+        </div>
+      </details>
       <p id="txPostingStatus" class="small muted" hidden></p>
       <p id="txRefundSummary" class="small muted" hidden></p>
       <button id="txStatementSourceButton" class="btn" type="button" hidden>Original statement entry</button>

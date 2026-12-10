@@ -191,6 +191,40 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+    val statusScope = rememberCoroutineScope()
+    var selectedPostingStatus by remember(env.uid, env.familyId, Ledger.scopedKey(rec)) {
+        mutableStateOf<Ledger.PostingStatus?>(null)
+    }
+    var statusBusy by remember { mutableStateOf(false) }
+    var statusError by remember { mutableStateOf("") }
+    selectedPostingStatus?.let { status ->
+        AlertDialog(
+            onDismissRequest = { if (!statusBusy) selectedPostingStatus = null },
+            title = { Text("Mark transaction " + status.title.lowercase(Locale.ROOT) + "?") },
+            text = {
+                Text(statusError.ifBlank {
+                    if (status == Ledger.PostingStatus.POSTED) "A posted transaction can affect balances and spending."
+                    else "This transaction stays in your history and stops affecting balances and spending."
+                })
+            },
+            confirmButton = { TextButton(enabled = !statusBusy, onClick = {
+                statusBusy = true
+                statusError = ""
+                statusScope.launch {
+                    try {
+                        env.repo.setPostingStatus(env.familyId, env.uid, rec, status)
+                        selectedPostingStatus = null
+                        onDismiss()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        statusError = failure.message ?: "Could not change posting status."
+                    } finally { statusBusy = false }
+                }
+            }) { Text("Save status") } },
+            dismissButton = { TextButton(onClick = { selectedPostingStatus = null }, enabled = !statusBusy) { Text("Cancel") } }
+        )
+    }
     val statementSource by key(env.uid, env.familyId, Ledger.scopedKey(rec)) {
         produceState<String?>(null, rec["hasStatementSource"]) {
             if (rec["hasStatementSource"] == true) {
@@ -201,6 +235,10 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     TransactionSheet(
         rec = rec,
         statementSource = statementSource,
+        onPostingStatus = if (Ledger.isPersonal(rec) || canEditMoney(env)) { status ->
+            statusError = ""
+            selectedPostingStatus = status
+        } else null,
         originalOwnerUid = env.uid,
         originalFamilyId = env.familyId,
         all = all,
