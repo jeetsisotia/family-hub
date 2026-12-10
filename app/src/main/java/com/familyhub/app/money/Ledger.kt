@@ -747,7 +747,9 @@ object Ledger {
 
     // ---------- loans ----------
 
-    data class Installment(val no: Int, val dueMillis: Long, val emi: Double, val principal: Double, val interest: Double, val balanceAfter: Double, val status: String)
+    data class Installment(val no: Int, val dueMillis: Long, val emi: Double, val principal: Double, val interest: Double, val balanceAfter: Double, val status: String,
+        /** Money already paid towards this instalment (a part payment leaves the rest to pay). */
+        val paid: Double = 0.0)
 
     data class LoanStatus(
         val id: String, val title: String, val principal: Double, val rate: Double, val tenure: Int, val emi: Double,
@@ -862,7 +864,7 @@ object Ledger {
                 due <= today + 7 * DAY -> "DUE"
                 else -> "UPCOMING"
             }
-            list.add(Installment(i, due, round2(principalPart + interest), round2(principalPart), round2(interest), round2(bal), status))
+            list.add(Installment(i, due, round2(principalPart + interest), round2(principalPart), round2(interest), round2(bal), status, paid = rupees(paidHere ?: 0L)))
         }
         val paidCount = list.count { it.status == "PAID" }
         val lastPaid = list.lastOrNull { it.status == "PAID" }
@@ -940,6 +942,15 @@ object Ledger {
         return k to d
     }
 
+    /** True when [t] pays part of a loan instalment and the payments together are still short of the EMI. */
+    private fun isPartPaidInstalment(t: Map<String, Any?>, items: List<Map<String, Any?>>, expenses: List<Map<String, Any?>>, now: Long): Boolean {
+        val loanId = t.s("loanId")
+        val no = t.n("installmentNo")?.toInt() ?: return false
+        if (loanId.isBlank()) return false
+        val loan = items.firstOrNull { it.s("type") == "loan" && live(it) && id(it) == loanId && isPersonal(it) == isPersonal(t) } ?: return false
+        return loanStatus(loan, expenses, now).schedule.firstOrNull { it.no == no }?.status.let { it == "PARTIAL" }
+    }
+
     /**
      * Everything due between [from] and [to]: unpaid and paid bills and EMIs saved in Finance,
      * card bills, loan instalments, subscription renewals and insurance premiums.
@@ -957,6 +968,8 @@ object Ledger {
         for (t in expenses) {
             val ty = type(t)
             val dueKey = t.s("dueKey")
+            // A part payment of an EMI does not settle it: the instalment stays in the calendar with the rest still to pay.
+            if (ty == "EMI" && live(t) && t.s("mergedInto").isBlank() && isPaidDue(t) && isPartPaidInstalment(t, items, expenses, now)) continue
             if (dueKey.isNotBlank()) materialised.add(isPersonal(t) to dueKey)
             if (!live(t)) continue
             // Merged into the bank payment it duplicates (EmiLink): that payment shows the due instead.
@@ -1014,7 +1027,9 @@ object Ledger {
                     inst.status == "OVERDUE" || (inst.status == "PARTIAL" && inst.dueMillis < startOfDay(now)) -> "OVERDUE"
                     else -> "UNPAID"
                 }
-                out.add(Due(key, "emi", "${ls.title} EMI ${inst.no}/${ls.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", id(loan), null, "Loan & EMI", isPersonal(loan)))
+                // A part payment leaves only the rest to pay (a ₹2,000 payment on a ₹20,660 EMI is not ₹20,660 due again).
+                val left = if (inst.status == "PAID") inst.emi else round2(max(0.0, inst.emi - inst.paid))
+                out.add(Due(key, "emi", "${ls.title} EMI ${inst.no}/${ls.tenure}", left, null, inst.dueMillis, st, null, "items", id(loan), null, "Loan & EMI", isPersonal(loan)))
             }
         }
 

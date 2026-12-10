@@ -975,5 +975,14 @@ fun emiLinkChecks() {
     check("EMI link: an amount far from the EMI is not suggested", L.suggestions(kia, inst25.copy(status = "DUE"), listOf(coffee)).isEmpty())
     val early = ach + mapOf("id" to "adv", "dateMillis" to inst25.dueMillis - 12 * 86_400_000L)
     check("EMI link: an advance payment up to 20 days early is suggested", L.suggestions(kia, inst25.copy(status = "DUE"), listOf(early)).size == 1)
+    // UAT 10 Dec: a part payment leaves only the rest due; an exact unlinked bank debit stops the reminder.
+    val dueP = Ledger.dues(mapOf("items" to listOf(kiaNoHistory), "expenses" to s1), now - 86_400_000L, now + 86_400_000L, now).first { it.key == "loan:kia:25" }
+    check("EMI due: a part payment leaves only the rest (₹10,660), not the full EMI", near(dueP.amount, 10660.0) && dueP.status != "PAID", dueP)
+    val st0 = Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now)
+    val unlinked = ach + mapOf("dateMillis" to now)
+    check("EMI reminder: the exact bank debit near the due date counts as paid for reminders",
+        L.likelyPaidBy(kia + ("paidInstallments" to 0.0), st0.schedule[24], listOf(unlinked)) != null)
+    check("EMI reminder: a different amount or a shop purchase does not hide the reminder",
+        L.likelyPaidBy(kia + ("paidInstallments" to 0.0), st0.schedule[24], listOf(coffee, ach + mapOf("amountInr" to 2000.0))) == null)
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
 }

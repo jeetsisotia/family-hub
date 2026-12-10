@@ -723,3 +723,15 @@ test("subscription history uses recorded renewals and forecast dates keep the or
   assert.equal(dateInput(summary.nextRenewal), "2027-04-30");
   assert.equal(subscriptionPayments({ ...sub, status: "Paused" }, [payment], date).nextRenewal, null);
 });
+
+test("EMI due: a part payment leaves only the rest due instead of marking the instalment paid", () => {
+  const loanRow = { id: "kia", type: "loan", title: "KIA Seltos", principal: 1268000, interestRate: 9.4, tenureMonths: 84, startMillis: at("2024-12-05"), emiAmount: 20660 };
+  const today = at("2026-12-05") + 10 * 3600_000;
+  const part = { id: "p1", type: "EMI", title: "ACH", amountInr: 2000, dateMillis: today, loanId: "kia", installmentNo: 25, isPaid: true, dueKey: "loan:kia:25", isDeleted: false };
+  const list = dues({ items: [loanRow], expenses: [part] }, today - DAY, today + DAY, today);
+  const row = list.find((d) => d.key === "loan:kia:25");
+  assert.ok(row && row.status !== "PAID", "instalment 25 stays open");
+  assert.ok(Math.abs(row.amount - (loanStatus(loanRow, [part], today).schedule[24].emi - 2000)) < 0.01);
+  const full = { ...part, amountInr: loanStatus(loanRow, [], today).schedule[24].emi };
+  assert.equal(dues({ items: [loanRow], expenses: [full] }, today - DAY, today + DAY, today).find((d) => d.key === "loan:kia:25").status, "PAID");
+});

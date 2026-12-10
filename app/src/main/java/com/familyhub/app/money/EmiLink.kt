@@ -112,6 +112,16 @@ object EmiLink {
     }
 
     /**
+     * A bank debit that is almost certainly the payment of [inst] although nobody linked it: the exact EMI amount, within
+     * 5 days of the due date, worded like a loan debit. Reminders stop for it (Link payment still offers the match), so
+     * an EMI paid by auto-debit does not keep reminding as due.
+     */
+    fun likelyPaidBy(loan: Map<String, Any?>, inst: Ledger.Installment, txns: List<Map<String, Any?>>): Map<String, Any?>? =
+        suggestions(loan, inst, txns, 3).firstOrNull { c ->
+            c.exactAmount && abs(c.daysFromDue) <= 5 && c.reasons.contains("Looks like a loan debit")
+        }?.txn
+
+    /**
      * The instalment a transaction most likely pays: the unpaid (or part-paid) instalment whose due date is nearest
      * to it, within 20 days before to 10 days after. Null when none is that close.
      */
