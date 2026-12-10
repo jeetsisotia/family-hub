@@ -299,6 +299,38 @@ object Ledger {
         }
     }
 
+    data class SubscriptionPayments(val recent: List<Map<String, Any?>>, val nextRenewal: Long?, val priceDifference: Double?)
+
+    fun subscriptionPayments(subscription: Map<String, Any?>, transactions: List<Map<String, Any?>>, now: Long): SubscriptionPayments {
+        val subscriptionId = id(subscription)
+        val history = transactions.filter {
+            subscriptionId.isNotBlank() && sameScope(subscription, it) && isSpend(it) &&
+                it.s("dueKind") == "subscription" && it.s("subscriptionId") == subscriptionId &&
+                (it.l("dateMillis") ?: 0L) in 1..endOfDay(now)
+        }.sortedByDescending { it.l("dateMillis") ?: 0L }
+        val difference = history.firstOrNull()?.let { latest ->
+            subscription.n("amountInr")?.takeIf { it.isFinite() && it >= 0.0 }?.let { rupees(paiseOf(latest) - paise(it)) }
+        }?.takeUnless { it == 0.0 }
+        val anchor = subscription.l("renewalMillis")
+        val cycle = subscription.s("cycle").trim().lowercase(java.util.Locale.ROOT)
+        val active = subscription.s("status").trim().let { it.isEmpty() || it.equals("Active", true) }
+        if (!active || subscriptionId.isBlank() || anchor == null || anchor <= 0 || cycle !in renewableCycles) {
+            return SubscriptionPayments(history.take(12), null, difference)
+        }
+        val months = cycleMonths(cycle)
+        val skipped = transactions.filter { sameScope(subscription, it) && it.b("skipped") &&
+            it.s("dueKind") == "subscription" && it.s("subscriptionId") == subscriptionId }
+        val used = (history + skipped).map { row -> row.s("dueKey").ifBlank {
+            row.l("dueDateMillis")?.let { subscriptionDueKey(subscription, it) }.orEmpty()
+        } }.toSet()
+        val claims = subscription["renewalClaims"] as? Map<*, *>
+        var (index, date) = occurrenceAtOrAfter(anchor, months, startOfDay(now))
+        while (index < 1200 && (subscriptionDueKey(subscription, date) in used || claims?.containsKey(monthKey(date)) == true)) {
+            date = addMonths(anchor, ++index * months)
+        }
+        return SubscriptionPayments(history.take(12), date.takeIf { index < 1200 }, difference)
+    }
+
     private fun subscriptionDueKey(sub: Map<String, Any?>, due: Long): String = "sub:${id(sub)}:${monthKey(due)}"
 
     // ---------- matching records to accounts and cards ----------

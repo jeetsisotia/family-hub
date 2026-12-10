@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, isPosted, postingStatusChange, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, subscriptionPayments, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -689,4 +689,22 @@ test("renaming into an existing tag merges while preserving unrelated labels", (
   assert.equal(transactionTagChange(["Tax"], null, "tax"), null);
   assert.equal(transactionTagChange(["Tax"], "Missing", "Travel"), null);
   assert.throws(() => transactionTagChange([], null, "One, two"), /comma/);
+});
+
+test("subscription history uses recorded renewals and forecast dates keep the original month-end", () => {
+  const date = at("2027-02-28");
+  const sub = { id: "same", title: "Music", type: "subscription", status: "Active", renewalMillis: at("2027-01-31"),
+    amountInr: 299, cycle: "Monthly" };
+  const payment = { id: "paid", type: "EXPENSE", dueKind: "subscription", subscriptionId: sub.id,
+    dueDateMillis: date, dueKey: "sub:same:2027-02", dateMillis: date, amountInr: 319, refundAmount: 20 };
+  const foreign = { ...payment, id: "private", _private: true, amountInr: 500 };
+  const skipped = { ...payment, id: "skipped", dateMillis: at("2027-03-31"), dueDateMillis: at("2027-03-31"),
+    dueKey: "sub:same:2027-03", skipped: true, isDeleted: true };
+  const pending = { ...payment, id: "pending", status: "PENDING" };
+  const summary = subscriptionPayments(sub, [payment, foreign, skipped, pending], date);
+  assert.deepEqual(summary.recent, [payment]);
+  assert.equal(summary.priceDifference, 20, "refunds do not change the recorded gross charge");
+  assert.equal(purchaseNetAmount(summary.recent[0]), 299);
+  assert.equal(dateInput(summary.nextRenewal), "2027-04-30");
+  assert.equal(subscriptionPayments({ ...sub, status: "Paused" }, [payment], date).nextRenewal, null);
 });

@@ -506,6 +506,28 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
   return [...groups].filter(([, entries]) => entries.length);
 }
 
+export function subscriptionPayments(subscription, transactions, now = Date.now()) {
+  const account = row => sameScope(subscription, row) && row.dueKind === "subscription" &&
+    subscription.id && row.subscriptionId === subscription.id;
+  const posted = transactions.filter(row => account(row) && isPosted(row) && !row.notExpense &&
+    ["EXPENSE", "BILL", "EMI"].includes(type(row)) && n(row, "dateMillis") > 0 && n(row, "dateMillis") <= endOfDay(now))
+    .sort((a, b) => n(b, "dateMillis") - n(a, "dateMillis"));
+  const planned = number(subscription.amountInr);
+  const delta = posted.length && planned !== null && planned >= 0 ? rupees(paise(n(posted[0], "amountInr")) - paise(planned)) : 0;
+  const result = { recent: posted.slice(0, 12), nextRenewal: null, priceDifference: delta || null };
+  const cycle = str(subscription, "cycle").trim().toLowerCase(), anchor = n(subscription, "renewalMillis");
+  const status = str(subscription, "status").trim().toLowerCase();
+  if (!subscription.id || status && status !== "active" || anchor <= 0 || !renewableCycles.has(cycle)) return result;
+  const used = new Set([...posted, ...transactions.filter(row => account(row) && row.skipped === true)].map(row =>
+    row.dueKey || (n(row, "dueDateMillis") ? subscriptionDueKey(subscription, row.dueDateMillis) : "")));
+  const months = cycleMonths(cycle), today = startOfDay(now);
+  let index = 0, date = anchor;
+  while (index < 1200 && (date < today || used.has(subscriptionDueKey(subscription, date)) ||
+      Object.hasOwn(subscription.renewalClaims || {}, monthKey(date)))) date = addMonthsKeepingDay(anchor, ++index * months);
+  if (index < 1200) result.nextRenewal = date;
+  return result;
+}
+
 export function renewalRefundPurchase(credit, expenses) {
   const reference = str(credit, "refNo").trim().toLowerCase();
   const referenceKey = str(credit, "statementReferenceKey"), date = n(credit, "dateMillis");

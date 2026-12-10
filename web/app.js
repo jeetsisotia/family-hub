@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -1047,7 +1047,7 @@ function doRender() {
   dataPanel?.refresh();
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
-  try { renderTasks(); renderTrips(); renderFamily(); renderTimeline(); renderHealth(); loadFitnessProfile(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
+  try { renderTasks(); renderTrips(); renderFamily(); renderTimeline(); renderHealth(); loadFitnessProfile(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   if (tab === "apps") renderAppDirectory();
   if (tab.startsWith("records")) recordsPanel?.render();
@@ -1088,7 +1088,10 @@ function doRender() {
     $("hUpcoming").innerHTML = upcoming.length ? upcoming.map((x) => `<li><div><b>${esc(x.t)}</b><div class="small muted">${esc(x.k)}</div></div><span class="small">${fmtDate(x.at)}</span></li>`).join("") : `<li class="muted">Nothing coming up.</li>`;
   }
 
-  if (tab === "money") renderMoney(ex);
+  if (tab === "money") {
+    renderMoney(ex);
+    renderMoneyExtras(ex);
+  }
   if (tab === "chat") {renderChatSelector();renderChat();}
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
@@ -5447,19 +5450,48 @@ function renderRecurring(container) {
   };
 }
 
-function renderMoneyExtras() {
-  if (!$("subList")) return;
-  if (location.hash === "#money") renderRecurring($("moneyRecurring"));
+function renderMoneyExtras(expenses) {
+  renderRecurring($("moneyRecurring"));
   const subs = itemsOf(["subscription"]).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || num(a.renewalMillis) - num(b.renewalMillis));
-  const perMonth = (r) => num(r.amountInr) / ({ Quarterly: 3, Yearly: 12 }[r.cycle] || 1);
-  const live = subs.filter((r) => (r.status || "Active") === "Active");
-  $("subList").innerHTML = subs.map((r) => `<li class="click" data-t="subscription" data-id="${esc(r.id)}" data-p="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${[r.provider, r.cycle || "Monthly", r.status && r.status !== "Active" ? r.status : "", num(r.renewalMillis) ? "renews " + fmtDate(num(r.renewalMillis)) : ""].filter(Boolean).map(esc).join(" · ")}</div></div><span>${inr(num(r.amountInr))}</span></li>`).join("")
-    + (live.length ? `<li><b>About ${inr(live.reduce((a, r) => a + perMonth(r), 0))} a month</b><span class="small muted">${inr(live.reduce((a, r) => a + perMonth(r), 0) * 12)} a year</span></li>` : "") || `<li class="muted small">No subscriptions saved.</li>`;
+  const perMonth = r => num(r.amountInr) / ({ Weekly: 12 / 52, Quarterly: 3, "Half-yearly": 6, Yearly: 12, Annual: 12 }[r.cycle] || 1);
+  const active = subs.filter(r => String(r.status || "Active").toLowerCase() === "active");
+  const planning = active.reduce((total, sub) => total + perMonth(sub), 0);
+  const now = Date.now();
+  const linked = new Map();
+  for (const row of expenses) {
+    if (!row.subscriptionId) continue;
+    const key = JSON.stringify([!!row._private, row.subscriptionId]);
+    if (!linked.has(key)) linked.set(key, []);
+    linked.get(key).push(row);
+  }
+  const subscriptionList = $("subList");
+  const expanded = new Set([...subscriptionList.querySelectorAll("details[open]")].map(row => row.dataset.subscription));
+  subscriptionList.innerHTML = subs.map(sub => {
+    const key = JSON.stringify([!!sub._private, sub.id]);
+    const result = subscriptionPayments(sub, linked.get(key) || [], now);
+    const subtitle = [sub._private ? "Personal" : "Family", sub.provider, sub.cycle || "Monthly",
+      sub.status && sub.status !== "Active" ? sub.status : "", result.nextRenewal ? "Next expected renewal " + fmtDate(result.nextRenewal) : ""];
+    const difference = result.priceDifference;
+    const compare = difference ? '<p class="small muted">Latest charge was ' + inr(Math.abs(difference)) +
+      (difference > 0 ? " above the saved price." : " below the saved price.") + "</p>" : "";
+    const history = result.recent.map(row => {
+      const gross = num(row.amountInr), net = spendAmt(row);
+      return "<li>" + fmtDate(row.dateMillis) + " · " + inr(net) +
+        (net < gross ? " after refunds (" + inr(gross) + " charged)" : "") + "</li>";
+    }).join("");
+    const details = history ? '<details data-subscription="' + esc(key) + '"' + (expanded.has(key) ? " open" : "") +
+      '><summary>Payment history</summary><ul class="list">' + history + "</ul></details>" : "";
+    return '<li class="click" data-t="subscription" data-id="' + esc(sub.id) + '" data-p="' + !!sub._private +
+      '"><div><b>' + esc(sub.title) + '</b><div class="small muted">' + subtitle.filter(Boolean).map(esc).join(" · ") +
+      "</div>" + compare + details + "</div><span>" + inr(num(sub.amountInr)) + "</span></li>";
+  }).join("") + (active.length ? "<li><b>About " + inr(planning) + ' a month</b><span class="small muted">' +
+    inr(planning * 12) + " a year</span></li>" : "") || '<li class="muted small">No subscriptions saved.</li>';
   const goals = itemsOf(["goal"]).filter((g) => !g.archived);
   $("goalList2").innerHTML = goals.map((g) => { const t = num(g.amountInr), sv = num(g.savedInr), pc = t ? Math.min(100, Math.round(sv / t * 100)) : 0;
     return `<li class="click" data-t="goal" data-id="${esc(g.id)}" data-p="${!!g._private}"><div class="grow"><b>${esc(g.title)}</b><div class="small muted">${inr(sv)} of ${inr(t)}${num(g.targetMillis) ? " · by " + fmtDate(num(g.targetMillis)) : ""}</div><div class="gbar"><i style="width:${pc}%"></i></div></div><span class="small">${pc}%</span></li>`; }).join("") || `<li class="muted small">No goals yet.</li>`;
 }
-["subList", "goalList2", "goalList"].forEach((id) => $(id).addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return;
+["subList", "goalList2", "goalList"].forEach((id) => $(id).addEventListener("click", (e) => { const li = e.target.closest("li[data-id]");
+  if (!li || e.target.closest("details[data-subscription]")) return;
   const t = li.dataset.t || "goal"; const r = itemsOf([t]).find((x) => x.id === li.dataset.id && String(!!x._private) === li.dataset.p); if (r) openRecord(t, r); }));
 
 

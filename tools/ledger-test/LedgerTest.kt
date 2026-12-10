@@ -851,6 +851,24 @@ fun main() {
     check("posting status follows the canonical ledger and linked renewals require reconciliation",
         Ledger.postingStatusChange(unpostedExpense, Ledger.PostingStatus.POSTED)["isPaid"] == true &&
             runCatching { Ledger.postingStatusChange(unpostedExpense + ("dueKey" to "renewal"), Ledger.PostingStatus.FAILED) }.isFailure)
+    run {
+        fun day(year: Int, month: Int, date: Int): Long = java.util.Calendar.getInstance().apply {
+            clear()
+            set(year, month - 1, date, 12, 0)
+        }.timeInMillis
+        val today = day(2027, 2, 28)
+        val subscription = mapOf("id" to "music", "type" to "subscription", "cycle" to "Monthly",
+            "renewalMillis" to day(2027, 1, 31), "amountInr" to 299.0)
+        val payment = mapOf("id" to "payment", "type" to "EXPENSE", "subscriptionId" to "music",
+            "dueKind" to "subscription", "dateMillis" to today, "dueKey" to "sub:music:2027-02",
+            "amountInr" to 319.0, "refundAmount" to 20.0)
+        val possible = listOf(payment, payment + ("_private" to true), payment + ("status" to "PENDING"),
+            payment + mapOf("dueKey" to "sub:music:2027-03", "skipped" to true, "isDeleted" to true))
+        val summary = Ledger.subscriptionPayments(subscription, possible, today)
+        check("only same-space confirmed renewals appear in payment history and skipped cycles are excluded",
+            summary.recent == listOf(payment) && summary.priceDifference == 20.0 &&
+                summary.nextRenewal == day(2027, 4, 30) && Ledger.spendAmount(payment) == 299.0)
+    }
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
