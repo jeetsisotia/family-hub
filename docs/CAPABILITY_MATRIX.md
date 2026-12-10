@@ -22,7 +22,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Personal | Reminders | Available | screen `reminders` | Available | screen `records/reminder` |
 | Personal | Weekly briefing | Available | screen `weekly_brief` | Available | screen `today` |
 | Personal | Habits | Available | screen `habits` | Available | screen `records/habit` |
-| Personal | Routines and automations | Limited | screen `automations` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
+| Personal | Routines and automations | Limited | screen `automations` | Limited | repeating reminders (`records/reminder`, Plan); device automations stay on Android |
 | Finance | Expenses | Available | screen `transactions` | Available | screen `money` |
 | Finance | Categories | Available | screen `categories` | Available | screen `records/category` |
 | Finance | Accuracy check | Available | screen `accuracy` | Available | screen `insights` |

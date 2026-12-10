@@ -32,7 +32,7 @@ export const AGENTS = Object.freeze([
   A("reminders", "personal", "Reminders", "Set and track reminders.", "remind alert due", R("records/reminder")),
   A("briefing", "personal", "Daily briefing", "What needs attention today across the family.", "brief summary today digest", R("today")),
   A("habits", "personal", "Habits", "Track daily habits and streaks.", "habit streak routine", R("records/habit")),
-  A("routines", "personal", "Routines and automations", "Repeat reminders and checks on a schedule.", "automation routine trigger schedule", PLAN(ANDROID)),
+  A("routines", "personal", "Routines and automations", "Repeat reminders and checks on a schedule.", "automation routine trigger schedule", { ...R("records/reminder"), status: STATUS.LIMITED, note: "Repeating reminders work here and ring on your phone. Device automations run in the Android app." }),
   A("expenses", "finance", "Expenses", "Every transaction, with filters and drill-down.", "spend transactions expense upi", R("money")),
   A("categories", "finance", "Categories", "Organise spending categories.", "category recategorise other", R("records/category")),
   A("accuracy", "finance", "Accuracy check", "Find untagged and uncategorised records.", "reconcile reconciliation duplicate untagged check", R("insights")),

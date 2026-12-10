@@ -1630,6 +1630,21 @@ test("task centre: unlocks with the right passphrase, refuses a wrong one, and d
   assert.equal(h.node("taskCentreList").innerHTML, "");
 });
 
+test("plan reminder box saves only a known repeat value, in the signed-in account", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  const add = async (repeat) => {
+    h.node("remTitle").value = "Pay rent"; h.node("remDate").value = "2026-12-20"; h.node("remTime").value = "09:00";
+    h.node("remRepeat").value = repeat; h.node("remPrivate").checked = true;
+    await h.node("remForm").handlers.get("submit")({ preventDefault() {} }); await tick();
+    return h.writes.at(-1);
+  };
+  const monthly = await add("Monthly");
+  assert.deepEqual([].concat(monthly.path).slice(0, 3), ["users", "alice", "items"]);
+  assert.equal(monthly.data.repeat, "Monthly");
+  assert.equal((await add("Every 2 seconds")).data.repeat, "None");
+});
+
 test("the local problem report is cleared on sign-out and when another account signs in", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice")); await tick();
