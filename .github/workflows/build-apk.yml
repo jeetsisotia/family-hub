@@ -587,7 +587,12 @@ jobs:
           seen 'Record payment' split_all "split: fewest payments with Record payment"
           seen 'Jaipur' split_all "split: filter by trip"
           seen 'gets back' split_all "split: who gets money back"
-          srch form:settle none split_form; seen 'How to split' split_form "split: form has How to split"
+          # The Settle Up form now opens with Who can see this and the member labels, so How to split sits below the fold: scroll the form first.
+          adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "form:settle" --es ask none >/dev/null 2>&1; sleep 8
+          screen_text split_form_top; seen 'Who can see this' split_form_top "split: form says who can see the expense"
+          adb shell input swipe $((SW / 2)) $((SH * 7 / 10)) $((SW / 2)) $((SH * 3 / 10)) 400; sleep 2
+          shot demo_split_form; screen_text split_form; adb shell am force-stop $PKG
+          seen 'How to split' split_form "split: form has How to split"
           srch travel none trip_head; seen 'Starts in 2' trip_head "travel: countdown to the next trip"
           seen '2 of 4' trip_head "travel: packing progress"
           seen 'Going: Asha, Ravi' trip_head "travel: who is going"
