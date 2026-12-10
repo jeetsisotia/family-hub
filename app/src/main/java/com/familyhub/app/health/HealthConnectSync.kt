@@ -42,6 +42,7 @@ object HealthConnectSync {
     private val syncMutex = Mutex()
     private const val KEY_DAILY = "hcDaily"
     private const val KEY_WEIGHT = "hcWeight"
+    private const val KEY_LAST_READ = "hcLastRead"
 
     /** Steps are needed to connect; the rest are read when allowed. */
     val PERMISSIONS: Set<String> = setOf(HealthPermission.getReadPermission(StepsRecord::class))
@@ -96,6 +97,14 @@ object HealthConnectSync {
     fun installIntent(): Intent =
         Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$PROVIDER&url=healthconnect%3A%2F%2Fonboarding"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun settingsIntent(): Intent =
+        Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun lastSuccessfulRead(ctx: Context, expectedUid: String): Long? {
+        val uid = StepTracker.session(ctx)?.uid?.takeIf { it == expectedUid && isConnected(ctx) } ?: return null
+        return prefs(ctx, uid, ZoneId.systemDefault()).getLong(KEY_LAST_READ, 0L).takeIf { it > 0 }
+    }
 
     suspend fun granted(ctx: Context): Set<String> = try {
         if (isAvailable(ctx)) HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions() else emptySet()
@@ -159,7 +168,7 @@ object HealthConnectSync {
         val p = prefs(ctx, session.uid, zone)
         if (!allowed.containsAll(PERMISSIONS)) {
             StepTracker.forSession(ctx, session) {
-                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).remove(KEY_BACKFILLED).apply()
+                p.edit().remove(KEY_STEPS).remove(KEY_DAILY).remove(KEY_WEIGHT).remove(KEY_BACKFILLED).remove(KEY_LAST_READ).apply()
                 StepTracker.refresh(ctx)
             }
             return null
@@ -215,11 +224,14 @@ object HealthConnectSync {
             try {
                 val sleeps = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class,
                     TimeRangeFilter.between(dates.first().date.minusDays(1).atStartOfDay(zone).toInstant(), end))).records
-                val byDay = sleeps.groupBy { DailySteps.day(it.endTime.toEpochMilli(), zone).key }
+                val distinct = HealthMath.distinctSleepIntervals(
+                    sleeps.map { HealthMath.HealthInterval(it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
+                )
+                val byDay = distinct.groupBy { DailySteps.day(it.end, zone).key }
                 for (day in dates) {
                     val readings = byDay[day.key] ?: continue
                     val o = store.optJSONObject(day.key) ?: JSONObject()
-                    o.put("sleep", readings.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() })
+                    o.put("sleep", readings.sumOf { it.end - it.start } / 60_000)
                     store.put(day.key, o)
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
@@ -239,7 +251,8 @@ object HealthConnectSync {
             totals.keys().asSequence().toList().sorted().dropLast(366).forEach { totals.remove(it) }
             store.keys().asSequence().toList().sorted().dropLast(124).forEach { store.remove(it) }
             p.edit().putString(KEY_STEPS, totals.toString()).putString(KEY_DAILY, store.toString())
-                .putString(KEY_WEIGHT, weight?.toString()).putString(KEY_BACKFILLED, backfilled).apply()
+                .putString(KEY_WEIGHT, weight?.toString()).putString(KEY_BACKFILLED, backfilled)
+                .putLong(KEY_LAST_READ, System.currentTimeMillis()).apply()
             StepTracker.refresh(ctx)
             totals.optLong(DailySteps.Day(today, zone).key, -1).takeIf { it >= 0 }
         }

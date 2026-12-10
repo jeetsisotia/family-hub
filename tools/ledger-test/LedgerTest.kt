@@ -662,6 +662,26 @@ fun main() {
             status.outstanding == 0.0 && status.amountDue == 0.0 && status.unbilled == 500.0 && status.creditBalance == 300.0)
     }
 
+    run {
+        val scoped = mapOf("type" to "card", "id" to "cycle", "statementDay" to 5, "_private" to true)
+        fun posting(kind: String, amount: Int, date: Long, personal: Boolean = true) =
+            mapOf("cardId" to "cycle", "type" to kind, "amountInr" to amount, "dateMillis" to date, "_private" to personal)
+        val records = listOf(
+            posting("EXPENSE", 300, at(2026, 11, 2)),
+            posting("INCOME", 50, at(2026, 11, 3)),
+            posting("CARD_PAYMENT", 100, at(2026, 11, 4)),
+            posting("EXPENSE", 999, at(2026, 11, 4), false),
+            posting("EXPENSE", 888, at(2026, 10, 5)),
+            posting("EXPENSE", 777, at(2026, 11, 6)),
+            posting("EXPENSE", 666, at(2026, 11, 1)) + ("dueKind" to "card")
+        )
+        val cycle = Ledger.cardStatus(scoped, records, at(2026, 11, 10)).history.first()
+        val activity = Ledger.cardCycleActivity(scoped, records, cycle.statementMillis)
+        check("statement activity uses the same charges, credits and payments as statement history",
+            activity.map { it.kind to it.amountPaise } == listOf("Payment" to 10000L, "Credit" to 5000L, "Charge" to 30000L) &&
+                cycle.spent == 250.0 && cycle.paid == 100.0)
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, matchImportedRenewal, renewalRefundPurchase
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalRefundPurchase
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -470,4 +470,20 @@ test("card credit carries into the next cycle and reported account balances use 
   assert.equal(balance.balance, 48500);
   assert.equal(balance.reportedDifference, 0);
   assert.equal(balance.reportedSource, "Statement");
+});
+
+test("the statement drill-down uses the exact same scope, postings and boundaries as the summary", () => {
+  const card = { id: "cycle", type: "card", statementDay: 5, _private: true };
+  const posting = (type, amountInr, date, _private = true) =>
+    ({ type, amountInr, dateMillis: at(date), _private, cardId: card.id });
+  const rows = [
+    posting("EXPENSE", 300, "2026-11-02"), posting("INCOME", 50, "2026-11-03"), posting("CARD_PAYMENT", 100, "2026-11-04"),
+    posting("EXPENSE", 999, "2026-11-04", false), posting("EXPENSE", 888, "2026-10-05"), posting("EXPENSE", 777, "2026-11-06"),
+    { ...posting("EXPENSE", 666, "2026-11-01"), dueKind: "card" },
+  ];
+  const cycle = cardStatus(card, rows, at("2026-11-10")).history[0];
+  const activity = cardCycleActivity(card, rows, cycle.statementMillis);
+  assert.deepEqual(activity.map(({ kind, amount }) => [kind, amount]), [["Payment", 10000], ["Credit", 5000], ["Charge", 30000]]);
+  assert.equal(cycle.spent, 250);
+  assert.equal(cycle.paid, 100);
 });

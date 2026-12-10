@@ -1,5 +1,8 @@
 package com.familyhub.app.core.agent
 
+import java.time.Instant
+import java.time.ZoneId
+
 /**
  * Proactive tasks, like Hark Pro: ALZÉRA looks at what is coming up and offers to do the work.
  * Pure Kotlin (tools/agent-test checks it). Nothing here books, pays or sends: a suggestion only opens an agent,
@@ -17,6 +20,7 @@ object TaskSuggester {
     private val PLACE = Regex("(?i)\\b(office|doctor|clinic|hospital|airport|station|school)\\b")
 
     fun suggest(signals: List<Signal>, now: Long, dismissed: Set<String> = emptySet(), max: Int = 6): List<Suggestion> {
+        if (max <= 0) return emptyList()
         val out = ArrayList<Suggestion>()
         for (s in signals.sortedBy { it.whenMillis }) {
             val inMs = s.whenMillis - now
@@ -46,6 +50,9 @@ object TaskSuggester {
         }
         return out
     }
+
+    fun nextOccurrence(lastAt: Long, days: Int, zone: ZoneId): Long =
+        Instant.ofEpochMilli(lastAt).atZone(zone).plusDays(days.toLong()).toInstant().toEpochMilli()
 
     fun whenText(inMs: Long): String = when {
         inMs < 0 -> "already passed"

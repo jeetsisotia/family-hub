@@ -121,28 +121,53 @@ object StatementImport {
         return m
     }
 
-    /**
-     * The newest balance each account's alerts reported, and the newest available limit for each card,
-     * as field updates for those records (only when newer than what is saved).
-     */
+    private fun issuerKey(bank: String): String =
+        AlertParser.bankName("", bank).ifBlank { bank }.trim().lowercase(java.util.Locale.ROOT)
+
+    private fun issuerOf(item: Map<String, Any?>): String =
+        issuerKey(item.s("bank").ifBlank { AlertParser.bankName("", item.s("title")) })
+
+    private fun reportedInstrument(items: List<Map<String, Any?>>, t: ParsedTxn, type: String): Map<String, Any?>? {
+        val issuer = issuerKey(t.bank)
+        if (issuer.isBlank() || !t.last4.matches(Regex("[0-9]{4}"))) return null
+        return items.singleOrNull { item ->
+            if (item.s("type") != type || item.s("last4") != t.last4) return@singleOrNull false
+            val bank = issuerOf(item).ifBlank {
+                if (type == "debit_card") accountOfDebit(items, item)?.let(::issuerOf).orEmpty() else ""
+            }
+            bank == issuer
+        }
+    }
+
+    /** Latest reported balance and available limit for each unambiguous instrument. */
     fun balanceUpdates(txns: List<ParsedTxn>, allItems: List<Map<String, Any?>>): List<Pair<Map<String, Any?>, Map<String, Any?>>> {
         val items = live(allItems)
-        val out = ArrayList<Pair<Map<String, Any?>, Map<String, Any?>>>()
-        txns.filter { it.balance != null && it.last4.isNotBlank() }.groupBy { it.last4 }.forEach { (l4, list) ->
-            val latest = list.maxByOrNull { it.dateMillis } ?: return@forEach
-            val acct = byLast4(items, "account", l4) ?: byLast4(items, "debit_card", l4)?.let { accountOfDebit(items, it) } ?: return@forEach
-            if ((acct.n("lastSeenBalanceAt") ?: 0L) < latest.dateMillis) {
-                out.add(acct to mapOf("lastSeenBalance" to latest.balance, "lastSeenBalanceAt" to latest.dateMillis, "lastSeenBalanceFrom" to latest.source))
+        val balances = mutableMapOf<Map<String, Any?>, ParsedTxn>()
+        val limits = mutableMapOf<Map<String, Any?>, ParsedTxn>()
+        for (txn in txns) {
+            if (txn.balance != null) {
+                val account = when (txn.instrument) {
+                    "account" -> reportedInstrument(items, txn, "account")
+                    "debit" -> reportedInstrument(items, txn, "debit_card")?.let { accountOfDebit(items, it) }
+                        ?.takeIf { issuerOf(it) == issuerKey(txn.bank) }
+                    else -> null
+                }
+                if (account != null && txn.dateMillis > maxOf(account.n("lastSeenBalanceAt") ?: 0L, balances[account]?.dateMillis ?: 0L)) {
+                    balances[account] = txn
+                }
+            }
+            if (txn.availableLimit != null && txn.instrument == "credit") {
+                val card = reportedInstrument(items, txn, "card")
+                if (card != null && txn.dateMillis > maxOf(card.n("lastSeenAvailableAt") ?: 0L, limits[card]?.dateMillis ?: 0L)) {
+                    limits[card] = txn
+                }
             }
         }
-        txns.filter { it.availableLimit != null && it.last4.isNotBlank() }.groupBy { it.last4 }.forEach { (l4, list) ->
-            val latest = list.maxByOrNull { it.dateMillis } ?: return@forEach
-            val card = byLast4(items, "card", l4) ?: return@forEach
-            if ((card.n("lastSeenAvailableAt") ?: 0L) < latest.dateMillis) {
-                out.add(card to mapOf("lastSeenAvailable" to latest.availableLimit, "lastSeenAvailableAt" to latest.dateMillis))
-            }
+        return balances.map { (account, txn) ->
+            account to mapOf("lastSeenBalance" to txn.balance, "lastSeenBalanceAt" to txn.dateMillis, "lastSeenBalanceFrom" to txn.source)
+        } + limits.map { (card, txn) ->
+            card to mapOf("lastSeenAvailable" to txn.availableLimit, "lastSeenAvailableAt" to txn.dateMillis)
         }
-        return out
     }
 
     /**

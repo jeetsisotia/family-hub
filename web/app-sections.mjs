@@ -30,7 +30,26 @@ export const appSearchNames = {
   notes:"private notes", learning:"learn flashcards study"
 };
 
-export const HOME_WIDGETS = Object.freeze({ calendar: "Today", home_hub: "Quick access", finance: "Money", assistant: "SARAH" });
+// Local recommendations from authorized Home data, with no network requests.
+export function smartDockHasDueGoal(items, now) {
+  const day = 86_400_000;
+  return items.some(item => item._private === true && item.type === "project" && item.planKind === "Goal" &&
+    !item.isDeleted && item.status !== "Done" && Number.isFinite(item.dueMillis) && item.dueMillis > 0 && item.dueMillis >= now - 30 * day && item.dueMillis <= now + 7 * day);
+}
+export function smartDockCards(hour, hasDue, family, pinned, dismissed = [], hasGoalDue = false) {
+  const agenda = hour >= 5 && hour <= 11 ? "Start of the day" : hour >= 17 ? "Review today's plans" : "Today's plan";
+  const cards = [];
+  if (!family && hasGoalDue) cards.push({ id: "goals", title: "Review goals", reason: "A goal deadline is near or overdue", route: "records/project" });
+  if (hasDue) cards.push({ id: "reminders", title: "Review reminders", reason: "Something is due soon", route: "records/reminder" });
+  cards.push({ id: "calendar", title: "Open calendar", reason: agenda, route: "plan" });
+  if (!family) cards.push({ id: "health", title: "Open Health", reason: "Review your daily activity", route: "health" });
+  cards.push({ id: "finance", title: "Open Money", reason: "Review transactions in this space", route: "money" });
+  cards.push({ id: "assistant", title: "Ask SARAH", reason: "Get help with a question", route: "ai" });
+  return cards.filter(card => !dismissed.includes(card.id))
+    .sort((a, b) => Number(b.id === pinned) - Number(a.id === pinned));
+}
+
+export const HOME_WIDGETS = Object.freeze({ calendar: "Today", home_hub: "Quick access", smart_dock: "Smart Dock", finance: "Money", assistant: "SARAH" });
 
 export function homeLayout(order, hidden) {
   const known = Object.keys(HOME_WIDGETS);

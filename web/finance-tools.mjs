@@ -138,6 +138,27 @@ const cardDueDay = (card) => {
   const fallback = statementDay(card) + 18;
   return Math.max(1, Math.min(31, Math.trunc(n(card, "dueDay", fallback > 28 ? fallback - 28 : fallback))));
 };
+function cardPosting(card, row) {
+  const at = number(row.dateMillis);
+  if (at === null || !live(row) || !touchesCard(row, card)) return null;
+  const transactionType = type(row);
+  let kind;
+  if (transactionType === "CARD_PAYMENT") kind = "Payment";
+  else if (["TRANSFER", "ADJUSTMENT"].includes(transactionType) || row.dueKind === "card") return null;
+  else if (transactionType === "INCOME") kind = "Credit";
+  else if (["BILL", "EMI"].includes(transactionType) && !paid(row)) return null;
+  else if (cardPurchase(row) || row.cardKind === "credit" || !row.paymentMethod) kind = "Charge";
+  else return null;
+  const amount = paise(n(row, "amountInr"));
+  return amount !== 0 ? { row, at, amount, kind } : null;
+}
+export function cardCycleActivity(card, expenses, statement) {
+  const previous = endOfDay(dayOfMonth(statement, statementDay(card), -1));
+  const opening = card.openingDateMillis == null ? 0 : startOfDay(n(card, "openingDateMillis"));
+  return expenses.map(row => cardPosting(card, row)).filter(value =>
+    value && value.at > previous && value.at >= opening && value.at <= statement).sort((a, b) => b.at - a.at);
+}
+
 export function cardStatus(card, expenses, now = Date.now()) {
   const stDay = statementDay(card), dueDay = cardDueDay(card);
   let lastStatementMillis = endOfDay(dayOfMonth(now, stDay));
@@ -147,21 +168,14 @@ export function cardStatus(card, expenses, now = Date.now()) {
   if (dueMillis <= lastStatementMillis) dueMillis = dayOfMonth(lastStatementMillis, dueDay, 1);
   const opening = paise(n(card, "openingOutstanding"));
   const openingAt = card.openingDateMillis == null ? 0 : startOfDay(n(card, "openingDateMillis"));
-  const charge = (tx) => {
-    if (!live(tx) || !touchesCard(tx, card) || tx.dueKind === "card") return 0;
-    const kind = type(tx);
-    if (["CARD_PAYMENT", "TRANSFER", "ADJUSTMENT"].includes(kind)) return 0;
-    if (kind === "INCOME") return -paise(n(tx, "amountInr"));
-    if (["BILL", "EMI"].includes(kind) && !paid(tx)) return 0;
-    return cardPurchase(tx) || tx.cardKind === "credit" || !tx.paymentMethod ? paise(n(tx, "amountInr")) : 0;
-  };
-  const payment = (tx) => live(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) ? paise(n(tx, "amountInr")) : 0;
+  const charge = (posting) => posting.kind === "Credit" ? -posting.amount : posting.kind === "Charge" ? posting.amount : 0;
+  const payment = (posting) => posting.kind === "Payment" ? posting.amount : 0;
   let billed = 0, paidToStatement = 0, unbilled = 0, paidSince = 0;
   const through = endOfDay(now);
-  const rows = expenses.filter((tx) => number(tx.dateMillis) !== null && n(tx, "dateMillis") >= openingAt && n(tx, "dateMillis") <= through);
-  for (const tx of rows) {
-    if (n(tx, "dateMillis") <= lastStatementMillis) { billed += charge(tx); paidToStatement += payment(tx); }
-    else { unbilled += charge(tx); paidSince += payment(tx); }
+  const rows = expenses.map(tx => cardPosting(card, tx)).filter(posting => posting && posting.at >= openingAt && posting.at <= through);
+  for (const posting of rows) {
+    if (posting.at <= lastStatementMillis) { billed += charge(posting); paidToStatement += payment(posting); }
+    else { unbilled += charge(posting); paidSince += payment(posting); }
   }
   const closing = opening + billed - paidToStatement, statement = Math.max(0, closing);
   const net = closing + unbilled - paidSince, outstanding = Math.max(0, net), due = Math.max(0, statement - paidSince);
@@ -174,11 +188,11 @@ export function cardStatus(card, expenses, now = Date.now()) {
     const start = endOfDay(dayOfMonth(lastStatementMillis, stDay, -k - 1));
     let spent = 0, paidTotal = 0, closing = opening;
     for (const tx of rows) {
-      const at = n(tx, "dateMillis");
+      const at = tx.at;
       if (at > start && at <= end) { spent += charge(tx); paidTotal += payment(tx); }
       if (at <= end) closing += charge(tx) - payment(tx);
     }
-    return { statementMillis: end, spent: rupees(spent), paid: rupees(paidTotal), closing: rupees(Math.max(0, closing)) };
+    return { statementMillis: end, spent: rupees(spent), paid: rupees(paidTotal), closing: rupees(Math.max(0, closing)), credit: rupees(Math.max(0, -closing)) };
   });
   return { id: card.id, title: card.title || "Credit card", _private: !!card._private, limit, outstanding: rupees(outstanding),
     available: limit === null ? null : rupees(Math.max(0, paise(limit) - outstanding)), lastStatementMillis, nextStatementMillis, dueMillis,

@@ -108,6 +108,16 @@ fun main() {
     check("limits: daily reached", L.usageLimit(100, 120, 100, 1500)?.contains("today") == true)
     check("limits: monthly reached first", L.usageLimit(10, 1500, 100, 1500)?.contains("monthly") == true)
 
+    val start = at(2026, 11, 26, 23, 0)
+    val middle = at(2026, 11, 27, 3, 0)
+    val wake = at(2026, 11, 27, 7, 0)
+    val intervals = HealthMath.distinctSleepIntervals(listOf(
+        HealthMath.HealthInterval(start, wake), HealthMath.HealthInterval(middle, wake),
+        HealthMath.HealthInterval(start, middle), HealthMath.HealthInterval(wake, wake)
+    ))
+    check("overlapping wearable sleep records contribute one overnight session",
+        intervals.singleOrNull() == HealthMath.HealthInterval(start, wake))
+
     println(if (failures == 0) "ALL PASSED ($checks checks)" else "$failures of $checks FAILED")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

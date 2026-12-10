@@ -1,4 +1,4 @@
-import { APP_DIRECTORY, appSearchNames, HOME_WIDGETS, homeLayout, primaryTabFor } from "./app-sections.mjs";
+import { APP_DIRECTORY, appSearchNames, HOME_WIDGETS, homeLayout, primaryTabFor, smartDockCards, smartDockHasDueGoal } from "./app-sections.mjs";
 import { reactions as gifReactions, sharedGif, gifLabel, normalizeGifText } from "./chat-gifs.mjs";
 import { loadGeminiCredential, saveGeminiKey, observeGeminiCredentialChanges } from "./ai-key-vault.mjs";
 // SARAH AI web: the same family data as the Android app, in any modern browser (Windows, Linux, Chromebook, Android).
@@ -521,6 +521,8 @@ function resetRealtimeSession() {
   if (profileUnsub) { profileUnsub(); profileUnsub = null; }
   lastActive = null;
   clearAccountState(S);
+  $("smartDock").replaceChildren();
+  delete $("smartDock").dataset.rendered;
   resetNoteEditor();
   privateItemsReady = false;
   privateExpensesReady = false;
@@ -878,6 +880,63 @@ function listen() {
 }
 
 let homeLayoutEdit = null;
+function smartDockState() {
+  const key = "sarah:dock:" + JSON.stringify([S.user?.uid, S.space, S.space === "personal" ? "" : S.familyId]);
+  const day = tripInputDate(Date.now());
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch { /* Recover default shortcuts. */ }
+  return { key, day, expanded: stored.expanded !== false, pinned: stored.pinned,
+    dismissed: stored.day === day && Array.isArray(stored.dismissed) ? stored.dismissed : [] };
+}
+function renderSmartDock(hasDue) {
+  const dock = $("smartDock");
+  if (dock.hidden) return;
+  if (!S.user) { dock.replaceChildren(); delete dock.dataset.rendered; return; }
+  const { expanded, pinned, dismissed } = smartDockState();
+  const family = S.space === "family", now = new Date();
+  const hasGoalDue = !family && smartDockHasDueGoal(itemsOf(["project"]), now.getTime());
+  const cards = smartDockCards(now.getHours(), hasDue, family, pinned, dismissed, hasGoalDue);
+  const markup = `<section class="card"><header class="smart-dock-heading"><h3>Smart Dock</h3>
+    <button class="btn" type="button" data-dock="expand" aria-expanded="${expanded}">${expanded ? "Collapse" : "Expand"}</button></header>
+    ${expanded ? `<div class="smart-dock-cards"${cards.length ? ' tabindex="0" aria-label="Contextual shortcuts"' : ""}>
+      ${cards.map(card => `<article class="smart-dock-card"><p class="small muted">${esc(card.reason)}</p>
+        <div class="row smart-dock-actions"><a class="btn" href="#${esc(card.route)}">${esc(card.title)}</a>
+        <button class="btn" type="button" data-dock="pin" data-dock-id="${esc(card.id)}">${pinned === card.id ? "Unpin" : "Pin"}</button>
+        <button class="btn" type="button" data-dock="dismiss" data-dock-id="${esc(card.id)}">Dismiss</button></div></article>`).join("")}
+      </div>${cards.length > 1 ? '<div class="row smart-dock-actions"><button class="btn" type="button" data-dock="previous">Previous</button><button class="btn" type="button" data-dock="next">Next</button></div>' : ""}
+      ${dismissed.length ? '<button class="btn" type="button" data-dock="restore">Restore dismissed</button>' : ""}` : ""}
+    </section>`;
+  if (dock.dataset.rendered !== markup) {
+    const active = dock.contains(document.activeElement) ? document.activeElement : null;
+    const action = active?.dataset.dock, id = active?.dataset.dockId;
+    dock.dataset.rendered = markup;
+    dock.innerHTML = markup;
+    if (action) {
+      const buttons = [...dock.querySelectorAll("button[data-dock]")];
+      const next = buttons.find(button => button.dataset.dock === action && button.dataset.dockId === id) ||
+        buttons.find(button => button.dataset.dock === (action === "dismiss" ? "restore" : "expand"));
+      next?.focus();
+    }
+  }
+}
+$("smartDock").addEventListener("click", event => {
+  const button = event.target.closest("button[data-dock]");
+  if (!button || !S.user) return;
+  const state = smartDockState(), action = button.dataset.dock, id = button.dataset.dockId;
+  if (action === "previous" || action === "next") {
+    const cards = $("smartDock").querySelector(".smart-dock-cards");
+    cards.scrollBy({ left: (action === "next" ? 1 : -1) * cards.clientWidth, behavior: "instant" });
+    return;
+  }
+  if (action === "expand") state.expanded = !state.expanded;
+  if (action === "pin") state.pinned = state.pinned === id ? null : id;
+  if (action === "dismiss") state.dismissed = [...new Set([...state.dismissed, id])];
+  if (action === "restore") state.dismissed = [];
+  try { localStorage.setItem(state.key, JSON.stringify(state)); }
+  catch { return toast("Could not save this device preference."); }
+  render();
+});
+
 function renderHomeLayout() {
   const dashboard = $("homeWidgets");
   const nodes = new Map(Array.from(dashboard.children, node => [node.dataset.homeWidget, node]));
@@ -986,6 +1045,8 @@ function doRender() {
 
   if (tab === "home") {
     renderHomeLayout();
+    const soon = Date.now();
+    renderSmartDock(rems.some(r => !r.done && num(r.dateMillis) >= soon - 30 * DAY && num(r.dateMillis) <= soon + DAY));
     $("hSpent").textContent = inr(spent);
     $("hIncome").textContent = inr(income);
     $("hDue").textContent = String(due);

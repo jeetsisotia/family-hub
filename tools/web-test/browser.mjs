@@ -107,6 +107,21 @@ try {
   await noOverflow("Desktop Sync Center");
   await screenshot("desktop-sync-center");
   await open("home");
+  const dock = page.locator("#smartDock");
+  await dock.getByRole("button", { name: "Collapse" }).click();
+  await page.reload();
+  await waitForRoute("home");
+  assert.equal(await dock.getByRole("button", { name: "Expand" }).isVisible(), true);
+  await dock.getByRole("button", { name: "Expand" }).click();
+  const firstDockCard = dock.locator(".smart-dock-card").first();
+  const dockTitle = await firstDockCard.getByRole("link").textContent();
+  await firstDockCard.getByRole("button", { name: "Pin", exact: true }).click();
+  await firstDockCard.getByRole("button", { name: "Unpin" }).waitFor();
+  await firstDockCard.getByRole("button", { name: "Dismiss" }).click();
+  await dock.getByRole("link", { name: dockTitle }).waitFor({ state: "detached" });
+  await dock.getByRole("button", { name: "Restore dismissed" }).click();
+  await firstDockCard.getByRole("link", { name: dockTitle }).waitFor();
+  findings.push({ check: "Smart Dock persists collapse and restores scoped pinned suggestions", passed: true });
   await page.locator("#sync").click();
   await waitForRoute("settings","Settings");
   assert.equal(await page.locator("#syncCenter").isVisible(),true,
@@ -129,6 +144,15 @@ try {
   await expectFixedAppearance("settings");
   await open("money");
   await expectFixedAppearance("money");
+  const statement = page.locator(".finance-statement").first();
+  const firstCycle = statement.locator("button[data-statement-date]").first();
+  await firstCycle.waitFor();
+  await firstCycle.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await firstCycle.getAttribute("aria-pressed"), "true");
+  assert.equal(await statement.locator("ul.finance-list").isVisible(), true);
+  assert.equal(await firstCycle.evaluate(button => button === document.activeElement), true);
+  findings.push({ check: "Statement history chart opens its cycle's transactions with keyboard focus intact", passed: true });
   await page.reload();
   await waitForRoute("money", "Money");
   await expectFixedAppearance("money");
@@ -215,14 +239,18 @@ try {
   const homeEditor = page.getByRole("dialog", { name: "Arrange Home" });
   await homeEditor.getByRole("button", { name: "Move Money up" }).click();
   await homeEditor.getByRole("checkbox", { name: "Today" }).uncheck();
+  await homeEditor.getByRole("checkbox", { name: "Smart Dock" }).uncheck();
   await homeEditor.getByRole("button", { name: "Save", exact: true }).click();
   assert.equal(await page.locator("#homeToday").isVisible(), false);
+  assert.equal(await page.locator("#smartDock").isVisible(), false);
+  await page.locator("#home-shortcuts .product-launchpad").waitFor({ state: "visible" });
   assert.deepEqual(await page.locator("#homeWidgets > [data-home-widget]").evaluateAll(nodes => nodes.map(node => node.dataset.homeWidget)),
-    ["calendar", "finance", "home_hub", "assistant"]);
+    ["calendar", "home_hub", "finance", "smart_dock", "assistant"]);
   await page.getByRole("button", { name: "Arrange Home" }).click();
   await homeEditor.getByRole("button", { name: "Reset layout" }).click();
   await homeEditor.getByRole("button", { name: "Save", exact: true }).click();
   assert.equal(await page.locator("#homeToday").isVisible(), true);
+  await page.locator("#smartDock").waitFor({ state: "visible" });
   const spendMark = page.locator("#hCats [data-spend-category]").first();
   const spendCategory = await spendMark.getAttribute("data-spend-category");
   await spendMark.click();
@@ -291,6 +319,20 @@ try {
   assert.equal(await page.locator('#appDirectory a[href="#ai"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#chat"]').count(), 1);
   assert.equal(await page.locator('#appDirectory a[href="#money"]').count(), 1);
+  await open("ai");
+  assert.equal(await page.locator("#agentHub").evaluate(node => node.open), false);
+  await page.locator("#agentHub summary").click();
+  await page.getByRole("searchbox", { name: "Search agents" }).waitFor();
+  await page.locator("#taskCentre summary").click();
+  await page.locator("#taskCentre").getByRole("link", { name: "Goals and projects", exact: true }).click();
+  await waitForRoute("records/project", "Goals and projects");
+  await page.locator('[data-record-action="add"]').first().click();
+  const goalEditor = page.locator("#recDialog");
+  await goalEditor.waitFor({ state: "visible" });
+  assert.equal(await goalEditor.locator('[data-k="planKind"]').inputValue(), "Project");
+  await goalEditor.locator('[data-k="planKind"]').selectOption("Goal");
+  await goalEditor.getByRole("button", { name: "Cancel", exact: true }).click();
+  await open("apps");
   const moreTools = page.locator(".app-category-card").filter({ has: page.getByRole("heading", { name: "Studio & Tools", exact: true }) }).locator("details");
   assert.equal(await moreTools.locator('a[href="#memories"]').isVisible(), false, "extra tools start collapsed");
   await moreTools.locator("summary").click();
@@ -625,7 +667,10 @@ try {
         const period = page.locator('[data-h="stepPeriod"]');
         const space = page.locator("#space");
         const previousSpace = await space.inputValue();
+        const devices = page.locator('[data-h="connectedDevices"]');
         try {
+          await devices.waitFor({ state: "visible" });
+          assert.match(await devices.textContent(), /Manage Health Connect and wearable sources in Android/);
           for (const [range, length] of [["day", 1], ["month", 30], ["year", 12]]) {
             await period.selectOption(range);
             assert.equal(await page.locator("[data-step-day]").count(), length);
@@ -641,6 +686,7 @@ try {
           assert.ok((await page.locator('[data-h="stepSelection"]').textContent()).includes(" · "));
           await space.selectOption("family");
           await page.locator('[data-h="stepDays"]').getByText("Step records are private to your account.").waitFor();
+          await devices.waitFor({ state: "hidden" });
           assert.equal(await page.locator("[data-step-day]").count(), 0);
         } finally {
           await space.selectOption(previousSpace);

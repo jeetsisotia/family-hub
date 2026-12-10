@@ -81,11 +81,12 @@ val OrdersModule = ModuleDef(
 )
 
 val ProjectsModule = ModuleDef(
-    route = "projects", title = "Projects", icon = Icons.Outlined.AccountTree,
+    route = "projects", title = "Goals and projects", icon = Icons.Outlined.AccountTree,
     collection = "items", typeValue = "project",
-    subtitleKeys = listOf("status", "owner"),
+    subtitleKeys = listOf("planKind", "status", "owner"),
     fields = listOf(
-        FieldDef("title", "Project", required = true),
+        FieldDef("title", "Name", required = true),
+        FieldDef("planKind", "Type", FieldType.CHOICE, listOf("Project", "Goal")),
         FieldDef("status", "Status", FieldType.CHOICE, listOf("Planned", "In progress", "Blocked", "Done")),
         FieldDef("priority", "Priority", FieldType.CHOICE, listOf("High", "Medium", "Low")),
         FieldDef("owner", "Owner", FieldType.MEMBER),
@@ -95,7 +96,7 @@ val ProjectsModule = ModuleDef(
         FieldDef("notes", "Notes", FieldType.MULTILINE)
     ),
     dateKeys = listOf(DateKey("dueMillis", "Deadline")), alertDays = 7, privateByDefault = true, newestFirst = true, autoCreatedAt = true,
-    emptyText = "Plan bigger things with steps, an owner, a deadline and what they wait for."
+    emptyText = "Track a goal or project with milestones, an owner and a deadline."
 )
 
 val FlashcardsModule = ModuleDef(

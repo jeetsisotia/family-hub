@@ -1,5 +1,6 @@
 import com.familyhub.app.money.FinanceMonth
 import java.util.Calendar
+import com.familyhub.app.ui.home.SmartDock
 import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.hub.homeViewFilter
@@ -49,5 +50,16 @@ fun main() {
     check(home == finance && finance.spent == 1_234L && finance.spentChangePct == 100)
     check(FinanceMonth.view(expenses, now, homeSpaceFilter(true)).spent == 8_766L)
     check(FinanceMonth.view(listOf(sharedExpense), now, onlyMe).spent == 0L) { "Shared expenses cannot become private after switching accounts" }
-    println("ALL PASSED (Home and Finance scope, totals and account switching)")
+    val morning = SmartDock.cards(8, hasDue = true, family = false, pinned = "finance", dismissed = setOf("assistant"))
+    check(morning.map { it.id } == listOf("finance", "reminders", "calendar", "health"))
+    check(morning.single { it.id == "calendar" }.reason == "Start of the day")
+    val evening = SmartDock.cards(20, hasDue = false, family = true, pinned = "health", dismissed = emptySet())
+    check(evening.map { it.id } == listOf("calendar", "finance", "assistant"))
+    check(evening.first().reason == "Review today's plans")
+    val goal = mapOf("type" to "project", "planKind" to "Goal", "status" to "Planned", "_private" to true, "dueMillis" to now)
+    check(SmartDock.hasDueGoal(listOf(goal), now))
+    check(!SmartDock.hasDueGoal(listOf(goal + ("_private" to false), goal + ("status" to "Done"), goal + ("dueMillis" to null)), now))
+    check(SmartDock.cards(8, false, false, null, emptySet(), hasGoalDue = true).first().id == "goals")
+    check(SmartDock.cards(8, false, true, "goals", emptySet(), hasGoalDue = true).none { it.id == "goals" })
+    println("ALL PASSED (Home and Finance scope, totals, account switching, and Smart Dock)")
 }

@@ -21,6 +21,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +34,7 @@ import com.familyhub.app.core.theme.BrandColors
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
+import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.modules.allAlerts
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
@@ -78,20 +81,24 @@ object AgentRouting {
     }
 
     /** What is coming up, for proactive suggestions. Health alerts (periods, medicines) are left out. */
-    fun signals(env: AppEnv): List<TaskSuggester.Signal> {
+    fun signals(env: AppEnv, familyView: Boolean? = null): List<TaskSuggester.Signal> {
         val out = ArrayList<TaskSuggester.Signal>()
-        val pl = places(env)
-        env.data["events"].orEmpty().filter { !it.bool("isDeleted") }.forEach { e ->
+        val data = familyView?.let { homeSpaceRecords(env.data, it) } ?: env.data
+        val pl = places(env.copy(data = data))
+        data["events"].orEmpty().filter { !it.bool("isDeleted") }.forEach { e ->
             val t = e.lng("startTimeMillis") ?: return@forEach
             val title = e.str("title")
             val place = pl.firstOrNull { title.contains(it.first, true) && it.first.length > 2 }?.third.orEmpty()
             out.add(TaskSuggester.Signal("event", title, t, place, e.str("category")))
         }
-        env.data["trips"].orEmpty().filter { !it.bool("isDeleted") }.forEach { t ->
+        data["trips"].orEmpty().filter { !it.bool("isDeleted") }.forEach { t ->
             val d = t.str("destination"); val s = t.lng("startDateMillis") ?: return@forEach
             if (d.isNotBlank()) out.add(TaskSuggester.Signal("trip", "your trip to $d", s, d))
         }
-        for (a in allAlerts(env.data) + profileAlerts(env.userDoc) + memberAlerts(env.members, env.uid)) {
+        val alerts = allAlerts(data) +
+            (if (familyView != true) profileAlerts(env.userDoc) else emptyList()) +
+            (if (familyView != false) memberAlerts(env.members, env.uid) else emptyList())
+        for (a in alerts) {
             val kind = when {
                 a.route in setOf("periods", "medicines", "health", "vitals") -> null
                 a.route == "profile" -> "expiry"
@@ -105,17 +112,21 @@ object AgentRouting {
         return out
     }
 
-    fun suggestions(ctx: Context, env: AppEnv, max: Int = 6): List<TaskSuggester.Suggestion> {
-        val due = AgentTaskStore.dueRepeats(ctx, env.uid).map { r ->
+    fun suggestions(ctx: Context, env: AppEnv, max: Int = 6, familyView: Boolean? = null): List<TaskSuggester.Suggestion> {
+        val repeats = if (familyView == true) emptyList() else AgentTaskStore.dueRepeats(ctx, env.uid)
+        val scope = familyView?.let { if (it) "family:${env.familyId}" else "personal" }
+        val dismissed = AgentTaskStore.dismissed(ctx, env.uid, scope)
+        val due = repeats.map { r ->
             TaskSuggester.Suggestion("rep:${r.goal}:${r.lastAt}", r.goal, if (r.everyDays == 1) "Your daily task" else "Your weekly task", r.route, "repeat")
         }
-        return (due + TaskSuggester.suggest(signals(env), System.currentTimeMillis(), AgentTaskStore.dismissed(ctx, env.uid), max)).take(max)
+        val contextual = TaskSuggester.suggest(signals(env, familyView), System.currentTimeMillis(), dismissed, max)
+        return (due.filterNot { it.id in dismissed } + contextual).take(max)
     }
 
-    fun run(ctx: Context, env: AppEnv, s: TaskSuggester.Suggestion) {
+    fun run(ctx: Context, env: AppEnv, s: TaskSuggester.Suggestion, dismissScope: String? = null) {
         if (s.id.startsWith("rep:")) AgentTaskStore.ranRepeat(ctx, env.uid, s.title)
         AgentTaskStore.add(ctx, env.uid, s.title, s.route)
-        AgentTaskStore.dismiss(ctx, env.uid, s.id)
+        AgentTaskStore.dismiss(ctx, env.uid, s.id, dismissScope)
         env.navigate(s.route)
     }
 }
@@ -164,7 +175,9 @@ object AgentTaskStore {
     fun remove(c: Context, uid: String, id: Long) = save(c, uid, all(c, uid).filter { it.id != id })
 
     /** Repeating tasks ("every day", "every week"). They are offered when due; the agent runs with you there. */
-    data class Repeat(val goal: String, val route: String, val everyDays: Int, val lastAt: Long)
+    data class Repeat(val goal: String, val route: String, val everyDays: Int, val lastAt: Long) {
+        val nextAt: Long get() = TaskSuggester.nextOccurrence(lastAt, everyDays, java.time.ZoneId.systemDefault())
+    }
     fun repeats(c: Context, uid: String): List<Repeat> = runCatching {
         val a = JSONArray(read(c, uid, "rep"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { Repeat(it.getString("g"), it.getString("r"), it.getInt("d"), it.optLong("l")) }
@@ -179,15 +192,21 @@ object AgentTaskStore {
     fun repeatOf(c: Context, uid: String, goal: String): Int = repeats(c, uid).firstOrNull { it.goal == goal }?.everyDays ?: 0
     @Synchronized
     fun ranRepeat(c: Context, uid: String, goal: String) = saveRepeats(c, uid, repeats(c, uid).map { if (it.goal == goal) it.copy(lastAt = System.currentTimeMillis()) else it })
-    fun dueRepeats(c: Context, uid: String, now: Long = System.currentTimeMillis()): List<Repeat> = repeats(c, uid).filter { now - it.lastAt >= it.everyDays * 86_400_000L - 3_600_000L }
-    fun dismissed(c: Context, uid: String): Set<String> {
-        val array = JSONArray(read(c, uid, "dis"))
+    fun dueRepeats(c: Context, uid: String, now: Long = System.currentTimeMillis()): List<Repeat> = repeats(c, uid).filter { now >= it.nextAt }
+    fun homeSuggestionsEnabled(c: Context, uid: String, scope: String): Boolean = read(c, uid, "home:$scope") == "true"
+
+    @Synchronized
+    fun setHomeSuggestionsEnabled(c: Context, uid: String, scope: String, enabled: Boolean) =
+        write(c, uid, "home:$scope", enabled.toString())
+
+    fun dismissed(c: Context, uid: String, scope: String? = null): Set<String> {
+        val array = JSONArray(read(c, uid, scope?.let { "dis:$it" } ?: "dis"))
         return (0 until array.length()).map { array.getString(it) }.toSet()
     }
 
     @Synchronized
-    fun dismiss(c: Context, uid: String, id: String) {
-        write(c, uid, "dis", JSONArray((dismissed(c, uid) + id).toList().takeLast(200)).toString())
+    fun dismiss(c: Context, uid: String, id: String, scope: String? = null) {
+        write(c, uid, scope?.let { "dis:$it" } ?: "dis", JSONArray((dismissed(c, uid, scope) + id).toList().takeLast(200)).toString())
     }
 }
 
@@ -199,19 +218,27 @@ private fun iconFor(k: String): ImageVector = when (k) {
 
 /** "Suggested for you" on Home: tasks ALZÉRA can do before you ask. */
 @Composable
-fun SuggestedTasksCard(env: AppEnv) {
+fun SuggestedTasksCard(env: AppEnv, familyView: Boolean) {
+    if (env.uid.isBlank()) return
     val ctx = LocalContext.current
-    val v by AgentTaskStore.version
-    val list = remember(env.uid, env.data, v) { AgentRouting.suggestions(ctx, env, 3) }
+    val version by AgentTaskStore.version
+    val key = if (familyView) "family:${env.familyId}" else "personal"
+    val enabled = remember(env.uid, key, version) { AgentTaskStore.homeSuggestionsEnabled(ctx, env.uid, key) }
+    val suggestions = remember(env.uid, key, env.data, env.userDoc, env.members, version, enabled) {
+        if (enabled) AgentRouting.suggestions(ctx, env, max = 3, familyView = familyView) else emptyList()
+    }
     GlassCard {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(com.familyhub.app.core.theme.Lang.t("I can do these for you", "ये काम मैं कर सकता हूँ"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { env.navigate("agent_tasks") }) { Text("Tasks") }
+                Text("Proactive suggestions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { AgentTaskStore.setHomeSuggestionsEnabled(ctx, env.uid, key, it) },
+                    modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "Proactive suggestions" })
             }
-            if (list.isEmpty()) Text("Nothing needs doing right now. Ask me anything with Search or ask, for example \"book cab to office\".",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            list.forEach { s -> SuggestionRow(s, { AgentRouting.run(ctx, env, s) }, { AgentTaskStore.dismiss(ctx, env.uid, s.id) }) }
+            if (!enabled) Text("Show suggestions based on this space's records on this device.", style = MaterialTheme.typography.bodySmall)
+            else if (suggestions.isEmpty()) Text("No suggestions for this space right now.", style = MaterialTheme.typography.bodySmall)
+            suggestions.forEach { suggestion ->
+                SuggestionRow(suggestion, { AgentRouting.run(ctx, env, suggestion, key) }, { AgentTaskStore.dismiss(ctx, env.uid, suggestion.id, key) })
+            }
         }
     }
 }
@@ -233,11 +260,13 @@ private fun SuggestionRow(s: TaskSuggester.Suggestion, onRun: () -> Unit, onDism
 }
 
 /** Tasks: suggested, needs you, running and done, like a personal agent's to-do list. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AgentTasksScreen(env: AppEnv) {
     val ctx = LocalContext.current
     val v by AgentTaskStore.version
     val tasks = remember(env.uid, v) { AgentTaskStore.all(ctx, env.uid) }
+    val repeats = remember(env.uid, v) { AgentTaskStore.repeats(ctx, env.uid) }
     val sugg = remember(env.uid, env.data, v) { AgentRouting.suggestions(ctx, env) }
     var ask by remember(env.uid) { mutableStateOf("") }
     fun go(q: String) {
@@ -247,9 +276,14 @@ fun AgentTasksScreen(env: AppEnv) {
         ask = ""
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(com.familyhub.app.core.theme.Lang.w("Tasks"), env.onBack)
+        ScreenTopBar("SARAH Companion", env.onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { env.navigate("projects") }, label = { Text("Goals and projects") })
+                    AssistChip(onClick = { env.navigate("ai_memory") }, label = { Text("AI memory") })
+                    AssistChip(onClick = { env.navigate("approvals") }, label = { Text("Approvals") })
+                }
                 OutlinedTextField(ask, { ask = it }, Modifier.fillMaxWidth(), placeholder = { Text("Give me a task, for example \"book cab to office\"") },
                     leadingIcon = { Icon(Icons.Outlined.SmartToy, null) }, singleLine = true,
                     trailingIcon = { IconButton(onClick = { go(ask) }, enabled = ask.isNotBlank()) { Icon(Icons.Outlined.ArrowUpward, "Start task") } },
@@ -261,6 +295,23 @@ fun AgentTasksScreen(env: AppEnv) {
                 item { Section("Suggested for you") }
                 items(sugg, key = { it.id }) { s -> GlassCard { Box(Modifier.padding(horizontal = 12.dp)) { SuggestionRow(s, { AgentRouting.run(ctx, env, s) }, { AgentTaskStore.dismiss(ctx, env.uid, s.id) }) } } }
             }
+            if (repeats.isNotEmpty()) {
+                item { Section("Scheduled") }
+                items(repeats, key = { "schedule:${it.goal}" }) { repeat ->
+                    GlassCard {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(repeat.goal, fontWeight = FontWeight.Medium)
+                                val label = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(repeat.nextAt))
+                                Text("Suggested after $label when you open SARAH", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = { AgentTaskStore.setRepeat(ctx, env.uid, repeat.goal, repeat.route, 0) }) {
+                                Text("Stop repeating")
+                            }
+                        }
+                    }
+                }
+            }
             val groups = listOf("needs_you" to "Needs you", "running" to "Running", "started" to "Started", "done" to "Done", "stopped" to "Stopped")
             for ((st, label) in groups) {
                 val g = tasks.filter { it.status == st }
@@ -269,7 +320,7 @@ fun AgentTasksScreen(env: AppEnv) {
                 items(g, key = { it.id }) { t -> TaskRow(t, AgentTaskStore.repeatOf(ctx, env.uid, t.goal), onOpen = { env.navigate(t.route.ifBlank { "webagent:${t.goal}" }) },
                     onRemove = { AgentTaskStore.remove(ctx, env.uid, t.id) }, onRepeat = { d -> AgentTaskStore.setRepeat(ctx, env.uid, t.goal, t.route.ifBlank { "webagent:${t.goal}" }, d) }) }
             }
-            if (tasks.isEmpty() && sugg.isEmpty()) item {
+            if (tasks.isEmpty() && sugg.isEmpty() && repeats.isEmpty()) item {
                 Text("No tasks yet. Type one above, or say it in Search or ask on Home.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

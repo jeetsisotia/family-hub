@@ -602,3 +602,10 @@ ul.whats-new li { margin: 6px 0; }
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Smart Dock stays within Home quick access, including in narrow layouts. */
+#smartDock { min-width:0; }
+.smart-dock-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.smart-dock-cards { display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x mandatory; }
+.smart-dock-card { flex:0 0 100%; min-width:0; scroll-snap-align:start; padding:4px 2px; }
+.smart-dock-actions { gap:4px; flex-wrap:wrap; }
