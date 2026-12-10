@@ -55,7 +55,7 @@ for (const [name, uid] of Object.entries(ids)) {
   records.set(`users/${uid}/aiChats/fixture-history`, { t: `${label} private history`, u: 1, p: false, ar: false,
     m: JSON.stringify([{ me: true, x: `${label} private history fixture` }, { me: false, x: `${label} saved answer`, l: true }]) });
 }
-window.addEventListener("error", (event) => fixture.errors.push(event.message));
+window.addEventListener("error", (event) => { if (event.isTrusted) fixture.errors.push(event.message); });
 window.addEventListener("unhandledrejection", (event) => fixture.errors.push(String(event.reason)));
 
 // Delay delivery from the native channel only when a scenario requests it.

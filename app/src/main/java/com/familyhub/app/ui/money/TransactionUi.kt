@@ -241,6 +241,8 @@ fun TransactionSheet(
     onUnlinkRenewal: ((Rec) -> Unit)? = null,
     onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
     statementSource: String? = null,
+    statementCorrectionLabel: String? = null,
+    onStatementCorrection: (() -> Unit)? = null,
     onPostingStatus: ((Ledger.PostingStatus) -> Unit)? = null,
     onPrivateNotes: (() -> Unit)? = null,
     originalOwnerUid: String = "",
@@ -439,7 +441,12 @@ fun TransactionSheet(
             if (statementSource != null) {
                 var expanded by remember(rec["id"]) { mutableStateOf(false) }
                 TextButton(onClick = { expanded = !expanded }) { Text("Original statement entry") }
-                if (expanded) Text(statementSource, style = MaterialTheme.typography.bodySmall)
+                if (expanded) {
+                    Text(statementSource, style = MaterialTheme.typography.bodySmall)
+                    if (statementCorrectionLabel != null && onStatementCorrection != null) {
+                        TextButton(onClick = onStatementCorrection) { Text(statementCorrectionLabel) }
+                    }
+                }
             }
             if (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank()) {
                 OriginalSmsNote(originalOwnerUid, originalFamilyId, rec[PRIVATE_FLAG] == true, sourceKey)

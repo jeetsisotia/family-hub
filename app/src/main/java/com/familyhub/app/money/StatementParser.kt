@@ -357,7 +357,8 @@ object StatementParser {
         }.take(40)
     }
 
-    private val cardPayRx = Regex("(?i)(credit ?card (bill )?pay|cc ?(bill )?pay|card bill|payment received|thank you for (your )?payment|bbps.*credit card|autopay.*card)")
+    private val bankCardPayRx = Regex("""(?i)\b(?:credit ?card (?:bill )?pay(?:ment|ments|ing)?\b|cc ?(?:bill )?pay(?:ment|ments|ing)?\b|card bill payment\b|bbps.*credit card\b|autopay.*credit card\b)""")
+    private val cardReceiptRx = Regex("""(?i)\b(?:payment received|thank you for (?:your )?payment)\b""")
     private val selfRx = Regex("(?i)(self transfer|to self|own account|transfer to .{0,20}(savings|a/c)|sweep|fd booking|rd installment)")
     private val atmRx = Regex("(?i)(\\batm\\b|cash withdrawal|nfs/|cwdr|atw)")
 
@@ -376,7 +377,10 @@ object StatementParser {
         }
     }
 
-    fun isCardPayment(desc: String) = cardPayRx.containsMatchIn(desc)
+    fun isBankCardPayment(desc: String) = bankCardPayRx.containsMatchIn(desc) && !TxnParser.refundRx.containsMatchIn(desc)
+
+    fun isCardPayment(desc: String) = isBankCardPayment(desc) ||
+        (cardReceiptRx.containsMatchIn(desc) && !TxnParser.refundRx.containsMatchIn(desc))
     fun isSelfTransfer(desc: String) = selfRx.containsMatchIn(desc)
     fun isAtm(desc: String) = atmRx.containsMatchIn(desc)
 }

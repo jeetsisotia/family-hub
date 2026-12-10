@@ -42,6 +42,29 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
     check("bank debit is an expense from the account", e0["type"] == "EXPENSE" && e0["accountId"] == "a1" && e0["paymentMethod"] == "UPI", e0)
     val e2 = StatementImport.entryForRow(rows[2], acct, items, "Other")
     check("card bill from bank is a card payment to the right card", e2["type"] == "CARD_PAYMENT" && e2["cardId"] == "c1" && e2["accountId"] == "a1", e2)
+    val otherIssuer = card + mapOf("id" to "axis", "bank" to "Axis")
+    val privateCard = card + mapOf("id" to "private-card", "_private" to true)
+    fun bankPosting(description: String, cards: List<Map<String, Any?>>) =
+        StatementImport.entryForRow(rows[2].copy(description = description), acct, cards, "Other")
+    check("settlement requires issuer and masked suffix in the same space",
+        bankPosting(rows[2].description, listOf(card, otherIssuer, privateCard))["cardId"] == "c1" &&
+            bankPosting(rows[2].description, listOf(otherIssuer, privateCard))["cardId"] == null &&
+            bankPosting(rows[2].description, listOf(card, card + ("id" to "second-hdfc")))["cardId"] == null &&
+            bankPosting("CREDIT CARD PAYMENT HDFC REF 4321", listOf(card))["cardId"] == null)
+    check("ordinary debits and card fees are not settlements",
+        bankPosting("PAYMENT RECEIVED FOR BOOKS", items)["type"] == "EXPENSE" &&
+            bankPosting("AUTOPAY DEBIT CARD STREAMING", items)["type"] == "EXPENSE" &&
+            bankPosting("CARD BILLING FEE", items)["type"] == "EXPENSE")
+    val legacyExpense = mapOf("type" to "EXPENSE", "source" to "statement_csv", "hasStatementSource" to true,
+        "amountInr" to 12601.0, "accountId" to "a1", "category" to "Other")
+    val repair = StatementImport.legacySettlementChange(legacyExpense, rows[2].description, undo = false)
+    val repaired = legacyExpense + repair.orEmpty() + ("cardId" to "c1")
+    val undo = StatementImport.legacySettlementChange(repaired, rows[2].description, undo = true)
+    check("correct and restore an evidenced legacy settlement without editing its amount or bank posting",
+        repair != null && !Ledger.isSpend(repaired) && repaired["accountId"] == "a1" &&
+            undo != null && Ledger.isSpend(repaired + undo) && (repaired + undo)["cardId"] == "" &&
+            StatementImport.legacySettlementChange(legacyExpense + ("dueKey" to "claim"), rows[2].description, false) == null &&
+            StatementImport.legacySettlementChange(legacyExpense, "CARD BILLING FEE", false) == null)
 
     // Axio / Walnut style: one amount column with a DR/CR column.
     val axio = "DATE,TIME,PLACE,AMOUNT,DR/CR,ACCOUNT,EXPENSE,INCOME,CATEGORY,TAGS,NOTE\n05-11-2026,10:30,Zomato,349.00,DR,HDFC 1234,Yes,No,Food,,\n06-11-2026,09:00,Salary,85000,CR,HDFC 1234,No,Yes,Income,,"
@@ -94,6 +117,8 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
     check("payment on card statement is a card payment", ce["type"] == "CARD_PAYMENT" && ce["cardId"] == "c1", ce)
     val rf = StatementImport.entryForRow(cr[1], card, items, "Shopping")
     check("refund on card is not income", rf["type"] == "INCOME" && rf["notExpense"] == true && !Ledger.isIncome(rf), rf)
+    val reversal = StatementImport.entryForRow(cr[2].copy(description = "CREDIT CARD PAYMENT REVERSAL"), card, items, "Other")
+    check("card payment reversal credit stays a credit", reversal["type"] == "INCOME" && reversal["isRefund"] == true)
 
     // Excel file with date numbers.
     val x = StatementParser.readTable(File("s.xlsx").readBytes(), "s.xlsx")

@@ -226,11 +226,44 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         )
     }
     val statementSource by key(env.uid, env.familyId, Ledger.scopedKey(rec)) {
-        produceState<String?>(null, rec["hasStatementSource"]) {
+        produceState<com.familyhub.app.data.remote.RecordRepository.OriginalStatement?>(null, rec["hasStatementSource"]) {
             if (rec["hasStatementSource"] == true) {
                 value = runCatching { env.repo.statementSource(env.uid, env.familyId, rec) }.getOrNull()
             }
         }
+    }
+    val undoSettlement = rec["statementSettlementCorrected"] == true
+    val settlementLabel = if (undoSettlement) "Restore as expense" else "Correct to card payment"
+    val settlementEligible = (Ledger.isPersonal(rec) || canEditMoney(env)) && statementSource?.let {
+        com.familyhub.app.money.StatementImport.legacySettlementChange(rec, it.narration, undoSettlement) != null
+    } == true
+    var confirmSettlement by remember(env.uid, env.familyId, Ledger.scopedKey(rec)) { mutableStateOf(false) }
+    if (confirmSettlement) {
+        AlertDialog(
+            onDismissRequest = { if (!statusBusy) confirmSettlement = false },
+            title = { Text(settlementLabel) },
+            text = { Text(statusError.ifBlank {
+                if (undoSettlement) "This payment will count as an expense again. Its original amount and bank account are retained."
+                else "This payment will be removed from spending. Its original amount and bank account are retained."
+            }) },
+            confirmButton = { TextButton(enabled = !statusBusy && settlementEligible, onClick = {
+                statusBusy = true
+                statusScope.launch {
+                    try {
+                        env.repo.correctStatementSettlement(env.familyId, env.uid, rec, undoSettlement)
+                        confirmSettlement = false
+                        onDismiss()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        statusError = failure.message ?: "Could not correct this payment."
+                    } finally {
+                        statusBusy = false
+                    }
+                }
+            }) { Text("Confirm") } },
+            dismissButton = { TextButton(enabled = !statusBusy, onClick = { confirmSettlement = false }) { Text("Cancel") } }
+        )
     }
     var showNotes by remember(env.uid, env.familyId, Ledger.scopedKey(rec)) { mutableStateOf(false) }
     if (showNotes) {
@@ -238,7 +271,12 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     }
     TransactionSheet(
         rec = rec,
-        statementSource = statementSource,
+        statementSource = statementSource?.display,
+        statementCorrectionLabel = settlementLabel.takeIf { settlementEligible },
+        onStatementCorrection = {
+            statusError = ""
+            confirmSettlement = true
+        },
         onPostingStatus = if (Ledger.isPersonal(rec) || canEditMoney(env)) { status ->
             statusError = ""
             selectedPostingStatus = status
@@ -840,6 +878,7 @@ fun TransactionForm(
     val items = env.data["items"].orEmpty()
     val oldType = existing?.let { Ledger.type(it) }
     val simple = oldType == null || oldType == "EXPENSE" || oldType == "INCOME"
+    val settlement = oldType == "CARD_PAYMENT"
     var kind by remember { mutableStateOf(if (oldType == "INCOME") FinanceMonth.Kind.INCOME else if (oldType == null) initialKind else FinanceMonth.Kind.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.num("amountInr")?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
@@ -848,7 +887,9 @@ fun TransactionForm(
     var onlyMe by remember { mutableStateOf(existing?.let(Ledger::isPersonal) ?: (privateByDefault || env.familyId.isBlank())) }
     val personal = onlyMe || env.familyId.isBlank()
     val sameSpace = existing != null && personal == Ledger.isPersonal(existing)
-    val sources = remember(items, personal) { Ledger.fundingSources(items, personal) }
+    val sources = remember(items, personal, settlement) {
+        Ledger.fundingSources(items, personal).filter { !settlement || it.str("type") == "card" }
+    }
     var fundingEdited by remember(env.uid, env.familyId, personal) { mutableStateOf(false) }
     var fundingKey by remember(env.uid, env.familyId, personal) { mutableStateOf<Pair<String, String>?>(null) }
     val source = if (fundingEdited) sources.singleOrNull { (it.str("type") to it.str("id")) == fundingKey }
@@ -884,6 +925,15 @@ fun TransactionForm(
         if (simple && (fundingEdited || !sameSpace)) {
             if (fundingKey != null && source == null) { error = "Choose an available funding source."; return }
             data.putAll(Ledger.fundingFields(source, sources, existing?.str("paymentMethod").orEmpty()))
+        }
+        if (settlement && (fundingEdited || !sameSpace)) {
+            if (fundingKey != null && source == null) { error = "Choose an available credit card."; return }
+            data["cardId"] = source?.str("id").orEmpty()
+            data["card"] = source?.str("title").orEmpty()
+            if (!sameSpace) {
+                data["accountId"] = ""
+                data["account"] = ""
+            }
         }
         if (photo != null) data["proofPhoto"] = photo else data.remove("proofPhoto")
         data["familyId"] = env.familyId
@@ -947,12 +997,17 @@ fun TransactionForm(
                     Text(fmt.format(Date(dateMillis)), maxLines = 1)
                 }
             }
-            if (simple) Box {
+            if (simple || settlement) Box {
                 OutlinedButton(onClick = { pickSource = true }, modifier = Modifier.fillMaxWidth()) {
-                    val icon = if (source?.str("type") in setOf("card", "debit_card")) Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance
+                    val icon = if (settlement || source?.str("type") in setOf("card", "debit_card")) Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance
                     Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(sourceLabel ?: if (kind == FinanceMonth.Kind.INCOME) "Received in: not set" else "Paid from: not set", maxLines = 1)
+                    val label = when {
+                        settlement -> "Card paid: ${source?.str("title") ?: "not linked"}"
+                        kind == FinanceMonth.Kind.INCOME -> sourceLabel ?: "Received in: not set"
+                        else -> sourceLabel ?: "Paid from: not set"
+                    }
+                    Text(label, maxLines = 1)
                 }
                 com.familyhub.app.core.theme.GlassDropdownMenu(expanded = pickSource, onDismissRequest = { pickSource = false }) {
                     DropdownMenuItem(text = { Text("Not set") }, onClick = {
