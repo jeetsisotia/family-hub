@@ -746,6 +746,42 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
 
 const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
 
+test("notes on a Family transaction write only to the signed-in user's scoped notes", async () => {
+  const { h } = await familyHarness();
+  h.run('editing = { id: "same-id", _private: false };');
+  h.node("txDialog").open = true;
+  h.node("txPrivateNotes").open = true;
+  h.state.read = async ({ path }) => ({ exists: () => path.includes("expenses"), data: () =>
+    path.length === 2 ? { activeFamilyId: "family" } : path.includes("expenses") ? { amountInr: 77 } : undefined });
+  await h.node("txPrivateNotes").handlers.get("toggle")();
+  h.node("txPrivateRemark").value = "For my records";
+  h.node("txPrivateNotesBody").value = "Private details";
+  h.node("txPrivateTags").value = "Tax, tax";
+  await h.node("txPrivateNotesSave").handlers.get("click")();
+  const notes = h.writes.find(write => write.path.includes("transaction_notes"));
+  assert.equal(notes.path.join("/"), "users/alice/transaction_notes/family:family:same-id");
+  assert.equal(notes.data.remark, "For my records");
+  assert.equal(notes.data.notes, "Private details");
+  assert.deepEqual(Array.from(notes.data.tags), ["Tax"]);
+  assert.equal(h.writes.some(write => write.path.includes("expenses")), false);
+});
+
+test("a late private notes read never fills a new signed-in user's transaction editor", async () => {
+  const { h } = await familyHarness();
+  const reading = deferred();
+  h.run('editing = { id: "same-id", _private: false };');
+  h.node("txDialog").open = true;
+  h.node("txPrivateNotes").open = true;
+  const prior = h.state.read;
+  h.state.read = ref => ref.path.includes("transaction_notes") ? reading.promise : prior(ref);
+  const loading = h.node("txPrivateNotes").handlers.get("toggle")();
+  await h.state.authCallback(user("bob"));
+  reading.resolve({ data: () => ({ notes: "Alice only", tags: ["private"] }) });
+  await loading;
+  assert.equal(h.node("txPrivateNotesBody").value, "");
+  assert.equal(h.node("txPrivateTags").value, "");
+});
+
 test("statement import writes only selected owner records and retains existing rows", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));

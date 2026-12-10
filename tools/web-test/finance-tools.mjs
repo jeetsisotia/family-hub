@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, isPosted, postingStatusChange, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -673,4 +673,20 @@ test("only unlinked expenses and credits can change posting status", () => {
   for (const linked of [{ refundAmount: 0.01 }, { importedRenewal: true }, { dueKey: "renewal" }, { type: "TRANSFER" }]) {
     assert.throws(() => postingStatusChange({ ...entry, ...linked }, "PENDING"), /linked/);
   }
+});
+
+test("private note fields keep the remark and notes separate and normalize reusable tags", () => {
+  assert.deepEqual(transactionNotesFields(" Receipt checked ", " First line\nSecond line ", "Tax, tax, Home   office, "), {
+    remark: "Receipt checked", notes: "First line\nSecond line", tags: ["Tax", "Home office"]
+  });
+  assert.throws(() => transactionNotesFields("x".repeat(161), "", ""), /160/);
+  assert.throws(() => transactionNotesFields("", "", "x".repeat(33)), /32/);
+});
+
+test("renaming into an existing tag merges while preserving unrelated labels", () => {
+  assert.deepEqual(transactionTagChange(["Taxes", "Office", "travel"], "Taxes", "office"), ["Office", "travel"]);
+  assert.deepEqual(transactionTagChange(["Taxes"], "Taxes", "Tax"), ["Tax"]);
+  assert.equal(transactionTagChange(["Tax"], null, "tax"), null);
+  assert.equal(transactionTagChange(["Tax"], "Missing", "Travel"), null);
+  assert.throws(() => transactionTagChange([], null, "One, two"), /comma/);
 });

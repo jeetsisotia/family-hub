@@ -377,6 +377,33 @@ export function renewalReviewOptions(payment, items, expenses, now = Date.now())
     a.title.localeCompare(b.title));
 }
 
+export function transactionNotesFields(remark, notes, tags) {
+  const short = String(remark || "").trim(), body = String(notes || "").trim();
+  const labels = new Map();
+  for (const part of String(tags || "").split(",")) {
+    const tag = part.trim().replace(/\s+/g, " ");
+    if (tag && !labels.has(tag.toLowerCase())) labels.set(tag.toLowerCase(), tag);
+  }
+  if (short.length > 160 || body.length > 4000) {
+    throw new Error("Use up to 160 characters for the remark and 4,000 for the notes.");
+  }
+  if (labels.size > 12 || [...labels.values()].some(tag => tag.length > 32)) {
+    throw new Error("Use up to 12 tags of 32 characters each.");
+  }
+  return { remark: short, notes: body, tags: [...labels.values()] };
+}
+
+export function transactionTagChange(tags, previous, label) {
+  const name = String(label || "").trim().replace(/\s+/g, " ");
+  if (!name || name.length > 32 || name.includes(",")) throw new Error("Enter a tag of 1–32 characters without a comma.");
+  const current = (Array.isArray(tags) ? tags : []).filter(tag => typeof tag === "string");
+  const old = previous?.toLowerCase();
+  if (old && !current.some(tag => tag.toLowerCase() === old)) return null;
+  const combined = [...current.filter(tag => !old || tag.toLowerCase() !== old), name];
+  const updated = transactionNotesFields("", "", combined.join(",")).tags;
+  return current.length === updated.length && current.every((tag, index) => tag === updated[index]) ? null : updated;
+}
+
 /** Fill missing transfer endpoints while preserving the existing linked accounts. */
 export function reconcileTransfer(entry, from, to) {
   if (!live(entry) || type(entry) !== "TRANSFER" || ![from, to].every(account =>

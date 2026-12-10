@@ -242,6 +242,7 @@ fun TransactionSheet(
     onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
     statementSource: String? = null,
     onPostingStatus: ((Ledger.PostingStatus) -> Unit)? = null,
+    onPrivateNotes: (() -> Unit)? = null,
     originalOwnerUid: String = "",
     originalFamilyId: String = ""
 ) {
@@ -431,6 +432,9 @@ fun TransactionSheet(
                         TextButton(onClick = { onPostingStatus(status) }) { Text(status.title) }
                     }
                 }
+            }
+            if (onPrivateNotes != null) {
+                TextButton(onClick = onPrivateNotes) { Text("Private notes and tags") }
             }
             if (statementSource != null) {
                 var expanded by remember(rec["id"]) { mutableStateOf(false) }

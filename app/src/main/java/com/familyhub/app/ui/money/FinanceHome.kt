@@ -232,6 +232,10 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             }
         }
     }
+    var showNotes by remember(env.uid, env.familyId, Ledger.scopedKey(rec)) { mutableStateOf(false) }
+    if (showNotes) {
+        TransactionNotesDialog(env, rec) { showNotes = false }
+    }
     TransactionSheet(
         rec = rec,
         statementSource = statementSource,
@@ -239,6 +243,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             statusError = ""
             selectedPostingStatus = status
         } else null,
+        onPrivateNotes = { showNotes = true },
         originalOwnerUid = env.uid,
         originalFamilyId = env.familyId,
         all = all,
@@ -493,6 +498,26 @@ fun TransactionsScreen(
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
     val now = remember { System.currentTimeMillis() }
+    var tagsOpen by remember(env.uid, env.familyId, familyView) { mutableStateOf(false) }
+    var tag by remember(env.uid, env.familyId, familyView) { mutableStateOf("") }
+    var tagAction by remember(env.uid, env.familyId, familyView) { mutableStateOf<Pair<List<Rec>, String?>?>(null) }
+    var tagsRevision by remember { mutableIntStateOf(0) }
+    val tagResult by key(env.uid, env.familyId, familyView) {
+        produceState<Result<Map<Pair<Boolean, String>, List<String>>>?>(null, tagsOpen || tag.isNotBlank(), tagsRevision) {
+            if (!tagsOpen && tag.isBlank()) return@produceState
+            value = try {
+                val private = if (!familyView) env.repo.transactionTags(env.familyId, env.uid, true) else emptyMap()
+                val family = if (env.familyId.isNotBlank() && (familyView || dashboardFamily == null))
+                    env.repo.transactionTags(env.familyId, env.uid, false) else emptyMap()
+                Result.success(private + family)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
+    }
+    val tagged = tagResult?.getOrNull().orEmpty()
     val expenses = remember(env.data, familyView, env.uid, env.profile.name, env.members, dashboardFamily) {
         if (dashboardFamily == null) viewData(env, familyView)["expenses"].orEmpty()
         else env.data["expenses"].orEmpty().filter(homeSpaceFilter(familyView))
@@ -518,12 +543,13 @@ fun TransactionsScreen(
     }
     // UAT build 244 (D02): one filtered set feeds the total, the entry count, the breakdown and the list, so the
     // breakdown never shows categories the filter has left out. The category tap narrows the list only.
-    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds) {
+    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds, tag, tagged) {
         FinanceMonth.list(expenses, kind, range.from, range.to, query)
             .filter { source.isBlank() || (if (source == UNTAGGED) isUntagged(it)
                 else com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true)) }
             .filter { !onlyUncat || com.familyhub.app.money.Recategorize.uncategorised(it, deletedCats) }
             .filter { !onlyEmiDoubles || it.str("id") in doubleIds }
+            .filter { entry -> tag.isBlank() || tagged[Ledger.scopedKey(entry)].orEmpty().any { it.equals(tag, true) } }
     }
     val list = remember(scoped, category, dashboardFamily) {
         if (category.isBlank()) scoped else scoped.filter {
@@ -538,11 +564,21 @@ fun TransactionsScreen(
     val fmtShort = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
     val label = custom?.let { fmtShort.format(Date(it.from)) + " – " + fmtShort.format(Date(it.to)) } ?: monthTitle(range)
 
+    val tagStatus = remember(env.uid, env.familyId, familyView) { mutableStateOf("") }
+    tagAction?.let { (entries, previous) ->
+        ManageTransactionTagDialog(env, entries, previous, onDismiss = { tagAction = null }) { changed ->
+            tagsRevision++
+            if (previous != null) tag = ""
+            tagStatus.value = "Updated tags on " + changed + if (changed == 1) " transaction." else " transactions."
+            selected = emptySet()
+        }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         if (selecting) {
             ScreenTopBar(title = "${selected.size} selected", onBack = { selected = emptySet() }, compact = true) {
                 TextButton(onClick = { selected = selected + list.map { it.str("id") } }) { Text("All") }
                 TextButton(onClick = { pickPaid = true }) { Text("Paid from") }
+                TextButton(onClick = { tagAction = (expenses.filter { it.str("id") in selected } to null) }) { Text("Tag") }
                 TextButton(onClick = { pickFor = true }) { Text("Category", fontWeight = FontWeight.SemiBold) }
             }
         } else ScreenTopBar(title = "Transactions", onBack = env.onBack, compact = true) {
@@ -592,6 +628,18 @@ fun TransactionsScreen(
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear") } },
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
+            }
+            item {
+                TextButton(onClick = { tagsOpen = true; tagsRevision++ }) {
+                    Text(if (tag.isBlank()) "Filter by private tag" else "Private tag: " + tag)
+                }
+                if (tag.isNotBlank()) {
+                    TextButton(onClick = {
+                        val records = expenses.filter { tagged[Ledger.scopedKey(it)].orEmpty().any { label -> label.equals(tag, true) } }
+                        tagAction = records to tag
+                    }) { Text("Rename or merge tag") }
+                }
+                if (tagStatus.value.isNotBlank()) Text(tagStatus.value, style = MaterialTheme.typography.bodySmall)
             }
             if (onlyUncat || uncatCount > 0 || onlyEmiDoubles) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -746,6 +794,28 @@ fun TransactionsScreen(
             plan = null
             applyCategoryPlan(env, ctx, p, "${p.count} to $cat") { at -> if (at != null) { lastChange = at; selected = emptySet() } }
         }
+    }
+    if (tagsOpen) {
+        val available = expenses.mapNotNull { tagged[Ledger.scopedKey(it)] }.flatten()
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        AlertDialog(
+            onDismissRequest = { tagsOpen = false },
+            title = { Text("Filter by private tag") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    when {
+                        tagResult == null -> Text("Loading private tags…")
+                        tagResult?.isFailure == true -> Text("Could not load private tags. Reopen to retry.")
+                        available.isEmpty() -> Text("Add private tags from a transaction to filter by them.")
+                    }
+                    available.forEach { label ->
+                        TextButton(onClick = { tag = label; tagsOpen = false }) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { tag = ""; tagsOpen = false }) { Text("Show all") } },
+            dismissButton = { TextButton(onClick = { tagsOpen = false }) { Text("Cancel") } }
+        )
     }
     open?.let { r -> TransactionDetails(env, r, expenses, { open = null }) { editing = it } }
     if (adding) TransactionForm(env, null, kind) { adding = false }

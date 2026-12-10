@@ -208,11 +208,16 @@
         </div>
         <div class="row wrap tools">
           <button class="btn" id="btnSelect" type="button">Select</button>
+          <button class="btn" id="txLoadPrivateTags" type="button">Filter by private tag</button>
+          <select id="txPrivateTagFilter" aria-label="Private tag" hidden></select>
+          <button class="btn" id="txRenameTag" type="button" hidden>Rename or merge tag</button>
+          <p class="small muted" id="txPrivateTagStatus" aria-live="polite"></p>
           <button class="btn" id="btnCatMerge" type="button" title="Move every entry of one category into another">Merge categories</button>
           <button class="btn hidden" id="btnCatMergeUndo" type="button">Undo merge</button>
           <button class="btn" id="btnCatOrder" type="button" title="Set the order of your own categories">Order categories</button>
           <span id="bulkBar" class="row hidden"><span id="bulkCount" class="small muted">0 selected</span>
             <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button>
+            <button class="btn" id="txBulkTag" type="button">Add private tag</button>
             <button class="btn" id="btnBulkFamily" type="button" title="Share the selected entries with the family">Share with family</button>
             <button class="btn" id="btnBulkPrivate" type="button" title="Make the selected entries Only me">Make Only me</button></span>
           <span class="grow"></span>
@@ -623,6 +628,16 @@
       <div class="row"><button class="btn primary" id="catMergeGo" type="button">Merge</button><button class="btn" value="cancel">Cancel</button></div>
     </form>
   </dialog>
+  <dialog id="txTagDialog" aria-labelledby="txTagTitle">
+    <form id="txTagForm" method="dialog" class="stack">
+      <h3 id="txTagTitle">Add a private tag</h3>
+      <p id="txTagIntro" class="small muted"></p>
+      <label>Tag <input id="txTagName" maxlength="32" required></label>
+      <p id="txTagError" class="small muted" aria-live="polite"></p>
+      <div class="row end"><button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" id="txSaveTag" value="save">Save tag</button></div>
+    </form>
+  </dialog>
   <dialog id="txDialog" aria-labelledby="txHead">
     <form id="txForm" method="dialog" class="stack">
       <h3 id="txHead">Add transaction</h3>
@@ -641,6 +656,17 @@
       </details>
       <p id="txPostingStatus" class="small muted" hidden></p>
       <p id="txRefundSummary" class="small muted" hidden></p>
+      <details id="txPrivateNotes" hidden>
+        <summary>Private notes and tags</summary>
+        <div class="stack">
+          <p class="small muted">Only you can read these notes and tags, including on a shared transaction.</p>
+          <label>Remark <input id="txPrivateRemark" maxlength="160" disabled></label>
+          <label>Notes <textarea id="txPrivateNotesBody" maxlength="4000" rows="4" disabled></textarea></label>
+          <label>Tags, separated by commas <input id="txPrivateTags" disabled></label>
+          <p id="txPrivateNotesStatus" class="small muted" aria-live="polite"></p>
+          <button id="txPrivateNotesSave" class="btn" type="button" disabled>Save notes</button>
+        </div>
+      </details>
       <button id="txStatementSourceButton" class="btn" type="button" hidden>Original statement entry</button>
       <p id="txStatementSource" class="small muted" aria-live="polite"></p>
       <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
@@ -841,7 +867,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=250"></script>
+  <script type="module" src="app.js?v=251"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

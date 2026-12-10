@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -508,6 +508,9 @@ function closeFamilyUi() {
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
+  resetPrivateTransactionNotes(null);
+  resetPrivateTagFilter();
+  tagChangeDraft = null;
   const recurring = $("moneyRecurring");
   recurring?.replaceChildren();
   if (recurring) { recurring.onclick = null; recurringMarkup.delete(recurring); }
@@ -1257,6 +1260,129 @@ $("txReviewGroups").addEventListener("click", event => {
   if (record) openTx(record);
 });
 
+let privateTagFilter = null;
+function resetPrivateTagFilter() {
+  privateTagFilter = null;
+  $("txPrivateTagFilter").hidden = true;
+  $("txRenameTag").hidden = true;
+  $("txPrivateTagFilter").replaceChildren();
+  $("txPrivateTagStatus").textContent = "";
+}
+function currentPrivateTagFilter(draft) {
+  return draft === privateTagFilter && draft.space === S.space && isMutationScopeCurrent(draft.scope);
+}
+$("txLoadPrivateTags").addEventListener("click", async () => {
+  if (!S.user) return;
+  if (DEMO) { $("txPrivateTagStatus").textContent = "Demo: there are no private tags."; return; }
+  const draft = { scope: captureMutationScope(), space: S.space, rows: new Map() };
+  privateTagFilter = draft;
+  $("txPrivateTagFilter").hidden = true;
+  $("txRenameTag").hidden = true;
+  $("txPrivateTagStatus").textContent = "Loading private tags…";
+  const read = async (personal) => {
+    const key = personal ? "personal" : "family:" + draft.scope.familyId;
+    const target = collection(db, "users", draft.scope.session.uid, "transaction_notes");
+    const snapshot = await getDocsFromServer(query(target, where("space", "==", key)));
+    return snapshot.docs.map(document => ({ ...document.data(), personal }));
+  };
+  try {
+    const scopes = [draft.space !== "family" ? read(true) : [], draft.space !== "personal" && draft.scope.familyId ? read(false) : []];
+    const documents = (await Promise.all(scopes)).flat();
+    if (!currentPrivateTagFilter(draft)) return;
+    const visible = new Set(allExpenses().map(row => JSON.stringify([!!row._private, row.id])));
+    const labels = new Map();
+    for (const row of documents) {
+      const key = JSON.stringify([row.personal, row.transactionId]);
+      if (!visible.has(key) || !Array.isArray(row.tags)) continue;
+      const tags = row.tags.filter(tag => typeof tag === "string");
+      draft.rows.set(key, tags.map(tag => tag.toLowerCase()));
+      for (const tag of tags) if (!labels.has(tag.toLowerCase())) labels.set(tag.toLowerCase(), tag);
+    }
+    const filter = $("txPrivateTagFilter");
+    filter.replaceChildren(new Option("All private tags", ""), ...[...labels].sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([key, label]) => new Option(label, key)));
+    filter.hidden = !labels.size;
+    $("txPrivateTagStatus").textContent = labels.size ? "" : "Add private tags from a transaction to filter by them.";
+    render();
+  } catch {
+    if (currentPrivateTagFilter(draft)) $("txPrivateTagStatus").textContent = "Could not load private tags. Try again when connected.";
+  }
+});
+$("txPrivateTagFilter").addEventListener("change", () => {
+  $("txRenameTag").hidden = !$("txPrivateTagFilter").value;
+  render();
+});
+let tagChangeDraft = null;
+function openTagChange(entries, previous) {
+  const result = $("txPrivateTagStatus");
+  if (!entries.length || entries.length > 100 || entries.some(entry => !!entry._private !== !!entries[0]._private)) {
+    result.textContent = "Choose up to 100 transactions in one space.";
+    return;
+  }
+  tagChangeDraft = { scope: captureMutationScope(), entries, previous };
+  $("txTagTitle").textContent = previous ? "Rename or merge private tag" : "Add a private tag";
+  $("txTagIntro").textContent = "This changes your private tags on " + entries.length + " transactions." +
+    (previous ? " Enter an existing tag name to merge them." : "");
+  $("txTagName").value = previous ? $("txPrivateTagFilter").selectedOptions[0]?.textContent || previous : "";
+  $("txTagError").textContent = "";
+  $("txTagDialog").showModal();
+}
+$("txRenameTag").addEventListener("click", () => {
+  const previous = $("txPrivateTagFilter").value;
+  const current = privateTagFilter;
+  if (!current || !previous || !currentPrivateTagFilter(current)) return;
+  const rows = allExpenses().filter(row => current.rows.get(JSON.stringify([!!row._private, row.id]))?.includes(previous));
+  openTagChange(rows, previous);
+});
+$("txBulkTag").addEventListener("click", () => openTagChange(allExpenses().filter(record =>
+  S.sel.has(record.id + "|" + Boolean(record._private))), null));
+$("txTagForm").addEventListener("submit", async event => {
+  if (event.submitter?.value === "cancel") return;
+  event.preventDefault();
+  const draft = tagChangeDraft;
+  if (!draft || !isMutationScopeCurrent(draft.scope)) return;
+  const label = $("txTagName").value, button = $("txSaveTag");
+  const status = $("txTagError");
+  button.disabled = true;
+  try {
+    transactionTagChange([], null, label);
+    if (DEMO) { status.textContent = "Demo: nothing is saved."; return; }
+    const personal = Boolean(draft.entries[0]._private);
+    const account = draft.scope.session.uid, space = personal ? "personal" : "family:" + draft.scope.familyId;
+    const revision = crypto.randomUUID();
+    const changed = await runTransaction(db, async transaction => {
+      assertMutationScope(draft.scope);
+      if (!personal) {
+        const profile = await transaction.get(doc(db, "users", account));
+        if (profile.data()?.activeFamilyId !== draft.scope.familyId) throw new Error("The active family changed.");
+      }
+      const changes = (await Promise.all(draft.entries.map(async entry => {
+        const record = await transaction.get(txRef(entry, draft.scope));
+        if (!record.exists() || record.data()?.isDeleted) return null;
+        const ref = doc(db, "users", account, "transaction_notes", space + ":" + entry.id);
+        const saved = await transaction.get(ref);
+        const tags = transactionTagChange(saved.data()?.tags, draft.previous, label);
+        return tags ? { ref, tags, id: entry.id } : null;
+      }))).filter(Boolean);
+      assertMutationScope(draft.scope);
+      for (const { ref, tags, id } of changes) transaction.set(ref, { tags, revision, space, transactionId: id }, { merge: true });
+      return changes.length;
+    });
+    if (tagChangeDraft === draft && isMutationScopeCurrent(draft.scope)) {
+      resetPrivateTagFilter();
+      $("txPrivateTagStatus").textContent = "Updated tags on " + changed + (changed === 1 ? " transaction." : " transactions.");
+      $("txTagDialog").close();
+      S.selecting = false;
+      S.sel.clear();
+      updateBulk();
+      render();
+    }
+  } catch (error) {
+    if (tagChangeDraft === draft && isMutationScopeCurrent(draft.scope)) status.textContent = mutationMessage(error);
+  } finally { button.disabled = false; }
+});
+$("txTagDialog").addEventListener("close", () => { tagChangeDraft = null; });
+
 function renderMoney(ex) {
   if ($("txReview").open) renderTransactionReview(ex);
   const monthSel = $("txMonth");
@@ -1286,11 +1412,14 @@ function renderMoney(ex) {
     $("txFilter").value = "";
     spendingDrilldown = null;
   }
+  if (privateTagFilter && !currentPrivateTagFilter(privateTagFilter)) resetPrivateTagFilter();
+  const privateTag = $("txPrivateTagFilter").hidden ? "" : $("txPrivateTagFilter").value;
   const category = categorySel.value;
   const q = $("txFilter").value.trim().toLowerCase();
   const rows = ex.filter((r) => (monthSel.value === "all" || monthKey(num(r.dateMillis)) === monthSel.value) &&
     (!srcSel.value || sourceOf(r) === srcSel.value) &&
     (!category || (isSpend(r) && (r.category || "Other") === category)) &&
+    (!privateTag || privateTagFilter?.rows.get(JSON.stringify([!!r._private, r.id]))?.includes(privateTag)) &&
     (!q || [r.title, r.category, r.notes, sourceOf(r), r.memberName].join(" ").toLowerCase().includes(q)));
   const spent = spentOf(rows);
   const income = incomeOf(rows);
@@ -2220,7 +2349,93 @@ $("txStatementSourceButton").addEventListener("click", async () => {
     if (stillOpen()) output.textContent = "Could not load the statement entry. " + mutationMessage(error);
   }
 });
-$("txDialog").addEventListener("close", () => { $("txStatementSource").textContent = ""; });
+$("txDialog").addEventListener("close", () => {
+  $("txStatementSource").textContent = "";
+  resetPrivateTransactionNotes(null);
+});
+
+let privateNotesSession = null;
+const privateNotesFields = ["txPrivateRemark", "txPrivateNotesBody", "txPrivateTags", "txPrivateNotesSave"];
+function resetPrivateTransactionNotes(record) {
+  privateNotesSession = null;
+  $("txPrivateNotes").open = false;
+  $("txPrivateNotes").hidden = !record;
+  for (const id of privateNotesFields) {
+    $(id).disabled = true;
+    if (id !== "txPrivateNotesSave") $(id).value = "";
+  }
+  $("txPrivateNotesStatus").textContent = "";
+}
+function privateNotesCurrent(draft) {
+  return privateNotesSession === draft && editing === draft.record && $("txDialog").open &&
+    isMutationScopeCurrent(draft.scope);
+}
+$("txPrivateNotes").addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault();
+});
+$("txPrivateNotes").addEventListener("toggle", async () => {
+  if (!$("txPrivateNotes").open || !editing || privateNotesSession) return;
+  const record = editing, scope = captureMutationScope();
+  const space = record._private ? "personal" : "family:" + scope.familyId;
+  const ref = doc(db, "users", scope.session.uid, "transaction_notes", space + ":" + record.id);
+  const draft = { record, scope, ref };
+  privateNotesSession = draft;
+  if (DEMO) { $("txPrivateNotesStatus").textContent = "Demo: private notes are not loaded."; return; }
+  $("txPrivateNotesStatus").textContent = "Loading private notes…";
+  try {
+    const snapshot = await getDoc(ref);
+    if (!privateNotesCurrent(draft)) return;
+    const saved = snapshot.data();
+    draft.revision = saved?.revision || "";
+    $("txPrivateRemark").value = saved?.remark || "";
+    $("txPrivateNotesBody").value = saved?.notes || "";
+    $("txPrivateTags").value = Array.isArray(saved?.tags) ? saved.tags.join(", ") : "";
+    $("txPrivateNotesStatus").textContent = "";
+    for (const id of privateNotesFields) $(id).disabled = false;
+  } catch (error) {
+    if (privateNotesCurrent(draft)) {
+      $("txPrivateNotesStatus").textContent = "Could not load private notes. Close and reopen this section to try again.";
+      privateNotesSession = null;
+    }
+  }
+});
+$("txPrivateNotesSave").addEventListener("click", async () => {
+  const draft = privateNotesSession, status = $("txPrivateNotesStatus");
+  if (!draft || typeof draft.revision !== "string" || !privateNotesCurrent(draft)) return;
+  const nextVersion = crypto.randomUUID();
+  for (const id of privateNotesFields) $(id).disabled = true;
+  try {
+    const patch = transactionNotesFields($("txPrivateRemark").value, $("txPrivateNotesBody").value, $("txPrivateTags").value);
+    const entry = txRef(draft.record, draft.scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(draft.scope);
+      if (!draft.record._private) {
+        const profile = await transaction.get(doc(db, "users", draft.scope.session.uid));
+        if (profile.data()?.activeFamilyId !== draft.scope.familyId) throw new Error("The active family changed.");
+      }
+      const record = await transaction.get(entry);
+      const current = await transaction.get(draft.ref);
+      assertMutationScope(draft.scope);
+      if (!record.exists() || record.data()?.isDeleted) throw new Error("This transaction changed. Reopen it to check your notes.");
+      if ((current.data()?.revision || "") !== draft.revision) {
+        throw new Error("Your notes changed on another device. Reopen them to get the latest version.");
+      }
+      transaction.set(draft.ref, { ...patch, revision: nextVersion, transactionId: draft.record.id,
+        space: draft.record._private ? "personal" : "family:" + draft.scope.familyId });
+    });
+    if (privateNotesCurrent(draft)) {
+      draft.revision = nextVersion;
+      $("txPrivateTags").value = patch.tags.join(", ");
+      status.textContent = "Private notes saved.";
+      if (privateTagFilter) resetPrivateTagFilter();
+      render();
+    }
+  } catch (error) {
+    if (privateNotesCurrent(draft)) status.textContent = mutationMessage(error);
+  } finally {
+    if (privateNotesCurrent(draft)) for (const id of privateNotesFields) $(id).disabled = false;
+  }
+});
 
 function resetPostingEditor(record) {
   const button = $("txPostingApply");
@@ -2421,6 +2636,7 @@ let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
   resetPostingEditor(rec);
+  resetPrivateTransactionNotes(rec);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
