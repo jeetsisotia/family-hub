@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -1758,8 +1758,47 @@ function completeMonths(ex, now = Date.now()) {
   return [1, 2, 3].map((k) => [ms(d.getFullYear(), d.getMonth() - k), ms(d.getFullYear(), d.getMonth() - k + 1) - 1])
     .filter(([a]) => first <= a + 7 * DAY && ex.some((r) => num(r.dateMillis) >= a && num(r.dateMillis) < a + 40 * DAY));
 }
+let merchantHistoryScope = "", merchantHistoryLimit = 30;
+function renderMerchantHistory(expenses = allExpenses()) {
+  const month = $("insMerchantMonth"), search = $("insMerchantSearch"), picker = $("insMerchantChoice");
+  const scope = JSON.stringify([S.user?.uid, S.familyId, S.space]);
+  if (merchantHistoryScope !== scope) {
+    merchantHistoryScope = scope;
+    merchantHistoryLimit = 30;
+    search.value = "";
+    picker.value = "";
+  }
+  if (!month.value) month.value = monthKey(Date.now());
+  const query = search.value.trim().toLowerCase();
+  const merchants = merchantHistory(expenses.filter(row => monthKey(num(row.dateMillis)) === month.value))
+    .filter(({ name, key }) => name.toLowerCase().includes(query) || key.includes(query));
+  const selected = merchants.find(group => group.key === picker.value);
+  picker.innerHTML = '<option value="">Choose a merchant</option>' + merchants.map(group =>
+    `<option value="${esc(group.key)}"${selected === group ? " selected" : ""}>${esc(group.name)} · ${group.rows.length} · ${inr(group.netPaise / 100)}</option>`).join("");
+  picker.disabled = merchants.length === 0;
+  $("insMerchantSummary").textContent = selected
+    ? `${selected.rows.length} posted purchase${selected.rows.length === 1 ? "" : "s"} · ${inr(selected.netPaise / 100)} after linked refunds`
+    : merchants.length ? "Choose a merchant to see its transactions." : "No merchants match this month and search.";
+  $("insMerchantRows").innerHTML = (selected?.rows || []).slice(0, merchantHistoryLimit).map(row =>
+    `<li><button type="button" class="btn" data-merchant-entry="${esc(recordKey(row))}">${esc(row.title || selected.name)}</button>
+      <span class="small muted">${esc(fmtDate(num(row.dateMillis)))} · ${inr(spendAmt(row))}</span></li>`).join("");
+  $("insMerchantMore").hidden = merchantHistoryLimit >= (selected?.rows.length || 0);
+}
+for (const [id, event] of [["insMerchantSearch", "input"], ["insMerchantMonth", "change"], ["insMerchantChoice", "change"]]) {
+  $(id).addEventListener(event, () => {
+    merchantHistoryLimit = 30;
+    renderMerchantHistory();
+  });
+}
+$("insMerchantMore").addEventListener("click", () => { merchantHistoryLimit += 30; renderMerchantHistory(); });
+$("insMerchantRows").addEventListener("click", event => {
+  const key = event.target.closest("[data-merchant-entry]")?.dataset.merchantEntry;
+  const entry = key && allExpenses().find(row => recordKey(row) === key);
+  if (entry) openTx(entry);
+});
 function renderInsights() {
   const ex = allExpenses(), now = Date.now(), mk = monthKey(now);
+  renderMerchantHistory(ex);
   const inR = (a, b) => ex.filter((r) => num(r.dateMillis) >= a && num(r.dateMillis) <= b);
   const months = completeMonths(ex, now);
   const totals = months.map(([a, b]) => ({ spent: spentOf(inR(a, b)), income: incomeOf(inR(a, b)), rows: inR(a, b) }));

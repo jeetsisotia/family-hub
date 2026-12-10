@@ -168,6 +168,19 @@ object Ledger {
         java.text.Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC)
             .split(renewalSeparator).filter { it.isNotBlank() && it !in renewalNoise }.joinToString(" ")
 
+    /** Match known merchant descriptors without joining similarly named businesses. */
+    fun merchantHistoryKey(record: Map<String, Any?>): String =
+        renewalMerchant(record.s("merchant").ifBlank { record.s("title") }.substringBefore('@'))
+
+    data class MerchantHistory(val key: String, val name: String, val count: Int, val netPaise: Long)
+
+    fun merchantHistory(records: List<Map<String, Any?>>): List<MerchantHistory> =
+        records.filter(::isSpend).groupBy(::merchantHistoryKey).filterKeys(String::isNotBlank).map { (key, rows) ->
+            val latest = rows.maxBy { it.l("dateMillis") ?: 0L }
+            MerchantHistory(key, latest.s("merchant").ifBlank { latest.s("title") }, rows.size,
+                rows.sumOf { paise(spendAmount(it)) })
+        }.sortedWith(compareByDescending<MerchantHistory> { it.netPaise }.thenBy { it.key })
+
     /** The same occurrence identity is used by imports and the due editor on both platforms. */
     fun renewalDocumentId(key: String): String = "web_due_" + encodeRecordKey(key)
 

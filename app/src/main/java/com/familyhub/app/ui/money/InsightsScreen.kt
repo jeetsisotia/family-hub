@@ -1,6 +1,7 @@
 package com.familyhub.app.ui.money
 
 import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.core.theme.GlassDialog
 import android.content.Context
 import android.content.Intent
@@ -41,29 +42,33 @@ object InsightsLink {
 
 private val MODES = listOf("This month", "Last month", "Pick month", "Custom", "Card cycle")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InsightsScreen(env: AppEnv) {
     val context = LocalContext.current
     val now = remember { System.currentTimeMillis() }
     val allExpenses = env.data["expenses"].orEmpty()
-    val cards = env.data["items"].orEmpty().filter { it.str("type") == "card" }
+    val cards = env.data["items"].orEmpty().filter { Ledger.live(it) && it.str("type") == "card" && Ledger.id(it).isNotBlank() }
 
     val linkedCard = remember { InsightsLink.pendingCard.also { InsightsLink.pendingCard = null } }
     var mode by rememberSaveable { mutableStateOf(if (linkedCard != null) "Card cycle" else "This month") }
     var monthOffset by rememberSaveable { mutableStateOf(0) }
     var customFrom by rememberSaveable { mutableStateOf<Long?>(monthStart(now, 0)) }
     var customTo by rememberSaveable { mutableStateOf<Long?>(now) }
-    var cardName by rememberSaveable { mutableStateOf(linkedCard ?: cards.firstOrNull()?.str("title").orEmpty()) }
+    var cardKey by rememberSaveable(env.uid, env.familyId) { mutableStateOf(linkedCard) }
     var billed by rememberSaveable { mutableStateOf(false) }
     var scope by rememberSaveable { mutableStateOf("Everyone") }
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var merchantFilter by rememberSaveable(env.uid, env.familyId) { mutableStateOf<String?>(null) }
+    var merchantSearch by rememberSaveable(env.uid, env.familyId) { mutableStateOf("") }
+    var merchantLimit by rememberSaveable(env.uid, env.familyId) { mutableStateOf(8) }
     var showSettings by remember { mutableStateOf(false) }
     val startDay = monthStartDay(env.userDoc)
     val budgets = categoryBudgets(env.userDoc)
     fun bms(add: Int): Long = budgetMonthStart(now, startDay, add)
 
     // The period being looked at.
-    val card = cards.firstOrNull { it.str("title") == cardName }
+    val card = cardKey?.let { Ledger.instrumentForRoute(cards, "card", it) } ?: cards.firstOrNull().takeIf { cardKey == null }
     val cycle = card?.let { CardCycle.of(it, now) }
     val (from, to) = when (mode) {
         "Last month" -> bms(-1) to bms(0) - 1
@@ -85,10 +90,16 @@ fun InsightsScreen(env: AppEnv) {
     }
 
     fun inScope(r: Rec): Boolean = when (scope) {
-        "Me" -> r.str("memberUid") == env.uid || (r.str("memberUid").isBlank() && r.str("memberName") == env.profile.name)
+        "Me" -> r.str("memberUid").ifBlank { r.str("createdByUid") }.let { uid ->
+            if (uid.isBlank()) Ledger.isPersonal(r) else uid == env.uid
+        }
         else -> true
     }
-    fun cardFilter(r: Rec): Boolean = mode != "Card cycle" || card == null || r.str("card") == card.str("title")
+    val canUseLegacyCardName = card != null && cards.count {
+        Ledger.isPersonal(it) == Ledger.isPersonal(card) && it.str("title") == card.str("title")
+    } == 1
+    fun cardFilter(r: Rec): Boolean = mode != "Card cycle" ||
+        (card != null && (r.str("cardId").isNotBlank() || canUseLegacyCardName) && Ledger.touchesCard(r, card))
 
     // Worked out once per period and filter (not on every redraw), with the same rules as the Finance
     // dashboard: totals in paise, refunds lower spending and are never income.
@@ -96,14 +107,14 @@ fun InsightsScreen(env: AppEnv) {
     fun rs(p: Long) = L.rupees(p)
     fun byKey(list: List<Rec>, key: (Rec) -> String): List<Pair<String, Double>> =
         list.groupBy(key).map { (k, l) -> k to rs(l.sumOf { L.paise(amountOf(it)) }) }.sortedByDescending { it.second }
-    val totals = remember(allExpenses, from, to, scope, mode, cardName) {
+    val totals = remember(allExpenses, from, to, scope, mode, card) {
         L.totals(allExpenses, from, to) { inScope(it) && cardFilter(it) }
     }
     val periodSpends = totals.spends
-    val periodIncome = remember(allExpenses, from, to, scope) {
-        allExpenses.filter { isIncome(it) && inRange(it, from, to) && inScope(it) }
+    val periodIncome = remember(allExpenses, from, to, scope, mode, card) {
+        allExpenses.filter { isIncome(it) && inRange(it, from, to) && inScope(it) && cardFilter(it) }
     }
-    val periodRefunds = remember(allExpenses, from, to, scope, mode, cardName) {
+    val periodRefunds = remember(allExpenses, from, to, scope, mode, card) {
         allExpenses.filter { isRefund(it) && inRange(it, from, to) && inScope(it) && cardFilter(it) }
     }
     val spent = rs(totals.spent)
@@ -112,7 +123,7 @@ fun InsightsScreen(env: AppEnv) {
 
     // Same length period just before, for comparison.
     val length = (to - from).coerceAtLeast(DAY_MS)
-    val prevSpent = remember(allExpenses, from, to, scope, mode, cardName) {
+    val prevSpent = remember(allExpenses, from, to, scope, mode, card) {
         rs(L.totals(allExpenses, from - length - 1, from - 1) { inScope(it) && cardFilter(it) }.spent)
     }
 
@@ -123,17 +134,11 @@ fun InsightsScreen(env: AppEnv) {
         byKey(periodSpends) { r -> r.str("card").takeIf { it.isNotBlank() && it != "None" } ?: r.str("account").ifBlank { "Not tagged" } }.take(8)
     }
     val byMember = remember(totals) { byKey(periodSpends) { it.str("memberName").ifBlank { "Someone" } } }
-    // Shops are grouped by merchant, so "SWIGGY", "swiggy@icici" and "Swiggy order" count as one.
-    val topPlaces = remember(totals) {
-        periodSpends.groupBy { com.familyhub.app.money.MerchantRules.key(com.familyhub.app.money.MerchantRules.merchantOf(it)).ifBlank { it.str("title").trim().lowercase() } }
-            .filterKeys { it.isNotBlank() }
-            .map { (_, l) ->
-                val name = l.groupingBy { com.familyhub.app.money.MerchantRules.merchantOf(it).trim() }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
-                name.ifBlank { l.first().str("title").trim() } to rs(l.sumOf { L.paise(amountOf(it)) })
-            }
-            .filter { it.first.isNotBlank() }
-            .sortedByDescending { it.second }.take(5)
+    val merchants = remember(totals) { L.merchantHistory(periodSpends) }
+    val matchingMerchants = remember(merchants, merchantSearch) {
+        merchants.filter { it.name.contains(merchantSearch.trim(), ignoreCase = true) || it.key.contains(merchantSearch.trim(), ignoreCase = true) }
     }
+    val selectedMerchant = merchants.firstOrNull { it.key == merchantFilter }
 
     val months = remember(now, startDay) { (11 downTo 0).map { bms(-it) } }
     val trend = remember(allExpenses, scope, months) {
@@ -144,7 +149,10 @@ fun InsightsScreen(env: AppEnv) {
     }
     val selectedMonthIndex = months.indexOfFirst { it == from }.takeIf { monthLike && it >= 0 }
 
-    val shown = periodSpends.filter { categoryFilter == null || it.str("category").ifBlank { "Other" } == categoryFilter }
+    val shown = periodSpends.filter {
+        (categoryFilter == null || it.str("category").ifBlank { "Other" } == categoryFilter) &&
+            (selectedMerchant == null || L.merchantHistoryKey(it) == selectedMerchant.key)
+    }
         .sortedByDescending { it.lng("dateMillis") ?: 0L }
 
     if (showSettings) {
@@ -208,7 +216,15 @@ fun InsightsScreen(env: AppEnv) {
                                 Text("Add your credit cards with their statement date to see spends per billing cycle.")
                                 FilledTonalButton(onClick = { env.navigate("card_list") }) { Text("Add a card") }
                             } else {
-                                ChoiceChips(cards.map { it.str("title") }, cardName, { if (it.isNotBlank()) cardName = it })
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    cards.forEach { option ->
+                                        val key = Ledger.instrumentRouteKey(option)
+                                        val suffix = option.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" }.orEmpty()
+                                        val space = if (Ledger.isPersonal(option)) "Personal" else "Family"
+                                        FilterChip(selected = card == option, onClick = { cardKey = key },
+                                            label = { Text(option.str("title") + suffix + " · " + space) })
+                                    }
+                                }
                                 ChoiceChips(listOf("Current cycle", "Last bill"), if (billed) "Last bill" else "Current cycle",
                                     { billed = it == "Last bill" })
                                 if (cycle != null) {
@@ -370,17 +386,25 @@ fun InsightsScreen(env: AppEnv) {
                 }
             }
 
-            if (topPlaces.isNotEmpty()) {
-                item { SectionTitle("Top places") }
+            if (merchants.isNotEmpty()) {
+                item { SectionTitle("Merchants") }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            topPlaces.forEachIndexed { i, (n, v) ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${i + 1}.", modifier = Modifier.width(24.dp), fontWeight = FontWeight.Bold)
-                                    Text(n, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(inr(v), fontWeight = FontWeight.SemiBold)
-                                }
+                            OutlinedTextField(merchantSearch, { merchantSearch = it; merchantLimit = 8 }, label = { Text("Search merchants") },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            if (matchingMerchants.isEmpty()) Text("No matching merchants.")
+                            matchingMerchants.take(merchantLimit).forEach { merchant ->
+                                FilterChip(selected = selectedMerchant == merchant, onClick = {
+                                    merchantFilter = if (selectedMerchant == merchant) null else merchant.key
+                                    categoryFilter = null
+                                }, label = {
+                                    Text("${merchant.name} · ${merchant.count} · ${inr(rs(merchant.netPaise))}",
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                })
+                            }
+                            if (matchingMerchants.size > merchantLimit) {
+                                TextButton(onClick = { merchantLimit += 8 }) { Text("Show more merchants") }
                             }
                         }
                     }
@@ -389,8 +413,9 @@ fun InsightsScreen(env: AppEnv) {
 
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle(if (categoryFilter != null) "Transactions • $categoryFilter" else "Transactions", modifier = Modifier.weight(1f))
-                    if (categoryFilter != null) TextButton(onClick = { categoryFilter = null }) { Text("Show all") }
+                    val filter = listOfNotNull(categoryFilter, selectedMerchant?.name).joinToString(" · ")
+                    SectionTitle(if (filter.isNotBlank()) "Transactions · $filter" else "Transactions", modifier = Modifier.weight(1f))
+                    if (filter.isNotBlank()) TextButton(onClick = { categoryFilter = null; merchantFilter = null }) { Text("Show all") }
                 }
             }
             if (shown.isEmpty()) {
@@ -403,7 +428,7 @@ fun InsightsScreen(env: AppEnv) {
                     }
                 }
             }
-            items(shown.take(100), key = { (it["_private"] == true).toString() + it.str("id") }) { r ->
+            items(shown, key = { Ledger.scopedKey(it).toString() }) { r ->
                 GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), onClick = { env.navigate("finance") }) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {

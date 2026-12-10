@@ -316,6 +316,29 @@ const renewableCycles = new Set(["", "monthly", "quarterly", "yearly", "annual",
 const unconfirmedRenewal = new Set([...unpostedStatuses, "REVERSED"]);
 const renewalMerchant = value => value.toLowerCase().normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u)
   .filter(word => word && !renewalNoise.has(word)).join(" ");
+const merchantLabel = row => str(row, "merchant") || str(row, "title");
+export const merchantHistoryKey = row => renewalMerchant(merchantLabel(row).split("@")[0]);
+
+export function merchantHistory(records) {
+  const groups = new Map();
+  for (const row of records) {
+    if (!isPosted(row) || row.notExpense === true || !["EXPENSE", "BILL", "EMI"].includes(type(row))) continue;
+    const key = merchantHistoryKey(row);
+    if (!key) continue;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, name: "", rows: [], netPaise: 0 };
+      groups.set(key, group);
+    }
+    group.rows.push(row);
+    group.netPaise += Math.round(purchaseNetAmount(row) * 100);
+  }
+  for (const group of groups.values()) {
+    group.rows.sort((a, b) => n(b, "dateMillis") - n(a, "dateMillis"));
+    group.name = merchantLabel(group.rows[0]);
+  }
+  return [...groups.values()].sort((a, b) => b.netPaise - a.netPaise || a.key.localeCompare(b.key));
+}
 const subscriptionDueKey = (sub, due) => `sub:${sub.id}:${monthKey(due)}`;
 
 export function matchImportedRenewal(entry, items, now = Date.now()) {

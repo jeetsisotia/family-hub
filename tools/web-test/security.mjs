@@ -746,6 +746,23 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
 });
 
 const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
+test("merchant history reuses current account scope and keeps only the selected month", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run(`S.mine.expenses = [
+    { id: "private", type: "EXPENSE", merchant: "Private shop", amountInr: 10, dateMillis: noon("2027-01-01") },
+    { id: "another-month", type: "EXPENSE", merchant: "Later shop", amountInr: 11, dateMillis: noon("2027-02-01") }
+  ]; S.shared.expenses = [
+    { id: "family", type: "EXPENSE", merchant: "Family shop", amountInr: 20, dateMillis: noon("2027-01-02") }
+  ]; S.space = "personal";`);
+  h.node("insMerchantMonth").value = "2027-01";
+  h.run("renderMerchantHistory()");
+  assert.match(h.node("insMerchantChoice").innerHTML, /Private shop/);
+  assert.doesNotMatch(h.node("insMerchantChoice").innerHTML, /Family shop|Later shop/);
+  h.run('S.space = "family"; renderMerchantHistory()');
+  assert.match(h.node("insMerchantChoice").innerHTML, /Family shop/);
+  assert.doesNotMatch(h.node("insMerchantChoice").innerHTML, /Private shop/);
+});
 
 test("notes on a Family transaction write only to the signed-in user's scoped notes", async () => {
   const { h } = await familyHarness();
