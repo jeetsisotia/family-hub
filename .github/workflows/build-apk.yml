@@ -179,7 +179,7 @@ jobs:
         run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/smsDebug/app-smsDebug.apk
 
       - name: Upload sealed APKs
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sarah-ai-apk-sealed
           path: sealed
@@ -910,7 +910,7 @@ jobs:
 
       - name: Upload screenshots and log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-test-results-${{ matrix.shard }}
           path: shots
@@ -1036,7 +1036,7 @@ jobs:
 
       - name: Upload upgrade evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upgrade-from-${{ matrix.baseline }}-api${{ matrix.api }}-${{ matrix.edition }}
           retention-days: 7
