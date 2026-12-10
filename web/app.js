@@ -15,6 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
+import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
@@ -5431,6 +5432,10 @@ function endGroupLocal(msg) {
 const SPECS = RECORD_SPECS;
 let recEditing = null;
 const isoDay = (ms) => recordDateInput(num(ms));
+function settlementMembers() {
+  const current = { uid: S.user?.uid, name: S.profile?.name || S.user?.displayName || "" };
+  return [...(S.members || []).filter(member => member.status === "ACTIVE" && member.uid !== current.uid), current];
+}
 function recordDraftValues() {
   if (!recEditing) return {};
   return Object.fromEntries(SPECS[recEditing.type].fields.map(([key, , kind]) => {
@@ -5458,6 +5463,8 @@ function openRecord(type, rec, suggestion = null) {
   const sp = SPECS[type]; if (!sp) return toast("Open this feature from App Hub.");
   const name = S.profile?.name || S.user?.displayName || "";
   const defaults = getRecordDefaults(type, { userName: name });
+  const settle = type === "settle" ? splitParties(settlementMembers()) : [];
+  if (settle.length) defaults.paidBy = settle.find(person => person.uid === S.user?.uid)?.name || name;
   const draft = rec || { ...defaults, ...(suggestion ? recurringRecordDraft(type, suggestion) : {}) };
   recEditing = { type, rec: rec || null, scope: captureMutationScope(), suggestion };
   $("recHead").textContent = (rec ? "Edit " : "Add ") + sp.title.toLowerCase();
@@ -5470,13 +5477,18 @@ function openRecord(type, rec, suggestion = null) {
     const attributes = [meta.min != null ? `min="${meta.min}"` : "", meta.max != null ? `max="${meta.max}"` : "", meta.maxLength != null ? `maxlength="${meta.maxLength}"` : "", meta.pattern ? `pattern="${esc(meta.pattern)}"` : "", meta.inputMode ? `inputmode="${meta.inputMode}"` : "", required ? "required" : ""].join(" ");
     let input;
     if (Array.isArray(kind)) input = `<select data-k="${key}" ${required ? "required" : ""}>${resolveFieldOptions(type, key, { items: choices, currentValue: value }).map(option => `<option ${String(value ?? "") === option ? "selected" : ""} value="${esc(option)}">${esc(option || "—")}</option>`).join("")}</select>`;
+    else if (kind === "member" && type === "settle" && settle.length) {
+      const names = [...new Set([...settle.map(person => person.name), value].filter(Boolean))];
+      input = `<select data-k="${key}" required>${names.map(option => `<option value="${esc(option)}"${option === value ? " selected" : ""}>${esc(option)}</option>`).join("")}</select>`;
+    }
     else if (kind === "member") input = `<input data-k="${key}" list="recMemberNames" value="${esc(value ?? "")}" ${attributes}>`;
     else if (kind === "date") input = `<input data-k="${key}" type="date" value="${recordDateInput(value)}" ${attributes}>`;
     else if (kind === "area") input = `<textarea data-k="${key}" rows="3" ${attributes}>${esc(value ?? "")}</textarea>`;
     else if (kind === "boolean") input = `<input data-k="${key}" type="checkbox" ${value === true ? "checked" : ""}>`;
     else input = `<input data-k="${key}" type="${kind === "number" ? "number" : kind === "time" ? "time" : "text"}" ${kind === "number" ? `step="${meta.step ?? "any"}"` : ""} value="${esc(kind === "time" ? normalizeRecordTime(value) : value ?? "")}" ${attributes}>`;
     return `<label${kind === "area" ? ' class="wide"' : ""}>${esc(label)}${input}</label>`;
-  }).join("") + `<datalist id="recMemberNames">${members.map(member => `<option value="${esc(member)}">`).join("")}</datalist>` + (sp.note ? `<p class="small muted wide editor-note">${esc(sp.note)}</p>` : "");
+  }).join("") + `<datalist id="recMemberNames">${members.map(member => `<option value="${esc(member)}">`).join("")}</datalist>` + (sp.note ? `<p class="small muted wide editor-note">${esc(sp.note)}</p>` : "") +
+    (settle.length ? `<p class="small muted wide">Use these member labels when entering shares. ${settle.map(person => esc(person.name)).join(", ")}${rec && !rec.splitSharesPaise ? " Review the participants before saving this older split." : ""}</p>` : "");
   $("recPrivateRow").classList.toggle("hidden", !S.familyId);
   $("recPrivate").checked = !!selectedPrivate;
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
@@ -5501,7 +5513,13 @@ const recRef = (col, id, priv, scope = captureMutationScope()) => {
   return priv ? doc(db, "users", scope.session.uid, col, id) : doc(db, "families", scope.familyId, col, id);
 };
 function recValues() {
-  return serializeRecordValues(recEditing.type, recordDraftValues(), { existing: recEditing.rec, userName: S.profile?.name || S.user?.displayName || "" });
+  const { type, rec } = recEditing;
+  const values = serializeRecordValues(type, recordDraftValues(), { existing: rec, userName: S.profile?.name || S.user?.displayName || "" });
+  if (type !== "settle" || (rec?.splitSharesPaise && Number(rec.amountInr) === Number(values.amountInr) &&
+    ["paidBy", "splitWith", "splitMode", "splitDetail"].every(key => (rec[key] || "") === (values[key] || "")))) return values;
+  const stable = splitMemberFields(values, settlementMembers());
+  if (!stable) throw new Error("Choose the payer and enter valid shares. Use the full label for members with the same name.");
+  return { ...values, ...stable };
 }
 async function checkTransactionAccess(transaction, scope, sections) {
   assertMutationScope(scope);
@@ -5856,8 +5874,59 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
   });
   assertMutationScope(scope); return result;
 }
+async function recordSplitPayment(payment, group, scope, rows, members) {
+  assertMutationScope(scope);
+  if (DEMO) return toast("Demo: nothing is saved");
+  const openedSpace = S.space;
+  if (!rows.length || !rows.every(row => !!row._private === group.personal) ||
+    !inSpace({ _private: group.personal }) || !canWriteRecord(group.personal, "settle")) {
+    throw new Error("Reopen Settle Up to review the payment.");
+  }
+  const from = splitPartyName(payment.from, members, rows), to = splitPartyName(payment.to, members, rows);
+  if (!confirm(`Record ${from} paying ${to} ${inr(payment.amount)}?`)) return;
+  const id = await splitPaymentIdentity(payment, rows);
+  const ref = recRef("items", id, group.personal, scope);
+  await runTransaction(db, async transaction => {
+    if (openedSpace !== S.space) throw new Error("The space changed. Reopen Settle Up to review the payment.");
+    await checkTransactionAccess(transaction, scope, new Set(group.personal ? [] : [itemSection("settle")]));
+    if (!group.personal) {
+      const profile = await transaction.get(doc(db, "users", scope.session.uid));
+      if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+    }
+    const existing = await transaction.get(ref);
+    assertMutationScope(scope);
+    if (existing.exists()) return;
+    const current = await Promise.all(rows.map(async row => {
+      const snapshot = await transaction.get(recRef("items", row.id, group.personal, scope));
+      assertUnchangedRecord("settle", row, snapshot.data());
+      return { ...snapshot.data(), id: row.id, _private: group.personal };
+    }));
+    if (!splitBalance(current, settlementMembers()).payments.some(t => t.from === payment.from && t.to === payment.to && t.amount === payment.amount)) {
+      throw new Error("The split changed. Review the updated balances before recording a payment.");
+    }
+    const fields = { title: `Payment from ${from} to ${to}`, paidBy: from, splitWith: to,
+      splitMode: "Exact amounts", splitDetail: `${to} ${payment.amount}`, amountInr: payment.amount,
+      trip: group.trip, isPayment: true, settled: false, isDeleted: false, type: "settle", familyId: scope.familyId };
+    if (payment.from.startsWith("member:")) {
+      const payer = payment.from.replace(/^member:/, ""), recipient = payment.to.replace(/^member:/, "");
+      fields.paidByUid = payer;
+      fields.splitSharesPaise = { [recipient]: paise(payment.amount) };
+      fields.splitPartyNames = { [payer]: from, [recipient]: to };
+    }
+    assertMutationScope(scope);
+    if (openedSpace !== S.space) throw new Error("The space changed. Reopen Settle Up to review the payment.");
+    transaction.set(ref, { ...fields, ...recordAudit(scope), createdByUid: scope.session.uid,
+      createdByName: S.profile?.name || S.user?.displayName || "", createdAt: Date.now() });
+  });
+  if (isMutationScopeCurrent(scope)) toast("Payment recorded");
+}
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
   getState: () => ({ items: allItems() }), getCalendarEvents: allEvents, canWrite: canWriteRecord, onEdit: openRecord,
+  settlementMembers,
+  recordSettlement(payment, group, scope, rows) {
+    const members = settlementMembers();
+    return recordSplitPayment(payment, group, scope, rows, members);
+  },
   captureScope: captureMutationScope, renderRecurring,
   // Meeting notes as a Word document, built on this device (nothing is uploaded). Bound to the account, family,
   // space and read access that rendered the button.

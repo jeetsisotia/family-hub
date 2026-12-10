@@ -603,6 +603,9 @@ class MainActivity : FragmentActivity() {
                                         uid = uid,
                                         userName = profile.name,
                                         memberNames = memberNames,
+                                        settleMembers = members.filter { it.status == "ACTIVE" }.map { member ->
+                                            com.familyhub.app.money.Split.Party(member.uid, member.name)
+                                        },
                                         monthlyBudget = currentFamily.monthlyBudget,
                                         isOwner = isOwner,
                                         repo = recordRepository,

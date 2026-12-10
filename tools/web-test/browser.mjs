@@ -806,6 +806,17 @@ try {
         S.shared.expenses = uid ? series("Weekly Service", 4, 7) : [];
         render();
       };
+      window.settlementFixture = () => {
+        S.members = [
+          { uid: "asha-a", name: "Asha", status: "ACTIVE" },
+          { uid: "asha-b", name: "Asha", status: "ACTIVE" }
+        ];
+        S.shared.items = [...S.shared.items, { id: "family-split", type: "settle", title: "Dinner", amountInr: 100.01,
+          paidBy: "Asha (member 1)", paidByUid: "asha-a", splitSharesPaise: { "asha-a": 5001, "asha-b": 5000 } }];
+        S.mine.items = [...S.mine.items, { id: "private-split", type: "settle", title: "Private dinner", amountInr: 200,
+          paidByUid: "asha-b", splitSharesPaise: { "asha-b": 15000, "asha-a": 5000 } }];
+        render();
+      };
     ` });
   });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -857,6 +868,24 @@ try {
   await privatePayment.waitFor({ state: "hidden" });
   await familyPayment.waitFor({ state: "hidden" });
   findings.push({ check: "Scoped recurring suggestions, review, dismissal, reload and sign-out", passed: true });
+
+  await open("records/settle");
+  await page.reload();
+  await waitForRoute("records/settle");
+  await page.locator("#space").selectOption("all");
+  await page.evaluate(() => window.settlementFixture());
+  const settle = page.locator("[data-record-settlement]");
+  await settle.getByText(/Asha \(member 2\) pays Asha \(member 1\)/).waitFor({ state: "visible" });
+  assert.match(await settle.textContent(), /Asha \(member 2\) pays Asha \(member 1\).*50/);
+  assert.match(await settle.textContent(), /Asha \(member 1\) pays Asha \(member 2\).*50/);
+  await page.locator("#space").selectOption("personal");
+  await settle.getByRole("heading", { name: "Family", exact: true }).waitFor({ state: "hidden" });
+  assert.doesNotMatch(await settle.textContent(), /100\.01/);
+  await page.locator('[data-record-action="add"]').first().click();
+  const payers = await page.locator('#recFields select[data-k="paidBy"] option').allTextContents();
+  assert.ok(payers.includes("Asha (member 1)") && payers.includes("Asha (member 2)"));
+  await page.locator('#recDialog button[value="cancel"]').click();
+  await noOverflow("Personal settlement summary");
 
   const writes = await page.evaluate(() => globalThis.__firebaseTestWrites || 0);
   assert.equal(writes, 0, "Demo attempted a real Firebase operation");
