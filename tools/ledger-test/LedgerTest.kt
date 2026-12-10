@@ -805,6 +805,16 @@ fun main() {
         check("verified card postings can settle the matching saved alert", settled?.status == "PAID")
     }
 
+    run {
+        val plannedBill = mapOf("type" to "BILL", "dueKind" to "card", "cardId" to "card")
+        val legacyBill = mapOf("type" to "BILL", "notExpense" to true, "sourceKey" to "sms-due-card", "cardId" to "card")
+        check("the funding picker preserves the source and destination of moves and card bills",
+            listOf("CARD_PAYMENT", "TRANSFER", "ADJUSTMENT").none { Ledger.canPickPaymentSource(mapOf("type" to it)) } &&
+                !Ledger.canPickPaymentSource(plannedBill) && !Ledger.canPickPaymentSource(legacyBill) &&
+                Ledger.canPickPaymentSource(mapOf("type" to "EXPENSE")) &&
+                Ledger.canPickPaymentSource(mapOf("type" to "INCOME")))
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

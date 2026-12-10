@@ -296,8 +296,8 @@ fun ModuleScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isFinance && selected.isNotEmpty()) {
-                val fundingSpace = selectedRecs().filter { it.str("type") != "TRANSFER" }
-                    .map { it[PRIVATE_FLAG] == true }.distinct().singleOrNull()
+                val fundingRecords = selectedRecs().filter(com.familyhub.app.money.Ledger::canPickPaymentSource)
+                val fundingSpace = fundingRecords.map { it[PRIVATE_FLAG] == true }.distinct().singleOrNull()
                 com.familyhub.app.ui.money.BulkActionBar(
                     count = selected.size,
                     total = shown.size,

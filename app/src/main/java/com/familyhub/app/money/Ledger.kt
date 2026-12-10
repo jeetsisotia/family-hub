@@ -282,6 +282,10 @@ object Ledger {
         return legacy.isNotBlank() && legacy != "None" && (legacy == id(card) || legacy == card.s("title"))
     }
 
+    /** A transfer, adjustment, card settlement or card statement needs its original accounting links. */
+    fun canPickPaymentSource(record: Map<String, Any?>): Boolean =
+        live(record) && type(record) !in MOVES && record.s("dueKind") != "card" && !isSavedCardBill(record)
+
     fun fundingSources(items: List<Map<String, Any?>>, personal: Boolean): List<Map<String, Any?>> =
         items.filter { live(it) && isPersonal(it) == personal && it.s("type") in setOf("account", "card", "debit_card") }
 

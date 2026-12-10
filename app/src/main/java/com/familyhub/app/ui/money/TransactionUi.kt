@@ -431,12 +431,15 @@ fun TransactionSheet(
             if (type != "TRANSFER" && type != "CARD_PAYMENT") {
                 SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
             }
-            if (type != "TRANSFER") {
+            if (Ledger.canPickPaymentSource(rec)) {
                 var showPaid by remember { mutableStateOf(false) }
                 val now = rec.str("card").takeIf { it.isNotBlank() && it != "None" } ?: rec.str("account")
                 SheetAction(Icons.Outlined.CreditCard, "Paid from (card, account or method)",
                     note = listOf(now, rec.str("paymentMethod")).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Not tagged yet" }) { showPaid = !showPaid }
-                if (showPaid) PaidFromPicker(rec, sources.filter { (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) }) { f -> onSet(rec, f + mapOf("updatedAt" to System.currentTimeMillis())); showPaid = false }
+                if (showPaid) PaidFromPicker(rec, Ledger.fundingSources(sources, Ledger.isPersonal(rec))) { fields ->
+                    onSet(rec, fields + ("updatedAt" to System.currentTimeMillis()))
+                    showPaid = false
+                }
             }
             if (type == "BILL" || type == "EMI") {
                 val paid = rec.bool("isPaid")
@@ -661,14 +664,11 @@ fun BulkActionBar(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPick: (Map<String, Any?>) -> Unit) {
-    val live = sources.filter { it["isDeleted"] != true }
-    val cards = live.filter { it.str("type") == "card" || it.str("type") == "debit_card" }
-    val accounts = live.filter { it.str("type") == "account" }
-    fun end(r: Rec) = r.str("last4").let { if (it.isBlank()) "" else " ••$it" }
-    fun accountOf(d: Rec) = accounts.filter { (it[PRIVATE_FLAG] == true) == (d[PRIVATE_FLAG] == true) }.singleOrNull {
-        if (d.str("accountId").isNotBlank()) it.str("id") == d.str("accountId")
-        else d.str("account").isNotBlank() && it.str("title") == d.str("account")
-    }
+    val visible = sources.filter(Ledger::live)
+    val cards = visible.filter { it.str("type") in setOf("card", "debit_card") }
+    val accounts = visible.filter { it.str("type") == "account" }
+    val selectedSource = Ledger.savedFundingSource(rec, visible)
+    fun end(record: Rec) = record.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" }.orEmpty()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -677,26 +677,16 @@ internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPi
         cards.forEach { c ->
             val credit = c.str("type") == "card"
             GlassFilterChip(
-                selected = rec.str("cardId") == c.str("id"),
-                onClick = {
-                    val f = HashMap<String, Any?>()
-                    f["cardId"] = c.str("id"); f["card"] = c.str("title"); f["cardKind"] = if (credit) "credit" else "debit"
-                    f["paymentMethod"] = if (credit) "Credit card" else "Debit card"
-                    val a = if (credit) null else accountOf(c)
-                    f["accountId"] = a?.str("id") ?: ""; f["account"] = a?.str("title") ?: ""
-                    onPick(f)
-                },
+                selected = selectedSource == c,
+                onClick = { onPick(Ledger.fundingFields(c, visible, rec.str("paymentMethod"))) },
                 label = { Text((if (credit) "Credit card" else "Debit card") + " · " + c.str("title") + end(c)) },
                 leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
         }
         accounts.forEach { a ->
             GlassFilterChip(
-                selected = rec.str("accountId") == a.str("id") && rec.str("cardId").isBlank(),
-                onClick = {
-                    val m = rec.str("paymentMethod").takeIf { it == "UPI" || it == "Net banking" }.orEmpty()
-                    onPick(mapOf("accountId" to a.str("id"), "account" to a.str("title"), "cardId" to "", "card" to "None", "cardKind" to "", "paymentMethod" to m))
-                },
+                selected = selectedSource == a,
+                onClick = { onPick(Ledger.fundingFields(a, visible, rec.str("paymentMethod"))) },
                 label = { Text("Bank account · " + a.str("title") + end(a)) },
                 leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
