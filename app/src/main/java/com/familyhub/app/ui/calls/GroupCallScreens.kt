@@ -42,6 +42,11 @@ private val CallBg = Brush.verticalGradient(listOf(Color(0xFF15161B), Color(0xFF
 @Composable
 fun GroupCallOverlay(env: AppEnv?) {
     val ui by GroupCallManager.ui.collectAsState()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    androidx.compose.runtime.LaunchedEffect(ui.phase) {
+        if (ui.phase != GroupPhase.IDLE) { focus.clearFocus(force = true); keyboard?.hide() }
+    }
     when (ui.phase) {
         GroupPhase.IDLE -> Unit
         GroupPhase.RINGING -> GroupRinging(ui, env?.uid.orEmpty())
