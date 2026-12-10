@@ -314,7 +314,8 @@ function startDemo() {
     tx("Swiggy", "Dining", 640, 2, { refundAmount: 140 }), tx("Indian Oil", "Fuel", 1800, 3, { card: "ICICI Amazon Pay", paymentMethod: "Credit card" }),
     tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
     { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: sampleAt(2), account: "SBI Savings", card: "HDFC Millennia", cardId: "c1", accountId: "a1" },
-    { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" }
+    { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" },
+    tx("Swiggy refund", "Dining", 140, 1, { type: "INCOME", isRefund: true, notExpense: true, refundOf: "Swiggy2", refundAppliedPaise: 14000 })
   ];
   S.mine.expenses = [tx("Gym", "Health", 1500, 2)];
   // Who did what, for the Family activity timeline in demo.

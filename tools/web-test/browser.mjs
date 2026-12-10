@@ -302,7 +302,7 @@ try {
   await page.locator("#space").selectOption("all");
   await page.locator("#txMonth").selectOption("all");
   await page.locator("#txCategoryFilter").selectOption("");
-  const refundedPurchase = page.locator("#txList li").filter({ hasText: "Swiggy" });
+  const refundedPurchase = page.locator("#txList li").filter({ has: page.getByText("Swiggy", { exact: true }) });
   assert.match(await refundedPurchase.locator(".amt").innerText(), /₹500/);
   assert.match(await refundedPurchase.locator(".amt").innerText(), /Original ₹640/);
   await refundedPurchase.getByText("Swiggy", { exact: true }).click();
