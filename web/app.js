@@ -179,6 +179,7 @@ function show(tab) {
   if (tab === "records") recordsPanel?.show(recordType || recordsPanel.type);
   if (tab === "chat") { renderCallHistory(); setTimeout(() => { const m = $("msgs"); m.scrollTop = m.scrollHeight; $("chatText").focus(); }, 30); }
   if (tab === "search") $("q").focus();
+  if (tab === "settings") renderProblems();
   if (tab === "insights") setTimeout(prefillDebts, 0);
   window.scrollTo?.({ top: 0, behavior: "instant" });
   render();
@@ -4016,7 +4017,9 @@ const problemStorage = crashLog.sessionStorageFor(() => {
 });
 // Remove reports stored by the previous version under an origin-wide key.
 try { crashLog.clearLog(localStorage); } catch { /* storage blocked */ }
-crashLog.install(window, problemStorage);
+crashLog.install(window, problemStorage, Date.now, () => {
+  if (location.hash === "#settings") renderProblems();
+});
 function renderProblems() {
   const rows = crashLog.readLog(problemStorage);
   $("problemNote").textContent = rows.length ? `${rows.length} problem${rows.length === 1 ? "" : "s"} recorded in this session. Latest: ${rows[rows.length - 1].message}` : "No problems recorded in this session.";
@@ -4028,7 +4031,6 @@ $("problemCopy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(text); toast("Problem report copied"); } catch { toast("Could not copy the problem report."); }
 });
 $("problemClear").addEventListener("click", () => { crashLog.clearLog(problemStorage); renderProblems(); });
-window.addEventListener("hashchange", () => { if (location.hash === "#settings") renderProblems(); });
 renderProblems();
 const careerStore = career.indexedDbStore();
 function careerForm() {

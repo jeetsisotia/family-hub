@@ -908,11 +908,11 @@ try {
   assert.deepEqual(careerReal, { mine: { name: "Asha", skills: "SQL" }, other: {}, after: {} });
   // Problem report: an uncaught error and a rejected promise are kept locally and shown in Settings.
   await open("settings");
-  await page.evaluate(() => { localStorage.removeItem("sarah.crashlog.v1"); });
+  if (await page.isEnabled("#problemClear")) await page.click("#problemClear");
   await page.evaluate(() => { setTimeout(() => { throw new Error("qa deliberate error"); }, 0); Promise.reject(new Error("qa deliberate rejection")); });
-  await page.waitForFunction(() => (JSON.parse(localStorage.getItem("sarah.crashlog.v1") || "[]")).length >= 2);
-  await page.evaluate(() => { location.hash = "#plan"; }); await page.evaluate(() => { location.hash = "#settings"; });
   await page.waitForFunction(() => /2 problems recorded/.test(document.getElementById("problemNote").textContent));
+  assert.doesNotMatch(await page.textContent("#problemNote"), /qa deliberate/);
+  assert.equal(await page.evaluate(() => localStorage.getItem("sarah.crashlog.v1")), null);
   assert.equal(await page.isEnabled("#problemCopy"), true);
   await page.click("#problemClear");
   assert.match(await page.textContent("#problemNote"), /No problems recorded/);

@@ -54,9 +54,15 @@ function safeLocation(win, event) {
   } catch { return ""; }
 }
 
-export function install(win, storage, now = () => Date.now()) {
-  win.addEventListener("error", event => record(storage, "error", safeType(event.error), safeLocation(win, event), now()));
-  win.addEventListener("unhandledrejection", event => record(storage, "promise", safeType(event.reason), "", now()));
+export function install(win, storage, now = () => Date.now(), onRecord = () => {}) {
+  win.addEventListener("error", event => {
+    record(storage, "error", safeType(event.error), safeLocation(win, event), now());
+    onRecord();
+  });
+  win.addEventListener("unhandledrejection", event => {
+    record(storage, "promise", safeType(event.reason), "", now());
+    onRecord();
+  });
 }
 
 export function reportText(rows, app = "SARAH AI web", ua = "") {
