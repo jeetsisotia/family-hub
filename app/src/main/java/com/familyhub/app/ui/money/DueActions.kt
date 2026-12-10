@@ -218,18 +218,13 @@ object DueActions {
     }
 
     /** Brings an account in line with its statement by recording the difference (not income or spending). */
-    suspend fun reconcile(env: AppEnv, account: Rec, appBalance: Double, statementBalance: Double, at: Long = System.currentTimeMillis()) {
-        val diff = Ledger.round2(statementBalance - appBalance)
-        if (kotlin.math.abs(diff) < 0.01) return
-        env.repo.saveScoped(
-            env.familyId, env.uid, "expenses", null,
-            mapOf(
-                "type" to "ADJUSTMENT", "title" to "Balance matched to statement", "amountInr" to diff,
-                "dateMillis" to at, "account" to account.str("title"), "accountId" to account.str("id"),
-                "category" to "Adjustment", "isDeleted" to false, "memberUid" to env.uid, "createdAt" to System.currentTimeMillis()
-            ),
-            account[PRIVATE_FLAG] == true
-        )
+    suspend fun reconcile(env: AppEnv, account: Rec, statementBalance: Double, reportedAt: Long? = null): Boolean {
+        val now = System.currentTimeMillis()
+        val cutoff = reportedAt?.let { Ledger.reportCutoff(account, it) } ?: Ledger.endOfDay(now)
+        val debit = env.data["items"].orEmpty().filter { Ledger.live(it) && it.str("type") == "debit_card" }
+        val calculated = Ledger.accountBalance(account, env.data["expenses"].orEmpty(), debit, cutoff).balance
+        val adjustment = Ledger.accountAdjustment(account, calculated, statementBalance, now, reportedAt) ?: return false
+        return env.repo.recordAccountAdjustment(env.familyId, env.uid, account, adjustment, statementBalance, reportedAt)
     }
 
     fun cardOutstandingNote(c: Ledger.CardStatus): String =

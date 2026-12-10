@@ -566,3 +566,28 @@ test("recognized existing and issuer-reported bills count only posted card payme
   assert.equal(due.status, "UNPAID");
   assert.equal(dues({ items, expenses: [...expenses, { ...part, amountInr: 0.5 }] }, ...range("2027-01"), dueDate)[0].status, "PAID");
 });
+
+test("matching an issuer report records one scoped adjustment at the original report cutoff", () => {
+  const reportAt = at("2026-11-03");
+  const row = { id: "report-bank", type: "account", title: "Savings", openingBalance: 1000,
+    openingDateMillis: at("2026-11-01"), lastSeenBalance: 925, lastSeenBalanceAt: reportAt, lastSeenBalanceFrom: "SMS", _private: true };
+  const before = { id: "before", type: "EXPENSE", accountId: row.id, dateMillis: reportAt - 3600000, amountInr: 100, _private: true };
+  const after = { ...before, id: "after", dateMillis: reportAt + 3600000 };
+  const family = { ...before, id: "family", amountInr: 500, _private: false };
+  const state = { user: actor, familyId: "family", now, items: [row, { ...row, _private: false }], expenses: [before, after, family] };
+  const intent = { kind: "match-balance", account: scope(row), reportAt, reportedAmount: 925, difference: 25 };
+  const plan = financePlan(intent, state);
+  assert.equal(plan.mutations.length, 1);
+  const [change] = plan.mutations;
+  assert.equal(change.private, true);
+  assert.equal(change.id, `balance_adjustment_report-bank%3Areport%3A${reportAt}%3A92500`);
+  assert.equal(change.data.type, "ADJUSTMENT");
+  assert.equal(change.data.dateMillis, reportAt);
+  assert.equal(change.data.amountInr, 25);
+  assert.equal(change.data.notExpense, true);
+  const applied = apply(state, plan);
+  assert.equal(accountBalance(row, applied.expenses, [], reportAt).balance, 925);
+  assert.ok(financePlan(intent, applied).alreadyRecorded);
+  assert.throws(() => financePlan({ ...intent, reportedAmount: 930 }, state), /reported balance changed/);
+  assert.throws(() => financePlan({ ...intent, difference: 20 }, state), /recorded balance changed/);
+});

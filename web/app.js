@@ -323,7 +323,8 @@ function startDemo() {
   Object.assign(S.shared.expenses[0], { createdAt: now - 3 * 3600e3, createdByName: "Priya" });
   Object.assign(S.shared.expenses[2], { createdAt: now - 26 * 3600e3, createdByName: "Ravi" });
   S.shared.items = [
-    { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270", openingBalance: 146000, openingDateMillis: monthStart },
+    { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270", openingBalance: 146000, openingDateMillis: monthStart,
+      lastSeenBalance: 120000, lastSeenBalanceAt: sampleAt(0), lastSeenBalanceFrom: "Statement" },
     { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007", statementDay: 20, dueDay: 7, limitInr: 200000, openingOutstanding: 18400, openingDateMillis: cardHistoryStart },
     { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071", statementDay: 15, dueDay: 2, limitInr: 100000, openingOutstanding: 0, openingDateMillis: cardHistoryStart },
     { id: "s1", type: "subscription", title: "Family music plan", category: "Music", status: "Active", amountInr: 299, cycle: "Monthly", renewalMillis: now + 8 * d },

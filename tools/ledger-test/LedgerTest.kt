@@ -815,6 +815,26 @@ fun main() {
                 Ledger.canPickPaymentSource(mapOf("type" to "INCOME")))
     }
 
+    run {
+        val date = at(2027, 1, 20)
+        val before = date - 90 * 60_000L
+        val after = date + 90 * 60_000L
+        val account = mapOf("id" to "balance-bank", "type" to "account", "openingBalance" to 1000,
+            "openingDateMillis" to at(2027, 1, 1), "lastSeenBalanceFrom" to "SMS")
+        val spend = mapOf("accountId" to "balance-bank", "type" to "EXPENSE", "amountInr" to 100, "dateMillis" to before)
+        val later = spend + ("dateMillis" to after)
+        val ledger = Ledger.accountBalance(account, listOf(spend, later), emptyList(), Ledger.reportCutoff(account, date))
+        val adjustment = Ledger.accountAdjustment(account, ledger.balance, 925.0, after, date)
+        val repeated = Ledger.accountAdjustment(account, ledger.balance - 10.0, 925.0, after, date)
+        check("matched bank notifications use the reported time and one stable adjustment document",
+            ledger.balance == 900.0 && adjustment?.amount == 25.0 && adjustment.dateMillis == date &&
+                adjustment.documentId == repeated?.documentId)
+        val statement = account + ("lastSeenBalanceFrom" to "Statement")
+        check("statement dates cover the whole day and can legitimately report a negative account balance",
+            Ledger.reportCutoff(statement, date) == Ledger.endOfDay(date) &&
+                Ledger.accountAdjustment(statement, ledger.balance, -100.0, after, date)?.amount == -1000.0)
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

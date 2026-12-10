@@ -45,6 +45,7 @@ import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.common.plural
 import com.familyhub.app.ui.hub.homeViewFilter
+import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -437,7 +438,8 @@ fun AccountsScreen(env: AppEnv) {
     val items = env.data["items"].orEmpty()
     val debit = items.filter { it.str("type") == "debit_card" && Ledger.live(it) }
     val accounts = items.filter { it.str("type") == "account" && Ledger.live(it) }
-    val balances = remember(env.data) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit) } }
+    val through = Ledger.endOfDay(System.currentTimeMillis())
+    val balances = remember(env.data, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Accounts", onBack = env.onBack, compact = true) {
             TextButton(onClick = { env.navigate("accounts") }) { Text("Add / edit") }
@@ -463,7 +465,10 @@ fun AccountsScreen(env: AppEnv) {
             items(balances, key = { Ledger.instrumentRouteKey(it.first) }) { (a, b) ->
                 val seen = (a["lastSeenBalance"] as? Number)?.toDouble()
                 val seenAt = (a["lastSeenBalanceAt"] as? Number)?.toLong()
-                val off = if (seen != null && seenAt != null) Ledger.round2(seen - Ledger.accountBalance(a, env.data["expenses"].orEmpty(), debit, Ledger.endOfDay(seenAt)).balance) else 0.0
+                val cutoff = seenAt?.let { Ledger.reportCutoff(a, it) }
+                val openingAt = a.lng("openingDateMillis")?.let(Ledger::startOfDay) ?: 0L
+                val off = if (seen != null && cutoff != null && cutoff in openingAt..through)
+                    Ledger.round2(seen - Ledger.accountBalance(a, env.data["expenses"].orEmpty(), debit, cutoff).balance) else 0.0
                 var menu by remember { mutableStateOf(false) }
                 val ctxA = androidx.compose.ui.platform.LocalContext.current
                 // Swipe right: transfer. Swipe left: open (to match the bank or see entries). Long-press: more options.
@@ -500,10 +505,10 @@ fun AccountsScreen(env: AppEnv) {
                         }
                         Text(inr(b.balance), fontWeight = FontWeight.Bold, color = if (b.balance < 0) Red else Color.Unspecified)
                     }
-                    if (kotlin.math.abs(off) >= 1 && seen != null && seenAt != null) Row(Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp, bottom = 12.dp),
+                    if (off != 0.0 && seen != null && seenAt != null) Row(Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("Bank said ${inr(seen)} on ${formatDate(seenAt)}: differs by ${inr(off)}", style = MaterialTheme.typography.labelMedium, color = Amber, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { scope.launch { DueActions.reconcile(env, a, b.balance, b.balance + off, seenAt); com.familyhub.app.core.theme.Haptics.success(ctxA) } }) { Text("Match") }
+                        TextButton(onClick = { scope.launch { reconcileWithFeedback(env, a, seen, seenAt, ctxA) } }) { Text("Match") }
                     }
                     }
                 }
@@ -511,8 +516,8 @@ fun AccountsScreen(env: AppEnv) {
                     DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; env.navigate("acct:" + Ledger.instrumentRouteKey(a)) })
                     DropdownMenuItem(text = { Text("Transfer money") }, onClick = { menu = false; env.navigate("transfer") })
                     DropdownMenuItem(text = { Text("Import statement") }, onClick = { menu = false; env.navigate("statement_import") })
-                    if (kotlin.math.abs(off) >= 1 && seen != null && seenAt != null) DropdownMenuItem(text = { Text("Match bank balance ${inr(seen)}") },
-                        onClick = { menu = false; scope.launch { DueActions.reconcile(env, a, b.balance, b.balance + off, seenAt); com.familyhub.app.core.theme.Haptics.success(ctxA) } })
+                    if (off != 0.0 && seen != null && seenAt != null) DropdownMenuItem(text = { Text("Match bank balance ${inr(seen)}") },
+                        onClick = { menu = false; scope.launch { reconcileWithFeedback(env, a, seen, seenAt, ctxA) } })
                     DropdownMenuItem(text = { Text("Edit accounts") }, onClick = { menu = false; env.navigate("accounts") })
                 }
                 }
@@ -525,13 +530,15 @@ fun AccountsScreen(env: AppEnv) {
 @Composable
 fun AccountDetailScreen(env: AppEnv, accountId: String) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val items = env.data["items"].orEmpty()
     val account = Ledger.instrumentForRoute(items, "account", accountId) ?: run { Text("Account not found"); return }
     val debit = items.filter { it.str("type") == "debit_card" }
     val tx = env.data["expenses"].orEmpty()
-    val b = remember(env.data) { Ledger.accountBalance(account, tx, debit) }
+    val through = Ledger.endOfDay(System.currentTimeMillis())
+    val b = remember(env.data, through) { Ledger.accountBalance(account, tx, debit, through) }
     val (from, to) = remember { monthRange() }
-    val month = remember(env.data) { Ledger.accountBalance(account, tx.filter { ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in from..to }, debit) }
+    val month = remember(env.data) { Ledger.accountBalance(account, tx.filter { ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in from..to }, debit, through) }
     val list = remember(env.data) {
         tx.filter { Ledger.live(it) && (Ledger.touchesAccount(it, account, debit) || Ledger.isTransferDestination(it, account)) }
             .sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }.take(150)
@@ -553,7 +560,7 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
                 TextButton(onClick = {
                     val v = stmt.toDoubleOrNull()
                     reconcile = false
-                    if (v != null) scope.launch { DueActions.reconcile(env, account, b.balance, v) }
+                    if (v != null) scope.launch { reconcileWithFeedback(env, account, v, null, context) }
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { reconcile = false }) { Text("Cancel") } }
@@ -565,21 +572,24 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Balance", style = MaterialTheme.typography.labelMedium)
+                        Text("Calculated balance", style = MaterialTheme.typography.labelMedium)
                         Text(inr(b.balance), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Row { Stat("Opening", inr(b.opening), Modifier.weight(1f)); Stat("In this month", inr(month.moneyIn), Modifier.weight(1f), Green); Stat("Out this month", inr(month.moneyOut), Modifier.weight(1f)) }
                         val seen = (account["lastSeenBalance"] as? Number)?.toDouble()
                         val seenAt = (account["lastSeenBalanceAt"] as? Number)?.toLong()
                         if (seen != null && seenAt != null) {
-                            val off = Ledger.round2(seen - Ledger.accountBalance(account, tx, debit, Ledger.endOfDay(seenAt)).balance)
-                            Text(
-                                "Bank ${account.str("lastSeenBalanceFrom").ifBlank { "alert" }.lowercase()} said ${inr(seen)} on ${formatDate(seenAt)}" +
-                                    if (kotlin.math.abs(off) < 1) " • matches" else " • differs by ${inr(off)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (kotlin.math.abs(off) < 1) Green else Amber
-                            )
-                            if (kotlin.math.abs(off) >= 1) {
-                                TextButton(onClick = { scope.launch { DueActions.reconcile(env, account, b.balance, b.balance + off, seenAt) } }) {
+                            val cutoff = Ledger.reportCutoff(account, seenAt)
+                            val openingAt = account.lng("openingDateMillis")?.let(Ledger::startOfDay) ?: 0L
+                            val off = if (cutoff in openingAt..through) Ledger.round2(seen - Ledger.accountBalance(account, tx, debit, cutoff).balance) else null
+                            val difference = when {
+                                off == null -> ""
+                                off == 0.0 -> " • matches"
+                                else -> " • differs by ${inr(off)}"
+                            }
+                            Text("Bank ${account.str("lastSeenBalanceFrom").ifBlank { "alert" }.lowercase()} reported ${inr(seen)} on ${formatDate(seenAt)}$difference",
+                                style = MaterialTheme.typography.labelMedium)
+                            if (off != null && off != 0.0) {
+                                TextButton(onClick = { scope.launch { reconcileWithFeedback(env, account, seen, seenAt, context) } }) {
                                     Text("Match to ${inr(seen)} (saves a ${inr(off)} adjustment)")
                                 }
                             }
@@ -594,6 +604,18 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
             }
             items(list) { t -> MoneyLine(t, incoming = Ledger.type(t) == "INCOME" || Ledger.isTransferDestination(t, account) || (Ledger.type(t) == "ADJUSTMENT" && Ledger.amount(t) >= 0)) }
         }
+    }
+}
+
+private suspend fun reconcileWithFeedback(env: AppEnv, account: Rec, amount: Double, reportAt: Long?, context: android.content.Context) {
+    try {
+        val saved = DueActions.reconcile(env, account, amount, reportAt)
+        if (saved) com.familyhub.app.core.theme.Haptics.success(context)
+        else android.widget.Toast.makeText(context, "No new adjustment is needed for this balance.", android.widget.Toast.LENGTH_SHORT).show()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(context, e.message ?: "Could not match this balance.", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

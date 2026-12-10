@@ -201,7 +201,7 @@ object Accuracy {
                 out.add(Issue(1, "${a.s("title")}: no opening balance", "Every balance starts from it. Add the balance on a date you know.", "accounts"))
             val seen = a.n("lastSeenBalance"); val at = a.l("lastSeenBalanceAt")
             if (seen != null && at != null) {
-                val app = Ledger.accountBalance(a, tx, debit, Ledger.endOfDay(at)).balance
+                val app = Ledger.accountBalance(a, tx, debit, Ledger.reportCutoff(a, at)).balance
                 val off = Ledger.round2(seen - app)
                 if (kotlin.math.abs(off) >= 1) out.add(Issue(1, "${a.s("title")}: differs from the bank by ${inr(off)}",
                     "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + Ledger.instrumentRouteKey(a)))

@@ -336,6 +336,48 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    suspend fun recordAccountAdjustment(
+        familyId: String, uid: String, account: Rec, adjustment: Ledger.AccountAdjustment,
+        targetBalance: Double, reportAt: Long?
+    ): Boolean {
+        val auth = FirebaseAuth.getInstance()
+        val user = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to match this balance." }
+        val personal = Ledger.isPersonal(account)
+        val accountId = Ledger.id(account)
+        val accountRef = target(familyId, uid, "items", personal).document(accountId)
+        val entryRef = target(familyId, uid, "expenses", personal).document(adjustment.documentId)
+        return firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, user, familyId, personal)
+            val current = checkNotNull(tx.get(accountRef).data) { "This account is no longer available." }
+            val previous = tx.get(entryRef)
+            check(Ledger.live(current) && current["type"] == "account" &&
+                current["openingBalance"] == account["openingBalance"] && current["openingDateMillis"] == account["openingDateMillis"]) {
+                "The account's opening balance changed. Reopen the account before matching it."
+            }
+            if (reportAt != null) {
+                val amount = (current["lastSeenBalance"] as? Number)?.toDouble()
+                check((current["lastSeenBalanceAt"] as? Number)?.toLong() == reportAt && amount != null &&
+                    Ledger.paise(amount) == Ledger.paise(targetBalance) &&
+                    Ledger.reportCutoff(current, reportAt) == adjustment.dateMillis) {
+                    "The issuer's reported balance changed. Reopen the account."
+                }
+            }
+            if (previous.exists()) {
+                check(previous.getString("accountId") == accountId && previous.getString("type") == "ADJUSTMENT" &&
+                    previous.getBoolean("isDeleted") != true) { "The previous adjustment is in Recently deleted. Restore it before matching again." }
+                return@runTransaction false
+            }
+            check(auth.currentUser === user) { "The signed-in account changed." }
+            tx.set(entryRef, mapOf(
+                "type" to "ADJUSTMENT", "title" to "Balance matched to statement", "amountInr" to adjustment.amount,
+                "dateMillis" to adjustment.dateMillis, "account" to (current["title"] ?: ""), "accountId" to accountId,
+                "category" to "Adjustment", "isDeleted" to false, "notExpense" to true, "memberUid" to uid,
+                "createdAt" to System.currentTimeMillis(), "matchedBalance" to targetBalance, "matchedReportMillis" to reportAt
+            ))
+            true
+        }.await()
+    }
+
     suspend fun recordStatementBalance(familyId: String, uid: String, account: Rec, balance: Double, at: Long) {
         val auth = FirebaseAuth.getInstance()
         val owner = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record the statement balance." }

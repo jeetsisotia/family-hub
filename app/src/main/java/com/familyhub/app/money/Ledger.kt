@@ -153,8 +153,10 @@ object Ledger {
             .split(renewalSeparator).filter { it.isNotBlank() && it !in renewalNoise }.joinToString(" ")
 
     /** The same occurrence identity is used by imports and the due editor on both platforms. */
-    fun renewalDocumentId(key: String): String =
-        "web_due_" + java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
+    fun renewalDocumentId(key: String): String = "web_due_" + encodeRecordKey(key)
+
+    private fun encodeRecordKey(key: String): String =
+        java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
             .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
 
     data class RenewalMatch(val subscriptionId: String, val key: String, val dueMillis: Long) {
@@ -376,6 +378,27 @@ object Ledger {
             aid, account.s("title"), account.s("category").ifBlank { "Savings" }, opening,
             rupees(inflow), rupees(outflow), rupees(paise(opening) + inflow - outflow)
         )
+    }
+
+    data class AccountAdjustment(val documentId: String, val amount: Double, val dateMillis: Long)
+
+    fun reportCutoff(account: Map<String, Any?>, at: Long): Long =
+        if (account.s("lastSeenBalanceFrom").equals("Statement", true)) endOfDay(at) else at
+
+    fun accountAdjustment(
+        account: Map<String, Any?>, calculated: Double, target: Double, now: Long, reportedAt: Long? = null
+    ): AccountAdjustment? {
+        require(calculated.isFinite() && target.isFinite() && kotlin.math.abs(target) <= 1e10) { "Enter a valid balance." }
+        require(id(account).isNotBlank() && live(account) && account.s("type") == "account") { "Choose an active account." }
+        val at = reportedAt?.let { reportCutoff(account, it) } ?: now
+        val openingAt = account.l("openingDateMillis")?.let(::startOfDay) ?: 0L
+        require(at in openingAt..endOfDay(now)) { "This date is outside the account's recorded history." }
+        val difference = paise(target) - paise(calculated)
+        if (difference == 0L) return null
+        val stamp = reportedAt?.let { "report:$it" } ?: "manual:${startOfDay(now)}:${paise(calculated)}"
+        val key = encodeRecordKey("${id(account)}:$stamp:${paise(target)}")
+        require(key.length <= 950) { "This account identifier is too long." }
+        return AccountAdjustment("balance_adjustment_$key", rupees(difference), at)
     }
 
     // ---------- credit cards ----------

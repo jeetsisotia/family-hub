@@ -153,6 +153,12 @@ try {
   assert.equal(await statement.locator("ul.finance-list").isVisible(), true);
   assert.equal(await firstCycle.evaluate(button => button === document.activeElement), true);
   findings.push({ check: "Statement history chart opens its cycle's transactions with keyboard focus intact", passed: true });
+  await page.locator('[data-match-account="family:a1"]').click();
+  const match = page.getByRole("dialog", { name: "Review Finance entry" });
+  assert.match(await match.locator('[data-f="dialogDescription"]').innerText(), /Issuer reported ₹1,20,000.*Save an adjustment/);
+  await match.getByRole("button", { name: "Save adjustment" }).click();
+  assert.match(await page.locator('#financeWorkspace [data-f="status"]').innerText(), /Demo: nothing is saved/);
+  findings.push({ check: "Reported balances preview a scoped adjustment and the demo performs no writes", passed: true });
   await page.reload();
   await waitForRoute("money", "Money");
   await expectFixedAppearance("money");

@@ -134,6 +134,8 @@ export function accountBalance(account, expenses, debitCards = [], upTo = Infini
   return { id: account.id, title: account.title || "Account", kind: account.category || "Savings", _private: !!account._private,
     opening, moneyIn: rupees(moneyIn), moneyOut: rupees(moneyOut), balance: rupees(paise(opening) + moneyIn - moneyOut) };
 }
+export const reportCutoff = (account, at) => str(account, "lastSeenBalanceFrom").toLowerCase() === "statement" ? endOfDay(at) : at;
+
 const statementDay = (card) => Math.max(1, Math.min(31, Math.trunc(n(card, "statementDay", 1))));
 const cardDueDay = (card) => {
   const fallback = statementDay(card) + 18;
@@ -444,9 +446,12 @@ export function financeOverview(state, from, to, now = state.now ?? Date.now()) 
   return { accounts: items.filter((row) => row.type === "account").map((row) => {
       const balance = accountBalance(row, expenses, debit, endOfDay(now));
       const reported = number(row.lastSeenBalance), reportedAt = number(row.lastSeenBalanceAt);
-      if (reported === null || reportedAt === null || reportedAt < 1 || reportedAt > now) return balance;
-      const atReport = accountBalance(row, expenses, debit, endOfDay(reportedAt)).balance;
-      return { ...balance, reported, reportedAt, reportedSource: str(row, "lastSeenBalanceFrom"), reportedDifference: round2(reported - atReport) };
+      if (reported === null || reportedAt === null || reportedAt < 1 || reportedAt > endOfDay(now)) return balance;
+      const report = { reported, reportedAt, reportedSource: str(row, "lastSeenBalanceFrom") };
+      const cutoff = reportCutoff(row, reportedAt);
+      if (cutoff < startOfDay(n(row, "openingDateMillis"))) return { ...balance, ...report };
+      const atReport = accountBalance(row, expenses, debit, cutoff).balance;
+      return { ...balance, ...report, recordedAtReport: atReport, reportedDifference: round2(reported - atReport) };
     }),
     cards: items.filter((row) => row.type === "card").map(row => ({
       ...cardStatus(row, expenses, now), issuerBill: reportedCardBill(row), issuerCredit: reportedCardCredit(row, now)
@@ -546,7 +551,7 @@ function resolveDue(intent, state, now) {
 }
 export function financePlan(intent, state) {
   if (!state.user?.uid) throw new Error("Sign in before recording a financial entry.");
-  if (!intent || !["transfer", "pay", "snooze", "reschedule", "skip"].includes(intent.kind)) throw new Error("Choose a supported financial action.");
+  if (!intent || !["transfer", "pay", "snooze", "reschedule", "skip", "match-balance"].includes(intent.kind)) throw new Error("Choose a supported financial action.");
   if (["transfer", "pay"].includes(intent.kind) && !/^[a-zA-Z0-9_-]{8,100}$/.test(String(intent.operationId || ""))) throw new Error("Open a new form to record this entry safely.");
   const now = state.now ?? Date.now(), reads = new Map(), mutations = [];
   const read = (reference) => { reads.set(refKey(reference), reference); return findRecord(state, reference); };
@@ -556,6 +561,38 @@ export function financePlan(intent, state) {
     return { reads: [...reads.values()], mutations, result, alreadyRecorded };
   };
   const actor = { memberUid: state.user.uid, memberName: state.user.name || state.user.displayName || "", createdAt: now };
+  if (intent.kind === "match-balance") {
+    const account = selectItem(state, intent.account);
+    const reportAt = number(intent.reportAt), reported = number(intent.reportedAmount);
+    if (account.type !== "account" || reportAt === null || reported === null || reportAt < 1 || reportAt > endOfDay(now) ||
+        Math.abs(reported) > 1e10 || n(account, "lastSeenBalanceAt") !== reportAt ||
+        number(account.lastSeenBalance) === null || paise(n(account, "lastSeenBalance")) !== paise(reported)) {
+      throw new Error("The issuer's reported balance changed. Reopen the account.");
+    }
+    read(rowRef(account));
+    const at = reportCutoff(account, reportAt);
+    if (at < startOfDay(n(account, "openingDateMillis"))) throw new Error("This report predates the account's opening balance.");
+    const identity = encodeURIComponent(`${account.id}:report:${reportAt}:${paise(reported)}`);
+    const target = ref("expenses", `balance_adjustment_${identity}`, account._private);
+    const previous = read(target);
+    if (previous) {
+      if (!live(previous) || previous.type !== "ADJUSTMENT" || previous.accountId !== account.id) {
+        throw new Error("The previous adjustment is unavailable. Check Recently deleted.");
+      }
+      return finish("This report already has an adjustment.", true);
+    }
+    const debit = (state.items || []).filter(row => row.type === "debit_card" && live(row));
+    const calculated = accountBalance(account, state.expenses || [], debit, at).balance;
+    const difference = paise(reported) - paise(calculated);
+    if (!difference) return finish("The recorded balance already matches the report.", true);
+    if (number(intent.difference) === null || paise(intent.difference) !== difference) {
+      throw new Error("The recorded balance changed. Review the report again.");
+    }
+    write(target, { type: "ADJUSTMENT", title: "Balance matched to statement", amountInr: rupees(difference), dateMillis: at,
+      account: account.title || "", accountId: account.id, category: "Adjustment", notExpense: true, isDeleted: false,
+      matchedBalance: reported, matchedReportMillis: reportAt, ...actor });
+    return finish("Balance adjustment recorded.");
+  }
   if (intent.kind === "transfer") {
     const from = selectItem(state, intent.from), to = selectItem(state, intent.to);
     if (from.type !== "account" || !["account", "card"].includes(to.type)) throw new Error("Choose a bank/cash account and an account or credit card destination.");
