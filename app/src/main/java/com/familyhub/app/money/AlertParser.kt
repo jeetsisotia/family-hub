@@ -249,30 +249,50 @@ object AlertParser {
         return null
     }
 
-    /** Bank accounts and cards seen in transaction alerts, one per bank and last four digits. */
-    fun accounts(txns: List<ParsedTxn>): List<ParsedAlert> =
-        txns.filter { it.last4.isNotBlank() }
-            // The bank named in the message beats a generic sender ("alerts"), so an Axis account isn't saved as SBI.
-            .groupBy { it.bank.ifBlank { bankName(it.sender) } + "|" + it.last4 }
-            .map { (_, list) ->
-                val t = list.maxByOrNull { it.dateMillis } ?: list.first()
-                val bank = t.bank.ifBlank { bankName(t.sender) }
-                // What the number is, by what most alerts call it: "A/c XX0316" is an account, "Debit Card 9252" a
-                // debit card. Only a number the alerts call a credit card becomes one (a card-bill UPI from a savings
-                // account no longer turns that account into a credit card).
-                val votes = list.map { it.instrument }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
-                val kindOf = votes.maxByOrNull { it.value }?.key ?: (if (list.count { it.method == "Credit card" } * 2 > list.size) "credit" else "account")
-                val kind = when (kindOf) { "credit" -> "card"; "debit" -> "debit_card"; else -> "account" }
-                val word = when (kind) { "card" -> "card"; "debit_card" -> "debit card"; else -> "account" }
-                ParsedAlert(
-                    key = "acct-${bank.ifBlank { "bank" }.lowercase(Locale.ROOT).filter { it.isLetter() }}-${t.last4}",
-                    kind = kind,
-                    source = t.source, sender = t.sender,
-                    title = listOf(bank.ifBlank { if (kind == "card") "Credit" else "Bank" }, word, "••${t.last4}").joinToString(" "),
-                    last4 = t.last4, bank = bank,
-                    amount = list.size.toDouble(),
-                    receivedMillis = t.dateMillis
-                )
-            }
-            .sortedByDescending { it.amount ?: 0.0 }
+    private val suffix = Regex("[0-9]{4}")
+    private val instrumentKinds = mapOf("account" to "account", "credit" to "card", "debit" to "debit_card")
+
+    private fun issuer(value: String): String = bankName("", value).ifBlank { value.trim() }
+
+    fun sameIssuer(first: String, second: String): Boolean =
+        first.isNotBlank() && second.isNotBlank() && issuer(first).equals(issuer(second), ignoreCase = true)
+
+    fun isInstrument(alert: ParsedAlert): Boolean = alert.kind in instrumentKinds.values
+
+    fun legacyInstrumentKey(alert: ParsedAlert): String? {
+        if (!isInstrument(alert) || !suffix.matches(alert.last4)) return null
+        val bank = alert.bank.ifBlank { "bank" }.lowercase(Locale.ROOT).filter { it.isLetter() }
+        return "acct-$bank-${alert.last4}"
+    }
+
+    /** Suggestions are always saved in Personal. A Family instrument never satisfies a suggestion. */
+    fun hasSavedInstrument(alert: ParsedAlert, items: List<Map<String, Any?>>): Boolean =
+        isInstrument(alert) && suffix.matches(alert.last4) && items.any { item ->
+            val bank = (item["bank"] as? String).orEmpty().ifBlank { bankName("", (item["title"] as? String).orEmpty()) }
+            Ledger.live(item) && Ledger.isPersonal(item) && item["type"] == alert.kind &&
+                item["last4"] == alert.last4 && (sameIssuer(alert.bank, bank) || item["sourceKey"] == alert.key)
+        }
+
+    /** An account, debit card and credit card can share masked digits at the same issuer. */
+    fun accounts(txns: List<ParsedTxn>): List<ParsedAlert> {
+        val identified = txns.mapNotNull { txn ->
+            val kind = instrumentKinds[txn.instrument] ?: return@mapNotNull null
+            if (!suffix.matches(txn.last4)) return@mapNotNull null
+            val bank = issuer(txn.bank.ifBlank { bankName(txn.sender) })
+            val identity = bank.ifBlank { txn.sender.trim() }.lowercase(Locale.ROOT)
+            Triple(identity, txn.last4, kind) to txn
+        }
+        return identified.groupBy({ it.first }, { it.second }).map { (identity, group) ->
+            val (issuerOrSender, last4, kind) = identity
+            val latest = group.maxBy { it.dateMillis }
+            val bank = issuer(latest.bank.ifBlank { bankName(latest.sender) })
+            val word = when (kind) { "card" -> "card"; "debit_card" -> "debit card"; else -> "account" }
+            val issuerKey = if (bank.isNotBlank()) issuerOrSender.filter { it.isLetterOrDigit() }
+                else java.security.MessageDigest.getInstance("SHA-256").digest(issuerOrSender.toByteArray(Charsets.UTF_8))
+                    .take(12).joinToString("") { "%02x".format(it) }
+            ParsedAlert(key = "acct-$issuerKey-$last4-$kind", kind = kind, source = latest.source,
+                sender = latest.sender, title = "${bank.ifBlank { "Bank" }} $word ••$last4", last4 = last4, bank = bank,
+                amount = group.size.toDouble(), receivedMillis = latest.dateMillis)
+        }.sortedByDescending { it.amount ?: 0.0 }
+    }
 }

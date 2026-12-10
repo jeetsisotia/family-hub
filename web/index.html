@@ -309,6 +309,17 @@
             <p class="small muted">From your transactions only. Emergency fund, debt load and card use need bank balances, loans and card limits: see Financial health in the app.</p></div>
           <div class="card"><h3>Categories: this month vs a usual month</h3><div class="sarah-table-scroll" role="region" tabindex="0" aria-label="Category insights horizontally scrollable table"><table class="dt" id="insCats"></table></div></div>
         </div>
+        <div class="card stack">
+          <h3>Merchants</h3>
+          <div class="row wrap">
+            <label class="small">Month <input type="month" id="insMerchantMonth"></label>
+            <label class="small">Search merchants <input type="search" id="insMerchantSearch"></label>
+            <label class="small">Merchant <select id="insMerchantChoice"></select></label>
+          </div>
+          <p id="insMerchantSummary" class="small muted" aria-live="polite"></p>
+          <ul id="insMerchantRows" class="list"></ul>
+          <button id="insMerchantMore" class="btn" type="button" hidden>Show more transactions</button>
+        </div>
         <div class="grid two">
           <div class="card"><h3>What if I cut spending?</h3>
             <label class="small">Cut by <input id="cutPct" type="range" min="5" max="50" step="5" value="10"> <b id="cutVal">10%</b></label>

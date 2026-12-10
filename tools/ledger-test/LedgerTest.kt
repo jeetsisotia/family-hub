@@ -869,6 +869,25 @@ fun main() {
             summary.recent == listOf(payment) && summary.priceDifference == 20.0 &&
                 summary.nextRenewal == day(2027, 4, 30) && Ledger.spendAmount(payment) == 299.0)
     }
+    run {
+        val source = mapOf("id" to "cash", "title" to "Cash", "_private" to true)
+        check("source type changes preserve only linked same-space records, including archived and legacy rows",
+            !Ledger.instrumentHasHistory(source, listOf(mapOf("accountId" to "cash"))) &&
+                !Ledger.instrumentHasHistory(source, listOf(mapOf("accountId" to "other", "account" to "Cash", "_private" to true))) &&
+                Ledger.instrumentHasHistory(source, listOf(mapOf("toAccountId" to "cash", "isDeleted" to true, "_private" to true))) &&
+                Ledger.instrumentHasHistory(source, listOf(mapOf("account" to "Cash", "_private" to true))))
+    }
+    run {
+        val row = mapOf<String, Any?>("type" to "EXPENSE", "merchant" to "Café नमस्ते", "amountInr" to 100.01, "refundAmount" to 1.01)
+        val alias = row + mapOf("merchant" to "CAFE\u0301 नमस्ते@upi", "amountInr" to 0.11,
+            "refundAmount" to 0.0, "dateMillis" to Ledger.importedNoon(2027, 2, 5))
+        val other = row + ("merchant" to "Café नमस्कार")
+        val matches = Ledger.merchantHistory(listOf(row, alias, other, row + ("status" to "PENDING"),
+            row + ("type" to "CARD_PAYMENT")))
+        check("merchant history groups Unicode and UPI aliases with paise-accurate net totals",
+            matches.map { Triple(it.key, it.count, it.netPaise) } ==
+                listOf(Triple("café नमस्ते", 2, 9911L), Triple("café नमस्कार", 1, 9900L)))
+    }
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

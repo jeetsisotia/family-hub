@@ -168,6 +168,19 @@ object Ledger {
         java.text.Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC)
             .split(renewalSeparator).filter { it.isNotBlank() && it !in renewalNoise }.joinToString(" ")
 
+    /** Match known merchant descriptors without joining similarly named businesses. */
+    fun merchantHistoryKey(record: Map<String, Any?>): String =
+        renewalMerchant(record.s("merchant").ifBlank { record.s("title") }.substringBefore('@'))
+
+    data class MerchantHistory(val key: String, val name: String, val count: Int, val netPaise: Long)
+
+    fun merchantHistory(records: List<Map<String, Any?>>): List<MerchantHistory> =
+        records.filter(::isSpend).groupBy(::merchantHistoryKey).filterKeys(String::isNotBlank).map { (key, rows) ->
+            val latest = rows.maxBy { it.l("dateMillis") ?: 0L }
+            MerchantHistory(key, latest.s("merchant").ifBlank { latest.s("title") }, rows.size,
+                rows.sumOf { paise(spendAmount(it)) })
+        }.sortedWith(compareByDescending<MerchantHistory> { it.netPaise }.thenBy { it.key })
+
     /** The same occurrence identity is used by imports and the due editor on both platforms. */
     fun renewalDocumentId(key: String): String = "web_due_" + encodeRecordKey(key)
 
@@ -366,6 +379,20 @@ object Ledger {
         if (savedId.isNotBlank()) return savedId == id(card)
         val legacy = t.s("card")
         return legacy.isNotBlank() && legacy != "None" && (legacy == id(card) || legacy == card.s("title"))
+    }
+
+    /** Type corrections must not reinterpret existing postings, including rows that may be restored. */
+    fun instrumentHasHistory(instrument: Map<String, Any?>, records: List<Map<String, Any?>>): Boolean {
+        val sourceId = id(instrument)
+        val title = instrument.s("title").takeUnless { it.isBlank() || it == "None" }
+        if (sourceId.isBlank()) return true
+        val links = listOf("cardId" to "card", "accountId" to "account", "toAccountId" to "toAccount")
+        return records.any { row ->
+            sameScope(row, instrument) && links.any { (id, label) ->
+                val linked = row.s(id)
+                linked == sourceId || (linked.isBlank() && title != null && row.s(label) == title)
+            }
+        }
     }
 
     /** A transfer, adjustment, card settlement or card statement needs its original accounting links. */
