@@ -97,7 +97,9 @@ fun FinanceOverview(env: AppEnv) {
     val all = env.data["expenses"].orEmpty()
     val s = remember(data) { Ledger.summary(data, from, to, now, all) }
     val dues = remember(data) {
-        Ledger.dues(mapOf("items" to data["items"].orEmpty(), "expenses" to all), from - 60 * Ledger.DAY, to + 7 * Ledger.DAY, now)
+        mapOf("items" to data["items"].orEmpty(), "expenses" to all).let { m ->
+            com.familyhub.app.money.EmiLink.open(Ledger.dues(m, from - 60 * Ledger.DAY, to + 7 * Ledger.DAY, now), m, now)
+        }
             .filter { it.status != "PAID" && (it.sourceCollection != "expenses" || data["expenses"].orEmpty().any { e -> e.str("id") == it.sourceId }) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -133,7 +135,7 @@ fun FinanceOverview(env: AppEnv) {
 fun HomeDues(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
     val dues = remember(env.data) {
-        Ledger.dues(env.data, now - 60 * Ledger.DAY, now + 10 * Ledger.DAY, now)
+        com.familyhub.app.money.EmiLink.open(Ledger.dues(env.data, now - 60 * Ledger.DAY, now + 10 * Ledger.DAY, now), env.data, now)
             .filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }
     }
     if (dues.isEmpty()) return
@@ -374,7 +376,7 @@ fun DueCalendarScreen(env: AppEnv) {
     var selectedDay by remember { mutableStateOf<Int?>(null) }
     val (from, to) = remember(offset) { monthRange(offset) }
     val now = remember { System.currentTimeMillis() }
-    val dues = remember(env.data, offset) { Ledger.dues(env.data, from, to, now) }
+    val dues = remember(env.data, offset) { com.familyhub.app.money.EmiLink.open(Ledger.dues(env.data, from, to, now), env.data, now) }
     val cal = remember(offset) { Calendar.getInstance().apply { timeInMillis = from } }
     val daysIn = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val firstDow = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Monday first

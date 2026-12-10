@@ -62,7 +62,7 @@ object PlannerAnswers {
     }
 
     fun bills(env: AppEnv, now: Long, days: Int): String {
-        val dues = Ledger.dues(env.data, now - 60 * DAY, now + days * DAY, now).filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }.sortedBy { it.dueMillis }
+        val dues = com.familyhub.app.money.EmiLink.open(Ledger.dues(env.data, now - 60 * DAY, now + days * DAY, now), env.data, now).filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }.sortedBy { it.dueMillis }
         if (dues.isEmpty()) return "No bills, EMIs or renewals are due in the next $days days."
         val total = dues.sumOf { it.amount }
         val overdue = dues.filter { it.status == "OVERDUE" }

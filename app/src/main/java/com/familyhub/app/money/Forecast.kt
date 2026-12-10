@@ -94,7 +94,7 @@ object Forecast {
             (t.spent.toDouble() / todayIndex * daysLeft).roundToLong()
         } else 0L
         val incomeToCome = max(0L, usualIncome - t.income)
-        val dues = Ledger.dues(data, start, end, now).filter { it.status != "PAID" }.sortedBy { it.dueMillis }
+        val dues = EmiLink.open(Ledger.dues(data, start, end, now), data, now).filter { it.status != "PAID" }.sortedBy { it.dueMillis }
         val duesTotal = dues.sumOf { Ledger.paise(it.amount) }
         return Result(start, end, daysInMonth, daysLeft, t.spent, spendToCome, t.income, incomeToCome, usualSpend, usualIncome,
             hist.size, dues, duesTotal, Ledger.paise(budgetRupees))
