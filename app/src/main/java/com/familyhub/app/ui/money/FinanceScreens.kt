@@ -44,7 +44,7 @@ import com.familyhub.app.ui.common.PhotoCodec
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.common.plural
-import com.familyhub.app.ui.hub.homeViewFilter
+import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.launch
@@ -67,10 +67,13 @@ private fun monthRange(offset: Int = 0): Pair<Long, Long> {
     return from to c.timeInMillis - 1
 }
 
-/** Family View counts shared entries; My View counts the person's own. */
+/**
+ * Family View counts shared entries; Personal counts the "Only me" entries. One rule for Finance, its lists, Home and the
+ * assistant (homeSpaceFilter), so the same space never shows two different totals: Personal used to also include shared
+ * entries the person added, which made the list longer than the Personal dashboard it was opened from.
+ */
 fun viewData(env: AppEnv, familyView: Boolean): Map<String, List<Rec>> {
-    val otherNames = env.members.filter { it.uid != env.uid }.map { it.name }
-    val f = homeViewFilter(familyView, env.uid, env.profile.name, otherNames)
+    val f = homeSpaceFilter(familyView)
     return env.data.mapValues { (_, list) -> list.filter(f) }
 }
 
