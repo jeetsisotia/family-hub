@@ -180,6 +180,9 @@ jobs:
           kotlinc "$A/ui/hub/HomeAttribution.kt" "$A/ui/home/SmartDock.kt" "$A/money/FinanceMonth.kt" "$A/money/Ledger.kt" tools/sync-test/Stub.kt tools/nav-test/HomeAttributionTest.kt -include-runtime -d "$W/home-attribution.jar"
           run "Home and Finance scope, totals and account switching" "$W/home-attribution.jar"
 
+          kotlinc "$A/ui/home/HomeBrief.kt" tools/brief-test/AlertItemStub.kt tools/brief-test/HomeBriefTest.kt -include-runtime -d "$W/brief.jar"
+          run "Home brief lines come only from dues and spend" "$W/brief.jar"
+
           kotlinc "$A/health/DailySteps.kt" tools/health-test/DailyStepsTest.kt -include-runtime -d "$W/steps.jar"
           run "Date-bounded daily steps" "$W/steps.jar"
 
