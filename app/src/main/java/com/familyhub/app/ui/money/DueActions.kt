@@ -63,7 +63,8 @@ object DueActions {
         data["createdAt"] = System.currentTimeMillis()
         data.putAll(linkFields(d))
         data.putAll(extra)
-        env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
+        if (d.kind == "subscription") env.repo.saveSubscriptionDue(env.familyId, env.uid, d, data)
+        else env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
     }
 
     suspend fun markPaid(env: AppEnv, d: Ledger.Due, amount: Double, accountId: String, proof: String?) {
@@ -124,7 +125,8 @@ object DueActions {
         // Card EMIs are paid through the card bill, so they are not counted twice.
         if (loan?.str("loanType") == "Credit card EMI") data["notExpense"] = true
         data.putAll(linkFields(d))
-        env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
+        if (d.kind == "subscription") env.repo.saveSubscriptionDue(env.familyId, env.uid, d, data)
+        else env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
         // Move a yearly premium to next year.
         if (d.kind == "policy") {
             val months = when (src.str("premiumCycle").lowercase()) { "monthly" -> 1; "quarterly" -> 3; "half-yearly" -> 6; else -> 12 }

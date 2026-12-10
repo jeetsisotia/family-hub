@@ -1,6 +1,7 @@
 package com.familyhub.app.ui.money
 
 import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.SmsInbox
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -39,6 +40,7 @@ import com.familyhub.app.money.CalendarReader
 import com.familyhub.app.money.ParsedAlert
 import com.familyhub.app.money.ParsedTxn
 import com.familyhub.app.money.PhoneEvent
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.StatementImport
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.*
@@ -139,10 +141,9 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     // Possible duplicates: already in Finance (typed in, or from the other source), or found twice in this scan.
     val dupOf = remember { mutableStateMapOf<String, String>() }
 
-    fun accept(list: List<ParsedTxn>, source: String) {
-        val merged = (found.filter { it.source != source } + list).distinctBy { it.key }.sortedByDescending { it.dateMillis }
-        found = merged
-        val existing = expenses.filter { !(it["isDeleted"] == true) }
+    fun reviewTransactions(merged: List<ParsedTxn>, personal: Boolean) {
+        val existing = expenses.filter { Ledger.live(it) && Ledger.isPersonal(it) == personal }
+        val items = env.data["items"].orEmpty().filter { Ledger.isPersonal(it) == personal }
         val earlier = ArrayList<Pair<ParsedTxn, Map<String, Any?>>>()
         for (t in merged.sortedBy { if (it.source == "SMS") 0 else 1 }) {
             val cand = StatementImport.candidate(t)
@@ -155,13 +156,18 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             if (hit == null && twin == null) earlier.add(t to cand)
         }
-        for (t in list) {
+        for (t in merged) {
             // Unsure readings and likely duplicates start unticked; card payments and transfers are added as money moved.
             if (selected[t.key] == null) selected[t.key] = t.confidence != "LOW" && dupOf[t.key] == null
             if (category[t.key] == null) category[t.key] =
-                com.familyhub.app.money.MerchantRules.categoryFor(t.merchant, env.data["items"].orEmpty())
-                    ?: if (t.isCredit && t.category == "Other") "Other" else t.category
+                com.familyhub.app.money.MerchantRules.categoryFor(t.merchant, items) ?: t.category
         }
+    }
+
+    fun accept(list: List<ParsedTxn>, source: String) {
+        val merged = (found.filter { it.source != source } + list).distinctBy { it.key }.sortedByDescending { it.dateMillis }
+        found = merged
+        reviewTransactions(merged, visibility == "Only me")
         val newCount = list.count { it.key !in known && it.key !in ignored }
         message = when {
             list.isEmpty() -> "No bank transactions found in the last $days days."
@@ -331,24 +337,36 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     }
 
     // Bank SMS on this phone (the "with SMS reading" edition, opt-in): bank senders only, never OTPs, all on the phone.
-    var smsOn by remember { mutableStateOf(com.familyhub.app.money.SmsInbox.enabled(context)) }
+    var smsOn by remember(env.uid) { mutableStateOf(SmsInbox.access(context, env.uid) != null) }
+    val smsOtherAccount = SmsInbox.linkedElsewhere(context, env.uid)
+    var pendingSmsPermission by remember(env.uid) { mutableStateOf<AiSession.Lease?>(null) }
     fun scanSms() {
+        val access = SmsInbox.access(context, env.uid) ?: return
         busy = true
         scope.launch {
-            val since = System.currentTimeMillis() - days.toLong().coerceAtMost(3650L) * 86_400_000L
-            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.familyhub.app.money.SmsText.parseInbox(com.familyhub.app.money.SmsInbox.read(context, since))
+            try {
+                val since = System.currentTimeMillis() - days.toLong().coerceAtMost(3650L) * 86_400_000L
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.familyhub.app.money.SmsText.parseInbox(SmsInbox.read(context, access, since))
+                }
+                if (!SmsInbox.isCurrent(context, access)) return@launch
+                accept(r.txns, "SMS")
+                acceptAlerts(r.alerts, "SMS")
+                SmsInbox.markRead(context, access, System.currentTimeMillis())
+                if (r.txns.isEmpty() && r.alerts.isEmpty()) message = "No new bank SMS found in the last ${if (days >= 3650) "years" else "$days days"}."
+            } finally {
+                busy = false
             }
-            accept(r.txns, "SMS")
-            acceptAlerts(r.alerts, "SMS")
-            com.familyhub.app.money.SmsInbox.setLastRead(context, System.currentTimeMillis())
-            if (r.txns.isEmpty() && r.alerts.isEmpty()) message = "No new bank SMS found in the last ${if (days >= 3650) "years" else "$days days"}."
-            busy = false
         }
     }
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) { com.familyhub.app.money.SmsInbox.setEnabled(context, true); smsOn = true; scanSms() }
-        else message = "SMS access wasn't allowed. If Android says it's a restricted setting: App info → ⋮ → Allow restricted settings, then try again."
+        val lease = pendingSmsPermission
+        pendingSmsPermission = null
+        if (!ok) message = "SMS access wasn't allowed."
+        else if (lease != null && SmsInbox.setEnabled(context, lease, true)) {
+            smsOn = true
+            scanSms()
+        }
     }
 
     // One tap: SMS, the phone's calendars (Google calendars synced from Gmail included) and Gmail if connected.
@@ -404,7 +422,13 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
         busy = true
         scope.launch {
             var ok = 0
-            val items = env.data["items"].orEmpty()
+            var linked = 0
+            var review = 0
+            var failed = 0
+            val personal = visibility == "Only me"
+            val history = env.data["expenses"].orEmpty()
+            val allItems = env.data["items"].orEmpty()
+            val items = allItems.filter { Ledger.isPersonal(it) == personal }
             for (t in chosen) {
                 val data = StatementImport.entryFor(t, items, (category[t.key] ?: t.category).ifBlank { "Other" })
                 data["sourceKey"] = t.key
@@ -412,10 +436,14 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 data["memberName"] = env.profile.name
                 data["createdAt"] = System.currentTimeMillis()
                 try {
-                    env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, visibility == "Only me")
-                    ok++
+                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, items, history)) {
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.SAVED -> ok++
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.LINKED -> { ok++; linked++ }
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.ALREADY_SAVED -> Unit
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.NEEDS_REVIEW -> review++
+                    }
                 } catch (e: Exception) {
-                    // keep going; the rest are still added
+                    failed++
                 }
             }
             // Remember the latest balance each account's alerts reported, for matching the balance later.
@@ -424,7 +452,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
             busy = false
             Toast.makeText(context, "${com.familyhub.app.ui.common.plural(ok, "transaction")} added to Finance", Toast.LENGTH_SHORT).show()
-            message = "$ok added. They now show in Finance and Money Insights."
+            message = "$ok added · $linked renewals linked" + (if (review > 0) " · $review already have a renewal to review" else "") + (if (failed > 0) " · $failed could not be saved" else "")
         }
     }
 
@@ -454,7 +482,16 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                             { days = when (it) { "90 days" -> 90; "1 year" -> 365; "All" -> 1825; else -> 30 } }
                         )
                         Text("Save new entries for", style = MaterialTheme.typography.labelLarge)
-                        ChoiceChips(listOf("Only me", "Family"), visibility, { visibility = it.ifBlank { "Only me" } })
+                        ChoiceChips(listOf("Only me", "Family"), visibility, {
+                            val next = it.ifBlank { "Only me" }
+                            if (next != visibility) {
+                                visibility = next
+                                selected.clear()
+                                category.clear()
+                                dupOf.clear()
+                                reviewTransactions(found, next == "Only me")
+                            }
+                        })
                     }
                 }
             }
@@ -477,12 +514,18 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(smsOn && com.familyhub.app.money.SmsInbox.allowed(context), enabled = com.familyhub.app.BuildConfig.SMS_READER && !busy, onCheckedChange = { on ->
-                                if (!on) { com.familyhub.app.money.SmsInbox.setEnabled(context, false); smsOn = false }
-                                else if (com.familyhub.app.money.SmsInbox.allowed(context)) { com.familyhub.app.money.SmsInbox.setEnabled(context, true); smsOn = true; scanSms() }
-                                else smsPermission.launch(Manifest.permission.READ_SMS)
+                            Switch(smsOn && SmsInbox.allowed(context), enabled = com.familyhub.app.BuildConfig.SMS_READER && !busy && !smsOtherAccount, onCheckedChange = { on ->
+                                val lease = AiSession.leaseFor(env.uid) ?: return@Switch
+                                if (on && !SmsInbox.allowed(context)) {
+                                    pendingSmsPermission = lease
+                                    smsPermission.launch(Manifest.permission.READ_SMS)
+                                } else if (SmsInbox.setEnabled(context, lease, on)) {
+                                    smsOn = on
+                                    if (on) scanSms()
+                                }
                             })
                         }
+                        if (smsOtherAccount) Text("Bank SMS reading is linked to a different SARAH account on this phone.", style = MaterialTheme.typography.bodySmall)
                         if (com.familyhub.app.BuildConfig.SMS_READER && smsOn && com.familyhub.app.money.SmsInbox.allowed(context)) {
                             TextButton(onClick = { scanSms() }, enabled = !busy) { Text("Read bank SMS now") }
                         }

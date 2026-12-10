@@ -26,11 +26,11 @@ object Accuracy {
      * credit card, debit card (and its bank account) or account, and sets the payment method.
      */
     fun linkFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
-        val live = items.filter { Ledger.live(it) }
-        fun by(type: String, l4: String) = live.firstOrNull { it.s("type") == type && it.s("last4") == l4 }
+        val scopedItems = items.filter { Ledger.live(it) }.groupBy(Ledger::isPersonal)
         val endRx = Regex("(?i)(?:ending|xx+|\\*+|a/c\\s*(?:no\\.?)?\\s*x*|card\\s*(?:no\\.?)?\\s*x*)\\s*([0-9]{4})\\b")
         val out = ArrayList<Fix>()
         for (t in txns.filter { Ledger.live(it) }) {
+            val scoped = scopedItems[Ledger.isPersonal(t)].orEmpty()
             val linked = t.s("cardId").isNotBlank() || t.s("accountId").isNotBlank() || t.s("toAccountId").isNotBlank() ||
                 (t.s("card").isNotBlank() && t.s("card") != "None") || t.s("account").isNotBlank()
             val text = (t.s("title") + " " + t.s("notes") + " " + t.s("merchant")).lowercase()
@@ -43,16 +43,17 @@ object Accuracy {
                 if (m != null) out.add(Fix(t, mapOf("paymentMethod" to m, "updatedAt" to now), "Linked payment method: $m"))
                 continue
             }
+            if (t["sourceReviewRequired"] == true) continue
             val l4 = t.s("last4").ifBlank { endRx.find(t.s("notes") + " " + t.s("title"))?.groupValues?.get(1).orEmpty() }
             if (l4.length != 4) {
                 val m = if ((pm.isBlank() || pm == "Other") && ty0 != "TRANSFER" && ty0 != "CARD_PAYMENT") methodFromText(text) else null
                 // The bank's own alert with no number: link it only when you have exactly one account and no card with that bank.
                 val bankHit = if (ty0 == "CARD_PAYMENT" || !t.s("notes").startsWith("Added from bank")) null else {
-                    val words = live.filter { it.s("type") in setOf("account", "card", "debit_card") }
+                    val words = scoped.filter { it.s("type") in setOf("account", "card", "debit_card") }
                         .map { it.s("bank").substringBefore(' ').lowercase() }.filter { it.length >= 3 }.distinct()
                         .filter { w -> Regex("\\b" + Regex.escape(w) + "\\b").containsMatchIn(text) }
                     words.singleOrNull()?.let { w ->
-                        val same = live.filter { it.s("bank").lowercase().startsWith(w) && it.s("type") in setOf("account", "card", "debit_card") }
+                        val same = scoped.filter { it.s("bank").lowercase().startsWith(w) && it.s("type") in setOf("account", "card", "debit_card") }
                         same.singleOrNull()?.takeIf { it.s("type") == "account" }
                     }
                 }
@@ -63,18 +64,35 @@ object Accuracy {
                 } else if (m != null) out.add(Fix(t, mapOf("paymentMethod" to m, "updatedAt" to now), "Linked payment method: $m"))
                 continue
             }
-            val ty = Ledger.type(t)
-            val credit = by("card", l4); val debit = by("debit_card", l4)
-            val acct = by("account", l4) ?: debit?.let { d -> live.firstOrNull { it.s("type") == "account" && (it.s("id") == d.s("accountId") || it.s("title") == d.s("account")) } }
+            val targetType = when {
+                ty0 == "TRANSFER" -> "account"
+                ty0 == "CARD_PAYMENT" || pm == "Credit card" -> "card"
+                pm == "Debit card" -> "debit_card"
+                else -> null
+            }
+            val source = scoped.singleOrNull {
+                it.s("type") in setOf("account", "card", "debit_card") && it.s("last4") == l4 &&
+                    (targetType == null || it.s("type") == targetType)
+            } ?: continue
             val f = HashMap<String, Any?>()
-            when {
-                ty == "TRANSFER" && acct != null -> { f["accountId"] = acct.s("id"); f["account"] = acct.s("title") }
-                ty == "CARD_PAYMENT" && credit != null -> { f["cardId"] = credit.s("id"); f["card"] = credit.s("title") }
-                credit != null -> { f["cardId"] = credit.s("id"); f["card"] = credit.s("title"); f["cardKind"] = "credit"; f["paymentMethod"] = "Credit card" }
-                debit != null -> { f["cardId"] = debit.s("id"); f["card"] = debit.s("title"); f["cardKind"] = "debit"; f["paymentMethod"] = "Debit card"
-                    if (acct != null) { f["accountId"] = acct.s("id"); f["account"] = acct.s("title") } }
-                acct != null -> { f["accountId"] = acct.s("id"); f["account"] = acct.s("title")
-                    if (t.s("paymentMethod").isBlank() || t.s("paymentMethod") == "Other") f["paymentMethod"] = methodFromText(text) ?: "Net banking" }
+            when (source.s("type")) {
+                "card" -> {
+                    f["cardId"] = source.s("id"); f["card"] = source.s("title")
+                    if (ty0 != "CARD_PAYMENT") { f["cardKind"] = "credit"; f["paymentMethod"] = "Credit card" }
+                }
+                "debit_card" -> {
+                    f["cardId"] = source.s("id"); f["card"] = source.s("title")
+                    f["cardKind"] = "debit"; f["paymentMethod"] = "Debit card"
+                    val accountId = source.s("accountId")
+                    val accountName = source.s("account")
+                    val account = scoped.singleOrNull { it.s("type") == "account" &&
+                        if (accountId.isNotBlank()) it.s("id") == accountId else accountName.isNotBlank() && it.s("title") == accountName }
+                    if (account != null) { f["accountId"] = account.s("id"); f["account"] = account.s("title") }
+                }
+                "account" -> {
+                    f["accountId"] = source.s("id"); f["account"] = source.s("title")
+                    if (ty0 != "TRANSFER" && (pm.isBlank() || pm == "Other")) methodFromText(text)?.let { f["paymentMethod"] = it }
+                }
             }
             if (f.isEmpty()) continue
             f["last4"] = l4; f["updatedAt"] = now
@@ -102,10 +120,13 @@ object Accuracy {
      */
     fun onlyAccountFixes(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Fix> {
         val accounts = items.filter { Ledger.live(it) && it.s("type") == "account" }
-        val only = accounts.singleOrNull() ?: return emptyList()
-        return txns.filter { t -> Ledger.live(t) && Ledger.isSpend(t) && t.s("paymentMethod") in setOf("UPI", "Net banking") &&
+        return txns.filter { t -> Ledger.live(t) && Ledger.isSpend(t) && t["sourceReviewRequired"] != true &&
+            t.s("paymentMethod") in setOf("UPI", "Net banking") &&
             t.s("cardId").isBlank() && t.s("accountId").isBlank() && (t.s("card").isBlank() || t.s("card") == "None") && t.s("account").isBlank() }
-            .map { Fix(it, mapOf("accountId" to only.s("id"), "account" to only.s("title"), "updatedAt" to now), "Linked to " + only.s("title") + " (your only bank account)") }
+            .mapNotNull { txn ->
+                val only = accounts.singleOrNull { Ledger.isPersonal(it) == Ledger.isPersonal(txn) } ?: return@mapNotNull null
+                Fix(txn, mapOf("accountId" to only.s("id"), "account" to only.s("title"), "updatedAt" to now), "Linked to " + only.s("title") + " (your only bank account)")
+            }
     }
 
     /** The link fixes that are safe to apply without asking: only for entries the app imported from the bank. */
@@ -134,8 +155,8 @@ object Accuracy {
     fun autoFixes(txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis(), items: List<Map<String, Any?>> = emptyList()): List<Fix> {
         val tx = txns.filter { Ledger.live(it) }
         val linked = linkFixes(items, tx, now)
-        val linkedIds = linked.map { it.rec["id"] }.toSet()
-        val out = ArrayList<Fix>(linked + onlyAccountFixes(items, tx, now).filter { it.rec["id"] !in linkedIds })
+        val linkedIds = linked.map { Ledger.isPersonal(it.rec) to it.rec["id"] }.toSet()
+        val out = ArrayList<Fix>(linked + onlyAccountFixes(items, tx, now).filter { (Ledger.isPersonal(it.rec) to it.rec["id"]) !in linkedIds })
         runCatching { Duplicates.find(tx) }.getOrDefault(emptyList()).filter { it.confidence == Duplicates.Confidence.HIGH }.forEach { g ->
             g.remove.forEach { r -> out.add(Fix(r, Duplicates.removeFields(g.keep, now), "Duplicate of " + (g.keep["title"] as? String).orEmpty())) }
         }
@@ -183,7 +204,7 @@ object Accuracy {
                 val app = Ledger.accountBalance(a, tx, debit, Ledger.endOfDay(at)).balance
                 val off = Ledger.round2(seen - app)
                 if (kotlin.math.abs(off) >= 1) out.add(Issue(1, "${a.s("title")}: differs from the bank by ${inr(off)}",
-                    "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + a.s("id")))
+                    "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + Ledger.instrumentRouteKey(a)))
             }
         }
         for (c in cards) {

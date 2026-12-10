@@ -50,6 +50,7 @@ fun main() {
     inboxChecks()
     statementChecks()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+    kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }
 
 
@@ -63,6 +64,16 @@ fun instrumentChecks() {
     check("debit card ending 9252", atm?.instrument == "debit" && atm.last4 == "9252", atm)
     val axis = p("INR 330.00 was debited from your A/c no. XX0316. Date & Time: 28-03-25, 17:09:32 IST. Transaction Info: UPI/P2M/508770609798/SWIGGY", "alerts")
     check("Axis A/c XX0316 is an account", axis?.instrument == "account" && axis.last4 == "0316", axis)
+    val known = listOf(
+        mapOf("id" to "hdfc", "type" to "account", "bank" to "HDFC", "last4" to "2855"),
+        mapOf("id" to "axis", "type" to "account", "bank" to "Axis Bank", "last4" to "2855"),
+        mapOf("id" to "card", "type" to "card", "bank" to "HDFC", "last4" to "2855")
+    )
+    val valid = StatementImport.entryFor(upi!!, known, "Other")
+    check("SMS source requires matching institution and instrument type", valid["accountId"] == "hdfc" && valid["cardId"] == null)
+    val wrong = StatementImport.entryFor(upi, known.drop(1), "Other")
+    check("a different institution's account is left for review", wrong["accountId"] == null && wrong["sourceReviewRequired"] == true)
+
     val cc = p("Rs.499.00 spent on your ICICI Bank Credit Card XX9007 at AMAZON on 12-11-26.", "credit_cards")
     check("credit card XX9007", cc?.instrument == "credit" && cc.method == "Credit card", cc)
     val tag = p("Rs.85.00 debited from your FASTag wallet for toll at Kherki Daula plaza on 12-11-26.", "IDFC FASTag")

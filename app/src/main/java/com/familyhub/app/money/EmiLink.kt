@@ -37,7 +37,7 @@ object EmiLink {
 
     /** Money that never moves to a loan: income, refunds, transfers between own accounts, card bills, savings. */
     private fun canBePayment(t: Map<String, Any?>): Boolean =
-        Ledger.live(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
+        Ledger.live(t) && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
             t["isRefund"] != true && t.s("mergedInto").isBlank() && (t.n("amountInr") ?: 0.0) > 0.0
 
     /** The loan and instalment a transaction is the payment of, or null. */
@@ -84,7 +84,7 @@ object EmiLink {
         val lender = loan.s("lender").lowercase().trim()
         val payAccount = normAccount(loan.s("account"))
         // An entry that is already the payment of an instalment (this one or another) is never offered again.
-        return txns.asSequence().filter { t -> canBePayment(t) && linkOf(t) == null }.mapNotNull { t ->
+        return txns.asSequence().filter { t -> canBePayment(t) && Ledger.isPersonal(t) == Ledger.isPersonal(loan) && linkOf(t) == null }.mapNotNull { t ->
             val amount = t.n("amountInr") ?: 0.0
             val at = t.l("dateMillis") ?: return@mapNotNull null
             val days = ((at - inst.dueMillis) / DAY).toInt()
@@ -125,7 +125,7 @@ object EmiLink {
     /** Loans a transaction could pay, best first: an instalment near its date with a matching amount. */
     fun loansFor(t: Map<String, Any?>, loans: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long): List<Pair<Map<String, Any?>, Ledger.Installment?>> {
         val amount = t.n("amountInr") ?: 0.0
-        return loans.filter { Ledger.live(it) }.map { loan ->
+        return loans.filter { Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(t) }.map { loan ->
             val st = Ledger.loanStatus(loan, txns, now)
             loan to instalmentFor(t, st)
         }.sortedWith(compareByDescending<Pair<Map<String, Any?>, Ledger.Installment?>> { (_, inst) ->
@@ -144,6 +144,7 @@ object EmiLink {
         val loanId = Ledger.id(loan)
         val tid = Ledger.id(txn)
         if (tid.isBlank()) return Plan(emptyList(), "This entry is not saved yet.")
+        if (Ledger.isPersonal(txn) != Ledger.isPersonal(loan)) return Plan(emptyList(), "Choose a loan in the transaction's space.")
         if (!canBePayment(txn)) return Plan(emptyList(), "Only a payment out of an account or card can be an EMI payment.")
         linkOf(txn)?.let { (l, n) ->
             if (l == loanId && n == inst.no && isBankLinked(txn)) return Plan(emptyList(), "It is already the payment of EMI ${inst.no}.")
@@ -175,7 +176,7 @@ object EmiLink {
         undo["updatedAt"] = now
         val changes = ArrayList<Change>()
         changes += Change(txn, fields, undo)
-        for (other in sameInstalment(loanId, inst.no, txns, tid)) {
+        for (other in sameInstalment(loanId, inst.no, txns.filter { Ledger.isPersonal(it) == Ledger.isPersonal(txn) }, tid)) {
             changes += Change(
                 other,
                 mapOf("mergedInto" to tid, "notExpense" to true, "updatedAt" to now),
@@ -207,7 +208,7 @@ object EmiLink {
         fields["updatedAt"] = now
         val changes = ArrayList<Change>()
         changes += Change(txn, fields, emptyMap())
-        txns.filter { Ledger.live(it) && it.s("mergedInto") == tid }.forEach { m ->
+        txns.filter { Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(txn) && it.s("mergedInto") == tid }.forEach { m ->
             changes += Change(m, mapOf("mergedInto" to null, "notExpense" to false, "updatedAt" to now), emptyMap())
         }
         return Plan(changes)
@@ -221,17 +222,18 @@ object EmiLink {
         val appEmis = txns.filter { t ->
             Ledger.isSpend(t) && Ledger.type(t) == "EMI" && t.s("loanId").isNotBlank() && !isBankLinked(t) && t.s("mergedInto").isBlank()
         }
-        val used = HashSet<String>()
+        val used = HashSet<Pair<Boolean, String>>()
         val out = ArrayList<Pair<Map<String, Any?>, Map<String, Any?>>>()
         for (e in appEmis) {
             val amt = e.n("amountInr") ?: continue
             val at = e.l("dateMillis") ?: continue
             val bank = txns.firstOrNull { t ->
-                Ledger.id(t) != Ledger.id(e) && Ledger.id(t) !in used && Ledger.isSpend(t) && linkOf(t) == null &&
+                Ledger.isPersonal(t) == Ledger.isPersonal(e) && Ledger.id(t) != Ledger.id(e) &&
+                    (Ledger.isPersonal(t) to Ledger.id(t)) !in used && Ledger.isSpend(t) && linkOf(t) == null &&
                     Ledger.type(t) != "EMI" && abs((t.n("amountInr") ?: 0.0) - amt) <= max(1.0, amt * 0.005) &&
                     abs((t.l("dateMillis") ?: Long.MIN_VALUE / 2) - at) <= 3 * DAY
             } ?: continue
-            used += Ledger.id(bank)
+            used += Ledger.isPersonal(bank) to Ledger.id(bank)
             out += e to bank
         }
         return out

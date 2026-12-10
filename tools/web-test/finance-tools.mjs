@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, matchImportedRenewal, renewalRefundPurchase
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -420,4 +420,54 @@ test("Android and Web recurring fixtures agree on scope, frequency and amount", 
   const tracked = { id: "saved", title: "Renamed", type: "subscription", _private: true };
   assert.deepEqual(recurringSuggestions(linked, [tracked]), []);
   assert.equal(recurringSuggestions(linked, [{ ...tracked, _private: false }]).length, 1);
+});
+
+test("imported renewals share dates, eligibility and net refunds with Android", () => {
+  const fixture = readFileSync(new URL("../fixtures/renewal-import.tsv", import.meta.url), "utf8").trim().split("\n").slice(1);
+  for (const row of fixture) {
+    const [label, anchor, date, expected] = row.split("\t");
+    const sub = { id: "video", type: "subscription", title: "Música", renewalMillis: at(anchor),
+      amountInr: 299, cycle: label === "annual" ? "Yearly" : "Monthly", _private: true };
+    const expense = { title: "UPI MÚSICA", type: "EXPENSE", isPaid: true, dateMillis: at(date), amountInr: 299, _private: true };
+    const match = matchImportedRenewal(expense, [sub], at(date));
+    assert.equal(match?.dueDateMillis, expected === "-" ? undefined : at(expected), label);
+    assert.equal(matchImportedRenewal(expense, [sub, { ...sub, id: "other" }], at(date)), null);
+    assert.equal(matchImportedRenewal(expense, [{ ...sub, _private: false }], at(date)), null);
+    assert.equal(matchImportedRenewal({ ...expense, status: "Failed" }, [sub], at(date)), null);
+    if (!match) continue;
+    const purchase = { ...expense, ...match, id: "charge", refNo: "VALID123" };
+    const credit = { ...expense, id: "credit", type: "INCOME", title: "Refund from Música", isRefund: true, amountInr: 99, refNo: "VALID123" };
+    assert.equal(renewalRefundPurchase(credit, [purchase]), purchase);
+    assert.equal(renewalRefundPurchase({ ...credit, refNo: "DIFFERENT" }, [purchase]), null);
+    assert.equal(renewalRefundPurchase({ ...credit, _private: false }, [purchase]), null);
+    const patch = refundChange(purchase, credit);
+    const due = dues({ items: [sub], expenses: [{ ...purchase, ...patch.purchase }] }, match.dueDateMillis, match.dueDateMillis, at(date));
+    assert.equal(due.length, 1);
+    assert.equal(due[0].status, "PAID");
+    assert.equal(due[0].amount, 200);
+    assert.equal(due[0].renewalRefund, 99);
+  }
+});
+
+test("card credit carries into the next cycle and reported account balances use their original date", () => {
+  const credit = { id: "credit", type: "card", statementDay: 5, limitInr: 5000 };
+  const rows = [
+    { type: "CARD_PAYMENT", cardId: credit.id, dateMillis: at("2026-11-03"), amountInr: 800 },
+    { type: "EXPENSE", cardId: credit.id, dateMillis: at("2026-11-08"), amountInr: 500 },
+  ];
+  const result = cardStatus(credit, rows, at("2026-11-09"));
+  assert.equal(result.outstanding, 0);
+  assert.equal(result.amountDue, 0);
+  assert.equal(result.unbilled, 500);
+  assert.equal(result.creditBalance, 300);
+  const reported = { ...account, lastSeenBalance: 49000, lastSeenBalanceAt: at("2026-11-03"), lastSeenBalanceFrom: "Statement" };
+  const expenses = [
+    { type: "EXPENSE", accountId: account.id, amountInr: 1000, dateMillis: at("2026-11-02") },
+    { type: "EXPENSE", accountId: account.id, amountInr: 500, dateMillis: at("2026-11-05") },
+    { type: "EXPENSE", accountId: account.id, amountInr: 200, dateMillis: at("2026-12-10") },
+  ];
+  const balance = financeOverview({ items: [reported], expenses }, ...range("2026-11"), at("2026-11-09")).accounts[0];
+  assert.equal(balance.balance, 48500);
+  assert.equal(balance.reportedDifference, 0);
+  assert.equal(balance.reportedSource, "Statement");
 });

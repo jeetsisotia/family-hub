@@ -181,6 +181,7 @@ class MainActivity : FragmentActivity() {
                 }
                 val fbUser = firebaseUser
                 if (fbUser == null) {
+                    LaunchedEffect(Unit) { com.familyhub.app.widget.HomeWidgets.setScope(context, null, null) }
                     LoginScreen(
                         enterDelayMillis = if (showIntro) 1100 else 0,
                         isLoading = isLoading,
@@ -208,6 +209,7 @@ class MainActivity : FragmentActivity() {
                     LaunchedEffect(uid) {
                         // This person's own AI key, decrypted on this phone (nobody else's).
                         com.familyhub.app.core.ai.AiSession.start(context, uid)
+                        com.familyhub.app.safety.SafetyNotify.cancel(context, com.familyhub.app.money.SmsInbox.NOTIFICATION_ID)
                         // Ask for notifications first, before any network call: asking after a slow call could
                         // reach a screen that was already closed, which crashed the app on Android 16.
                         askNotificationPermission()
@@ -331,23 +333,31 @@ class MainActivity : FragmentActivity() {
                         if (!com.familyhub.app.BuildConfig.SMS_READER) return@LaunchedEffect
                         kotlinx.coroutines.delay(4_000)
                         runCatching {
-                            val p = context.getSharedPreferences("fh_sms", android.content.Context.MODE_PRIVATE)
-                            if (!com.familyhub.app.money.SmsInbox.enabled(context) || !com.familyhub.app.money.SmsInbox.allowed(context)) return@runCatching
-                            val since = maxOf(com.familyhub.app.money.SmsInbox.lastRead(context), p.getLong("notified", 0L), System.currentTimeMillis() - 3L * 86_400_000L)
-                            val inbox = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.familyhub.app.money.SmsInbox.read(context, since + 1, 300) }
+                            val reader = com.familyhub.app.money.SmsInbox
+                            val grant = reader.access(context, uid) ?: return@runCatching
+                            val since = maxOf(reader.lastRead(context, grant), reader.lastNotified(context, grant),
+                                System.currentTimeMillis() - 3L * 86_400_000L)
                             val keys = expenseRecs.mapNotNull { it["sourceKey"] as? String }.toSet()
-                            val fresh = com.familyhub.app.money.SmsText.parseInbox(inbox).txns.filter { it.key !in keys }
-                            if (fresh.isNotEmpty()) {
-                                p.edit().putLong("notified", inbox.maxOf { it.dateMillis }).apply()
-                                com.familyhub.app.safety.SafetyNotify.show(context, 4501, "${fresh.size} new bank " + (if (fresh.size == 1) "message" else "messages"),
-                                    "Tap to add them to Money: " + fresh.take(3).joinToString(", ") { "₹%,.0f".format(it.amount) + " " + it.merchant.take(18) }, "import")
+                            val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val inbox = reader.read(context, grant, since + 1, 300)
+                                val fresh = com.familyhub.app.money.SmsText.parseInbox(inbox).txns.any { it.key !in keys }
+                                if (fresh) inbox.maxOf { it.dateMillis } else null
+                            }
+                            if (latest != null && reader.isCurrent(context, grant)) {
+                                reader.markNotified(context, grant, latest)
+                                com.familyhub.app.safety.SafetyNotify.show(context, reader.NOTIFICATION_ID, "Bank alerts ready",
+                                    "Open Money to review on this phone.", "import")
                             }
                         }
                     }
-                    // Home screen widgets read a small summary kept on the phone (updated a moment after data changes).
-                    LaunchedEffect(alerts, recordData) {
+                    // Invalidate the launcher summary before another account or family becomes visible.
+                    LaunchedEffect(uid, activeFamilyId, myStatus) {
+                        com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { myStatus == "ACTIVE" })
+                    }
+                    LaunchedEffect(uid, activeFamilyId, myStatus, recordData) {
+                        if (myStatus != "ACTIVE" || activeFamilyId.isBlank()) return@LaunchedEffect
                         kotlinx.coroutines.delay(1_500)
-                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, alerts, recordData) }
+                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData) }
                     }
 
                     // Exact-time alarms for medicines and reminders follow the records.
@@ -446,7 +456,9 @@ class MainActivity : FragmentActivity() {
                     }
                     val signOut: () -> Unit = {
                         CallSessions.invalidateAccount()
+                        com.familyhub.app.widget.HomeWidgets.setScope(context, null, null)
                         com.familyhub.app.core.ai.AiSession.signOut()
+                        com.familyhub.app.safety.SafetyNotify.cancel(context, com.familyhub.app.money.SmsInbox.NOTIFICATION_ID)
                         scope.launch { authRepository.signOutAndSwitchAccount(context) }
                     }
                     val saveBudget: (Double) -> Unit = { v ->

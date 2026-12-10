@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.ParsedAlert
 import com.familyhub.app.money.PhoneEvent
 import com.familyhub.app.ui.AppEnv
@@ -75,13 +76,17 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
         "card_due", "bill_due" -> {
             // The card this bill is for: the same last 4 digits; or, when the bank shows only 2 ("XX11"), that bank's card
             // ending with them; or, failing both, that bank's only credit card.
-            val live = cards.filter { it["isDeleted"] != true && it.str("type") == "card" }
-            val sameBank = live.filter { a.bank.isNotBlank() && (it.str("bank") + " " + it.str("title")).lowercase().contains(a.bank.substringBefore(' ').lowercase()) }
-            val card = when {
-                a.last4.length == 4 -> live.firstOrNull { it.str("last4") == a.last4 }
-                a.last4.length == 2 -> sameBank.filter { it.str("last4").endsWith(a.last4) }.singleOrNull()
+            val sameBank = cards.filter {
+                Ledger.live(it) && it.str("type") == "card" && Ledger.isPersonal(it) == !familyVisible && a.bank.isNotBlank() &&
+                    com.familyhub.app.money.AlertParser.bankName("", it.str("bank").ifBlank { it.str("title") }).ifBlank { it.str("bank") }
+                        .equals(a.bank, ignoreCase = true)
+            }
+            val card = if (a.kind != "card_due") null else when (a.last4.length) {
+                4 -> sameBank.singleOrNull { it.str("last4") == a.last4 }
+                2 -> sameBank.singleOrNull { it.str("last4").endsWith(a.last4) }
+                0 -> sameBank.singleOrNull()
                 else -> null
-            } ?: if (a.kind == "card_due" && a.last4.isBlank()) sameBank.singleOrNull() else null
+            }
             val due = e.dateMillis ?: localNoon(now)
             repo.saveScoped(
                 env.familyId, env.uid, "expenses", null,
@@ -91,7 +96,7 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
                     "isPaid" to false, "isDeleted" to false, "paymentMethod" to "",
                     // A card bill repeats spending already counted card swipe by swipe.
                     "notExpense" to (a.kind == "card_due"),
-                    "card" to (card?.str("title") ?: "None"), "notes" to note, "sourceKey" to a.key,
+                    "card" to (card?.str("title") ?: "None"), "cardId" to (card?.str("id") ?: ""), "notes" to note, "sourceKey" to a.key,
                     "memberUid" to env.uid, "memberName" to env.profile.name, "createdAt" to now
                 ),
                 !familyVisible
@@ -145,7 +150,7 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
         }
         "debit_card" -> {
             // Linked to your only account with the same bank, so its spends lower that account's balance.
-            val acct = env.data["items"].orEmpty().filter { it["isDeleted"] != true && it.str("type") == "account" &&
+            val acct = env.data["items"].orEmpty().filter { Ledger.live(it) && Ledger.isPersonal(it) && it.str("type") == "account" &&
                 a.bank.isNotBlank() && it.str("bank").lowercase().startsWith(a.bank.substringBefore(' ').lowercase()) }.singleOrNull()
             repo.saveScoped(
                 env.familyId, env.uid, "items", null,

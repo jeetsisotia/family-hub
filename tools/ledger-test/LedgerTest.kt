@@ -615,6 +615,53 @@ fun main() {
             Ledger.scopedRecord(listOf(family, personal + ("isDeleted" to true)), "same", true) == null)
     }
 
+    fun renewalDate(text: String): Long = text.split("-").map(String::toInt).let { at(it[0], it[1], it[2]) }
+    val renewalFixture = listOf(java.io.File("tools/fixtures/renewal-import.tsv"), java.io.File("../fixtures/renewal-import.tsv")).first { it.isFile }
+    for (line in renewalFixture.readLines().drop(1)) {
+        val (label, anchor, day, expected) = line.split('	')
+        val sub = mapOf("id" to "video", "type" to "subscription", "title" to "Música", "renewalMillis" to renewalDate(anchor),
+            "amountInr" to 299.0, "cycle" to if (label == "annual") "Yearly" else "Monthly", "_private" to true)
+        val tx = mapOf("type" to "EXPENSE", "title" to "UPI MÚSICA", "dateMillis" to renewalDate(day),
+            "isPaid" to true, "amountInr" to 299.0, "_private" to true)
+        val now = renewalDate(day)
+        val match = Ledger.matchImportedRenewal(tx, listOf(sub), now)
+        check("imported renewal: $label", match?.dueMillis == expected.takeUnless { it == "-" }?.let(::renewalDate))
+        check("imported renewal: competing subscriptions, different scopes and failed charges do not link",
+            Ledger.matchImportedRenewal(tx, listOf(sub, sub + ("id" to "duplicate")), now) == null &&
+            Ledger.matchImportedRenewal(tx, listOf(sub + ("_private" to false)), now) == null &&
+            Ledger.matchImportedRenewal(tx + ("status" to "Failed"), listOf(sub), now) == null)
+        if (match == null) continue
+        val paid = tx + match.fields() + mapOf("id" to "charge", "refNo" to "VALID123")
+        val credit = tx + mapOf("type" to "INCOME", "id" to "credit", "title" to "Refund from Música",
+            "refNo" to "VALID123", "isRefund" to true, "amountInr" to 99.0)
+        val purchase = Ledger.renewalRefundPurchase(credit, listOf(paid))
+        check("imported renewal: only same-scope explicit refund with matching original reference",
+            purchase == paid && Ledger.renewalRefundPurchase(credit + ("refNo" to "DIFFERENT"), listOf(paid)) == null &&
+                Ledger.renewalRefundPurchase(credit + ("_private" to false), listOf(paid)) == null)
+        val patch = Ledger.refundChange(paid, credit, false)!!
+        val due = Ledger.dues(mapOf("items" to listOf(sub), "expenses" to listOf(paid + patch.purchase)),
+            match.dueMillis, match.dueMillis, now).singleOrNull()
+        check("imported renewal: refunds reduce recorded payment without creating a second due",
+            due?.status == "PAID" && due.amount == 200.0 && due.renewalRefund == 99.0)
+        check("imported renewal: uses the existing Web occurrence identity", Ledger.renewalDocumentId("sub:video:2028-02") == "web_due_sub%3Avideo%3A2028-02")
+    }
+
+    run {
+        val shared = mapOf("id" to "same", "type" to "account", "title" to "Savings")
+        val privateAccount = shared + ("_private" to true)
+        val transfer = mapOf("type" to "TRANSFER", "toAccount" to "Savings", "_private" to true)
+        check("finance details: collisions require a scoped route and destination",
+            Ledger.instrumentForRoute(listOf(shared, privateAccount), "account", "same") == null &&
+                Ledger.instrumentForRoute(listOf(shared, privateAccount), "account", Ledger.instrumentRouteKey(privateAccount)) == privateAccount &&
+                !Ledger.isTransferDestination(transfer, shared) && Ledger.isTransferDestination(transfer, privateAccount))
+        val card = mapOf("id" to "credit", "type" to "card", "statementDay" to 5, "limitInr" to 5000)
+        val overpay = mapOf("type" to "CARD_PAYMENT", "cardId" to "credit", "dateMillis" to at(2026, 11, 3), "amountInr" to 800)
+        val charge = mapOf("type" to "EXPENSE", "cardId" to "credit", "dateMillis" to at(2026, 11, 8), "amountInr" to 500)
+        val status = Ledger.cardStatus(card, listOf(overpay, charge), at(2026, 11, 9))
+        check("card balance: statement credit offsets later charges",
+            status.outstanding == 0.0 && status.amountDue == 0.0 && status.unbilled == 500.0 && status.creditBalance == 300.0)
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -664,6 +711,20 @@ fun emiLinkChecks() {
     check("EMI link: a linked debit is not suggested for another EMI", L.suggestions(kia, st2.schedule[25], after).none { it.txn["id"] == "ach" })
     check("EMI link: income cannot be an EMI payment", !L.link(kia, inst25, salary, txns, now).ok)
     check("EMI link: no double count is reported after linking", L.possibleDoubles(after).isEmpty() && L.possibleDoubles(txns).size == 1)
+
+    val privateDebit = ach + ("_private" to true)
+    val privateEmi = appEmi + ("_private" to true)
+    check("EMI source: a matching debit in another space is neither suggested nor linkable",
+        L.suggestions(kia, inst25, listOf(privateDebit)).isEmpty() && !L.link(kia, inst25, privateDebit, listOf(privateDebit), now).ok)
+    check("EMI source: a same-ID instalment in another space stays unpaid",
+        Ledger.loanStatus(kia, listOf(privateEmi), now).schedule[24].status != "PAID")
+    check("EMI source: link leaves another space's matching EMI alone",
+        L.link(kia, inst25, ach, listOf(ach, privateEmi), now).changes.map { it.rec["id"] } == listOf("ach"))
+    check("EMI source: unlink leaves another space's same-ID merged entry alone",
+        L.unlink(ach + f, listOf(privateEmi + ("mergedInto" to "ach")), now).changes.size == 1)
+    check("EMI source: linked renewal and refund payments are never reclassified",
+        !L.link(kia, inst25, ach + ("dueKind" to "subscription"), txns, now).ok &&
+            !L.link(kia, inst25, ach + ("refundAmount" to 10.0), txns, now).ok)
 
     // Unlink restores both entries exactly.
     val un = L.unlink(after.first { it["id"] == "ach" }, after, now + 1)

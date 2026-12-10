@@ -186,7 +186,7 @@ jobs:
           if python3 tools/security-check.py; then echo "PASS Repository security guardrails"; else fails=$((fails+1)); fi
           kotlinc "$A/core/security/WebUrlPolicy.kt" tools/security-test/WebUrlPolicyTest.kt -include-runtime -d "$W/security.jar"
           run "Android URL and permission boundaries" "$W/security.jar"
-          if kotlinc "$A/core/security/AccountSecrets.kt" "$A/core/security/AccountSessionGate.kt" tools/security-test/AccountSecretsTest.kt -include-runtime -d "$W/account-security.jar" && java -jar "$W/account-security.jar"; then
+          if kotlinc "$A/core/security/AccountSecrets.kt" "$A/core/security/AccountSessionGate.kt" "$A/money/SmsConsent.kt" "$A/widget/WidgetPrivacy.kt" tools/security-test/AccountSecretsTest.kt -include-runtime -d "$W/account-security.jar" && java -jar "$W/account-security.jar"; then
             echo "PASS Android account-bound secrets and session lifecycle"
           else
             fails=$((fails+1))

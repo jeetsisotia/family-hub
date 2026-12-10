@@ -91,7 +91,7 @@ fun StatementImportScreen(env: AppEnv) {
                 selected.clear()
                 // Link to the account or card whose last four digits appear near the top of the file.
                 val top = t.take(h + 1).flatten().joinToString(" ") + " " + name
-                target = targets.firstOrNull { a -> a.str("last4").length == 4 && top.contains(a.str("last4")) }
+                target = targets.singleOrNull { a -> Ledger.isPersonal(a) == (visibility == "Only me") && a.str("last4").length == 4 && top.contains(a.str("last4")) }
             } catch (e: StatementParser.UnsupportedFile) {
                 error = e.message
             } catch (e: Exception) {
@@ -104,7 +104,7 @@ fun StatementImportScreen(env: AppEnv) {
     val rows = remember(table, header, map, dayFirst) {
         if (table.isEmpty()) emptyList() else StatementParser.rows(table, header, map, dayFirst)
     }
-    val existing = env.data["expenses"].orEmpty().filter { it["isDeleted"] != true }
+    val existing = env.data["expenses"].orEmpty().filter { Ledger.live(it) && Ledger.isPersonal(it) == (visibility == "Only me") }
     val knownKeys = remember(existing) { existing.mapNotNull { it["sourceKey"] as? String }.toSet() }
     val dup = remember(rows, existing, target) {
         rows.associate { r ->
@@ -121,25 +121,36 @@ fun StatementImportScreen(env: AppEnv) {
         busy = true
         scope.launch {
             var ok = 0
+            var linked = 0
+            var review = 0
+            var failed = 0
+            val personal = visibility == "Only me"
+            val history = env.data["expenses"].orEmpty()
+            val scopedItems = items.filter { Ledger.isPersonal(it) == personal }
+            val scopedTarget = target?.takeIf { Ledger.isPersonal(it) == personal }
             for (r in chosen) {
                 // A category remembered for this merchant comes first, then the statement's own, then a guess.
-                val cat = com.familyhub.app.money.MerchantRules.categoryFor(StatementParser.merchantOf(r.description), items)
+                val cat = com.familyhub.app.money.MerchantRules.categoryFor(StatementParser.merchantOf(r.description), scopedItems)
                     ?: r.category.takeIf { it.isNotBlank() && it.lowercase() !in setOf("income", "expense", "others", "uncategorised", "uncategorized") }
                     ?: TxnParser.guessCategory(r.description) ?: "Other"
-                val data = StatementImport.entryForRow(r, target, items, cat)
-                data["sourceKey"] = StatementImport.rowKey(r, target)
+                val data = StatementImport.entryForRow(r, scopedTarget, scopedItems, cat)
+                data["sourceKey"] = StatementImport.rowKey(r, scopedTarget)
                 data["memberUid"] = env.uid
                 data["memberName"] = env.profile.name
                 data["createdAt"] = System.currentTimeMillis()
                 try {
-                    env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, visibility == "Only me")
-                    ok++
+                    when (env.repo.importExpense(env.familyId, env.uid, data, personal, scopedItems, history)) {
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.SAVED -> ok++
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.LINKED -> { ok++; linked++ }
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.ALREADY_SAVED -> Unit
+                        com.familyhub.app.data.remote.RecordRepository.ImportResult.NEEDS_REVIEW -> review++
+                    }
                 } catch (e: Exception) {
-                    // keep going
+                    failed++
                 }
             }
             // The statement's last balance, kept on the account so it can be matched later.
-            val t = target
+            val t = scopedTarget
             val last = rows.filter { it.balance != null }.maxByOrNull { it.dateMillis * 100_000 + it.index }
             if (t != null && t.str("type") == "account" && last != null && ((t["lastSeenBalanceAt"] as? Number)?.toLong() ?: 0L) <= last.dateMillis) {
                 try {
@@ -150,8 +161,8 @@ fun StatementImportScreen(env: AppEnv) {
                 } catch (e: Exception) { }
             }
             busy = false
-            Toast.makeText(context, "${plural(ok, "entry", "entries")} added", Toast.LENGTH_SHORT).show()
-            rows.forEach { selected[it.index] = false }
+            Toast.makeText(context, "$ok added · $linked renewals linked" + (if (review > 0) " · $review already have a renewal to review" else "") + (if (failed > 0) " · $failed could not be saved" else ""), Toast.LENGTH_SHORT).show()
+            if (failed == 0 && review == 0) rows.forEach { selected[it.index] = false }
         }
     }
 
@@ -185,7 +196,7 @@ fun StatementImportScreen(env: AppEnv) {
                             Text("Whose statement is this?", style = MaterialTheme.typography.labelLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 GlassFilterChip(target == null, { target = null }, { Text("Not linked") })
-                                targets.forEach { a ->
+                                targets.filter { Ledger.isPersonal(it) == (visibility == "Only me") }.forEach { a ->
                                     GlassFilterChip(target?.get("id") == a["id"], { target = a }, { Text(a.str("title") + if (a.str("type") == "card") " (card)" else "") })
                                 }
                             }
@@ -210,7 +221,10 @@ fun StatementImportScreen(env: AppEnv) {
                             Text("Dates are written", style = MaterialTheme.typography.labelLarge)
                             ChoiceChips(listOf("Day first (31/12)", "Month first (12/31)"), if (dayFirst) "Day first (31/12)" else "Month first (12/31)", { dayFirst = it.startsWith("Day") })
                             Text("Save entries for", style = MaterialTheme.typography.labelLarge)
-                            ChoiceChips(listOf("Only me", "Family"), visibility, { visibility = it.ifBlank { "Only me" } })
+                            ChoiceChips(listOf("Only me", "Family"), visibility, {
+                                visibility = it.ifBlank { "Only me" }
+                                target = target?.takeIf { Ledger.isPersonal(it) == (visibility == "Only me") }
+                            })
                         }
                     }
                 }

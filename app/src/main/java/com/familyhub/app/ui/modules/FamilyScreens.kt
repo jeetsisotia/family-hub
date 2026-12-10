@@ -488,7 +488,7 @@ fun SettingsScreen(
             if (shows(*notifications)) item {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Notifications",
-                    footer = "Add \"Family overview\" or \"Shopping list\" from your phone's widget picker. Health items are never shown. Private widgets show only counts, no names."
+                    footer = "Family overview and Shopping list show shared items from the active family. Private widgets show counts without names."
                 ) {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Morning brief",

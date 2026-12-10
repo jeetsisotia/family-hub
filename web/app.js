@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -1185,7 +1185,7 @@ function renderMoney(ex) {
   $("srcList").innerHTML = src.map((r) => {
     const kind = r.type === "card" ? "Credit card" : r.type === "debit_card" ? "Debit card" : (r.category || "Account");
     const used = ex.filter((t) => touches(t, r) && monthKey(num(t.dateMillis)) === monthKey(Date.now()) && isSpend(t)).reduce((s, t) => s + spendAmt(t), 0);
-    return `<li data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
+    return `<li data-id="${esc(r.id)}" data-priv="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${esc(kind)}${r.last4 ? " ••" + esc(r.last4) : ""}${r.bank ? " · " + esc(r.bank) : ""}</div></div><span class="small">${used ? inr(used) + " this month" : ""}</span></li>`;
   }).join("") || `<li class="muted">Add your cards and accounts in the app (Money → Accounts).</li>`;
 }
 ["txFilter", "txMonth", "txSource", "txCategoryFilter"].forEach((id) => $(id).addEventListener("input", render));
@@ -1982,6 +1982,47 @@ function refundOptions(rec) {
   return options;
 }
 
+$("txRenewalUnlink").addEventListener("click", async () => {
+  const payment = editing, button = $("txRenewalUnlink");
+  if (!payment?.importedRenewal || DEMO) return;
+  if (!button.dataset.armed) {
+    button.dataset.armed = "1";
+    button.textContent = "Confirm unlink";
+    return;
+  }
+  button.disabled = true;
+  const scope = captureMutationScope();
+  try {
+    const ref = txRef(payment, scope);
+    await runTransaction(db, async tx => {
+      assertMutationScope(scope);
+      if (!payment._private) {
+        const profile = await tx.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const snap = await tx.get(ref), current = snap.data();
+      if (!current?.importedRenewal || current.subscriptionId !== payment.subscriptionId || current.dueKey !== payment.dueKey) {
+        throw new Error("This renewal link changed.");
+      }
+      const subRef = recRef("items", current.subscriptionId, payment._private, scope);
+      const sub = await tx.get(subRef), claims = { ...sub.data()?.renewalClaims };
+      const slot = current.dueKey.split(":").at(-1);
+      assertMutationScope(scope);
+      if (claims[slot] === payment.id) {
+        delete claims[slot];
+        tx.update(subRef, { renewalClaims: claims });
+      }
+      tx.update(ref, { importedRenewal: false, subscriptionId: null, dueKey: null, dueKind: null, dueDateMillis: null, updatedAt: Date.now() });
+    });
+    if (isMutationScopeCurrent(scope) && editing === payment) {
+      $("txDialog").close();
+      toast("Renewal unlinked. The transaction and refunds stay in Finance.");
+    }
+  } catch (error) {
+    if (isMutationScopeCurrent(scope)) toast("Could not unlink renewal: " + mutationMessage(error));
+  } finally { button.disabled = false; }
+});
+
 let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
@@ -2011,7 +2052,10 @@ function openTx(rec) {
   // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
   $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
   refundEdits = refundOptions(rec);
-  const linked = !!rec && hasRefundLink(rec);
+  const linked = !!rec && (hasRefundLink(rec) || rec.importedRenewal === true);
+  $("txRenewalUnlink").classList.toggle("hidden", rec?.importedRenewal !== true);
+  $("txRenewalUnlink").textContent = "Unlink subscription renewal";
+  delete $("txRenewalUnlink").dataset.armed;
   const controls = $("txRefundControls");
   controls.hidden = refundEdits.length === 0;
   controls.open = false;
@@ -2197,7 +2241,7 @@ $("txDelete").addEventListener("click", async () => {
   const b = $("txDelete");
   if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return; }
   const rec = editing;
-  if (!rec || hasRefundLink(rec)) return;
+  if (!rec || hasRefundLink(rec) || rec.importedRenewal) return;
   $("txDialog").close(); vibrate();
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   try {
@@ -2210,6 +2254,7 @@ $("txDelete").addEventListener("click", async () => {
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
+  if (editing?.importedRenewal) { toast("Unlink the renewal before editing this entry."); return; }
   if (editing && hasRefundLink(editing)) { toast("Unlink refunds before editing this entry."); return; }
   const amt = Number($("txAmount").value);
   if (!(amt > 0)) { toast("Enter an amount"); return; }
@@ -2260,6 +2305,7 @@ $("txForm").addEventListener("submit", async (e) => {
 // like the phone's saveScoped: the new copy is written first, then the old one is removed (or hidden, if only an
 // admin may delete it), so nothing is lost if a step fails.
 async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope()) {
+  if (rec.importedRenewal) throw new Error("Unlink the renewal before moving this transaction.");
   if (hasRefundLink(rec)) throw new Error("Unlink refunds before moving this transaction.");
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   assertMutationScope(scope);
@@ -2274,9 +2320,9 @@ async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope
 let editingSrc = null;
 $("srcList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
-  editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id); if (!editingSrc) return;
+  editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id && String(!!r._private) === li.dataset.priv); if (!editingSrc) return;
   $("srcHead").textContent = editingSrc.title;
-  const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && r.last4 && r.last4 === editingSrc.last4);
+  const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && !!r._private === !!editingSrc._private && r.last4 && r.last4 === editingSrc.last4);
   $("srcInfo").textContent = (editingSrc.bank ? editingSrc.bank + " · " : "") + (editingSrc.last4 ? "ending " + editingSrc.last4 : "") +
     (same.length ? ` · also saved with the same last 4 digits: ${same.map((r) => r.title).join(", ")}` : "");
   $("srcType").value = editingSrc.type;
@@ -2492,33 +2538,89 @@ $("statementSave").addEventListener("click", async () => {
   $("statementFile").disabled = true;
   $("statementStatus").textContent = "Saving selected transactions…";
   const name = S.profile?.name || S.user.displayName || "";
+  const items = S.mine.items.filter(item => item.type === "subscription");
+  const now = Date.now();
   const entries = selected.map((row) => ({
-    ref: doc(db, "users", draft.uid, "expenses", row.id),
+    id: row.id, ref: doc(db, "users", draft.uid, "expenses", row.id),
     data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
       statementReference: row.reference, refNo: row.reference, source: "statement_csv", paymentMethod: "Bank statement",
+      ...(row.type === "INCOME" && /\brefund\b/i.test(row.title) ? { isRefund: true, notExpense: true } : {}),
       memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
-      createdAt: Date.now(), isPaid: true, isDeleted: false }
+      createdAt: now, isPaid: true, isDeleted: false }
   }));
+  const proposals = entries.map(({ data }) => matchImportedRenewal({ ...data, _private: true },
+    items.map(item => ({ ...item, _private: true })), now));
   try {
-    const saved = await runTransaction(db, async (transaction) => {
+    const result = await runTransaction(db, async (transaction) => {
       if (!statementCurrent(draft)) throw new Error("Import context changed.");
       if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
       const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
+      const subscriptions = new Map();
+      for (const proposal of proposals) {
+        if (!proposal || subscriptions.has(proposal.subscriptionId)) continue;
+        const ref = doc(db, "users", draft.uid, "items", proposal.subscriptionId);
+        const snapshot = await transaction.get(ref);
+        const sub = snapshot.exists() ? { ...snapshot.data(), id: proposal.subscriptionId, _private: true } : null;
+        subscriptions.set(proposal.subscriptionId, { ref, sub, claims: { ...sub?.renewalClaims }, changed: false });
+      }
+      const refundPurchases = new Map();
+      const decisions = await Promise.all(entries.map(async ({ data }, i) => {
+        if (snapshots[i].exists()) return null;
+        const holder = subscriptions.get(proposals[i]?.subscriptionId);
+        const match = holder?.sub ? matchImportedRenewal({ ...data, _private: true }, [holder.sub], now) : null;
+        if (!match) {
+          const credit = { ...data, id: entries[i].id, _private: true };
+          const purchase = renewalRefundPurchase(credit, S.mine.expenses.map(row => ({ ...row, _private: true })));
+          if (!purchase) return { data };
+          const ref = doc(db, "users", draft.uid, "expenses", purchase.id);
+          const snap = await transaction.get(ref);
+          if (!snap.exists()) return { data };
+          if (!refundPurchases.has(purchase.id)) refundPurchases.set(purchase.id, { ref, record: { ...snap.data(), id: purchase.id, _private: true } });
+          return { data, credit, refundId: purchase.id };
+        }
+        const marker = doc(db, "users", draft.uid, "expenses", generatedDueId(match.dueKey));
+        return { data, match, holder, recorded: (await transaction.get(marker)).exists() };
+      }));
       if (!statementCurrent(draft)) throw new Error("Import context changed.");
       if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
       if (statementReviewedRows(draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
-      let savedCount = 0;
-      for (let i = 0; i < entries.length; i++) {
-        if (snapshots[i].exists()) continue;
-        transaction.set(entries[i].ref, entries[i].data);
-        savedCount++;
+      const result = { saved: 0, linked: 0, review: 0 };
+      decisions.forEach((decision, i) => {
+        if (!decision) return;
+        const { data, match, holder, recorded } = decision;
+        if (match) {
+          const slot = match.dueKey.split(":").at(-1);
+          if (recorded || Object.hasOwn(holder.claims, slot) || S.mine.expenses.some(row => row.dueKey === match.dueKey)) {
+            result.review++;
+            return;
+          }
+          holder.claims[slot] = entries[i].id;
+          holder.changed = true;
+          result.linked++;
+        }
+        const refund = refundPurchases.get(decision.refundId);
+        const patch = refund && renewalRefundPurchase(decision.credit, [refund.record])
+          ? refundChange(refund.record, decision.credit) : null;
+        if (patch) {
+          refund.record = { ...refund.record, ...patch.purchase };
+          refund.fields = patch.purchase;
+        }
+        transaction.set(entries[i].ref, { ...data, ...match, ...patch?.credit });
+        result.saved++;
+      });
+      for (const refund of refundPurchases.values()) {
+        if (refund.fields) transaction.update(refund.ref, { ...refund.fields, updatedAt: now });
       }
-      return savedCount;
+      for (const holder of subscriptions.values()) {
+        if (holder.changed) transaction.update(holder.ref, { renewalClaims: holder.claims });
+      }
+      return result;
     });
     if (!statementCurrent(draft)) return;
     clearStatement();
     $("statementDialog").close();
-    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved.`);
+    const { saved, linked, review } = result;
+    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved${review ? " or needing renewal review" : ""}.${linked ? ` Linked ${linked} renewal${linked === 1 ? "" : "s"}.` : ""}`);
   } catch (error) {
     if (statementCurrent(draft)) {
       draft.saving = false;
@@ -4308,6 +4410,7 @@ async function saveCatalogRecord(editor, values, privateScope) {
       const fresh = sourceSnap.exists() ? sourceSnap.data() : null;
       assertUnchangedRecord(type, rec, fresh);
       if (privateScope !== !!rec._private) {
+        if (Object.keys(fresh.renewalClaims || {}).length) throw new Error("Unlink recorded renewals before moving this subscription.");
         const targetSnap = await transaction.get(destination); assertMutationScope(scope);
         if (targetSnap.exists()) throw new Error("A record with this ID already exists in the destination. No data was overwritten.");
         const moved = { ...fresh, ...values, ...audit, isDeleted: false };

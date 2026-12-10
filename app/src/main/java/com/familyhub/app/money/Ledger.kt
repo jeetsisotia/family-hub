@@ -46,6 +46,13 @@ object Ledger {
     ): Map<String, Any?>? = if (recordId.isBlank()) null else rows.firstOrNull {
         live(it) && id(it) == recordId && isPersonal(it) == personal
     }
+    fun instrumentRouteKey(record: Map<String, Any?>): String =
+        (if (isPersonal(record)) "private:" else "family:") + id(record)
+
+    fun instrumentForRoute(rows: List<Map<String, Any?>>, type: String, key: String): Map<String, Any?>? =
+        rows.singleOrNull { live(it) && it.s("type") == type &&
+            (if (key.startsWith("private:") || key.startsWith("family:")) instrumentRouteKey(it) == key else id(it) == key) }
+
     fun amount(r: Map<String, Any?>): Double = r.n("amountInr") ?: 0.0
 
     /**
@@ -136,6 +143,68 @@ object Ledger {
     fun hasRefundLink(row: Map<String, Any?>): Boolean =
         row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
 
+    private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
+    private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+    private val unconfirmedRenewal = setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED")
+
+    private fun renewalMerchant(value: String): String =
+        java.text.Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC)
+            .split(renewalSeparator).filter { it.isNotBlank() && it !in renewalNoise }.joinToString(" ")
+
+    /** The same occurrence identity is used by imports and the due editor on both platforms. */
+    fun renewalDocumentId(key: String): String =
+        "web_due_" + java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
+            .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
+
+    data class RenewalMatch(val subscriptionId: String, val key: String, val dueMillis: Long) {
+        fun fields(): Map<String, Any?> =
+            mapOf("subscriptionId" to subscriptionId, "dueKey" to key, "dueKind" to "subscription", "dueDateMillis" to dueMillis, "importedRenewal" to true)
+    }
+
+    fun matchImportedRenewal(entry: Map<String, Any?>, items: List<Map<String, Any?>>, now: Long): RenewalMatch? {
+        if (!live(entry) || type(entry) != "EXPENSE" || entry["isPaid"] != true || entry.b("notExpense") ||
+            entry.b("isRefund") || hasRefundLink(entry) || entry.s("dueKey").isNotBlank() ||
+            entry.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return null
+        val amount = amount(entry)
+        val date = entry.l("dateMillis") ?: return null
+        if (!amount.isFinite() || amount <= 0 || amount > 1e10 || date !in 1..endOfDay(now)) return null
+        val merchant = renewalMerchant(entry.s("merchant").ifBlank { entry.s("title") })
+        if (merchant.length < 3 || merchant in setOf("payment", "refund", "unknown", "other")) return null
+        val start = startOfDay(date - 3 * DAY)
+        val end = endOfDay(date + 3 * DAY)
+        return items.mapNotNull { sub ->
+            if (!sameScope(entry, sub) || !live(sub) || sub.s("type") != "subscription" ||
+                sub.s("status").let { it.isNotBlank() && !it.equals("Active", true) } ||
+                id(sub).isBlank() || !amount(sub).isFinite() || paiseOf(sub) != paise(amount) ||
+                listOf(sub.s("title"), sub.s("provider")).none { renewalMerchant(it) == merchant }) return@mapNotNull null
+            val cycle = sub.s("cycle").trim().lowercase(java.util.Locale.ROOT)
+            if (cycle !in setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")) return@mapNotNull null
+            val anchor = sub.l("renewalMillis")?.takeIf { it in 1..end } ?: return@mapNotNull null
+            val due = nextOccurrence(anchor, cycleMonths(cycle), start)
+            if (due !in start..end) return@mapNotNull null
+            RenewalMatch(id(sub), subscriptionDueKey(sub, due), due)
+        }.singleOrNull()
+    }
+
+    /** Auto-apply only an explicit confirmed refund whose reference matches the original charge. */
+    fun renewalRefundPurchase(credit: Map<String, Any?>, expenses: List<Map<String, Any?>>): Map<String, Any?>? {
+        val reference = credit.s("refNo").trim()
+        val date = credit.l("dateMillis") ?: return null
+        val merchant = renewalMerchant(credit.s("merchant").ifBlank { credit.s("title") })
+        if (!isRefund(credit) || credit["isPaid"] != true || reference.length < 6 || merchant.length < 3 ||
+            credit.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return null
+        return expenses.singleOrNull { purchase ->
+            val charged = purchase.l("dateMillis") ?: return@singleOrNull false
+            purchase.b("importedRenewal") && sameScope(purchase, credit) && isSpend(purchase) &&
+                purchase.s("refNo").trim().equals(reference, true) &&
+                renewalMerchant(purchase.s("merchant").ifBlank { purchase.s("title") }) == merchant &&
+                startOfDay(date) >= startOfDay(charged) && date - charged <= 60 * DAY &&
+                amount(credit).isFinite() && paiseOf(credit) in 1..paise(spendAmount(purchase))
+        }
+    }
+
+    private fun subscriptionDueKey(sub: Map<String, Any?>, due: Long): String = "sub:${id(sub)}:${monthKey(due)}"
+
     // ---------- matching records to accounts and cards ----------
 
     private fun sameScope(a: Map<String, Any?>, b: Map<String, Any?>): Boolean =
@@ -159,6 +228,9 @@ object Ledger {
         }
         return matchesAccount(t, account, "accountId", "account")
     }
+
+    fun isTransferDestination(t: Map<String, Any?>, account: Map<String, Any?>): Boolean =
+        type(t) == "TRANSFER" && sameScope(t, account) && matchesAccount(t, account, "toAccountId", "toAccount")
 
     fun touchesCard(t: Map<String, Any?>, card: Map<String, Any?>): Boolean {
         if (!sameScope(t, card)) return false
@@ -199,7 +271,7 @@ object Ledger {
             val ty = type(t)
             val a = paiseOf(t)
             // Money arriving from a transfer.
-            if (ty == "TRANSFER" && sameScope(t, account) && matchesAccount(t, account, "toAccountId", "toAccount")) {
+            if (isTransferDestination(t, account)) {
                 inflow += a
                 continue
             }
@@ -225,7 +297,7 @@ object Ledger {
         val outstanding: Double, val available: Double?,
         val lastStatementMillis: Long, val nextStatementMillis: Long, val dueMillis: Long,
         val statementAmount: Double, val paidSinceStatement: Double, val amountDue: Double, val minDue: Double,
-        val unbilled: Double, val history: List<CardCycle>
+        val unbilled: Double, val history: List<CardCycle>, val creditBalance: Double, val minimumIsEstimate: Boolean
     )
 
     data class CardCycle(val statementMillis: Long, val spent: Double, val paid: Double, val closing: Double)
@@ -297,8 +369,10 @@ object Ledger {
             val p = payment(t)
             if (at <= lastSt) { chargesToStatement += c; paidToStatement += p } else { unbilled += c; paidSince += p }
         }
-        val statementP = max(0L, openingP + chargesToStatement - paidToStatement)
-        val outstandingP = max(0L, statementP + unbilled - paidSince)
+        val closingP = openingP + chargesToStatement - paidToStatement
+        val statementP = max(0L, closingP)
+        val netP = closingP + unbilled - paidSince
+        val outstandingP = max(0L, netP)
         val dueP = max(0L, statementP - paidSince)
         // Card statements usually ask for 5% (at least ₹200, in whole rupees) unless a bill alert said otherwise.
         val minFromAlert = card.n("lastMinDue")?.takeIf { (card.l("lastMinDueFor") ?: 0L) >= lastSt - 5 * DAY }?.let { paise(it) }
@@ -324,7 +398,7 @@ object Ledger {
         }
         return CardStatus(
             id(card), card.s("title"), limit, outstanding, limit?.let { rupees(max(0L, paise(it) - outstandingP)) },
-            lastSt, nextSt, due, statementAmount, rupees(paidSince), amountDue, minDue, rupees(unbilled), history
+            lastSt, nextSt, due, statementAmount, rupees(paidSince), amountDue, minDue, rupees(unbilled), history, rupees(max(0L, -netP)), minFromAlert == null
         )
     }
 
@@ -404,7 +478,7 @@ object Ledger {
         val first = loan.l("startMillis") ?: loan.l("nextDueMillis") ?: now
         // Entries merged into a linked bank payment (EmiLink) are kept for the record but are not payments.
         val payments = txns.filter {
-            live(it) && type(it) == "EMI" && isPaidDue(it) && it.s("mergedInto").isBlank() &&
+            live(it) && isPersonal(it) == isPersonal(loan) && type(it) == "EMI" && isPaidDue(it) && it.s("mergedInto").isBlank() &&
                 (it.s("loanId") == id(loan) || (it.s("loanId").isBlank() && it.s("loan") == loan.s("title")))
         }
         // Money paid towards each numbered instalment, in paise (several part payments add up).
@@ -478,12 +552,13 @@ object Ledger {
         val sourceId: String,
         val paidTxnId: String?,
         val category: String,
-        val personal: Boolean
+        val personal: Boolean,
+        val renewalRefund: Double = 0.0
     )
 
     private fun monthKey(at: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = at }
-        return "%04d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+        return "%04d-%02d".format(java.util.Locale.ROOT, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
     }
 
     /**
@@ -550,8 +625,9 @@ object Ledger {
             out.add(
                 Due(
                     dueKey.ifBlank { "exp:" + id(t) }, t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else "bill" },
-                    t.s("title"), amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
-                    "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t)
+                    t.s("title"), if (paid && t.s("dueKind") == "subscription") spendAmount(t) else amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
+                    "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t),
+                    if (paid && t.s("dueKind") == "subscription") rupees(paise(t.n("refundAmount") ?: 0.0)) else 0.0
                 )
             )
         }
@@ -603,7 +679,7 @@ object Ledger {
             val every = cycleMonths(sub.s("cycle"))
             var (k, d) = occurrenceAtOrAfter(start, every, from)
             while (d <= to && k < 1200) {
-                val key = "sub:${id(sub)}:${monthKey(d)}"
+                val key = subscriptionDueKey(sub, d)
                 if ((isPersonal(sub) to key) !in materialised) {
                     out.add(Due(key, "subscription", sub.s("title"), sub.n("amountInr") ?: 0.0, null, d, status(false, d), sub.l("snoozedUntilMillis"), "items", id(sub), null, "Subscriptions", isPersonal(sub)))
                 }
@@ -709,8 +785,9 @@ object Ledger {
      * on one day at different shops stay apart. Each group is sorted oldest first; groups are biggest first.
      */
     fun duplicateGroups(records: List<Map<String, Any?>>): List<List<Map<String, Any?>>> {
-        val rs = records.filter { live(it) && it.l("dateMillis") != null && paiseOf(it) > 0 }
-            .sortedBy { it.l("dateMillis") }
+        val rs = records.filter {
+            live(it) && it.l("dateMillis") != null && paiseOf(it) > 0 && it.s("dueKey").isBlank() && !hasRefundLink(it)
+        }.sortedBy { it.l("dateMillis") }
         val parent = IntArray(rs.size) { it }
         fun find(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
         for (i in rs.indices) {
@@ -718,7 +795,7 @@ object Ledger {
             var j = i + 1
             // sameTransaction only matches within a day and a half, so the sorted list needs a short look ahead.
             while (j < rs.size && (rs[j].l("dateMillis") ?: Long.MAX_VALUE) - ti <= DAY + DAY / 2) {
-                if (sameTransaction(rs[i], rs[j])) parent[find(j)] = find(i)
+                if (isPersonal(rs[i]) == isPersonal(rs[j]) && sameTransaction(rs[i], rs[j])) parent[find(j)] = find(i)
                 j++
             }
         }
