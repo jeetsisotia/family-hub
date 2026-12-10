@@ -2118,9 +2118,10 @@ function openTx(rec) {
   $("txRenewalUnlink").classList.toggle("hidden", rec?.importedRenewal !== true);
   $("txRenewalUnlink").textContent = "Unlink subscription renewal";
   delete $("txRenewalUnlink").dataset.armed;
-  const controls = $("txRefundControls");
+  const controls = $("txRefundControls"), reconcile = $("txReconcile");
   controls.hidden = refundEdits.length === 0;
-  controls.open = false;
+  reconcile.hidden = controls.hidden && rec?.importedRenewal !== true;
+  reconcile.open = false;
   $("txRefundStatus").textContent = "";
   $("txRefundChoice").innerHTML = refundEdits.map(({ row, unlink, repair }, index) =>
     `<option value="${index}">${unlink ? "Unlink" : repair ? "Repair total" : "Link"} · ${esc(row.title || "Transaction")} · ${inr(row.amountInr)} · ${esc(fmtDate(row.dateMillis))}</option>`).join("");

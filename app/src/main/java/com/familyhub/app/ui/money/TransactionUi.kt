@@ -288,7 +288,8 @@ fun TransactionSheet(
     val amount = rec.num("amountInr") ?: 0.0
     val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
-    var showRefunds by remember { mutableStateOf(false) }
+    var showRefunds by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var showReconciliation by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var confirmRenewal by remember { mutableStateOf(false) }
     val renewal = rec["importedRenewal"] == true
     if (confirmRenewal) GlassDialog(
@@ -403,20 +404,11 @@ fun TransactionSheet(
             }
             Spacer(modifier = Modifier.height(8.dp))
 
-            if (renewal) {
-                if (onUnlinkRenewal != null) SheetAction(Icons.Outlined.CallSplit, "Unlink subscription renewal") { confirmRenewal = true }
-            } else if (!Ledger.hasRefundLink(rec)) {
+            if (!renewal && !Ledger.hasRefundLink(rec)) {
                 SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
-            } else Text("Unlink refunds before editing or deleting this entry.")
+            } else if (!renewal) Text("Unlink refunds before editing or deleting this entry.")
             if (type != "TRANSFER" && type != "CARD_PAYMENT") {
                 SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
-            }
-            if (!renewal && onSetMany != null && loans.isNotEmpty() && type != "INCOME" && type != "TRANSFER" && type != "CARD_PAYMENT" &&
-                rec.str("mergedInto").isBlank() && (com.familyhub.app.money.EmiLink.linkOf(rec) == null || com.familyhub.app.money.EmiLink.isBankLinked(rec))
-            ) {
-                val linked = com.familyhub.app.money.EmiLink.isBankLinked(rec)
-                SheetAction(Icons.Outlined.Link, if (linked) "Linked EMI" else "Link to loan EMI",
-                    note = if (linked) "Change or remove the link" else "This bank payment is an EMI: count it once, as that EMI") { linking = true }
             }
             if (type != "TRANSFER") {
                 var showPaid by remember { mutableStateOf(false) }
@@ -438,35 +430,57 @@ fun TransactionSheet(
                 note = if (excluded) "It's left out of spending and budgets now" else "Self transfers, card bill payments, money moved between your accounts"
             ) { onSet(rec, mapOf("notExpense" to !excluded)) }
 
-            if (onRefund != null) {
-                val linked = rec.str("refundOf")
-                val credits = if (Ledger.isSpend(rec)) all.filter {
-                    Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("refundOf") == rec.str("id")
-                } else emptyList()
-                val purchase = if (linked.isNotBlank()) all.firstOrNull {
-                    Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
-                } else null
-                if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
-                    SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
-                        showRefunds = !showRefunds
-                    }
-                    if (showRefunds) {
-                        val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
-                        RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
-                            if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+            val canLinkEmi = !renewal && onSetMany != null && loans.isNotEmpty() &&
+                type !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT") && rec.str("mergedInto").isBlank() &&
+                (com.familyhub.app.money.EmiLink.linkOf(rec) == null || com.familyhub.app.money.EmiLink.isBankLinked(rec))
+            val canReconcileRefund = onRefund != null &&
+                (type == "INCOME" || Ledger.isSpend(rec) || Ledger.hasRefundLink(rec))
+            val canUnlinkRenewal = renewal && onUnlinkRenewal != null
+            if (canLinkEmi || canReconcileRefund || canUnlinkRenewal) {
+                SheetAction(Icons.Outlined.Link, "Link or reconcile",
+                    note = if (showReconciliation) "Hide transaction links" else "Review payments, refunds and linked records") {
+                    showReconciliation = !showReconciliation
+                }
+            }
+            if (showReconciliation) {
+                if (canUnlinkRenewal) {
+                    SheetAction(Icons.Outlined.CallSplit, "Unlink subscription renewal") { confirmRenewal = true }
+                }
+                if (canLinkEmi) {
+                    val linked = com.familyhub.app.money.EmiLink.isBankLinked(rec)
+                    SheetAction(Icons.Outlined.Link, if (linked) "Linked EMI" else "Link to loan EMI",
+                        note = if (linked) "Change or remove the link" else "This bank payment is an EMI: count it once, as that EMI") { linking = true }
+                }
+                if (onRefund != null) {
+                    val linked = rec.str("refundOf")
+                    val credits = if (Ledger.isSpend(rec)) all.filter {
+                        Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("refundOf") == rec.str("id")
+                    } else emptyList()
+                    val purchase = if (linked.isNotBlank()) all.firstOrNull {
+                        Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
+                    } else null
+                    if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
+                        SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
+                            showRefunds = !showRefunds
+                        }
+                        if (showRefunds) {
+                            val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
+                            RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
+                                if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+                            }
                         }
                     }
-                }
-                credits.forEach { credit ->
-                    SheetAction(Icons.Outlined.CallSplit, "Unlink refund", note = credit.str("title") + " · " + rupee(Ledger.amount(credit))) {
-                        onRefund(rec, credit, true)
+                    credits.forEach { credit ->
+                        SheetAction(Icons.Outlined.CallSplit, "Unlink refund", note = credit.str("title") + " · " + rupee(Ledger.amount(credit))) {
+                            onRefund(rec, credit, true)
+                        }
                     }
-                }
-                if (purchase != null) {
-                    if (Ledger.canRepairRefund(purchase, rec)) {
-                        SheetAction(Icons.Outlined.CallMerge, "Repair refund total") { onRefund(purchase, rec, false) }
+                    if (purchase != null) {
+                        if (Ledger.canRepairRefund(purchase, rec)) {
+                            SheetAction(Icons.Outlined.CallMerge, "Repair refund total") { onRefund(purchase, rec, false) }
+                        }
+                        SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") { onRefund(purchase, rec, true) }
                     }
-                    SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") { onRefund(purchase, rec, true) }
                 }
             }
             if (onAskAi != null) {

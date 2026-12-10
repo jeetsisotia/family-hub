@@ -308,6 +308,10 @@ try {
   await refundedPurchase.getByText("Swiggy", { exact: true }).click();
   assert.match(await page.locator("#txRefundSummary").innerText(), /Net spending ₹500 after ₹140/);
   assert.equal(await page.locator("#txAmount").inputValue(), "640");
+  const reconcile = page.locator("#txReconcile");
+  await reconcile.locator("summary").click();
+  await reconcile.getByRole("combobox", { name: "Purchase or refund credit" }).waitFor({ state: "visible" });
+  assert.ok(await reconcile.getByRole("option").count() > 0);
   await page.locator("#txDialog").getByRole("button", { name: "Cancel", exact: true }).click();
   await screenshot("desktop-money");
   await open("apps");

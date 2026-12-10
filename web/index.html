@@ -625,13 +625,15 @@
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
       <p id="txRefundSummary" class="small muted" hidden></p>
       <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
-      <button id="txRenewalUnlink" class="btn hidden" type="button">Unlink subscription renewal</button>
-      <details id="txRefundControls" hidden>
-        <summary>Link or unlink a refund</summary>
-        <label for="txRefundChoice">Purchase or refund credit</label>
-        <select id="txRefundChoice"></select>
-        <button class="btn" type="button" id="txRefundApply">Apply refund change</button>
-        <p id="txRefundStatus" class="small muted" aria-live="polite"></p>
+      <details id="txReconcile" hidden>
+        <summary>Link or reconcile</summary>
+        <button id="txRenewalUnlink" class="btn hidden" type="button">Unlink subscription renewal</button>
+        <div id="txRefundControls" hidden>
+          <label for="txRefundChoice">Purchase or refund credit</label>
+          <select id="txRefundChoice"></select>
+          <button class="btn" type="button" id="txRefundApply">Apply refund change</button>
+          <p id="txRefundStatus" class="small muted" aria-live="polite"></p>
+        </div>
       </details>
       <input id="txDate" type="date" required aria-label="Date">
       <select id="txCategory" aria-label="Category"></select>
