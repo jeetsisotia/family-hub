@@ -22,21 +22,40 @@ class CallService : Service() {
         private const val NOTIFICATION_ID = 4301
         private const val EXTRA_NAME = "name"
 
+        // Android ends the app (ForegroundServiceDidNotStartInTimeException) when a service started with
+        // startForegroundService() is brought down before it has answered with startForeground(): a stopService() right
+        // after a start does exactly that, because the service has not even been created yet. So a stop is held back
+        // while any start command is still waiting to be delivered, and the service stops itself once it has promoted.
+        private val lock = Any()
+        private var waitingStarts = 0
+        private var stopWanted = false
+
         fun start(ctx: Context, name: String) {
             // Without the microphone there is nothing to keep alive; starting would only risk a crash.
             if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            synchronized(lock) { waitingStarts++; stopWanted = false }
             try {
                 ContextCompat.startForegroundService(
                     ctx, Intent(ctx, CallService::class.java).putExtra(EXTRA_NAME, name)
                 )
             } catch (e: Exception) {
+                synchronized(lock) { waitingStarts = (waitingStarts - 1).coerceAtLeast(0) }
                 Log.w("CallService", "Could not start the call service", e)
             }
         }
 
         fun stop(ctx: Context) {
+            synchronized(lock) {
+                if (waitingStarts > 0) { stopWanted = true; return }
+            }
             try { ctx.stopService(Intent(ctx, CallService::class.java)) } catch (_: Exception) { }
+        }
+
+        /** One start command has been delivered; true when a stop was asked for meanwhile and no other start is waiting. */
+        private fun delivered(): Boolean = synchronized(lock) {
+            waitingStarts = (waitingStarts - 1).coerceAtLeast(0)
+            (stopWanted && waitingStarts == 0).also { if (it) stopWanted = false }
         }
     }
 
@@ -61,7 +80,9 @@ class CallService : Service() {
         // neither expose its former peer nor keep a newer call alive), and only then decide whether to stop.
         val name = currentCallForegroundName()
         val inForeground = promote(build(name.orEmpty()))
-        if (name == null || !inForeground) stopSelf()
+        val stopAsked = delivered()
+        // stopSelfResult only stops when no newer start command is waiting, so a later command is still answered.
+        if (name == null || !inForeground || stopAsked) stopSelfResult(startId)
         return START_NOT_STICKY
     }
 
