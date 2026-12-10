@@ -54,6 +54,21 @@ function amountMinor(value) {
   return Number.isSafeInteger(minor) && Math.round((minor / 100) * 100) === minor ? minor : null;
 }
 
+function balanceMinor(value) {
+  if (!value) return null;
+  const negative = value.startsWith("-");
+  const minor = amountMinor(negative ? value.slice(1) : value);
+  if (minor === null || value === "-") return undefined;
+  return negative ? -minor : minor;
+}
+
+export function statementBalance(rows) {
+  const reported = rows.filter(row => !row.error && Number.isSafeInteger(row.balanceMinor));
+  const date = reported.reduce((latest, row) => row.day > latest ? row.day : latest, "");
+  const distinct = new Set(reported.filter(row => row.day === date).map(row => row.balanceMinor));
+  return distinct.size === 1 ? { day: date, amount: [...distinct][0] / 100 } : null;
+}
+
 export function parseStatementCsv(text) {
   const [header, ...rows] = readCsv(text);
   const columns = (header || []).map((cell) => cell.trim().toLowerCase());
@@ -63,6 +78,7 @@ export function parseStatementCsv(text) {
   const debit = find("debit", "debit amount", "withdrawal");
   const credit = find("credit", "credit amount", "deposit");
   const reference = find("reference", "reference number");
+  const balance = find("balance", "running balance", "account balance");
   if ([date, title, debit, credit].includes(-1)) throw new Error("Include Date, Description, Debit and Credit columns.");
 
   return rows.map((row, index) => {
@@ -71,12 +87,15 @@ export function parseStatementCsv(text) {
     const day = dateValue(row[date].trim()), description = row[title].trim();
     const outgoing = amountMinor(row[debit].trim()), incoming = amountMinor(row[credit].trim());
     const ref = reference < 0 ? "" : row[reference].trim();
+    const reported = balance < 0 ? null : balanceMinor(row[balance].trim());
     if (!day) return { number, error: "Use a valid YYYY-MM-DD or DD/MM/YYYY date." };
     if (!description || description.length > 500 || ref.length > 200) return { number, error: "Check the description and reference length." };
     if (outgoing === null || incoming === null || (outgoing > 0) === (incoming > 0)) {
       return { number, error: "Enter a positive amount in either Debit or Credit." };
     }
-    return { number, day, title: description, merchant: statementMerchant(description), type: outgoing ? "EXPENSE" : "INCOME", minor: outgoing || incoming, reference: ref };
+    if (reported === undefined) return { number, error: "Check the reported balance." };
+    return { number, day, title: description, merchant: statementMerchant(description), type: outgoing ? "EXPENSE" : "INCOME",
+      minor: outgoing || incoming, reference: ref, balanceMinor: reported };
   });
 }
 

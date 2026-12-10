@@ -240,6 +240,14 @@ object StatementImport {
         return m
     }
 
+    /** Keep only an unambiguous latest balance from the records the person imported. */
+    fun reportedBalance(rows: List<StatementRow>, now: Long): StatementRow? {
+        val reported = rows.filter { it.dateMillis in 1..Ledger.endOfDay(now) && it.balance?.isFinite() == true }
+        val date = reported.maxOfOrNull { Ledger.startOfDay(it.dateMillis) } ?: return null
+        val onDate = reported.filter { Ledger.startOfDay(it.dateMillis) == date }
+        return onDate.distinctBy { Ledger.paise(it.balance!!) }.singleOrNull()
+    }
+
     /** Stable key so the same statement line is never imported twice. */
     fun rowKey(r: StatementRow, target: Map<String, Any?>?): String =
         "stmt-" + (target?.s("id") ?: "none") + "-" + (r.dateMillis / 86_400_000L) + "-" + "%.2f".format(java.util.Locale.ROOT, r.amount) + "-" +

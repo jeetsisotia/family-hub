@@ -947,6 +947,58 @@ test("a Family CSV import cannot continue after Finance access is revoked", asyn
   assert.equal(h.node("statementDestination").value, "personal");
 });
 
+test("CSV balances retain signed paise and require one value on the latest reported date", () => {
+  const header = `Date,Description,Debit,Credit,Balance
+`;
+  const rows = statementCsv.parseStatementCsv(header +
+    `2027-03-01,Fuel,300,,-170.05
+2027-03-02,Refund,,25,-145.05
+2027-03-03,Store,10,,`);
+  assert.equal(rows[1].balanceMinor, -14505);
+  assert.deepEqual(statementCsv.statementBalance(rows), { day: "2027-03-02", amount: -145.05 });
+  assert.equal(statementCsv.statementBalance([...rows, { ...rows[1], balanceMinor: -15505 }]), null);
+  assert.equal(statementCsv.parseStatementCsv(header + "2027-03-01,Fuel,300,,-")[0].error, "Check the reported balance.");
+});
+
+test("the selected CSV account receives the posting and a newer dated balance atomically", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  const account = { id: "bank", type: "account", title: "Savings", last4: "1234",
+    lastSeenBalance: 75, lastSeenBalanceAt: new Date(2026, 0, 1, 12).getTime() };
+  const ref = "users/alice/items/bank";
+  const rows = new Map([[ref, account]]);
+  h.run(`S.mine.items = ${JSON.stringify([account])}; S.shared.items = [{...S.mine.items[0], title: "Family bank"}];`);
+  await loadStatement(h, `Date,Description,Debit,Credit,Balance
+2026-01-31,Fuel,300,,-170.05`);
+  assert.match(h.node("statementAccount").innerHTML, /Savings/);
+  assert.doesNotMatch(h.node("statementAccount").innerHTML, /Family bank/);
+  h.node("statementAccount").value = "bank";
+  h.node("statementAccount").handlers.get("change")();
+  h.state.transact = callback => callback({
+    get: async path => ({ exists: () => rows.has(path.path.join("/")), data: () => rows.get(path.path.join("/")) }),
+    set: (path, data) => { h.writes.push({ path: path.path, data }); rows.set(path.path.join("/"), data); },
+    update: (path, data) => rows.set(path.path.join("/"), { ...rows.get(path.path.join("/")), ...data })
+  });
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].data.accountId, "bank");
+  assert.equal(h.writes[0].data.account, "Savings");
+  assert.equal(rows.get(ref).lastSeenBalance, -170.05);
+  assert.equal(rows.get(ref).lastSeenBalanceAt, new Date(2026, 0, 31, 12).getTime());
+  assert.equal(rows.get(ref).lastSeenBalanceFrom, "Statement");
+
+  await loadStatement(h, `Date,Description,Debit,Credit,Balance
+2026-01-15,Food,150,,500`);
+  h.node("statementAccount").value = "bank";
+  h.node("statementAccount").handlers.get("change")();
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 2);
+  assert.equal(rows.get(ref).lastSeenBalance, -170.05, "an older statement cannot overwrite a newer report");
+});
+
 test("a newly synced overlapping transaction requires another review before statement saving", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));

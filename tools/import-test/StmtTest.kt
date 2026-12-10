@@ -55,6 +55,16 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
         StatementParser.parseDate("31/04/2027") == null && StatementParser.parseDate("2027-02-29") == null &&
             StatementParser.parseDate("29 February 2028") == Ledger.importedNoon(2028, 2, 29))
 
+    val firstBalanceDay = Ledger.importedNoon(2027, 3, 1)!!
+    val lastBalanceDay = Ledger.importedNoon(2027, 3, 2)!!
+    val firstBalance = StatementRow(1, firstBalanceDay, "Fuel", 300.0, false, -170.05, "", "")
+    val secondBalance = firstBalance.copy(index = 2, dateMillis = lastBalanceDay, balance = -145.05)
+    check("statement balance is signed, date-aware, and requires agreement on the latest imported day",
+        StatementImport.reportedBalance(listOf(firstBalance, secondBalance), lastBalanceDay) == secondBalance &&
+            StatementImport.reportedBalance(listOf(firstBalance, secondBalance, secondBalance.copy(index = 3, balance = 10.0)),
+                lastBalanceDay) == null &&
+            StatementImport.reportedBalance(listOf(firstBalance, secondBalance), firstBalanceDay) == firstBalance)
+
     // A card statement with signed amounts and "Cr" credits.
     val cc = "Transaction Date;Details;Amount (INR)\n03 Nov 2026;AMAZON PAY;2,199.00\n04-Nov-26;REFUND AMAZON;500.00 Cr\n05 Nov 2026;PAYMENT RECEIVED - THANK YOU;12,601.00 Cr"
     val ct = StatementParser.readCsv(cc)

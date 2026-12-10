@@ -797,6 +797,10 @@
       <select id="statementDestination"><option value="personal">Only me</option><option value="family">Family</option></select>
     </label>
     <p id="statementSharing" class="small muted" hidden>Family Finance can see the selected dates, amounts, descriptions and references.</p>
+    <label id="statementAccountRow" hidden>Bank account
+      <select id="statementAccount"><option value="">No linked account</option></select>
+    </label>
+    <p id="statementAccountNote" class="small muted" hidden>An optional Balance column records the bank's reported balance for the linked account.</p>
     <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>
     <p id="statementStatus" class="small muted" role="status"></p>
     <ul id="statementRows" class="list"></ul>
@@ -806,7 +810,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=243"></script>
+  <script type="module" src="app.js?v=244"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

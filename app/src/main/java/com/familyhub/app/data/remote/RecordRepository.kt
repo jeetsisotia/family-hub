@@ -322,6 +322,24 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    suspend fun recordStatementBalance(familyId: String, uid: String, account: Rec, balance: Double, at: Long) {
+        val auth = FirebaseAuth.getInstance()
+        val owner = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record the statement balance." }
+        val personal = Ledger.isPersonal(account)
+        val ref = target(familyId, uid, "items", personal).document(Ledger.id(account))
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, owner, familyId, personal)
+            val saved = checkNotNull(tx.get(ref).data) { "The account is no longer available." }
+            check(Ledger.live(saved) && saved["type"] == "account") { "Choose an active bank account." }
+            val previous = (saved["lastSeenBalanceAt"] as? Number)?.toLong() ?: 0L
+            if (at > previous) {
+                check(auth.currentUser === owner) { "The signed-in account changed." }
+                tx.update(ref, mapOf("lastSeenBalance" to balance, "lastSeenBalanceAt" to at, "lastSeenBalanceFrom" to "Statement"))
+            }
+            Unit
+        }.await()
+    }
+
     /** Store the reviewed issuer statement on the existing cycle, preserving any payment already recorded. */
     suspend fun saveIssuerCardBill(
         familyId: String, uid: String, card: Rec, occurrence: Ledger.CardStatementOccurrence,

@@ -8,14 +8,14 @@ import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
-import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch } from "./statement-csv.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementBalance } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, paise } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, paise, endOfDay } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -810,7 +810,7 @@ function listen() {
     statementAvailability();
   }, "my expenses", { onError: () => { privateExpensesReady = false; statementAvailability(); } });
   privateItemsReady = false;
-  watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; }, "my items");
+  watch(collection(db, "users", uid, "items"), (r) => { S.mine.items = r; privateItemsReady = true; refreshStatementAccounts(); }, "my items");
   watch(collection(db, "users", uid, "events"), (r) => (S.mine.events = r), "my events");
   watch(collection(db, "users", uid, "tasks"), (r) => (S.mine.tasks = r), "my tasks");
   watch(collection(db, "users", uid, "activity"), (rows) => (S.activity = rows.map((row) => ({ ...row, _private: true }))), "my activity");
@@ -848,6 +848,7 @@ function listen() {
         } else {
           pieces.set(index, rows);
           S.shared.items = [...new Map([...pieces.values()].flat().map((record) => [record.id, record])).values()];
+          refreshStatementAccounts();
         }
       }, read.collection, { shared: true });
     }
@@ -2546,6 +2547,36 @@ const statementReady = draft => draft.family ? canEditSection("finance") && [...
   : privateExpensesReady;
 const statementDoc = (draft, collection, id) => draft.family
   ? doc(db, "families", draft.scope.familyId, collection, id) : doc(db, "users", draft.uid, collection, id);
+function refreshStatementAccounts() {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  const accounts = statementData(draft).items.filter(row => row.type === "account" && !row.isDeleted);
+  const select = $("statementAccount");
+  const unavailable = draft.accountId && !accounts.some(row => row.id === draft.accountId);
+  $("statementAccountRow").hidden = accounts.length === 0 && !unavailable && !draft.accountUnavailable;
+  $("statementAccountNote").hidden = accounts.length === 0;
+  const prompt = unavailable || draft.accountUnavailable ? '<option value="choose" disabled>Choose a bank account</option>' : "";
+  const html = prompt + '<option value="">No linked account</option>' + accounts.map(account =>
+    `<option value="${esc(account.id)}">${esc(account.title)}${account.last4 ? " ••" + esc(account.last4) : ""}</option>`).join("");
+  if (select.dataset.accounts === html) return;
+  select.innerHTML = html;
+  select.dataset.accounts = html;
+  if (unavailable) {
+    draft.accountUnavailable = true;
+    $("statementSave").disabled = true;
+    $("statementStatus").textContent = "The selected account is unavailable. Choose another account or No linked account.";
+  }
+  select.value = draft.accountUnavailable ? "choose" : draft.accountId || "";
+}
+$("statementAccount").addEventListener("change", () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  draft.accountId = $("statementAccount").value;
+  draft.accountUnavailable = false;
+  refreshStatementAccounts();
+  $("statementStatus").textContent = draft.rows.length ? statementReviewMessage : "";
+  statementAvailability();
+});
 const statementReviewMessage = "Review the rows. Select a possible duplicate only if it is a separate transaction. Uncheck transfers, card payments, or entries you already recorded.";
 function clearStatement() {
   statementDraft = null;
@@ -2553,6 +2584,10 @@ function clearStatement() {
   $("statementFile").disabled = false;
   $("statementDestination").value = "personal";
   $("statementDestination").disabled = false;
+  $("statementAccount").value = "";
+  $("statementAccount").disabled = false;
+  $("statementAccountRow").hidden = true;
+  $("statementAccountNote").hidden = true;
   $("statementSharing").hidden = true;
   $("statementRows").replaceChildren();
   $("statementStatus").textContent = "";
@@ -2590,12 +2625,13 @@ function renderStatementRows(draft) {
     const warning = row.overlaps.length ? " · Possible duplicate — select only if this is a separate transaction" : "";
     return `<li><label><input type="checkbox" data-statement-row="${index}"${row.selected ? " checked" : ""}><span>${title}${warning}</span></label></li>`;
   }).join("");
-  $("statementSave").disabled = !statementReady(draft) || draft.saving || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
+  $("statementSave").disabled = !statementReady(draft) || draft.saving || draft.accountUnavailable || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
 }
 
 function statementAvailability() {
   const draft = statementDraft;
   if (!statementCurrent(draft) || draft.saving) return;
+  if (draft.accountUnavailable) { $("statementSave").disabled = true; return; }
   if (!statementReady(draft)) {
     draft.waiting = true;
     $("statementSave").disabled = true;
@@ -2620,6 +2656,7 @@ $("statementOpen").addEventListener("click", () => {
   $("statementDestinationRow").hidden = !canEditSection("finance");
   statementDraft = { session: accountSession.capture(), uid: S.user.uid, rows: [], request: 0, saving: false, reading: false, reviewed: false };
   $("statementDialog").showModal();
+  refreshStatementAccounts();
   statementAvailability();
 });
 $("statementDestination").addEventListener("change", () => {
@@ -2633,6 +2670,9 @@ $("statementDestination").addEventListener("change", () => {
   if (family === !!draft.family) return;
   draft.family = family;
   draft.scope = family ? captureMutationScope() : null;
+  draft.accountId = "";
+  draft.accountUnavailable = false;
+  $("statementAccount").value = "";
   draft.request++;
   draft.rows = [];
   draft.reading = false;
@@ -2641,6 +2681,7 @@ $("statementDestination").addEventListener("change", () => {
   $("statementFile").value = "";
   $("statementSharing").hidden = !family;
   $("statementRows").replaceChildren();
+  refreshStatementAccounts();
   statementAvailability();
 });
 $("statementDialog").addEventListener("cancel", (event) => {
@@ -2691,7 +2732,7 @@ $("statementFile").addEventListener("change", async () => {
 $("statementSave").addEventListener("click", async () => {
   const draft = statementDraft;
   if (!statementCurrent(draft) || draft.saving) return;
-  if (!statementReady(draft) || !draft.reviewed || draft.reading) { statementAvailability(); return; }
+  if (!statementReady(draft) || draft.accountUnavailable || !draft.reviewed || draft.reading) { statementAvailability(); return; }
   const selectedIndexes = new Set([...$("statementRows").querySelectorAll("[data-statement-row]:checked")]
     .map((input) => Number(input.dataset.statementRow)));
   draft.rows = statementReviewedRows(draft, draft.rows.map((row, index) => ({ ...row, selected: selectedIndexes.has(index) })), true);
@@ -2709,11 +2750,13 @@ $("statementSave").addEventListener("click", async () => {
   $("statementSave").disabled = true;
   $("statementFile").disabled = true;
   $("statementDestination").disabled = true;
+  $("statementAccount").disabled = true;
   $("statementStatus").textContent = "Saving selected transactions…";
   const name = S.profile?.name || S.user.displayName || "";
   const privateSpace = !draft.family;
   const items = statementData(draft).items.filter(item => item.type === "subscription");
   const now = Date.now();
+  const accountId = draft.accountId;
   const entries = selected.map((row) => ({
     id: row.id, ref: statementDoc(draft, "expenses", row.id),
     data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
@@ -2733,6 +2776,10 @@ $("statementSave").addEventListener("click", async () => {
         const user = await transaction.get(doc(db, "users", draft.uid));
         if (user.data()?.activeFamilyId !== draft.scope.familyId) throw new Error("Import context changed.");
       }
+      const accountRef = accountId ? statementDoc(draft, "items", accountId) : null;
+      const account = accountRef ? (await transaction.get(accountRef)).data() : null;
+      if (accountRef && (!account || account.type !== "account" || account.isDeleted)) throw new Error("The linked account is unavailable.");
+      const accountFields = accountRef ? { accountId, account: account.title || "" } : {};
       const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
       const subscriptions = new Map();
       for (const proposal of proposals) {
@@ -2763,7 +2810,8 @@ $("statementSave").addEventListener("click", async () => {
       if (!statementCurrent(draft)) throw new Error("Import context changed.");
       if (!statementReady(draft)) throw new Error("Statement sync unavailable.");
       if (statementReviewedRows(draft, draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
-      const result = { saved: 0, linked: 0, review: 0 };
+      const result = { saved: 0, linked: 0, review: 0, balanceConflict: false };
+      const imported = [];
       decisions.forEach((decision, i) => {
         if (!decision) return;
         const { data, match, holder, recorded } = decision;
@@ -2784,7 +2832,8 @@ $("statementSave").addEventListener("click", async () => {
           refund.record = { ...refund.record, ...patch.purchase };
           refund.fields = patch.purchase;
         }
-        transaction.set(entries[i].ref, { ...data, ...match, ...patch?.credit });
+        transaction.set(entries[i].ref, { ...data, ...match, ...patch?.credit, ...accountFields });
+        imported.push(selected[i]);
         result.saved++;
       });
       for (const refund of refundPurchases.values()) {
@@ -2793,18 +2842,25 @@ $("statementSave").addEventListener("click", async () => {
       for (const holder of subscriptions.values()) {
         if (holder.changed) transaction.update(holder.ref, { renewalClaims: holder.claims });
       }
+      const reported = accountRef ? statementBalance(imported) : null;
+      const reportedAt = reported ? noon(reported.day) : 0;
+      result.balanceConflict = !!accountRef && !reported && imported.some(row => Number.isSafeInteger(row.balanceMinor));
+      if (reported && reportedAt > num(account.lastSeenBalanceAt) && reportedAt <= endOfDay(now)) {
+        transaction.update(accountRef, { lastSeenBalance: reported.amount, lastSeenBalanceAt: reportedAt, lastSeenBalanceFrom: "Statement" });
+      }
       return result;
     });
     if (!statementCurrent(draft)) return;
     clearStatement();
     $("statementDialog").close();
-    const { saved, linked, review } = result;
-    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved${review ? " or needing renewal review" : ""}.${linked ? ` Linked ${linked} renewal${linked === 1 ? "" : "s"}.` : ""}`);
+    const { saved, linked, review, balanceConflict } = result;
+    toast(`Imported ${saved} transaction${saved === 1 ? "" : "s"}. Skipped ${selected.length - saved} already saved${review ? " or needing renewal review" : ""}.${linked ? ` Linked ${linked} renewal${linked === 1 ? "" : "s"}.` : ""}${balanceConflict ? " The latest date has conflicting reported balances." : ""}`);
   } catch (error) {
     if (statementCurrent(draft)) {
       draft.saving = false;
       $("statementFile").disabled = false;
       $("statementDestination").disabled = false;
+      $("statementAccount").disabled = false;
       if (error?.message === "Statement review changed.") {
         draft.rows = statementReviewedRows(draft, draft.rows, true);
         renderStatementRows(draft);
