@@ -792,7 +792,11 @@
 
   <dialog id="statementDialog" aria-labelledby="statementHeading">
     <h3 id="statementHeading">Import bank statement</h3>
-    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. The file is read on this device. Wait for your saved transactions to sync, then review the rows before saving them to Only me. Select a possible duplicate only if it is a separate transaction.</p>
+    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. Review each transaction before importing. The file stays on this device.</p>
+    <label id="statementDestinationRow" hidden>Import into
+      <select id="statementDestination"><option value="personal">Only me</option><option value="family">Family</option></select>
+    </label>
+    <p id="statementSharing" class="small muted" hidden>Family Finance can see the selected dates, amounts, descriptions and references.</p>
     <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>
     <p id="statementStatus" class="small muted" role="status"></p>
     <ul id="statementRows" class="list"></ul>
@@ -802,7 +806,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=242"></script>
+  <script type="module" src="app.js?v=243"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

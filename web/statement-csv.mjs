@@ -76,7 +76,7 @@ export function parseStatementCsv(text) {
     if (outgoing === null || incoming === null || (outgoing > 0) === (incoming > 0)) {
       return { number, error: "Enter a positive amount in either Debit or Credit." };
     }
-    return { number, day, title: description, type: outgoing ? "EXPENSE" : "INCOME", minor: outgoing || incoming, reference: ref };
+    return { number, day, title: description, merchant: statementMerchant(description), type: outgoing ? "EXPENSE" : "INCOME", minor: outgoing || incoming, reference: ref };
   });
 }
 
@@ -117,13 +117,15 @@ const merchantJunk = new Set(("upi dr cr imps neft rtgs pos ecom atm nfs ach nac
 
 // Match the merchant extraction used by Android's StatementParser without treating
 // it as proof that two purchases are the same transaction.
-function merchantKey(value) {
+function statementMerchant(value) {
   const text = String(value || "").trim();
   const parts = text.split(/[/|*\\:\-]+|\s{2,}/).map((part) => part.trim()).filter(Boolean);
-  const name = parts.find((part) => (part.match(/\p{L}/gu) || []).length >= 3 &&
+  return parts.find((part) => (part.match(/\p{L}/gu) || []).length >= 3 &&
     !merchantJunk.has(part.toLowerCase()) && !part.includes("@") &&
     (part.match(/\d/g) || []).length * 2 < part.length) || text;
-  return name.split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
+}
+function merchantKey(value) {
+  return statementMerchant(value).split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 export function statementPossibleMatch(row, existing) {

@@ -746,7 +746,7 @@ function stopListening() {
 
 function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = false, onError = () => {} } = {}) {
   const session = accountSession.capture(), generation = listenerGeneration, accessGeneration = sharedGeneration;
-  const source = { tag, ready: false, pending: false, fromCache: true, error: null, lastVerifiedAt: null };
+  const source = { tag, shared, ready: false, pending: false, fromCache: true, error: null, lastVerifiedAt: null };
   let stopped = false, failed = false, unsubscribe;
   syncSources.set(source, source);
   const current = () => !stopped && !failed && accountSession.isCurrent(session) && generation === listenerGeneration &&
@@ -760,7 +760,10 @@ function subscribeRealtime(ref, receive, tag, { shared = false, serverOnly = fal
     if (!source.fromCache && !source.pending) source.lastVerifiedAt = Date.now();
     // A previous account's disk cache cannot grant family access or populate shared views.
     // Private cache remains available offline; shared views keep only previously server-verified rows.
-    if ((shared || serverOnly) && (source.fromCache || (serverOnly && source.pending))) { updateSyncStatus(); return; }
+    if ((shared || serverOnly) && (source.fromCache || (serverOnly && source.pending))) {
+      if (shared && tag === "expenses") statementAvailability();
+      updateSyncStatus(); return;
+    }
     source.ready = true; source.error = null;
     receive(snap);
     updateSyncStatus(); render();
@@ -839,8 +842,10 @@ function listen() {
     for (const [index, read] of buildBackupReadPlan({ uid, familyId: f }, { admin, perms, includePrivate: false }).entries()) {
       const ref = collection(db, ...read.path);
       watch(read.types ? query(ref, where("type", "in", read.types)) : ref, (rows) => {
-        if (read.collection !== "items") S.shared[read.collection] = rows;
-        else {
+        if (read.collection !== "items") {
+          S.shared[read.collection] = rows;
+          if (read.collection === "expenses") statementAvailability();
+        } else {
           pieces.set(index, rows);
           S.shared.items = [...new Map([...pieces.values()].flat().map((record) => [record.id, record])).values()];
         }
@@ -2533,20 +2538,31 @@ function download(name, text, type) {
 }
 // Parse and review statement rows locally. Only the selected records reach Firestore.
 let statementDraft = null, privateExpensesReady = false;
-const statementCurrent = (draft) => draft && draft === statementDraft && accountSession.isCurrent(draft.session);
+const statementCurrent = draft => draft && draft === statementDraft && accountSession.isCurrent(draft.session) &&
+  (!draft.family || isMutationScopeCurrent(draft.scope) && canEditSection("finance"));
+const statementData = draft => draft.family ? S.shared : S.mine;
+const statementReady = draft => draft.family ? canEditSection("finance") && [...syncSources.values()].some(source =>
+  source.shared && source.tag === "expenses" && source.ready && !source.fromCache && !source.pending && !source.error)
+  : privateExpensesReady;
+const statementDoc = (draft, collection, id) => draft.family
+  ? doc(db, "families", draft.scope.familyId, collection, id) : doc(db, "users", draft.uid, collection, id);
 const statementReviewMessage = "Review the rows. Select a possible duplicate only if it is a separate transaction. Uncheck transfers, card payments, or entries you already recorded.";
 function clearStatement() {
   statementDraft = null;
   $("statementFile").value = "";
   $("statementFile").disabled = false;
+  $("statementDestination").value = "personal";
+  $("statementDestination").disabled = false;
+  $("statementSharing").hidden = true;
   $("statementRows").replaceChildren();
   $("statementStatus").textContent = "";
   $("statementSave").disabled = true;
 }
 
-function statementReviewedRows(rows, preserveSelection = false) {
-  const savedIds = new Set(S.mine.expenses.map((record) => record.id));
-  const existing = S.mine.expenses.filter((record) => !record.isDeleted).map((record) => ({
+function statementReviewedRows(draft, rows, preserveSelection = false) {
+  const saved = statementData(draft).expenses;
+  const savedIds = new Set(saved.map(record => record.id));
+  const existing = saved.filter((record) => !record.isDeleted).map((record) => ({
     id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
     type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100),
     reference: record.statementReference || record.refNo || ""
@@ -2574,20 +2590,20 @@ function renderStatementRows(draft) {
     const warning = row.overlaps.length ? " · Possible duplicate — select only if this is a separate transaction" : "";
     return `<li><label><input type="checkbox" data-statement-row="${index}"${row.selected ? " checked" : ""}><span>${title}${warning}</span></label></li>`;
   }).join("");
-  $("statementSave").disabled = !privateExpensesReady || draft.saving || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
+  $("statementSave").disabled = !statementReady(draft) || draft.saving || !draft.reviewed || !draft.rows.some((row) => row.id && !row.alreadySaved);
 }
 
 function statementAvailability() {
   const draft = statementDraft;
   if (!statementCurrent(draft) || draft.saving) return;
-  if (!privateExpensesReady) {
+  if (!statementReady(draft)) {
     draft.waiting = true;
     $("statementSave").disabled = true;
     $("statementStatus").textContent = "Waiting for your saved transactions to sync. Reconnect before importing.";
     return;
   }
   if (!draft.reviewed && !draft.reading && draft.rows.length) {
-    draft.rows = statementReviewedRows(draft.rows);
+    draft.rows = statementReviewedRows(draft, draft.rows);
     draft.reviewed = true;
     renderStatementRows(draft);
   }
@@ -2601,8 +2617,30 @@ function statementAvailability() {
 $("statementOpen").addEventListener("click", () => {
   if (DEMO || !S.user) return;
   clearStatement();
+  $("statementDestinationRow").hidden = !canEditSection("finance");
   statementDraft = { session: accountSession.capture(), uid: S.user.uid, rows: [], request: 0, saving: false, reading: false, reviewed: false };
   $("statementDialog").showModal();
+  statementAvailability();
+});
+$("statementDestination").addEventListener("change", () => {
+  const draft = statementDraft;
+  if (!statementCurrent(draft) || draft.saving) return;
+  const family = $("statementDestination").value === "family";
+  if (family && !canEditSection("finance")) {
+    $("statementDestination").value = "personal";
+    return;
+  }
+  if (family === !!draft.family) return;
+  draft.family = family;
+  draft.scope = family ? captureMutationScope() : null;
+  draft.request++;
+  draft.rows = [];
+  draft.reading = false;
+  draft.reviewed = false;
+  draft.waiting = true;
+  $("statementFile").value = "";
+  $("statementSharing").hidden = !family;
+  $("statementRows").replaceChildren();
   statementAvailability();
 });
 $("statementDialog").addEventListener("cancel", (event) => {
@@ -2653,10 +2691,10 @@ $("statementFile").addEventListener("change", async () => {
 $("statementSave").addEventListener("click", async () => {
   const draft = statementDraft;
   if (!statementCurrent(draft) || draft.saving) return;
-  if (!privateExpensesReady || !draft.reviewed || draft.reading) { statementAvailability(); return; }
+  if (!statementReady(draft) || !draft.reviewed || draft.reading) { statementAvailability(); return; }
   const selectedIndexes = new Set([...$("statementRows").querySelectorAll("[data-statement-row]:checked")]
     .map((input) => Number(input.dataset.statementRow)));
-  draft.rows = statementReviewedRows(draft.rows.map((row, index) => ({ ...row, selected: selectedIndexes.has(index) })), true);
+  draft.rows = statementReviewedRows(draft, draft.rows.map((row, index) => ({ ...row, selected: selectedIndexes.has(index) })), true);
   if (draft.rows.some((row) => row.needsReview)) {
     renderStatementRows(draft);
     $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
@@ -2670,61 +2708,68 @@ $("statementSave").addEventListener("click", async () => {
   draft.saving = true;
   $("statementSave").disabled = true;
   $("statementFile").disabled = true;
+  $("statementDestination").disabled = true;
   $("statementStatus").textContent = "Saving selected transactions…";
   const name = S.profile?.name || S.user.displayName || "";
-  const items = S.mine.items.filter(item => item.type === "subscription");
+  const privateSpace = !draft.family;
+  const items = statementData(draft).items.filter(item => item.type === "subscription");
   const now = Date.now();
   const entries = selected.map((row) => ({
-    id: row.id, ref: doc(db, "users", draft.uid, "expenses", row.id),
+    id: row.id, ref: statementDoc(draft, "expenses", row.id),
     data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
       statementReference: row.reference, refNo: row.reference, source: "statement_csv", paymentMethod: "Bank statement",
       ...(row.type === "INCOME" && /\brefund\b/i.test(row.title) ? { isRefund: true, notExpense: true } : {}),
       memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
-      createdAt: now, isPaid: true, isDeleted: false }
+      createdAt: now, isPaid: true, isDeleted: false, ...(row.merchant ? { merchant: row.merchant } : {}),
+      ...(draft.family ? { familyId: draft.scope.familyId } : {}) }
   }));
-  const proposals = entries.map(({ data }) => matchImportedRenewal({ ...data, _private: true },
-    items.map(item => ({ ...item, _private: true })), now));
+  const proposals = entries.map(({ data }) => matchImportedRenewal({ ...data, _private: privateSpace },
+    items.map(item => ({ ...item, _private: privateSpace })), now));
   try {
     const result = await runTransaction(db, async (transaction) => {
       if (!statementCurrent(draft)) throw new Error("Import context changed.");
-      if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
+      if (!statementReady(draft)) throw new Error("Statement sync unavailable.");
+      if (draft.family) {
+        const user = await transaction.get(doc(db, "users", draft.uid));
+        if (user.data()?.activeFamilyId !== draft.scope.familyId) throw new Error("Import context changed.");
+      }
       const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
       const subscriptions = new Map();
       for (const proposal of proposals) {
         if (!proposal || subscriptions.has(proposal.subscriptionId)) continue;
-        const ref = doc(db, "users", draft.uid, "items", proposal.subscriptionId);
+        const ref = statementDoc(draft, "items", proposal.subscriptionId);
         const snapshot = await transaction.get(ref);
-        const sub = snapshot.exists() ? { ...snapshot.data(), id: proposal.subscriptionId, _private: true } : null;
+        const sub = snapshot.exists() ? { ...snapshot.data(), id: proposal.subscriptionId, _private: privateSpace } : null;
         subscriptions.set(proposal.subscriptionId, { ref, sub, claims: { ...sub?.renewalClaims }, changed: false });
       }
       const refundPurchases = new Map();
       const decisions = await Promise.all(entries.map(async ({ data }, i) => {
         if (snapshots[i].exists()) return null;
         const holder = subscriptions.get(proposals[i]?.subscriptionId);
-        const match = holder?.sub ? matchImportedRenewal({ ...data, _private: true }, [holder.sub], now) : null;
+        const match = holder?.sub ? matchImportedRenewal({ ...data, _private: privateSpace }, [holder.sub], now) : null;
         if (!match) {
-          const credit = { ...data, id: entries[i].id, _private: true };
-          const purchase = renewalRefundPurchase(credit, S.mine.expenses.map(row => ({ ...row, _private: true })));
+          const credit = { ...data, id: entries[i].id, _private: privateSpace };
+          const purchase = renewalRefundPurchase(credit, statementData(draft).expenses.map(row => ({ ...row, _private: privateSpace })));
           if (!purchase) return { data };
-          const ref = doc(db, "users", draft.uid, "expenses", purchase.id);
+          const ref = statementDoc(draft, "expenses", purchase.id);
           const snap = await transaction.get(ref);
           if (!snap.exists()) return { data };
-          if (!refundPurchases.has(purchase.id)) refundPurchases.set(purchase.id, { ref, record: { ...snap.data(), id: purchase.id, _private: true } });
+          if (!refundPurchases.has(purchase.id)) refundPurchases.set(purchase.id, { ref, record: { ...snap.data(), id: purchase.id, _private: privateSpace } });
           return { data, credit, refundId: purchase.id };
         }
-        const marker = doc(db, "users", draft.uid, "expenses", generatedDueId(match.dueKey));
+        const marker = statementDoc(draft, "expenses", generatedDueId(match.dueKey));
         return { data, match, holder, recorded: (await transaction.get(marker)).exists() };
       }));
       if (!statementCurrent(draft)) throw new Error("Import context changed.");
-      if (!privateExpensesReady) throw new Error("Statement sync unavailable.");
-      if (statementReviewedRows(draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
+      if (!statementReady(draft)) throw new Error("Statement sync unavailable.");
+      if (statementReviewedRows(draft, draft.rows, true).some((row) => row.needsReview)) throw new Error("Statement review changed.");
       const result = { saved: 0, linked: 0, review: 0 };
       decisions.forEach((decision, i) => {
         if (!decision) return;
         const { data, match, holder, recorded } = decision;
         if (match) {
           const slot = match.dueKey.split(":").at(-1);
-          if (recorded || Object.hasOwn(holder.claims, slot) || S.mine.expenses.some(row => row.dueKey === match.dueKey)) {
+          if (recorded || Object.hasOwn(holder.claims, slot) || statementData(draft).expenses.some(row => row.dueKey === match.dueKey)) {
             result.review++;
             return;
           }
@@ -2759,14 +2804,15 @@ $("statementSave").addEventListener("click", async () => {
     if (statementCurrent(draft)) {
       draft.saving = false;
       $("statementFile").disabled = false;
+      $("statementDestination").disabled = false;
       if (error?.message === "Statement review changed.") {
-        draft.rows = statementReviewedRows(draft.rows, true);
+        draft.rows = statementReviewedRows(draft, draft.rows, true);
         renderStatementRows(draft);
         $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
       } else {
         renderStatementRows(draft);
         $("statementStatus").textContent = "Could not save this import. Check your connection and try again.";
-        if (!privateExpensesReady) statementAvailability();
+        if (!statementReady(draft)) statementAvailability();
       }
     }
   }

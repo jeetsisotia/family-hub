@@ -868,6 +868,85 @@ test("statement saving waits for a live owner snapshot and stops again when it b
   assert.equal(h.writes.length, 1);
 });
 
+test("Family CSV review is opt-in and links only a same-family renewal with a live expense snapshot", async () => {
+  const { h } = await familyHarness();
+  const received = new Date();
+  const paidAt = new Date(received.getFullYear(), received.getMonth(), received.getDate(), 12);
+  const day = [paidAt.getFullYear(), String(paidAt.getMonth() + 1).padStart(2, "0"), String(paidAt.getDate()).padStart(2, "0")].join("-");
+  const csv = statementHeader + `${day},UPI/DR/123456789/Music Plus/YESB,299,,RFN123`;
+  const [row] = await statementCsv.statementRowsWithIds(statementCsv.parseStatementCsv(csv));
+  assert.equal(row.merchant, "Music Plus");
+  const subscription = { id: "music", type: "subscription", title: "Music Plus", amountInr: 299, renewalMillis: paidAt.getTime() };
+  const privateSubscription = { ...subscription, renewalClaims: { [day.slice(0, 7)]: "private-existing" } };
+  statementExpenses(h, [{ id: row.id, dateMillis: paidAt.getTime(), amountInr: 299, type: "EXPENSE", title: "Private" }]);
+  emitRows(liveListener(h, "users/alice/items"), [privateSubscription]);
+  const sharedExpenses = liveListener(h, "families/family/expenses");
+  emitRows(sharedExpenses, []);
+  const sharedItems = h.listeners.find(args => !args.stopped && args[0].path?.join("/") === "families/family/items" &&
+    (!args[0].constraints || args[0].constraints.some(rule => rule.operator === "in" && rule.value.includes("subscription"))));
+  emitRows(sharedItems, [subscription]);
+  assert.equal(h.run("S.shared.items.some(row => row.id === 'music')"), true);
+  await loadStatement(h, csv);
+  assert.equal(h.node("statementDestination").value, "personal");
+  assert.equal(h.run("statementDraft.rows[0].alreadySaved"), true);
+  assert.equal(h.node("statementSharing").hidden, true);
+
+  h.node("statementDestination").value = "family";
+  h.node("statementDestination").handlers.get("change")();
+  assert.equal(h.node("statementSharing").hidden, false);
+  assert.equal(h.run("statementDraft.rows.length"), 0);
+  assert.equal(h.node("statementFile").value, "");
+  h.node("statementFile").files = [{ size: Buffer.byteLength(csv), text: async () => csv }];
+  await h.node("statementFile").handlers.get("change")();
+  assert.equal(h.run("statementDraft.rows[0].alreadySaved"), false, "a private ID cannot suppress a family import");
+  chooseStatementRows(h, [0]);
+  emitRows(sharedExpenses, [], { ...serverMetadata, fromCache: true });
+  assert.equal(h.node("statementSave").disabled, true);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+
+  emitRows(sharedExpenses, []);
+  const privatePath = "users/alice/items/music", subPath = "families/family/items/music";
+  const db = new Map([["users/alice", { activeFamilyId: "family" }], [privatePath, privateSubscription], [subPath, subscription]]);
+  h.state.transact = callback => callback({
+    get: async ref => ({ exists: () => db.has(ref.path.join("/")), data: () => db.get(ref.path.join("/")) }),
+    set: (ref, data) => { h.writes.push({ path: ref.path, data }); db.set(ref.path.join("/"), data); },
+    update: (ref, data) => db.set(ref.path.join("/"), { ...db.get(ref.path.join("/")), ...data })
+  });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].path.join("/"), `families/family/expenses/${row.id}`);
+  assert.equal(h.writes[0].data.importedRenewal, true);
+  assert.equal(db.get(subPath).renewalClaims[day.slice(0, 7)], row.id);
+  assert.equal(db.get(privatePath).renewalClaims[day.slice(0, 7)], "private-existing");
+});
+
+test("a Family CSV import cannot continue after Finance access is revoked", async () => {
+  const { h, member } = await familyHarness();
+  emitRows(liveListener(h, "families/family/expenses"), []);
+  h.node("statementOpen").handlers.get("click")();
+  h.node("statementDestination").value = "family";
+  h.node("statementDestination").handlers.get("change")();
+  const csv = statementHeader + "2027-03-02,Coffee,100,,REF1";
+  h.node("statementFile").files = [{ size: Buffer.byteLength(csv), text: async () => csv }];
+  await h.node("statementFile").handlers.get("change")();
+  chooseStatementRows(h, [0]);
+  const pending = deferred();
+  h.state.transact = callback => callback({
+    get: async ref => ref.path.length === 2 ? { data: () => ({ activeFamilyId: "family" }) } : pending.promise,
+    set: (ref, data) => h.writes.push({ path: ref.path, data })
+  });
+  const saving = h.node("statementSave").handlers.get("click")();
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "view" } });
+  pending.resolve({ exists: () => false });
+  await saving;
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft"), null);
+  h.node("statementOpen").handlers.get("click")();
+  assert.equal(h.node("statementDestinationRow").hidden, true);
+  assert.equal(h.node("statementDestination").value, "personal");
+});
+
 test("a newly synced overlapping transaction requires another review before statement saving", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
