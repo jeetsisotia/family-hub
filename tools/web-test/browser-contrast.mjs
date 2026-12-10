@@ -21,7 +21,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const stub = `const no=()=>{throw new Error("no")};
 export const initializeApp=()=>({}),getAuth=()=>({}),initializeFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
 export class GoogleAuthProvider{setCustomParameters(){}}
-export const signInWithPopup=no,signInWithRedirect=no,signOut=no,onAuthStateChanged=()=>()=>{};
+export const signInWithPopup=no,signInWithRedirect=no,reauthenticateWithPopup=no,signOut=no,onAuthStateChanged=()=>()=>{};
 export const doc=(...p)=>({path:p}),collection=(...p)=>({path:p}),query=(...p)=>({path:p}),where=()=>({}),orderBy=()=>({}),limit=()=>({}),onSnapshot=()=>()=>{};
 export const getDoc=no,getDocFromServer=no,getDocsFromServer=no,setDoc=no,updateDoc=no,deleteDoc=no,writeBatch=no,runTransaction=no;
 export const serverTimestamp=()=>0,arrayUnion=(...v)=>v,arrayRemove=(...v)=>v,deleteField=()=>null,Timestamp={fromMillis:v=>({toMillis:()=>v})};`;

@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 19, "build": 320, "web": true, "date": "10 Dec 2026", "title": "Search Gmail from the web assistant", "items": [
+      {"emoji": "📧", "text": "On the web, open Assistant and Email to search your Gmail, read-only. Access lasts only while the page is open. Put a message in the assistant box to ask about it."}
+    ]},
+    {"id": 18, "build": 320, "web": true, "date": "10 Dec 2026", "title": "Repeating reminders from the web", "items": [
+      {"emoji": "🔁", "text": "On the web, Plan's reminder box can now repeat daily, weekly, monthly or yearly. Your phone rings each time."}
+    ]},
     {"id": 17, "build": 313, "web": true, "date": "10 Dec 2026", "title": "Problem report on the web", "items": [
       {"emoji": "🛠️", "text": "If the web app hits an error, it is noted in this browser only. Open Settings and Problem report to copy it and share it if you want help."}
     ]},

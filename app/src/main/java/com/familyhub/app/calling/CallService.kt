@@ -45,6 +45,15 @@ class CallService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // Android kills the app if a service started with startForegroundService() is stopped or destroyed
+    // before it calls startForeground() (a call that ends right after it starts, an account switch, a
+    // missing permission). onCreate always runs before any such stop, so it promotes the service at once
+    // with a notification that names nobody; onStartCommand then adds the peer name only if it is still valid.
+    override fun onCreate() {
+        super.onCreate()
+        promote(build(""))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Service commands can arrive after account changes independently of the cancelled call jobs.
         // An old command must neither expose its former peer nor stop a newer valid call.
@@ -52,28 +61,33 @@ class CallService : Service() {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        val n = build(name)
-        try {
-            if (Build.VERSION.SDK_INT >= 30) {
-                // Android 14+ refuses a foreground type whose permission is missing, so a voice call
-                // without camera access must not ask for the camera type (AR-05).
-                val type = callForegroundTypes(
-                    mic = granted(android.Manifest.permission.RECORD_AUDIO),
-                    camera = granted(android.Manifest.permission.CAMERA),
-                )
-                if (type == 0) {
-                    Log.w("CallService", "No microphone permission; not keeping the call in the background")
-                    stopSelfResult(startId)
-                    return START_NOT_STICKY
-                }
-                startForeground(NOTIFICATION_ID, n, type)
-            } else startForeground(NOTIFICATION_ID, n)
-        } catch (e: Exception) {
-            // Without the foreground service the call still works while the app is on screen.
-            Log.w("CallService", "Foreground start refused", e)
-            stopSelfResult(startId)
-        }
+        if (!promote(build(name))) stopSelfResult(startId)
         return START_NOT_STICKY
+    }
+
+    /** Returns true when the service is in the foreground. Never throws. */
+    private fun promote(n: Notification): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Android 14+ refuses a foreground type whose permission is missing, so a voice call
+            // without camera access must not ask for the camera type (AR-05).
+            val type = callForegroundTypes(
+                mic = granted(android.Manifest.permission.RECORD_AUDIO),
+                camera = granted(android.Manifest.permission.CAMERA),
+            )
+            if (type == 0) {
+                Log.w("CallService", "No microphone permission; not keeping the call in the background")
+                false
+            } else { startForeground(NOTIFICATION_ID, n, type); true }
+        } else { startForeground(NOTIFICATION_ID, n); true }
+    } catch (e: Exception) {
+        // Without the foreground service the call still works while the app is on screen.
+        Log.w("CallService", "Foreground start refused", e)
+        false
+    }
+
+    override fun onDestroy() {
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
+        super.onDestroy()
     }
 
     private fun build(name: String): Notification {
