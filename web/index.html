@@ -466,6 +466,17 @@
           <div id="agentRecentWrap" class="hidden"><h4>Recent</h4><ul id="agentRecent" class="list agent-list"></ul></div>
           <ul id="agentList" class="list agent-list" aria-live="polite"></ul>
         </details>
+        <details class="card" id="careerProfile">
+          <summary><strong>Career profile</strong> <span class="small muted" id="careerProfileCount"></span></summary>
+          <p class="small muted">Only what you write here is used. It is encrypted in this browser, never uploaded, never shared with your family, and leaves only if you copy it into the assistant yourself.</p>
+          <form id="careerForm" class="stack" autocomplete="off"></form>
+          <div class="row wrap">
+            <button class="btn primary" type="submit" form="careerForm">Save</button>
+            <button class="btn" type="button" id="careerUse">Put in assistant box</button>
+            <button class="btn" type="button" id="careerDelete">Delete my career profile</button>
+          </div>
+          <p id="careerNote" class="small muted" role="status"></p>
+        </details>
         <details class="card" id="taskCentre">
           <summary><strong>SARAH Companion</strong> <span class="small muted" id="taskCentreCount"></span></summary>
           <div class="row wrap"><a class="btn" href="#records/project">Goals and projects</a></div>
@@ -904,7 +915,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=252"></script>
+  <script type="module" src="app.js?v=253"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

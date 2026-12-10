@@ -36,7 +36,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Finance | Tax information | Limited | assistant prompt | Limited | assistant prompt |
 | Finance | Portfolio research | Planned | Not built: Needs a free, reliable price source first. SARAH never invents prices. | Planned | Not built: Needs a free, reliable price source first. SARAH never invents prices. |
 | Career | Jobs agent | Available | screen `agent_jobs` | Limited | assistant prompt |
-| Career | Career profile | Available | screen `career_profile` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
+| Career | Career profile | Available | screen `career_profile` | Available | Assistant page, encrypted in this browser |
 | Career | Cover letter | Limited | assistant prompt | Limited | assistant prompt |
 | Career | Resume review | Limited | assistant prompt | Limited | assistant prompt |
 | Career | Interview practice | Limited | assistant prompt | Limited | assistant prompt |

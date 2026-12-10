@@ -30,6 +30,7 @@ import { meetingDocument } from "./meeting-docx.mjs";
 import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
 import * as taskCentre from "./task-centre.mjs";
+import * as career from "./career-profile.mjs";
 import { quickAnswer } from "./free-data.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
@@ -282,6 +283,7 @@ $("btnSignIn").addEventListener("click", async () => {
 $("btnSignOut").addEventListener("click", async () => {
   accountSession.begin(null);
   lockTaskCentre();
+  lockCareerProfile();
   aiRequestController?.abort();
   syncKeyUi();
   try { await signOut(auth); }
@@ -3861,6 +3863,62 @@ function aiMsgEl(m) {
 // Only ciphertext is stored in the account (users/{uid}/private/taskSummary). Decrypted tasks live in this variable
 // only, are dropped on Lock, sign-out or an account change, and the passphrase is never kept.
 let taskView = null, taskFilter = "";
+const careerStore = career.indexedDbStore();
+function careerForm() {
+  const form = $("careerForm");
+  if (careerBuilt) return form;
+  careerBuilt = true;
+  const long = new Set(["experience", "skills", "education"]);
+  for (const [k, label] of career.PROFILE_FIELDS) {
+    const wrap = document.createElement("label"); wrap.className = "small"; wrap.append(label);
+    const el = document.createElement(long.has(k) ? "textarea" : "input");
+    el.dataset.career = k; el.maxLength = 4000; el.className = "wide"; if (long.has(k)) el.rows = 3;
+    wrap.append(el); form.append(wrap);
+  }
+  return form;
+}
+function careerValues() { return Object.fromEntries([...careerForm().querySelectorAll("[data-career]")].map((el) => [el.dataset.career, el.value])); }
+let careerBuilt = false;
+function lockCareerProfile() {
+  if (careerBuilt) careerForm().querySelectorAll("[data-career]").forEach((el) => { el.value = ""; });
+  $("careerNote").textContent = ""; $("careerProfileCount").textContent = "";
+}
+async function loadCareerProfile() {
+  const session = accountSession.capture();
+  careerForm();
+  if (!S.user || DEMO) { $("careerNote").textContent = "Sign in to keep a career profile."; return; }
+  try {
+    const values = await career.loadProfile(careerStore, session.uid);
+    if (!accountSession.isCurrent(session)) return;
+    careerForm().querySelectorAll("[data-career]").forEach((el) => { el.value = values[el.dataset.career] || ""; });
+    $("careerProfileCount").textContent = Object.keys(values).length ? "(saved)" : "";
+  } catch { $("careerNote").textContent = "Could not read the saved profile in this browser."; }
+}
+$("careerProfile").addEventListener("toggle", () => { if ($("careerProfile").open) void loadCareerProfile(); });
+$("careerForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const session = accountSession.capture();
+  if (!S.user || DEMO) { $("careerNote").textContent = "Sign in to keep a career profile."; return; }
+  try {
+    const saved = await career.saveProfile(careerStore, session.uid, careerValues());
+    if (!accountSession.isCurrent(session)) return;
+    $("careerProfileCount").textContent = Object.keys(saved).length ? "(saved)" : "";
+    $("careerNote").textContent = Object.keys(saved).length ? "Saved in this browser only." : "Nothing to save, so the profile was removed.";
+  } catch { $("careerNote").textContent = "Could not save the profile in this browser."; }
+});
+$("careerUse").addEventListener("click", () => {
+  const text = career.profileText(careerValues());
+  if (!text) { $("careerNote").textContent = "Fill in at least one field first."; return; }
+  $("aiText").value = `My career profile:\n${text}\n\n`; $("aiText").focus();
+  $("careerNote").textContent = "Added to the assistant box. Review it before you send.";
+});
+$("careerDelete").addEventListener("click", async () => {
+  const session = accountSession.capture();
+  if (!S.user || DEMO) return;
+  try { await career.deleteProfile(careerStore, session.uid); } catch { $("careerNote").textContent = "Could not delete the profile."; return; }
+  if (!accountSession.isCurrent(session)) return;
+  lockCareerProfile(); $("careerNote").textContent = "Career profile deleted from this browser.";
+});
 function lockTaskCentre() { taskView = null; taskFilter = ""; $("taskCentrePass").value = ""; renderTaskCentre(); }
 function renderTaskCentre() {
   if (taskView && taskView.uid !== S.user?.uid) taskView = null;
@@ -3928,7 +3986,7 @@ function renderAgentHub() {
 function openAgentById(id) {
   const a = agentHub.agent(id); if (!agentHub.canOpen(a)) return;
   localStorage.setItem(agentKey("recent"), agentHub.encode(agentHub.pushRecent(agentIds("recent"), id)));
-  if (a.route) { location.hash = a.route; return; }
+  if (a.route) { location.hash = a.route; if (id === "career_profile") queueMicrotask(() => { const d = $("careerProfile"); d.open = true; d.scrollIntoView?.(); }); return; }
   $("aiText").value = a.prompt; $("aiText").focus(); renderAgentHub();
 }
 $("agentSearch").addEventListener("input", renderAgentHub);

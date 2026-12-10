@@ -48,7 +48,7 @@ export const AGENTS = Object.freeze([
     PLAN("Needs a free, reliable price source first. SARAH never invents prices.")),
   A("jobs", "career", "Jobs agent", "Plan a job search across LinkedIn, Naukri and Indeed.", "job search linkedin naukri indeed apply",
     P("Help me plan a job search. Ask my role, city and experience, then suggest search keywords for LinkedIn, Naukri and Indeed.")),
-  A("career_profile", "career", "Career profile", "Your skills and experience for matching.", "resume cv profile skills", PLAN(ANDROID)),
+  A("career_profile", "career", "Career profile", "Your skills and experience for matching.", "resume cv profile skills", R("ai")),
   A("cover_letter", "career", "Cover letter", "Draft a cover letter for a role.", "cover letter application",
     P("Help me write a cover letter. Ask me for the role, company and my key experience first.")),
   A("resume_review", "career", "Resume review", "ATS-style review of your resume text.", "resume ats review cv",

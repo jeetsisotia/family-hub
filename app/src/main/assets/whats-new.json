@@ -9,6 +9,9 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 16, "build": 313, "web": true, "date": "10 Dec 2026", "title": "Career profile on the web", "items": [
+      {"emoji": "💼", "text": "On the web, open Assistant and Career profile to keep your skills and experience. It is encrypted in this browser and never uploaded. Put it in the assistant box when you want help with a CV or job search."}
+    ]},
     {"id": 15, "build": 313, "web": true, "date": "10 Dec 2026", "title": "Find a hotel from the web", "items": [
       {"emoji": "🏨", "text": "On the web, open Travel and use Find a hotel. Enter a city, dates and guests to open Google Travel hotels with your search."}
     ]},
