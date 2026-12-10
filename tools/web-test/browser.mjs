@@ -181,6 +181,25 @@ try {
   assert.equal(await page.evaluate(() => globalThis.__firebaseTestWrites || 0), 0);
   await page.locator("#space").selectOption(savedFinanceSpace);
   findings.push({ check: "Finance review confirms transfers and duplicates within the selected space", passed: true });
+  const receipt = await page.evaluate(async () => {
+    const { loadReceipt, receiptKey, removeReceipt, saveReceipt } = await import("./transaction-receipt.mjs");
+    const old = receiptKey("alice", "family", false, "same-id"), other = receiptKey("bob", "family", false, "same-id");
+    const personal = receiptKey("alice", "family", true, "same-id");
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 3;
+    canvas.getContext("2d").fillRect(0, 0, 3, 3);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    const file = new File([png], "receipt.png", { type: "image/png" });
+    await saveReceipt(old, file, () => true);
+    const loaded = await loadReceipt(old);
+    let blocked = false;
+    try { await saveReceipt(personal, file, () => false); } catch { blocked = true; }
+    const isolated = !await loadReceipt(other) && !await loadReceipt(personal);
+    await removeReceipt(old, () => true);
+    return { type: loaded.type, isolated, blocked, removed: !await loadReceipt(old) };
+  });
+  assert.deepEqual(receipt, { type: "image/jpeg", isolated: true, blocked: true, removed: true });
+  findings.push({ check: "Local receipts stay in their transaction and account and can be removed", passed: true });
   await page.reload();
   await waitForRoute("money", "Money");
   await expectFixedAppearance("money");

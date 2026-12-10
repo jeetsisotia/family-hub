@@ -16,6 +16,7 @@ import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from 
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -509,7 +510,13 @@ function closeFamilyUi() {
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
   resetPrivateTransactionNotes(null);
+  resetReceipt(null);
   resetPrivateTagFilter();
+  $("txArchivedDuplicateList").replaceChildren();
+  $("txReviewGroups").replaceChildren();
+  $("txReviewStatus").textContent = "";
+  $("txArchivedDuplicates").open = false;
+  $("txReview").open = false;
   tagChangeDraft = null;
   const recurring = $("moneyRecurring");
   recurring?.replaceChildren();
@@ -1217,8 +1224,59 @@ function touches(t, item) {
 }
 function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
 
+function renderArchivedDuplicates(expenses) {
+  const current = new Set(expenses.map(row => JSON.stringify([!!row._private, row.id])));
+  const records = scopedRows("expenses").filter(row => row.isDeleted === true && row.duplicateOf && inSpace(row) &&
+    current.has(JSON.stringify([!!row._private, row.duplicateOf])) &&
+    (row._private || DEMO || canEditSection("finance")));
+  const list = $("txArchivedDuplicateList");
+  $("txArchivedDuplicates").hidden = !records.length;
+  const sorted = records.sort((a, b) => num(b.deletedAt) - num(a.deletedAt));
+  list.replaceChildren(...sorted.slice(0, 20).map(record => {
+    const item = document.createElement("li");
+    const info = document.createElement("span");
+    info.className = "grow";
+    info.textContent = [record.title || "Transaction", record._private ? "Personal" : "Family",
+      fmtDate(record.deletedAt || record.dateMillis)].join(" · ");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.dataset.archivedDuplicate = record.id;
+    button.dataset.archivedPrivate = String(!!record._private);
+    button.textContent = "Restore";
+    button.setAttribute("aria-label", "Restore " + (record.title || "transaction"));
+    item.append(info, button);
+    return item;
+  }));
+}
+$("txArchivedDuplicateList").addEventListener("click", async event => {
+  const button = event.target.closest("[data-archived-duplicate]");
+  if (!button) return;
+  const personal = button.dataset.archivedPrivate === "true";
+  const copy = scopedRows("expenses").find(row => row.id === button.dataset.archivedDuplicate &&
+    !!row._private === personal && row.isDeleted === true && row.duplicateOf && inSpace(row));
+  const keep = copy ? allExpenses().find(row => row.id === copy.duplicateOf && !!row._private === personal) : null;
+  if (!copy || !keep || !confirm("Restore this duplicate to the transaction list?")) return;
+  if (DEMO) { $("txReviewStatus").textContent = "Demo preview."; return; }
+  const scope = captureMutationScope();
+  button.disabled = true;
+  try {
+    await changeDuplicate(keep, copy, scope, true);
+    if (isMutationScopeCurrent(scope)) $("txReviewStatus").textContent = "Duplicate restored.";
+    if (lastDuplicateReview?.copy.id === copy.id && !!lastDuplicateReview.copy._private === personal) {
+      lastDuplicateReview = null;
+      updateDuplicateUndo();
+    }
+  } catch (error) {
+    if (isMutationScopeCurrent(scope)) $("txReviewStatus").textContent = mutationMessage(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 function renderTransactionReview(expenses) {
   updateDuplicateUndo();
+  renderArchivedDuplicates(expenses);
   const container = $("txReviewGroups");
   const openGroups = new Set([...container.querySelectorAll("details[open]")].map(group => group.dataset.group));
   const groups = transactionReviewGroups(expenses, scopedRows("items").filter(inSpace));
@@ -2352,6 +2410,81 @@ $("txStatementSourceButton").addEventListener("click", async () => {
 $("txDialog").addEventListener("close", () => {
   $("txStatementSource").textContent = "";
   resetPrivateTransactionNotes(null);
+  resetReceipt(null);
+});
+
+let receiptDraft = null, receiptUrl = "";
+function showReceiptPreview(blob) {
+  if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+  receiptUrl = blob ? URL.createObjectURL(blob) : "";
+  const preview = $("txReceiptImage"), download = $("txReceiptDownload");
+  preview.hidden = download.hidden = $("txReceiptRemove").hidden = !receiptUrl;
+  if (receiptUrl) { preview.src = receiptUrl; download.href = receiptUrl; }
+  else { preview.removeAttribute("src"); download.removeAttribute("href"); }
+}
+function resetReceipt(record) {
+  receiptDraft = null;
+  $("txReceipt").open = false;
+  $("txReceipt").hidden = !record;
+  $("txReceiptFile").value = "";
+  $("txReceiptFile").disabled = true;
+  $("txReceiptStatus").textContent = "";
+  showReceiptPreview(null);
+}
+const receiptCurrent = draft => receiptDraft === draft && editing === draft.entry && $("txDialog").open &&
+  isMutationScopeCurrent(draft.scope);
+$("txReceipt").addEventListener("toggle", async () => {
+  if (!$("txReceipt").open || receiptDraft || !editing) return;
+  if (DEMO) { $("txReceiptStatus").textContent = "Demo: receipts are not stored."; return; }
+  const scope = captureMutationScope(), entry = editing;
+  const draft = { scope, entry, key: receiptKey(scope.session.uid, scope.familyId, !!entry._private, entry.id) };
+  receiptDraft = draft;
+  try {
+    const image = await loadReceipt(draft.key);
+    if (!receiptCurrent(draft)) return;
+    showReceiptPreview(image);
+    $("txReceiptFile").disabled = false;
+  } catch {
+    if (receiptCurrent(draft)) {
+      receiptDraft = null;
+      $("txReceiptStatus").textContent = "Could not read browser storage. Close and reopen this section to retry.";
+    }
+  }
+});
+$("txReceiptFile").addEventListener("change", async () => {
+  const draft = receiptDraft, file = $("txReceiptFile").files[0];
+  if (!file || !draft || !receiptCurrent(draft)) return;
+  $("txReceiptFile").disabled = $("txReceiptRemove").disabled = true;
+  try {
+    const image = await saveReceipt(draft.key, file, () => receiptCurrent(draft));
+    if (receiptCurrent(draft)) {
+      showReceiptPreview(image);
+      $("txReceiptStatus").textContent = "Receipt saved in this browser.";
+    }
+  } catch (error) {
+    if (receiptCurrent(draft)) $("txReceiptStatus").textContent = error.message || "Could not save the receipt.";
+  } finally {
+    if (receiptCurrent(draft)) {
+      $("txReceiptFile").value = "";
+      $("txReceiptFile").disabled = $("txReceiptRemove").disabled = false;
+    }
+  }
+});
+$("txReceiptRemove").addEventListener("click", async () => {
+  const draft = receiptDraft;
+  if (!draft || !receiptCurrent(draft) || !confirm("Remove the receipt saved in this browser?")) return;
+  $("txReceiptRemove").disabled = $("txReceiptFile").disabled = true;
+  try {
+    await removeReceipt(draft.key, () => receiptCurrent(draft));
+    if (receiptCurrent(draft)) {
+      showReceiptPreview(null);
+      $("txReceiptStatus").textContent = "Receipt removed.";
+    }
+  } catch (error) {
+    if (receiptCurrent(draft)) $("txReceiptStatus").textContent = error.message || "Could not remove the receipt.";
+  } finally {
+    if (receiptCurrent(draft)) $("txReceiptRemove").disabled = $("txReceiptFile").disabled = false;
+  }
 });
 
 let privateNotesSession = null;
@@ -2637,6 +2770,7 @@ function openTx(rec) {
   editing = rec || null;
   resetPostingEditor(rec);
   resetPrivateTransactionNotes(rec);
+  resetReceipt(rec);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).

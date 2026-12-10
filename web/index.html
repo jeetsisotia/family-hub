@@ -235,6 +235,10 @@
           <button id="txReviewUndo" type="button" class="btn" hidden>Undo last duplicate removal</button>
           <p id="txReviewStatus" class="small muted" aria-live="polite"></p>
           <div id="txReviewGroups" class="stack"></div>
+          <details id="txArchivedDuplicates" hidden>
+            <summary>Recently removed duplicates</summary>
+            <ul id="txArchivedDuplicateList" class="list"></ul>
+          </details>
         </details>
         <div class="card"><h3>Transactions</h3><ul id="txList" class="list"></ul></div>
         <div class="card"><h3>Accounts and cards</h3><ul id="srcList" class="list"></ul>
@@ -656,6 +660,17 @@
       </details>
       <p id="txPostingStatus" class="small muted" hidden></p>
       <p id="txRefundSummary" class="small muted" hidden></p>
+      <details id="txReceipt" hidden>
+        <summary>Receipt photo</summary>
+        <p class="small muted">The receipt stays in this browser. You can download a copy for your records.</p>
+        <img id="txReceiptImage" alt="Receipt preview" hidden style="max-width:100%;max-height:220px;object-fit:contain">
+        <label>Choose a photo <input id="txReceiptFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <div class="row wrap">
+          <a class="btn" id="txReceiptDownload" download="receipt.jpg" hidden>Download receipt</a>
+          <button class="btn" id="txReceiptRemove" type="button" hidden>Remove receipt</button>
+        </div>
+        <p id="txReceiptStatus" class="small muted" aria-live="polite"></p>
+      </details>
       <details id="txPrivateNotes" hidden>
         <summary>Private notes and tags</summary>
         <div class="stack">
