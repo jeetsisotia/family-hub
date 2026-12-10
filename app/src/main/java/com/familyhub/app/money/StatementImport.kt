@@ -127,6 +127,17 @@ object StatementImport {
     private fun issuerOf(item: Map<String, Any?>): String =
         issuerKey(item.s("bank").ifBlank { AlertParser.bankName("", item.s("title")) })
 
+    /** Require issuer and masked account evidence together, within the import space. */
+    private fun settlementCard(narration: String, items: List<Map<String, Any?>>): Map<String, Any?>? =
+        items.singleOrNull { card ->
+            val issuer = card.s("bank").trim().replace(Regex("""(?i)\s+bank$"""), "")
+            val last4 = card.s("last4")
+            card.s("type") == "card" && card.s("id").isNotBlank() && issuer.isNotBlank() &&
+                last4.matches(Regex("[0-9]{4}")) &&
+                Regex("""(?i)(?<![\p{L}\p{N}])${Regex.escape(issuer)}(?:\s+bank)?\s*[-:/]?\s*(?:card\s*)?(?:ending(?:\s+(?:in|with))?\s*|[x*•]{2,}\s*)${last4}(?![\p{L}\p{N}])""")
+                    .containsMatchIn(narration)
+        }
+
     private fun reportedInstrument(items: List<Map<String, Any?>>, t: ParsedTxn, type: String): Map<String, Any?>? {
         val issuer = issuerKey(t.bank)
         if (issuer.isBlank() || !t.last4.matches(Regex("[0-9]{4}"))) return null
@@ -175,7 +186,7 @@ object StatementImport {
      * (null when the person chose not to link it). ATM cash goes to a Cash account when there is one.
      */
     fun entryForRow(r: StatementRow, target: Map<String, Any?>?, allItems: List<Map<String, Any?>>, category: String): HashMap<String, Any?> {
-        val items = live(allItems)
+        val items = live(allItems).filter { target == null || Ledger.isPersonal(it) == Ledger.isPersonal(target) }
         val isCard = target?.s("type") == "card"
         val cash = items.firstOrNull { it.s("type") == "account" && (it.s("category") == "Cash" || it.s("category") == "Wallet") }
         val merchant = StatementParser.merchantOf(r.description)
@@ -204,10 +215,9 @@ object StatementImport {
                 if (r.isCredit) m["notExpense"] = true
                 if (r.isCredit && TxnParser.refundRx.containsMatchIn(r.description)) m["isRefund"] = true
             }
-            !r.isCredit && StatementParser.isCardPayment(r.description) -> {
+            !r.isCredit && StatementParser.isBankCardPayment(r.description) -> {
                 m["type"] = "CARD_PAYMENT"; m["category"] = "Credit card"; linkAccount()
-                val card = items.singleOrNull { it.s("type") == "card" && it.s("last4").length == 4 &&
-                    Regex("(?<![0-9])" + Regex.escape(it.s("last4")) + "(?![0-9])").containsMatchIn(r.description) }
+                val card = settlementCard(r.description, items)
                 m["title"] = (card?.s("title") ?: "Credit card") + " payment"
                 if (card != null) { m["cardId"] = card.s("id"); m["card"] = card.s("title") }
             }

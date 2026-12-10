@@ -8,7 +8,7 @@ import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
-import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementPosting, statementBalance } from "./statement-csv.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementPosting, statementBalance, statementSettlementCard } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
@@ -2256,7 +2256,10 @@ function fundingSources(privateSpace) {
   return itemsOf(FIN_TYPES).filter(row => !!row._private === privateSpace);
 }
 function fillFunding(rec, privateSpace) {
-  const groups = [["card", "Credit cards"], ["debit_card", "Debit cards"], ["account", "Bank accounts"]];
+  const settlement = rec && T(rec) === "CARD_PAYMENT";
+  const sameSpaceRecord = rec && !!rec._private === privateSpace ? rec : null;
+  const groups = settlement ? [["card", "Credit cards"]] :
+    [["card", "Credit cards"], ["debit_card", "Debit cards"], ["account", "Bank accounts"]];
   const sources = fundingSources(privateSpace);
   const options = groups.map(([type, name]) => {
     const rows = sources.filter(row => row.type === type);
@@ -2264,9 +2267,15 @@ function fillFunding(rec, privateSpace) {
     return `<optgroup label="${name}">${rows.map(row => `<option value="${type}|${esc(row.id)}">${esc(row.title)}${row.last4 && !String(row.title).includes(row.last4) ? " ••" + esc(row.last4) : ""}</option>`).join("")}</optgroup>`;
   });
   const picker = $("txPaid");
-  const methods = ["UPI", "Net banking", "Cash", "Wallet", "FASTag"];
-  picker.innerHTML = '<option value="|">Choose a funding source or method</option>' + options.join("") +
+  const methods = settlement ? [] : ["UPI", "Net banking", "Cash", "Wallet", "FASTag"];
+  picker.setAttribute("aria-label", settlement ? "Card paid" : "Paid from");
+  picker.innerHTML = `<option value="|">${settlement ? "Card paid: not linked" : "Choose a funding source or method"}</option>` + options.join("") +
     methods.map(method => `<option value="${method}|">${method}</option>`).join("");
+  if (settlement) {
+    const card = sources.find(row => row.type === "card" && row.id === sameSpaceRecord?.cardId);
+    picker.value = card ? "card|" + card.id : "|";
+    return;
+  }
   const matched = rec && sources.filter(row => touches(rec, row));
   const source = rec && (matched.find(row => row.type !== "account" && row.id === rec.cardId) ||
     matched.find(row => row.type === "account" && row.id === rec.accountId) ||
@@ -2802,8 +2811,7 @@ function openTx(rec) {
   fillCategorySelect($("txCategory"), t === "INCOME" ? "INCOME" : "EXPENSE", rec ? (rec.category || "Other") : "Groceries");
   fillFunding(rec, $("txPrivate").checked || !S.familyId);
   $("txPaid").dataset.initial = $("txPaid").value;
-  // Card bill payments, transfers and other moves keep where the money went; only their details are edited here.
-  $("txPaid").classList.toggle("hidden", !!rec && t !== "EXPENSE" && t !== "INCOME");
+  $("txPaid").classList.toggle("hidden", !!rec && !["EXPENSE", "INCOME", "CARD_PAYMENT"].includes(t));
   refundEdits = refundOptions(rec);
   const linked = !!rec && (hasRefundLink(rec) || rec.importedRenewal === true);
   $("txStatementSourceButton").hidden = rec?.hasStatementSource !== true;
@@ -3044,7 +3052,14 @@ $("txForm").addEventListener("submit", async (e) => {
   }
   else if (item && item.type === "account") { data.account = item.title; data.accountId = item.id; data.paymentMethod = ["UPI", "Net banking"].includes(editing?.paymentMethod) ? editing.paymentMethod : ""; }
   else if (["UPI", "Net banking", "Cash", "Wallet", "FASTag"].includes(ptype)) data.paymentMethod = ptype;
-  if (editing && ($("txPaid").classList.contains("hidden") ||
+  if (editing && T(editing) === "CARD_PAYMENT") {
+    const sameSpace = privateSpace === !!editing._private;
+    for (const key of ["account", "accountId", "card", "cardId", "cardKind", "paymentMethod"]) delete data[key];
+    if (!sameSpace) Object.assign(data, { accountId: "", account: "" });
+    if (!sameSpace || $("txPaid").value !== $("txPaid").dataset.initial) {
+      Object.assign(data, { cardId: item?.id || "", card: item?.title || "" });
+    }
+  } else if (editing && ($("txPaid").classList.contains("hidden") ||
       (privateSpace === !!editing._private && $("txPaid").value === $("txPaid").dataset.initial))) {
     ["account", "card", "accountId", "cardId", "cardKind", "paymentMethod"].forEach((k) => delete data[k]);
   }
@@ -3216,6 +3231,7 @@ $("statementAccount").addEventListener("change", () => {
   statementAvailability();
 });
 const statementReviewMessage = "Review the rows. Select a possible duplicate only if it is a separate transaction. Uncheck transfers, card payments, or entries you already recorded.";
+const statementCardChanged = "The matched card changed. Reopen the statement and review it again.";
 function clearStatement() {
   statementDraft = null;
   $("statementFile").value = "";
@@ -3233,22 +3249,25 @@ function clearStatement() {
 }
 
 function statementReviewedRows(draft, rows, preserveSelection = false) {
-  const saved = statementData(draft).expenses, instrument = statementInstrument(draft);
+  const { expenses: saved, items } = statementData(draft), instrument = statementInstrument(draft);
   const savedIds = new Set(saved.map(record => record.id));
   const existing = saved.filter((record) => !record.isDeleted).map((record) => ({
     id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
     type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100), cardId: record.cardId || "",
     reference: record.statementReference || record.refNo || "", referenceKey: record.statementReferenceKey || ""
   }));
+  const postings = rows.map(row => {
+    if (row.error) return row;
+    const posting = statementPosting(row, instrument, items);
+    return { ...row, ...posting, cardId: instrument?.type === "card" ? instrument.id : posting.cardId || "" };
+  });
   return rows.map((row, index) => {
     if (row.error) return row;
     const alreadySaved = savedIds.has(row.id);
-    const posting = { ...row, type: statementPosting(row, instrument).type,
-      cardId: instrument?.type === "card" ? instrument.id : "" };
+    const posting = postings[index];
     const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(posting, record)).map((record) => "saved:" + record.id);
-    for (const prior of rows.slice(0, index)) {
-      if (statementPossibleMatch(posting, { ...prior, type: statementPosting(prior, instrument).type,
-        cardId: posting.cardId })) overlaps.push("row:" + prior.id);
+    for (const prior of postings.slice(0, index)) {
+      if (statementPossibleMatch(posting, prior)) overlaps.push("row:" + prior.id);
     }
     const newOverlap = overlaps.some((id) => !(row.overlaps || []).includes(id));
     return { ...row, alreadySaved, overlaps,
@@ -3260,8 +3279,11 @@ function statementReviewedRows(draft, rows, preserveSelection = false) {
 function renderStatementRows(draft) {
   $("statementRows").innerHTML = draft.rows.map((row, index) => {
     if (row.error) return `<li class="small muted">Row ${row.number} · ${esc(row.error)}</li>`;
-    const posting = statementPosting(row, statementInstrument(draft));
-    const kind = posting.type === "CARD_PAYMENT" ? "Card payment" : row.type === "EXPENSE" ? "Debit" : "Credit";
+    const instrument = statementInstrument(draft);
+    const posting = statementPosting(row, instrument, statementData(draft).items);
+    const kind = posting.type === "CARD_PAYMENT"
+      ? (instrument?.type === "card" ? "Card payment" : posting.cardId ? `Card payment to ${esc(posting.card)}` : "Card payment · card not identified")
+      : row.type === "EXPENSE" ? "Debit" : "Credit";
     const title = `${esc(row.title)} · ${row.day} · ${kind} ${productCurrency.format(row.minor / 100)}`;
     if (!draft.reviewed) return `<li class="small muted">${title} · Waiting to check saved transactions</li>`;
     if (row.alreadySaved) return `<li class="small muted">${title} · Already imported</li>`;
@@ -3397,14 +3419,14 @@ $("statementSave").addEventListener("click", async () => {
   $("statementStatus").textContent = "Saving selected transactions…";
   const name = S.profile?.name || S.user.displayName || "";
   const privateSpace = !draft.family;
-  const items = statementData(draft).items.filter(item => item.type === "subscription");
+  const items = statementData(draft).items;
   const now = Date.now();
   const accountId = draft.accountId, instrument = statementInstrument(draft);
   const entries = selected.map((row) => ({
     id: row.id, ref: statementDoc(draft, "expenses", row.id),
     data: { title: row.title, dateMillis: noon(row.day), amountInr: row.minor / 100,
       refNo: row.reference, statementReferenceKey: row.referenceKey || "", source: "statement_csv",
-      ...statementPosting(row, instrument),
+      ...statementPosting(row, instrument, items),
       memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
       createdAt: now, isPaid: true, isDeleted: false, ...(row.merchant ? { merchant: row.merchant } : {}),
       ...(draft.family ? { familyId: draft.scope.familyId } : {}) }
@@ -3426,6 +3448,20 @@ $("statementSave").addEventListener("click", async () => {
       }
       const accountFields = !accountRef ? {} : account.type === "card"
         ? { cardId: accountId, card: account.title || "" } : { accountId, account: account.title || "" };
+      const settledCards = new Map();
+      for (const cardId of new Set(entries.map(({ data }) => data.cardId).filter(Boolean))) {
+        const snapshot = await transaction.get(statementDoc(draft, "items", cardId));
+        if (snapshot.exists()) settledCards.set(cardId, { ...snapshot.data(), id: cardId });
+      }
+      entries.forEach(({ data }, index) => {
+        if (!data.cardId) return;
+        const fresh = settledCards.get(data.cardId);
+        const current = statementSettlementCard(selected[index].title, statementData(draft).items);
+        if (current?.id !== data.cardId || !statementSettlementCard(selected[index].title, fresh ? [fresh] : []) ||
+            (fresh.title || "") !== data.card) {
+          throw new Error(statementCardChanged);
+        }
+      });
       const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
       const subscriptions = new Map();
       for (const proposal of proposals) {
@@ -3484,7 +3520,7 @@ $("statementSave").addEventListener("click", async () => {
         const { refNo: reference, title: narration, merchant, ...visible } = data;
         originalRows[entries[i].id] = { narration, reference, postedAt: data.dateMillis, importedAt: now };
         const title = (match ? holder?.sub?.title : "") || (!draft.family ? merchant : "") ||
-          (visible.type === "INCOME" ? "Statement credit" : "Statement debit");
+          (visible.type === "CARD_PAYMENT" ? "Credit card payment" : visible.type === "INCOME" ? "Statement credit" : "Statement debit");
         transaction.set(entries[i].ref, { ...visible, title, hasStatementSource: true, statementSourceBatch,
           ...(draft.family || !merchant ? {} : { merchant }), ...match, ...patch?.credit, ...accountFields });
         imported.push(row);
@@ -3527,7 +3563,8 @@ $("statementSave").addEventListener("click", async () => {
         $("statementStatus").textContent = "Your saved transactions changed. Review the possible duplicates and selection again before importing.";
       } else {
         renderStatementRows(draft);
-        $("statementStatus").textContent = "Could not save this import. Check your connection and try again.";
+        $("statementStatus").textContent = error?.message === statementCardChanged ? statementCardChanged :
+          "Could not save this import. Check your connection and try again.";
         if (!statementReady(draft)) statementAvailability();
       }
     }

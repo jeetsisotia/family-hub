@@ -152,16 +152,38 @@ function merchantKey(value) {
   return statementMerchant(value).split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
 }
 
+const statementRefund = /\b(refund(?:ed)?|revers(?:ed|al)|chargeback)\b/i;
+const bankCardPayment = /\b(?:credit ?card (?:bill )?pay(?:ment|ments|ing)?\b|cc ?(?:bill )?pay(?:ment|ments|ing)?\b|card bill payment\b|bbps.*credit card\b|autopay.*credit card\b)/i;
+const cardPaymentReceipt = /\b(?:payment received|thank you for (?:your )?payment)\b/i;
+
+// Match a masked suffix only when the issuer appears beside it in the narration.
+export function statementSettlementCard(narration, cards) {
+  const matches = cards.filter(card => {
+    const issuer = String(card.bank || "").trim().replace(/\s+bank$/i, "");
+    const last4 = String(card.last4 || "");
+    if (card.type !== "card" || card.isDeleted || !card.id || !issuer || !/^\d{4}$/.test(last4)) return false;
+    const label = issuer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${label}(?:\\s+bank)?\\s*[-:/]?\\s*(?:card\\s*)?(?:ending(?:\\s+(?:in|with))?\\s*|[x*•]{2,}\\s*)${last4}(?![\\p{L}\\p{N}])`, "iu").test(narration);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 // Card credits reduce the balance. Only explicit settlements are card payments.
-export function statementPosting(row, instrument) {
+export function statementPosting(row, instrument, cards = []) {
   const incoming = row.type === "INCOME";
-  const refund = incoming && /\brefund\b/i.test(row.title);
+  const reversal = statementRefund.test(row.title);
+  const refund = incoming && reversal;
+  const namedSettlement = !reversal && bankCardPayment.test(row.title);
   if (instrument?.type !== "card") {
+    if (!incoming && namedSettlement) {
+      const card = statementSettlementCard(row.title, cards);
+      return { type: "CARD_PAYMENT", category: "Credit card", notExpense: true,
+        ...(card ? { cardId: card.id, card: card.title || "" } : {}) };
+    }
     return { type: row.type, category: "Other", paymentMethod: "Bank statement",
       ...(refund ? { isRefund: true, notExpense: true } : {}) };
   }
-  const settlement = incoming &&
-    /(credit ?card (bill )?pay|cc ?(bill )?pay|card bill|payment received|thank you for (your )?payment|bbps.*credit card|autopay.*card)/i.test(row.title);
+  const settlement = incoming && !reversal && (namedSettlement || cardPaymentReceipt.test(row.title));
   const text = row.title.trim();
   const cardStatementKind = incoming
     ? (/^cashback(?:$|[ :/-])/i.test(text) ? "cashback" : "")
@@ -184,7 +206,7 @@ export function statementPossibleMatch(row, existing) {
   if (row.error || existing.error || row.type !== existing.type || row.minor !== existing.minor) return false;
   const day = dateValue(String(row.day || "")), previousDay = dateValue(String(existing.day || ""));
   if (!day || !previousDay || Math.abs(Date.parse(day + "T00:00:00Z") - Date.parse(previousDay + "T00:00:00Z")) > 86400000) return false;
-  if (row.type === "CARD_PAYMENT" && row.cardId && existing.cardId === row.cardId) return true;
+  if (row.type === "CARD_PAYMENT") return !row.cardId || !existing.cardId || existing.cardId === row.cardId;
   const reference = String(row.reference || "").trim(), previous = String(existing.reference || "").trim();
   if (row.referenceKey && existing.referenceKey) return row.referenceKey === existing.referenceKey;
   if (reference && previous) return reference === previous;

@@ -212,8 +212,12 @@ object Accuracy {
                 Ledger.isSpend(it) && Recategorize.uncategorised(it, deleted[Ledger.isPersonal(it)].orEmpty())
             }),
             ReviewGroup("Needs a payment source", available.filter {
-                Ledger.isSpend(it) && (it["sourceReviewRequired"] == true ||
-                    Recategorize.untagged(it, instruments[Ledger.isPersonal(it)].orEmpty()))
+                val sources = instruments[Ledger.isPersonal(it)].orEmpty()
+                if (Ledger.type(it) == "CARD_PAYMENT") {
+                    sources.none { card -> card.s("type") == "card" && Ledger.touchesCard(it, card) }
+                } else {
+                    Ledger.isSpend(it) && (it["sourceReviewRequired"] == true || Recategorize.untagged(it, sources))
+                }
             })
         ).filter { it.entries.isNotEmpty() }
     }

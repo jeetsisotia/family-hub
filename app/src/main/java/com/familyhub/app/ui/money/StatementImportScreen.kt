@@ -87,9 +87,7 @@ fun StatementImportScreen(env: AppEnv) {
                 map = m
                 dayFirst = StatementParser.looksDayFirst(t.drop(h + 1).take(300).map { it.getOrNull(m.date).orEmpty() })
                 selected.clear()
-                // Link to the account or card whose last four digits appear near the top of the file.
-                val top = t.take(h + 1).flatten().joinToString(" ") + " " + name
-                target = targets.singleOrNull { a -> Ledger.isPersonal(a) == (visibility == "Only me") && a.str("last4").length == 4 && top.contains(a.str("last4")) }
+                target = null
             } catch (e: StatementParser.UnsupportedFile) {
                 error = e.message
             } catch (e: Exception) {
@@ -102,12 +100,13 @@ fun StatementImportScreen(env: AppEnv) {
     val rows = remember(table, header, map, dayFirst) {
         if (table.isEmpty()) emptyList() else StatementParser.rows(table, header, map, dayFirst)
     }
+    val previewItems = items.filter { Ledger.isPersonal(it) == (visibility == "Only me") }
     val existing = env.data["expenses"].orEmpty().filter { Ledger.live(it) && Ledger.isPersonal(it) == (visibility == "Only me") }
     val knownKeys = remember(existing) { existing.mapNotNull { it["sourceKey"] as? String }.toSet() }
-    val dup = remember(rows, existing, target) {
+    val dup = remember(rows, existing, target, previewItems) {
         rows.associate { r ->
             val key = StatementImport.importKeys(r, target, existing).source
-            val cand = StatementImport.entryForRow(r, target, items, "Other") + mapOf("last4" to "")
+            val cand = StatementImport.entryForRow(r, target, previewItems, "Other") + mapOf("last4" to "")
             val hit = if (key in knownKeys || StatementImport.publicKey(key) in knownKeys) "Already imported" else existing.firstOrNull { Ledger.sameTransaction(cand, it) }?.let { "Already in Finance: " + it.str("title") }
             r.index to hit
         }
@@ -199,11 +198,11 @@ fun StatementImportScreen(env: AppEnv) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Whose statement is this?", style = MaterialTheme.typography.labelLarge)
+                            Text("Statement account or card", style = MaterialTheme.typography.labelLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GlassFilterChip(target == null, { target = null }, { Text("Not linked") })
+                                GlassFilterChip(target == null, { target = null; selected.clear() }, { Text("Not linked") })
                                 targets.filter { Ledger.isPersonal(it) == (visibility == "Only me") }.forEach { a ->
-                                    GlassFilterChip(target?.get("id") == a["id"], { target = a }, { Text(a.str("title") + if (a.str("type") == "card") " (card)" else "") })
+                                    GlassFilterChip(target?.get("id") == a["id"], { target = a; selected.clear() }, { Text(a.str("title") + if (a.str("type") == "card") " (card)" else "") })
                                 }
                             }
                             Text("Columns (tap to change)", style = MaterialTheme.typography.labelLarge)
@@ -254,7 +253,7 @@ fun StatementImportScreen(env: AppEnv) {
                     }
                 }
                 if (rows.isEmpty()) item { Text("No lines with a date and an amount were found. Check the columns above.", style = MaterialTheme.typography.bodySmall) }
-                items(rows.take(500)) { r -> StatementLine(r, selected[r.index] == true, dup[r.index]) { selected[r.index] = it } }
+                items(rows.take(500)) { r -> StatementLine(r, selected[r.index] == true, dup[r.index], target?.str("type") == "card") { selected[r.index] = it } }
                 if (rows.size > 500) item { Text("Showing the first 500 lines; all ticked lines are imported.", style = MaterialTheme.typography.labelSmall) }
             }
         }
@@ -278,7 +277,7 @@ private fun ColumnPicker(label: String, value: String, options: List<String>, on
 }
 
 @Composable
-private fun StatementLine(r: StatementRow, checked: Boolean, dup: String?, onCheck: (Boolean) -> Unit) {
+private fun StatementLine(r: StatementRow, checked: Boolean, dup: String?, cardStatement: Boolean, onCheck: (Boolean) -> Unit) {
     GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), onClick = { onCheck(!checked) }) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = checked, onCheckedChange = onCheck)
@@ -288,7 +287,8 @@ private fun StatementLine(r: StatementRow, checked: Boolean, dup: String?, onChe
                     listOf(
                         formatDate(r.dateMillis),
                         when {
-                            StatementParser.isCardPayment(r.description) -> "card bill payment"
+                            cardStatement && r.isCredit && StatementParser.isCardPayment(r.description) -> "card bill payment"
+                            !cardStatement && !r.isCredit && StatementParser.isBankCardPayment(r.description) -> "card bill payment"
                             StatementParser.isSelfTransfer(r.description) -> "own transfer"
                             StatementParser.isAtm(r.description) -> "ATM cash"
                             else -> r.category

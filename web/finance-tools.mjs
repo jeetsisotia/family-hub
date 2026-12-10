@@ -478,6 +478,9 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
     if (kind === "TRANSFER" && ((!row.accountId && !row.account) || (!row.toAccountId && !row.toAccount))) {
       groups.get("Transfers to reconcile").push(row);
     }
+    if (kind === "CARD_PAYMENT" && !sources.some(item => item.type === "card" && touchesCard(row, item))) {
+      groups.get("Needs a payment source").push(row);
+    }
     if (row.notExpense === true || !["EXPENSE", "BILL", "EMI"].includes(kind)) continue;
     const category = normCategory(row.category);
     const deletedCategory = category !== "other" && scopedItems[Number(scope)].some(item =>

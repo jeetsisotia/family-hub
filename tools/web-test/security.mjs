@@ -1057,6 +1057,42 @@ test("a card settlement already saved from the bank is held for review even with
   const otherSource = { ...payment, reference: "CARD987" };
   assert.equal(statementCsv.statementPossibleMatch(payment, otherSource), true);
   assert.equal(statementCsv.statementPossibleMatch(payment, { ...otherSource, cardId: "card-b" }), false);
+  assert.equal(statementCsv.statementPossibleMatch(payment, { ...otherSource, title: "Unlinked payment", cardId: "" }), true);
+});
+test("bank CSV repayments leave spending and use only the matching scoped card", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  const bank = { id: "bank", type: "account", title: "Savings" };
+  const card = { id: "card", type: "card", title: "My card", bank: "HDFC Bank", last4: "4321" };
+  const other = { ...card, id: "axis", bank: "Axis" };
+  h.run(`S.mine.items = ${JSON.stringify([bank, card, other])}; S.shared.items = [{ ...S.mine.items[1], id: "family" }];`);
+  await loadStatement(h, statementHeader +
+    "2026-12-01,CREDIT CARD PAYMENT HDFC XX4321,600,,PAY12345\n" +
+    "2026-12-02,CREDIT CARD PAYMENT HDFC REF 4321,200,,PAY23456\n" +
+    "2026-12-03,AUTOPAY DEBIT CARD STREAMING,100,,SUB12345\n");
+  h.node("statementAccount").value = bank.id;
+  h.node("statementAccount").handlers.get("change")();
+  assert.match(h.node("statementRows").innerHTML, /Card payment to My card/);
+  assert.match(h.node("statementRows").innerHTML, /card not identified/);
+  chooseStatementRows(h, [0, 1, 2]);
+  const byId = { bank, card };
+  h.state.read = async ref => {
+    const item = ref.path.includes("items") ? byId[ref.path.at(-1)] : undefined;
+    return { exists: () => !!item, data: () => item };
+  };
+  byId.card = { ...card, last4: "4322" };
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(expenseWrites(h).length, 0);
+  assert.match(h.node("statementStatus").textContent, /matched card changed/);
+  byId.card = card;
+  await h.node("statementSave").handlers.get("click")();
+  const entries = expenseWrites(h).map(write => write.data);
+  assert.deepEqual(entries.map(entry => entry.type), ["CARD_PAYMENT", "CARD_PAYMENT", "EXPENSE"]);
+  assert.equal(entries[0].cardId, card.id);
+  assert.equal(entries[0].accountId, bank.id);
+  assert.equal(entries[1].cardId, undefined);
+  assert.equal(entries[1].notExpense, true);
 });
 test("credit-card CSV writes posted charges, refunds and settlements without counting card credits as income", async () => {
   const h = appHarness();
