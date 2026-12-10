@@ -50,6 +50,8 @@ import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.stringList
 import com.familyhub.app.ui.hub.homeSpaceFilter
 import com.familyhub.app.ui.hub.homeSpaceRecords
+import com.familyhub.app.ui.hub.spaceFilter
+import com.familyhub.app.ui.hub.spaceRecords
 import com.familyhub.app.ui.modules.AlertItem
 import com.familyhub.app.ui.modules.DAY_MS
 import com.familyhub.app.ui.modules.allAlerts
@@ -142,8 +144,8 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
         val hidden = env.userDoc.stringList("homeHidden").toSet()
         HomeWidgets.map { it.route }.filterNot { it in hidden }.sortedBy { precedence[it] ?: Int.MAX_VALUE }
     }
-    val personalAlerts = remember(env.data, env.userDoc) {
-        (allAlerts(homeSpaceRecords(env.data, familyView = false)) + profileAlerts(env.userDoc)).sortedBy { it.dateMillis }
+    val personalAlerts = remember(env.data, env.userDoc, env.uid, env.members) {
+        (allAlerts(env.spaceRecords(false)) + profileAlerts(env.userDoc)).sortedBy { it.dateMillis }
     }
     val familyAlerts = remember(env.data, env.members, env.uid) {
         (allAlerts(homeSpaceRecords(env.data, familyView = true)) + memberAlerts(env.members, env.uid)).sortedBy { it.dateMillis }
@@ -153,7 +155,7 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Header(env, family, accent, (if (family) familyAlerts else personalAlerts).count { it.overdue }) { v -> Space.set(ctx, v); com.familyhub.app.core.theme.Haptics.tick(ctx) }
         AnimatedContent(targetState = family, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "space") { fam ->
-            val mine = remember(fam) { homeSpaceFilter(fam) }
+            val mine = remember(fam, env.uid, env.profile.name, env.members) { env.spaceFilter(fam) }
             val alerts = if (fam) familyAlerts else personalAlerts
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(layout, key = { it }) { widget ->

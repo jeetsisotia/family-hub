@@ -44,6 +44,7 @@ import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.home.Space
 import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.spaceFilter
 import com.familyhub.app.ui.modules.FinanceModule
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.financeCategories
@@ -357,7 +358,7 @@ fun FinanceDashboard(env: AppEnv) {
     var editing by remember { mutableStateOf<Rec?>(null) }
     var open by remember { mutableStateOf<Rec?>(null) }
     val range = FinanceMonth.month(System.currentTimeMillis(), offset)
-    val inSpace = remember(familyView) { homeSpaceFilter(familyView) }
+    val inSpace = remember(familyView, env.uid, env.profile.name, env.members) { env.spaceFilter(familyView) }
     val expenseRecords = env.data["expenses"].orEmpty()
     val itemRecords = env.data["items"].orEmpty()
     val expenses = remember(expenseRecords, inSpace) { expenseRecords.filter(inSpace) }
@@ -561,7 +562,7 @@ fun TransactionsScreen(
     val tagged = tagResult?.getOrNull().orEmpty()
     val expenses = remember(env.data, familyView, env.uid, env.profile.name, env.members, dashboardFamily) {
         if (dashboardFamily == null) viewData(env, familyView)["expenses"].orEmpty()
-        else env.data["expenses"].orEmpty().filter(homeSpaceFilter(familyView))
+        else env.data["expenses"].orEmpty().filter(env.spaceFilter(familyView))
     }
     val items = env.data["items"].orEmpty()
     // From an Accuracy check card (D02/D04): open over all time, so the list is exactly what the card counted.

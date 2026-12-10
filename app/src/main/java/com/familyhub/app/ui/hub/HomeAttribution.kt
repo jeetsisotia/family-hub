@@ -29,15 +29,29 @@ fun homeViewFilter(
     }
 }
 
-/** Home spaces follow document visibility; attribution applies to the separate My records views. */
-fun homeSpaceFilter(familyView: Boolean): (Map<String, Any?>) -> Boolean =
-    { record -> (record[PRIVATE_FLAG] == true) != familyView }
+/**
+ * The one rule for Personal and Family everywhere (Home, Finance, lists, the daily brief, the assistant):
+ * Family = entries shared with the family; Personal = "Only me" entries plus the shared entries this person added
+ * (owner access to own shared records), never another member's. Without a signed-in identity Personal is only the
+ * "Only me" entries. The old strict boundary showed Personal as zero for anyone who saves spending as shared.
+ */
+fun homeSpaceFilter(
+    familyView: Boolean,
+    uid: String = "",
+    name: String = "",
+    otherMemberNames: List<String> = emptyList()
+): (Map<String, Any?>) -> Boolean =
+    if (familyView || uid.isBlank()) { record -> (record[PRIVATE_FLAG] == true) != familyView }
+    else homeViewFilter(false, uid, name, otherMemberNames)
 
 /** Scope inputs before computing alerts so the totals and their source records agree. */
 fun homeSpaceRecords(
     records: Map<String, List<Map<String, Any?>>>,
-    familyView: Boolean
+    familyView: Boolean,
+    uid: String = "",
+    name: String = "",
+    otherMemberNames: List<String> = emptyList()
 ): Map<String, List<Map<String, Any?>>> {
-    val inSpace = homeSpaceFilter(familyView)
+    val inSpace = homeSpaceFilter(familyView, uid, name, otherMemberNames)
     return records.mapValues { (_, rows) -> rows.filter(inSpace) }
 }
