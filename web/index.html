@@ -627,6 +627,13 @@
       <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
       <details id="txReconcile" hidden>
         <summary>Link or reconcile</summary>
+        <div id="txRenewalControls" hidden>
+          <label for="txRenewalChoice">Subscription and renewal date</label>
+          <select id="txRenewalChoice"></select>
+          <p id="txRenewalPreview" class="small muted"></p>
+          <button class="btn" type="button" id="txRenewalLink" disabled>Link existing payment</button>
+          <p id="txRenewalStatus" class="small muted" aria-live="polite"></p>
+        </div>
         <button id="txRenewalUnlink" class="btn hidden" type="button">Unlink subscription renewal</button>
         <div id="txRefundControls" hidden>
           <label for="txRefundChoice">Purchase or refund credit</label>
@@ -795,7 +802,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=240"></script>
+  <script type="module" src="app.js?v=241"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

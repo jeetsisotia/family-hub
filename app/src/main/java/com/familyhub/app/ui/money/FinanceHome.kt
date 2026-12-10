@@ -206,6 +206,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not linked: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         },
+        onLinkRenewal = { payment, selection ->
+            env.scope.launch {
+                try {
+                    env.repo.linkRenewal(env.familyId, env.uid, payment, selection, all)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Could not link this renewal. Try again online.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onUnlinkRenewal = { payment ->
             env.scope.launch {
                 try {

@@ -488,6 +488,16 @@ fun ModuleScreen(
                 onEdit = { sheetKey = null; if (mayChange(sheetRec)) { editing = sheetRec; showForm = true } else error = VIEW_ONLY_TEXT },
                 onSet = { r, f -> setFields(r, f) },
                 onSetMany = if (!isFinance) null else { changes -> changes.forEach { (r, f) -> setFields(r, f) } },
+                onLinkRenewal = if (!isFinance || !mayChange(sheetRec)) null else { payment, selection ->
+                    scope.launch {
+                        try {
+                            repo.linkRenewal(familyId, uid, payment, selection, records)
+                            sheetKey = null
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not link this renewal. Try again online."
+                        }
+                    }
+                },
                 onUnlinkRenewal = if (!isFinance || !mayChange(sheetRec)) null else { payment ->
                     scope.launch {
                         try {

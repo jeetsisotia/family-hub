@@ -760,6 +760,27 @@ fun main() {
         }
     }
 
+    run {
+        val paidAt = at(2027, 2, 28)
+        val payment = mapOf("id" to "charge", "type" to "EXPENSE", "title" to "New provider descriptor",
+            "_private" to true, "amountInr" to 339.45, "dateMillis" to paidAt, "refundAmount" to 40.0)
+        val plan = mapOf("id" to "music", "type" to "subscription", "title" to "Music Plus",
+            "_private" to true, "amountInr" to 300, "renewalMillis" to at(2027, 1, 31))
+        val family = plan + mapOf("title" to "Family copy", "_private" to false)
+        val options = Ledger.renewalReviewOptions(payment, listOf(plan, family), emptyList(), paidAt)
+        val nearest = options.firstOrNull()
+        check("confirmed renewal review offers the nearest exact occurrence within the transaction's space",
+            nearest?.match?.key == "sub:music:2027-02" && nearest.match.dueMillis == paidAt &&
+                nearest.scheduledAmount == 300.0 && options.all { it.title == "Music Plus" })
+        val previous = mapOf("dueKey" to nearest?.match?.key, "_private" to true, "isDeleted" to true)
+        check("confirmed renewal review excludes recorded or skipped occurrences and failed or already linked expenses",
+            Ledger.renewalReviewOptions(payment, listOf(plan), listOf(previous), paidAt).none { it.match == nearest?.match } &&
+                Ledger.renewalReviewOptions(payment, listOf(plan + ("renewalClaims" to mapOf("2027-02" to "other"))),
+                    emptyList(), paidAt).none { it.match == nearest?.match } &&
+                Ledger.renewalReviewOptions(payment + ("status" to "Failed"), listOf(plan), emptyList(), paidAt).isEmpty() &&
+                Ledger.renewalReviewOptions(payment + ("loanId" to "loan"), listOf(plan), emptyList(), paidAt).isEmpty())
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

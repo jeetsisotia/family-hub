@@ -145,6 +145,7 @@ object Ledger {
 
     private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
     private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+    private val renewableCycles = setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")
     private val unconfirmedRenewal = setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED")
 
     private fun renewalMerchant(value: String): String =
@@ -178,12 +179,53 @@ object Ledger {
                 id(sub).isBlank() || !amount(sub).isFinite() || paiseOf(sub) != paise(amount) ||
                 listOf(sub.s("title"), sub.s("provider")).none { renewalMerchant(it) == merchant }) return@mapNotNull null
             val cycle = sub.s("cycle").trim().lowercase(java.util.Locale.ROOT)
-            if (cycle !in setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")) return@mapNotNull null
+            if (cycle !in renewableCycles) return@mapNotNull null
             val anchor = sub.l("renewalMillis")?.takeIf { it in 1..end } ?: return@mapNotNull null
             val due = nextOccurrence(anchor, cycleMonths(cycle), start)
             if (due !in start..end) return@mapNotNull null
             RenewalMatch(id(sub), subscriptionDueKey(sub, due), due)
         }.singleOrNull()
+    }
+
+    data class RenewalOption(val match: RenewalMatch, val title: String, val scheduledAmount: Double)
+
+    /** Explicit review can link a known payment when its merchant text or price has changed. */
+    fun renewalReviewOptions(
+        payment: Map<String, Any?>,
+        items: List<Map<String, Any?>>,
+        expenses: List<Map<String, Any?>>,
+        now: Long
+    ): List<RenewalOption> {
+        val charged = payment.l("dateMillis")?.takeIf { it in 1..endOfDay(now) } ?: return emptyList()
+        val gross = amount(payment)
+        if (type(payment) != "EXPENSE" || !isSpend(payment) || !isPaidDue(payment) || !gross.isFinite() ||
+            gross <= 0 || gross > 1e10 || id(payment).isBlank() || payment.b("isRefund") ||
+            listOf("dueKey", "loanId", "mergedInto", "subscriptionId").any { payment.s(it).isNotBlank() } ||
+            payment.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return emptyList()
+        val from = startOfDay(shiftLocalDays(charged, -35))
+        val to = endOfDay(shiftLocalDays(charged, 35))
+        val used = expenses.filter { sameScope(payment, it) }.mapNotNull { it.s("dueKey").takeIf(String::isNotBlank) }.toSet()
+        return buildList {
+            for (sub in items) {
+                if (!sameScope(payment, sub) || !live(sub) || sub.s("type") != "subscription" || id(sub).isBlank() ||
+                    sub.s("status").let { it.isNotBlank() && !it.equals("Active", true) }) continue
+                val cycle = sub.s("cycle").trim().lowercase(java.util.Locale.ROOT)
+                if (cycle !in renewableCycles) continue
+                val anchor = sub.l("renewalMillis")?.takeIf { it in 1..to } ?: continue
+                val scheduled = amount(sub).takeIf { it.isFinite() && it in 0.0..1e10 } ?: continue
+                val claims = sub["renewalClaims"] as? Map<*, *>
+                val months = cycleMonths(cycle)
+                var (count, date) = occurrenceAtOrAfter(anchor, months, from)
+                while (date in from..to && count < 1200) {
+                    val key = subscriptionDueKey(sub, date)
+                    if (key !in used && claims?.containsKey(monthKey(date)) != true) {
+                        add(RenewalOption(RenewalMatch(id(sub), key, date), sub.s("title").ifBlank { "Subscription" }, scheduled))
+                    }
+                    count++
+                    date = addMonths(anchor, months * count)
+                }
+            }
+        }.sortedWith(compareBy<RenewalOption> { kotlin.math.abs(it.match.dueMillis - charged) }.thenBy { it.title })
     }
 
     /** Auto-apply only an explicit confirmed refund whose reference matches the original charge. */

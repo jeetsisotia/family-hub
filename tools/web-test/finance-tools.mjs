@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalRefundPurchase
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -528,4 +528,25 @@ test("renewal matching uses local calendar days even at a daylight-saving bounda
     if (original === undefined) delete process.env.TZ;
     else process.env.TZ = original;
   }
+});
+
+test("owners can review an existing payment against unclaimed occurrences without changing spending", () => {
+  const paidAt = at("2027-02-28");
+  const payment = { id: "charge", type: "EXPENSE", title: "New provider descriptor", amountInr: 339.45,
+    dateMillis: paidAt, refundAmount: 40, _private: true };
+  const plan = { id: "music", type: "subscription", title: "Music Plus", amountInr: 300,
+    renewalMillis: at("2027-01-31"), _private: true };
+  const shared = { ...plan, title: "Family copy", _private: false };
+  const options = renewalReviewOptions(payment, [plan, shared], [], paidAt);
+  assert.equal(options[0].match.dueKey, "sub:music:2027-02");
+  assert.equal(options[0].match.dueDateMillis, paidAt);
+  assert.equal(options[0].scheduledAmount, 300);
+  assert.ok(options.every(row => row.title === "Music Plus"));
+  assert.equal(purchaseNetAmount({ ...payment, ...options[0].match }), 299.45);
+  const previous = { ...options[0].match, isDeleted: true, _private: true };
+  assert.ok(!renewalReviewOptions(payment, [plan], [previous], paidAt).some(row => row.match.dueKey === previous.dueKey));
+  const claimed = { ...plan, renewalClaims: { "2027-02": "other" } };
+  assert.ok(!renewalReviewOptions(payment, [claimed], [], paidAt).some(row => row.match.dueKey === previous.dueKey));
+  assert.deepEqual(renewalReviewOptions({ ...payment, status: "Failed" }, [plan], [], paidAt), []);
+  assert.deepEqual(renewalReviewOptions({ ...payment, loanId: "loan" }, [plan], [], paidAt), []);
 });

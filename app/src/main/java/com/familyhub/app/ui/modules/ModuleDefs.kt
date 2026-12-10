@@ -381,13 +381,13 @@ val SubscriptionsModule = ModuleDef(
             listOf("OTT", "Music", "Software", "Membership", "Gym", "Insurance", "Utility", "Other")),
         FieldDef("paymentMethod", "Paid with", FieldType.CHOICE, PAYMENT_METHODS),
         FieldDef("amountInr", "Amount (₹)", FieldType.NUMBER, required = true),
-        FieldDef("cycle", "Billing cycle", FieldType.CHOICE, listOf("Monthly", "Quarterly", "Yearly")),
+        FieldDef("cycle", "Billing cycle", FieldType.CHOICE, listOf("Monthly", "Quarterly", "Half-yearly", "Yearly")),
         FieldDef("renewalMillis", "Renews on", FieldType.DATE),
         FieldDef("notes", "Plan, account, notes", FieldType.MULTILINE)
     ),
     amountKey = "amountInr", repeatKey = "cycle", alertOverdue = false, alertDays = 7,
     dateKeys = listOf(DateKey("renewalMillis", "Renews")),
-    kind = "subscription"
+    kind = "subscription", privateByDefault = true
 )
 
 val LoansModule = ModuleDef(

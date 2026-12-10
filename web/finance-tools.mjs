@@ -270,6 +270,7 @@ export function loanStatus(loan, expenses, now = Date.now()) {
 }
 
 const renewalNoise = new Set(["upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for"]);
+const renewableCycles = new Set(["", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly"]);
 const unconfirmedRenewal = new Set(["PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED"]);
 const renewalMerchant = value => value.toLowerCase().normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u)
   .filter(word => word && !renewalNoise.has(word)).join(" ");
@@ -290,7 +291,7 @@ export function matchImportedRenewal(entry, items, now = Date.now()) {
         n(sub, "amountInr") > 1e10 || n(sub, "amountInr") <= 0 || paise(n(sub, "amountInr")) !== paise(amount) ||
         ![str(sub, "title"), str(sub, "provider")].some(value => renewalMerchant(value) === merchant)) continue;
     const cycle = str(sub, "cycle").trim().toLowerCase(), anchor = n(sub, "renewalMillis");
-    if (!["", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly"].includes(cycle) ||
+    if (!renewableCycles.has(cycle) ||
         anchor < 1 || anchor > end) continue;
     const step = cycleMonths(cycle);
     let due = anchor, count = 0;
@@ -300,6 +301,38 @@ export function matchImportedRenewal(entry, items, now = Date.now()) {
     });
   }
   return matches.length === 1 ? matches[0] : null;
+}
+
+// The user confirms a specific occurrence. A different merchant or price does not change the saved transaction.
+export function renewalReviewOptions(payment, items, expenses, now = Date.now()) {
+  if (!payment?.id || !live(payment) || type(payment) !== "EXPENSE" || !paid(payment) || payment.notExpense || payment.isRefund ||
+      ["dueKey", "loanId", "mergedInto", "subscriptionId"].some(key => str(payment, key)) ||
+      unconfirmedRenewal.has(str(payment, "status").trim().toUpperCase())) return [];
+  const charged = n(payment, "dateMillis"), gross = n(payment, "amountInr");
+  if (charged < 1 || charged > endOfDay(now) || gross <= 0 || gross > 1e10) return [];
+  const from = startOfDay(shiftLocalDays(charged, -35)), to = endOfDay(shiftLocalDays(charged, 35));
+  const used = new Set(expenses.filter(row => sameScope(payment, row)).map(row => str(row, "dueKey")));
+  const options = [];
+  for (const sub of items) {
+    if (!sameScope(payment, sub) || !live(sub) || sub.type !== "subscription" || !sub.id ||
+        str(sub, "status") && str(sub, "status").toLowerCase() !== "active") continue;
+    const cycle = str(sub, "cycle").trim().toLowerCase(), anchor = n(sub, "renewalMillis"), scheduledAmount = n(sub, "amountInr");
+    if (!renewableCycles.has(cycle) || anchor < 1 || anchor > to || scheduledAmount < 0 || scheduledAmount > 1e10) continue;
+    const months = cycleMonths(cycle);
+    let k = 0, date = anchor;
+    while (date < from && k < 1200) date = addMonthsKeepingDay(anchor, months * ++k);
+    while (date >= from && date <= to && k < 1200) {
+      const key = subscriptionDueKey(sub, date);
+      if (!used.has(key) && !Object.hasOwn(sub.renewalClaims || {}, monthKey(date))) {
+        options.push({ title: sub.title || "Subscription", scheduledAmount, match: {
+          subscriptionId: sub.id, dueKey: key, dueKind: "subscription", dueDateMillis: date, importedRenewal: true
+        } });
+      }
+      date = addMonthsKeepingDay(anchor, months * ++k);
+    }
+  }
+  return options.sort((a, b) => Math.abs(a.match.dueDateMillis - charged) - Math.abs(b.match.dueDateMillis - charged) ||
+    a.title.localeCompare(b.title));
 }
 
 export function renewalRefundPurchase(credit, expenses) {

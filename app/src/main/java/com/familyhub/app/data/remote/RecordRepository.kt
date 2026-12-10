@@ -322,6 +322,40 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    suspend fun linkRenewal(
+        familyId: String, uid: String, payment: Rec, selection: Ledger.RenewalMatch, expenses: List<Rec>
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to link this renewal." }
+        val personal = Ledger.isPersonal(payment)
+        val collection = target(familyId, uid, "expenses", personal)
+        val paymentRef = collection.document(Ledger.id(payment))
+        val subscriptionRef = target(familyId, uid, "items", personal).document(selection.subscriptionId)
+        val occurrenceRef = collection.document(Ledger.renewalDocumentId(selection.key))
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(paymentRef).data) { "This transaction is no longer available." }
+            val subscription = checkNotNull(tx.get(subscriptionRef).data) { "This subscription is no longer available." }
+            val currentPayment = current + mapOf("id" to paymentRef.id, PRIVATE_FLAG to personal)
+            val currentSubscription = subscription + mapOf("id" to subscriptionRef.id, PRIVATE_FLAG to personal)
+            val claims = renewalClaims(subscription["renewalClaims"])
+            val slot = selection.key.substringAfterLast(':')
+            if (current["importedRenewal"] == true && current["dueKey"] == selection.key && claims[slot] == paymentRef.id) {
+                return@runTransaction
+            }
+            check(current["importedRenewal"] != true && Ledger.paiseOf(currentPayment) == Ledger.paiseOf(payment) &&
+                current["dateMillis"] == payment["dateMillis"]) { "The payment amount, date or link changed. Reopen this transaction." }
+            val match = Ledger.renewalReviewOptions(currentPayment, listOf(currentSubscription), expenses, now)
+                .firstOrNull { it.match == selection }?.match
+            check(match != null && !tx.get(occurrenceRef).exists()) { "This renewal changed or already has a payment." }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(subscriptionRef, "renewalClaims", claims + (slot to paymentRef.id))
+            tx.update(paymentRef, match.fields() + ("updatedAt" to now))
+            Unit
+        }.await()
+    }
+
     suspend fun unlinkImportedRenewal(familyId: String, uid: String, expense: Rec) {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid })

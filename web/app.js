@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, paise } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -2045,6 +2045,66 @@ function refundOptions(rec) {
   return options;
 }
 
+let renewalEdits = [];
+const renewalPrice = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+function selectedRenewal() {
+  const value = $("txRenewalChoice").value;
+  return value === "" ? null : renewalEdits[Number(value)];
+}
+function previewRenewal() {
+  const option = selectedRenewal();
+  $("txRenewalLink").disabled = !option;
+  $("txRenewalPreview").textContent = option
+    ? `Scheduled ${renewalPrice.format(option.scheduledAmount)}. Link the existing ${renewalPrice.format(num(editing?.amountInr))} payment and keep its category and refunds.` : "";
+}
+$("txRenewalChoice").addEventListener("change", previewRenewal);
+$("txRenewalLink").addEventListener("click", async () => {
+  const payment = editing, option = selectedRenewal(), status = $("txRenewalStatus"), button = $("txRenewalLink");
+  if (!payment || !option) return;
+  if (DEMO) { status.textContent = "Demo: nothing is saved."; return; }
+  const scope = captureMutationScope(), selected = option.match;
+  if (!payment._private && !canEditSection("finance")) { status.textContent = "You have view-only access to Family Finance."; return; }
+  button.disabled = true;
+  status.textContent = "";
+  try {
+    await runTransaction(db, async tx => {
+      assertMutationScope(scope);
+      if (!payment._private) {
+        const user = await tx.get(doc(db, "users", scope.session.uid));
+        if (user.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const paymentRef = txRef(payment, scope);
+      const subRef = recRef("items", selected.subscriptionId, payment._private, scope);
+      const markerRef = txRef({ id: generatedDueId(selected.dueKey), _private: payment._private }, scope);
+      const [paymentSnap, subSnap, marker] = await Promise.all([tx.get(paymentRef), tx.get(subRef), tx.get(markerRef)]);
+      if (!paymentSnap.exists() || !subSnap.exists()) throw new Error("The payment or subscription is no longer available.");
+      const current = { ...paymentSnap.data(), id: payment.id, _private: !!payment._private };
+      const subscription = { ...subSnap.data(), id: selected.subscriptionId, _private: !!payment._private };
+      if (current.importedRenewal && current.dueKey === selected.dueKey &&
+          subscription.renewalClaims?.[selected.dueKey.split(":").at(-1)] === payment.id) return;
+      if (paise(num(current.amountInr)) !== paise(num(payment.amountInr)) || num(current.dateMillis) !== num(payment.dateMillis)) {
+        throw new Error("The payment amount or date changed. Reopen this transaction.");
+      }
+      const match = renewalReviewOptions(current, [subscription], allExpenses()).map(row => row.match)
+        .find(row => row.dueKey === selected.dueKey && row.dueDateMillis === selected.dueDateMillis);
+      if (!match || marker.exists()) throw new Error("This renewal changed or already has a payment.");
+      assertMutationScope(scope);
+      if (!payment._private && !canEditSection("finance")) throw new Error("Your Family Finance access changed.");
+      const slot = match.dueKey.split(":").at(-1);
+      tx.update(subRef, { renewalClaims: { ...subscription.renewalClaims, [slot]: payment.id } });
+      tx.update(paymentRef, { ...match, updatedAt: Date.now() });
+    });
+    if (isMutationScopeCurrent(scope) && editing === payment) {
+      $("txDialog").close();
+      toast("Subscription renewal linked.");
+    }
+  } catch (error) {
+    if (isMutationScopeCurrent(scope) && editing === payment) status.textContent = "Could not link renewal. " + mutationMessage(error);
+  } finally {
+    if (isMutationScopeCurrent(scope) && editing === payment) previewRenewal();
+  }
+});
+
 $("txRenewalUnlink").addEventListener("click", async () => {
   const payment = editing, button = $("txRenewalUnlink");
   if (!payment?.importedRenewal || DEMO) return;
@@ -2121,8 +2181,17 @@ function openTx(rec) {
   $("txRenewalUnlink").textContent = "Unlink subscription renewal";
   delete $("txRenewalUnlink").dataset.armed;
   const controls = $("txRefundControls"), reconcile = $("txReconcile");
+  renewalEdits = rec && (rec._private || DEMO || canEditSection("finance"))
+    ? renewalReviewOptions(rec, allItems(), allExpenses()) : [];
+  $("txRenewalControls").hidden = !renewalEdits.length;
+  const choices = $("txRenewalChoice");
+  choices.innerHTML = '<option value="">Choose a renewal</option>' + renewalEdits.map((option, index) =>
+    `<option value="${index}">${esc(option.title)} · ${esc(fmtDate(option.match.dueDateMillis))} · ${esc(renewalPrice.format(option.scheduledAmount))}</option>`).join("");
+  choices.value = "";
+  $("txRenewalStatus").textContent = "";
+  previewRenewal();
   controls.hidden = refundEdits.length === 0;
-  reconcile.hidden = controls.hidden && rec?.importedRenewal !== true;
+  reconcile.hidden = controls.hidden && rec?.importedRenewal !== true && !renewalEdits.length;
   reconcile.open = false;
   $("txRefundStatus").textContent = "";
   $("txRefundChoice").innerHTML = refundEdits.map(({ row, unlink, repair }, index) =>

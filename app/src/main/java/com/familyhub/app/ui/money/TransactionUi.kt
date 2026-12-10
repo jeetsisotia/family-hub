@@ -3,6 +3,7 @@ package com.familyhub.app.ui.money
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
+import com.familyhub.app.core.theme.GlassInputField
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -238,6 +239,7 @@ fun TransactionSheet(
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
     onUnlinkRenewal: ((Rec) -> Unit)? = null,
+    onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
     originalOwnerUid: String = "",
     originalFamilyId: String = ""
 ) {
@@ -290,6 +292,25 @@ fun TransactionSheet(
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var showReconciliation by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var showRenewals by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var renewalSearch by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf("") }
+    var selectedRenewal by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf<Ledger.RenewalOption?>(null) }
+    val renewalOptions = remember(rec, categoryItems, all, onLinkRenewal != null) {
+        if (onLinkRenewal == null) emptyList() else Ledger.renewalReviewOptions(rec, categoryItems, all, System.currentTimeMillis())
+    }
+    selectedRenewal?.let { option ->
+        val day = com.familyhub.app.ui.common.formatDate(option.match.dueMillis)
+        GlassDialog(
+            onDismissRequest = { selectedRenewal = null },
+            title = { Text("Link this subscription renewal?") },
+            text = { Text("${option.title} • $day • Scheduled ${rupee(option.scheduledAmount)}. "
+                + "This records the existing ${rupee(amount)} payment without changing its amount, category or refunds.") },
+            confirmButton = {
+                TextButton(onClick = { selectedRenewal = null; onLinkRenewal?.invoke(rec, option.match) }) { Text("Link renewal") }
+            },
+            dismissButton = { TextButton(onClick = { selectedRenewal = null }) { Text("Cancel") } }
+        )
+    }
     var confirmRenewal by remember { mutableStateOf(false) }
     val renewal = rec["importedRenewal"] == true
     if (confirmRenewal) GlassDialog(
@@ -436,13 +457,29 @@ fun TransactionSheet(
             val canReconcileRefund = onRefund != null &&
                 (type == "INCOME" || Ledger.isSpend(rec) || Ledger.hasRefundLink(rec))
             val canUnlinkRenewal = renewal && onUnlinkRenewal != null
-            if (canLinkEmi || canReconcileRefund || canUnlinkRenewal) {
+            if (canLinkEmi || canReconcileRefund || canUnlinkRenewal || renewalOptions.isNotEmpty()) {
                 SheetAction(Icons.Outlined.Link, "Link or reconcile",
                     note = if (showReconciliation) "Hide transaction links" else "Review payments, refunds and linked records") {
                     showReconciliation = !showReconciliation
                 }
             }
             if (showReconciliation) {
+                if (renewalOptions.isNotEmpty()) {
+                    SheetAction(Icons.Outlined.Link, "Link to subscription renewal") { showRenewals = !showRenewals }
+                    if (showRenewals) {
+                        GlassInputField(value = renewalSearch, onValueChange = { renewalSearch = it },
+                            label = { Text("Search subscriptions") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        val matches = renewalOptions.filter { it.title.contains(renewalSearch.trim(), ignoreCase = true) }
+                        if (matches.isEmpty()) Text("No subscriptions match your search.", style = MaterialTheme.typography.bodySmall)
+                        matches.take(20).forEach { option ->
+                            val day = com.familyhub.app.ui.common.formatDate(option.match.dueMillis)
+                            SheetAction(Icons.Outlined.ReceiptLong, option.title, note = "$day • ${rupee(option.scheduledAmount)}") {
+                                selectedRenewal = option
+                            }
+                        }
+                        if (matches.size > 20) Text("Search by subscription name to narrow the list.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 if (canUnlinkRenewal) {
                     SheetAction(Icons.Outlined.CallSplit, "Unlink subscription renewal") { confirmRenewal = true }
                 }

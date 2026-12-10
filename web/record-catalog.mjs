@@ -153,7 +153,7 @@ export const RECORD_SPECS = {
       ["category", "Type", ["OTT", "Music", "Software", "Membership", "Gym", "Insurance", "Utility", "Other"]],
       ["paymentMethod", "Paid with", ["UPI", "Credit card", "Debit card", "Net banking", "Wallet", "FASTag", "Cash", "EMI", "Pay later", "Cheque", "Auto-debit", "Other"]],
       ["amountInr", "Amount (₹)", "number", 1],
-      ["cycle", "Billing cycle", ["Monthly", "Quarterly", "Yearly"]],
+      ["cycle", "Billing cycle", ["Monthly", "Quarterly", "Half-yearly", "Yearly"]],
       ["renewalMillis", "Renews on", "date"],
       ["notes", "Plan, account, notes", "area"],
     ],
@@ -164,7 +164,7 @@ export const RECORD_SPECS = {
     dateKeys: [{"key": "renewalMillis", "label": "Renews"}],
     alertOverdue: false,
     alertDays: 7,
-    privateDefault: false,
+    privateDefault: true,
   },
   loan: {
     col: "items",

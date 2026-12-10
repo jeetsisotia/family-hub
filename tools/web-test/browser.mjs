@@ -312,6 +312,11 @@ try {
   await reconcile.locator("summary").click();
   await reconcile.getByRole("combobox", { name: "Purchase or refund credit" }).waitFor({ state: "visible" });
   assert.ok(await reconcile.getByRole("option").count() > 0);
+  const renewal = reconcile.getByRole("combobox", { name: "Subscription and renewal date" });
+  await renewal.selectOption("0");
+  assert.match(await reconcile.locator("#txRenewalPreview").innerText(), /Scheduled ₹299.*existing ₹640.*category and refunds/);
+  await reconcile.getByRole("button", { name: "Link existing payment" }).click();
+  assert.match(await reconcile.locator("#txRenewalStatus").innerText(), /Demo: nothing is saved/);
   await page.locator("#txDialog").getByRole("button", { name: "Cancel", exact: true }).click();
   await screenshot("desktop-money");
   await open("apps");

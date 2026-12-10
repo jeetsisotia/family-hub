@@ -1919,6 +1919,52 @@ test("statement import atomically claims the subscription and keeps one private 
   assert.ok([...db.keys()].every(path => path.startsWith("users/alice/")));
 });
 
+test("manual renewal review changes only the selected existing expense and a same-space claim", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const paidAt = new Date(2026, 0, 31, 12).getTime();
+  const sub = { id: "music", type: "subscription", title: "Music Plus", amountInr: 299, renewalMillis: paidAt };
+  const payment = { id: "old", type: "EXPENSE", title: "New bank description", amountInr: 350, dateMillis: paidAt,
+    refundAmount: 11, category: "Entertainment", isPaid: true };
+  const paymentPath = "users/alice/expenses/old", subPath = "users/alice/items/music";
+  const db = new Map([[subPath, sub], [paymentPath, payment]]);
+  const edits = [];
+  h.state.transact = callback => callback({
+    get: async ref => ({ exists: () => db.has(ref.path.join("/")), data: () => db.get(ref.path.join("/")) }),
+    update: (ref, data) => { const path = ref.path.join("/"); edits.push(path); db.set(path, { ...db.get(path), ...data }); }
+  });
+  h.run(`S.mine.items = ${JSON.stringify([sub])}; S.mine.expenses = ${JSON.stringify([payment])};
+    S.shared.items = [{ ...S.mine.items[0], title: "Family copy" }];
+    openTx({ ...S.mine.expenses[0], _private: true });`);
+  assert.match(h.node("txRenewalChoice").innerHTML, /Music Plus/);
+  assert.doesNotMatch(h.node("txRenewalChoice").innerHTML, /Family copy/);
+  h.node("txRenewalChoice").value = "0";
+  const apply = h.node("txRenewalLink").handlers.get("click");
+  const marker = "users/alice/expenses/web_due_sub%3Amusic%3A2026-01";
+  db.set(marker, { isPaid: true, dueKey: "sub:music:2026-01" });
+  await apply();
+  assert.equal(edits.length, 0);
+  assert.match(h.node("txRenewalStatus").textContent, /already has a payment/);
+  db.delete(marker);
+  await apply();
+  await apply();
+  assert.deepEqual(edits, [subPath, paymentPath]);
+  assert.equal(db.get(paymentPath).amountInr, 350);
+  assert.equal(db.get(paymentPath).refundAmount, 11);
+  assert.equal(db.get(paymentPath).category, "Entertainment");
+  assert.equal(db.get(paymentPath).dueKey, "sub:music:2026-01");
+  assert.equal(db.get(subPath).renewalClaims["2026-01"], payment.id);
+  h.run(`openTx(${JSON.stringify({ ...payment, importedRenewal: true, subscriptionId: "music", dueKey: "sub:music:2026-01", _private: true })});`);
+  const unlink = h.node("txRenewalUnlink").handlers.get("click");
+  await unlink();
+  await unlink();
+  assert.equal(db.get(subPath).renewalClaims["2026-01"], undefined);
+  assert.equal(db.get(paymentPath).dueKey, null);
+  assert.equal(db.get(paymentPath).refundAmount, 11);
+  assert.equal(db.get(paymentPath).category, "Entertainment");
+});
+
+
 test("Smart Dock ranks due, pinned and time-based shortcuts without crossing family scope", () => {
   const morning = smartDockCards(8, true, false, "finance", ["assistant"]);
   assert.deepEqual(morning.map(card => card.id), ["finance", "reminders", "calendar", "health"]);
