@@ -31,6 +31,7 @@ import * as shopping from "./shopping-tools.mjs";
 import * as agentHub from "./agent-hub.mjs";
 import * as taskCentre from "./task-centre.mjs";
 import * as career from "./career-profile.mjs";
+import * as crashLog from "./crash-log.mjs";
 import { quickAnswer } from "./free-data.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
@@ -77,6 +78,7 @@ try {
 
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
+try { crashLog.install(window, localStorage); } catch { /* storage blocked: no problem log */ }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const DAY = 86400000;
@@ -3969,6 +3971,18 @@ function aiMsgEl(m) {
 // Only ciphertext is stored in the account (users/{uid}/private/taskSummary). Decrypted tasks live in this variable
 // only, are dropped on Lock, sign-out or an account change, and the passphrase is never kept.
 let taskView = null, taskFilter = "";
+function renderProblems() {
+  const rows = crashLog.readLog(localStorage);
+  $("problemNote").textContent = rows.length ? `${rows.length} problem${rows.length === 1 ? "" : "s"} recorded in this browser. Latest: ${rows[rows.length - 1].message.slice(0, 120)}` : "No problems recorded in this browser.";
+  $("problemCopy").disabled = $("problemClear").disabled = !rows.length;
+}
+$("problemCopy").addEventListener("click", async () => {
+  const text = crashLog.reportText(crashLog.readLog(localStorage), "SARAH AI web", navigator.userAgent);
+  try { await navigator.clipboard.writeText(text); toast("Problem report copied"); } catch { toast("Could not copy; select the text from the browser console instead."); }
+});
+$("problemClear").addEventListener("click", () => { crashLog.clearLog(localStorage); renderProblems(); });
+window.addEventListener("hashchange", () => { if (location.hash === "#settings") renderProblems(); });
+renderProblems();
 const careerStore = career.indexedDbStore();
 function careerForm() {
   const form = $("careerForm");

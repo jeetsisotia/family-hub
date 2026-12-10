@@ -9,6 +9,9 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 17, "build": 313, "web": true, "date": "10 Dec 2026", "title": "Problem report on the web", "items": [
+      {"emoji": "🛠️", "text": "If the web app hits an error, it is noted in this browser only. Open Settings and Problem report to copy it and share it if you want help."}
+    ]},
     {"id": 16, "build": 313, "web": true, "date": "10 Dec 2026", "title": "Career profile on the web", "items": [
       {"emoji": "💼", "text": "On the web, open Assistant and Career profile to keep your skills and experience. It is encrypted in this browser and never uploaded. Put it in the assistant box when you want help with a CV or job search."}
     ]},
