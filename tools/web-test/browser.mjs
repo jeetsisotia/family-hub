@@ -908,6 +908,8 @@ try {
   assert.deepEqual(careerReal, { mine: { name: "Asha", skills: "SQL" }, other: {}, after: {} });
   // Problem report: an uncaught error and a rejected promise are kept locally and shown in Settings.
   await open("settings");
+  await page.reload();
+  await waitForRoute("settings");
   if (await page.isEnabled("#problemClear")) await page.click("#problemClear");
   await page.evaluate(() => { setTimeout(() => { throw new Error("qa deliberate error"); }, 0); Promise.reject(new Error("qa deliberate rejection")); });
   await page.waitForFunction(() => /2 problems recorded/.test(document.getElementById("problemNote").textContent));
