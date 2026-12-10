@@ -118,8 +118,15 @@ object EmiLink {
      */
     fun likelyPaidBy(loan: Map<String, Any?>, inst: Ledger.Installment, txns: List<Map<String, Any?>>): Map<String, Any?>? =
         suggestions(loan, inst, txns, 3).firstOrNull { c ->
-            c.exactAmount && abs(c.daysFromDue) <= 5 && c.reasons.contains("Looks like a loan debit")
+            // Same amount and a loan-like debit are not enough (an insurance or SIP debit can match): the debit must also
+            // name this loan or its lender, or come from the loan's own account with a loan-like description.
+            c.exactAmount && abs(c.daysFromDue) <= 5 && Ledger.isPosted(c.txn) && c.reasons.contains("Looks like a loan debit") &&
+                !NOT_A_LOAN.containsMatchIn((c.txn.s("title") + " " + c.txn.s("notes") + " " + c.txn.s("merchant")).lowercase()) &&
+                (c.reasons.contains("Mentions the loan") || c.reasons.contains("From the loan's account"))
         }?.txn
+
+    /** Debits that look like an EMI by amount but are other regular payments. */
+    private val NOT_A_LOAN = Regex("\\b(insurance|premium|sip|mutual fund|lic|subscription|netflix|spotify|rent|credit card|card bill)\\b")
 
     /**
      * The instalment a transaction most likely pays: the unpaid (or part-paid) instalment whose due date is nearest

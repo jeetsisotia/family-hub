@@ -60,7 +60,14 @@ private fun emiPaidByUnlinkedDebit(d: Ledger.Due, data: Map<String, List<Rec>>, 
     val loan = data["items"].orEmpty().firstOrNull { Ledger.id(it) == d.sourceId } ?: return false
     val expenses = data["expenses"].orEmpty()
     val inst = Ledger.loanStatus(loan, expenses, now).schedule.firstOrNull { it.no == no } ?: return false
-    return com.familyhub.app.money.EmiLink.likelyPaidBy(loan, inst, expenses) != null
+    val debit = com.familyhub.app.money.EmiLink.likelyPaidBy(loan, inst, expenses) ?: return false
+    // Two loans with the same EMI amount: one debit cannot be told apart, so neither reminder is hidden.
+    val sameScope = data["items"].orEmpty().filter { it["type"] == "loan" && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && Ledger.live(it) }
+    val claimants = sameScope.count { other ->
+        val o = Ledger.loanStatus(other, expenses, now).schedule.firstOrNull { it.status != "PAID" && kotlin.math.abs(it.dueMillis - inst.dueMillis) <= 25L * 86_400_000L }
+        o != null && com.familyhub.app.money.EmiLink.likelyPaidBy(other, o, expenses)?.let { Ledger.id(it) == Ledger.id(debit) } == true
+    }
+    return claimants <= 1
 }
 
 /** Typed-in alerts plus worked-out ones, soonest first. */
