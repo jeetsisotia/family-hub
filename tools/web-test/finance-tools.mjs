@@ -550,3 +550,19 @@ test("owners can review an existing payment against unclaimed occurrences withou
   assert.deepEqual(renewalReviewOptions({ ...payment, status: "Failed" }, [plan], [], paidAt), []);
   assert.deepEqual(renewalReviewOptions({ ...payment, loanId: "loan" }, [plan], [], paidAt), []);
 });
+
+test("recognized existing and issuer-reported bills count only posted card payments in their own space", () => {
+  const dueDate = at("2027-01-31"), statement = endOfDay(at("2027-01-26"));
+  const card = { id: "issuer-card", type: "card", statementDay: 26, dueDay: 2 };
+  const bill = { id: "notice", type: "BILL", sourceKey: "sms-due-notice", notExpense: true, cardId: card.id,
+    amountInr: 500, isPaid: false, dateMillis: dueDate, issuerDueMillis: dueDate, cardStatementMillis: statement,
+    dueKey: "card:issuer-card:2027-02" };
+  const part = { type: "CARD_PAYMENT", cardId: card.id, dateMillis: at("2027-01-30"), amountInr: 499.5 };
+  const items = [card], expenses = [bill, part, { ...part, amountInr: 50, _private: true },
+    { ...part, amountInr: 50, dateMillis: at("2027-02-01") }];
+  const [due] = dues({ items, expenses }, ...range("2027-01"), dueDate);
+  assert.equal(due.kind, "card");
+  assert.equal(duePaymentInfo(due, { items, expenses }, dueDate).remaining, 0.5);
+  assert.equal(due.status, "UNPAID");
+  assert.equal(dues({ items, expenses: [...expenses, { ...part, amountInr: 0.5 }] }, ...range("2027-01"), dueDate)[0].status, "PAID");
+});

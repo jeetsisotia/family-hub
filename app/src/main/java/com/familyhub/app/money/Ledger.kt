@@ -469,15 +469,64 @@ object Ledger {
     fun cardDueDay(card: Map<String, Any?>): Int =
         (card.n("dueDay")?.toInt() ?: (statementDay(card) + 18).let { if (it > 28) it - 28 else it }).coerceIn(1, 31)
 
+    fun cardBillKey(card: Map<String, Any?>, scheduled: Long): String = "card:${id(card)}:${monthKey(scheduled)}"
+
+    private fun cardDueAfter(card: Map<String, Any?>, statement: Long): Long {
+        val inMonth = dayOfMonth(statement, cardDueDay(card))
+        return if (inMonth > statement) inMonth else dayOfMonth(statement, cardDueDay(card), 1)
+    }
+
+    data class CardStatementOccurrence(val key: String, val closedAt: Long)
+
+    /** A reviewed issuer due can replace a generated estimate when it agrees with a unique saved cycle. */
+    fun issuerCardOccurrence(card: Map<String, Any?>, dueAt: Long, receivedAt: Long): CardStatementOccurrence? {
+        if (!live(card) || card.s("type") != "card" || id(card).isBlank() ||
+            card.n("statementDay") == null || card.n("dueDay") == null || receivedAt <= 0) return null
+        return (-2..0).mapNotNull { offset ->
+            val closed = endOfDay(dayOfMonth(dueAt, statementDay(card), offset))
+            val scheduled = cardDueAfter(card, closed)
+            if (dueAt <= closed || receivedAt !in startOfDay(closed)..endOfDay(dueAt) ||
+                dueAt !in startOfDay(shiftLocalDays(scheduled, -5))..endOfDay(shiftLocalDays(scheduled, 5))) return@mapNotNull null
+            CardStatementOccurrence(cardBillKey(card, scheduled), closed)
+        }.singleOrNull()
+    }
+
+    fun isSavedCardBill(record: Map<String, Any?>): Boolean =
+        type(record) == "BILL" && record.s("cardId").isNotBlank() &&
+            (record.s("dueKind") == "card" || record.b("notExpense") && (record.s("sourceKey").startsWith("sms-due-") ||
+                record.s("sourceKey").startsWith("email-due-")))
+
+    data class SavedCardBillBalance(val remaining: Double, val paid: Double, val statementMillis: Long, val originalDueMillis: Long)
+
+    fun savedCardBillBalance(
+        bill: Map<String, Any?>, card: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long
+    ): SavedCardBillBalance? {
+        if (!live(bill) || !isSavedCardBill(bill) || !touchesCard(bill, card) || card.s("type") != "card" || !live(card)) return null
+        val cycle = bill.s("dueKey").substringAfterLast(':').split('-')
+        val cycleStart = if (cycle.size == 2) {
+            val year = cycle[0].toIntOrNull()
+            val month = cycle[1].toIntOrNull()
+            if (year != null && month != null) importedNoon(year, month, 1) else null
+        } else null
+        val originalDue = bill.l("issuerDueMillis") ?: cycleStart?.let { dayOfMonth(it, cardDueDay(card)) }
+            ?: bill.l("dueDateMillis") ?: bill.l("dateMillis") ?: return null
+        val sameMonth = endOfDay(dayOfMonth(originalDue, statementDay(card)))
+        val fallback = if (sameMonth < originalDue) sameMonth else endOfDay(dayOfMonth(originalDue, statementDay(card), -1))
+        val statement = (bill.l("cardStatementMillis") ?: bill.l("_webCardStatementMillis"))?.takeIf { it in 1 until originalDue } ?: fallback
+        val through = min(endOfDay(now), originalDue + 20 * DAY)
+        val observed = txns.filter { live(it) && type(it) == "CARD_PAYMENT" && touchesCard(it, card) &&
+            (it.l("dateMillis") ?: 0L) in (statement + 1)..through }.sumOf(::paiseOf)
+        val recorded = max(observed, paise(bill.n("_webPaidAmountInr") ?: 0.0))
+        val remaining = if (bill.b("isPaid")) 0L else max(0L, paiseOf(bill) - recorded)
+        return SavedCardBillBalance(rupees(remaining), rupees(recorded), statement, originalDue)
+    }
+
     fun cardStatus(card: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long): CardStatus {
         val stDay = statementDay(card)
-        val dueDay = cardDueDay(card)
         var lastSt = endOfDay(dayOfMonth(now, stDay))
         if (lastSt > now) lastSt = endOfDay(dayOfMonth(now, stDay, -1))
         val nextSt = endOfDay(dayOfMonth(lastSt, stDay, 1))
-        // Due date: the first due day after the statement.
-        var due = dayOfMonth(lastSt, dueDay)
-        if (due <= lastSt) due = dayOfMonth(lastSt, dueDay, 1)
+        val due = cardDueAfter(card, lastSt)
         val openingAt = card.l("openingDateMillis")?.let(::startOfDay) ?: 0L
         val through = endOfDay(now)
 
@@ -753,10 +802,13 @@ object Ledger {
             if (ty != "BILL" && ty != "EMI" && dueKey.isBlank()) continue
             val due = t.l("dueDateMillis") ?: t.l("dateMillis") ?: continue
             if (due < from || due > to) continue
-            val paid = if (ty == "BILL" || ty == "EMI") isPaidDue(t) else true
+            val kind = t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else if (isSavedCardBill(t)) "card" else "bill" }
+            val card = if (kind == "card") scopedRecord(items, t.s("cardId"), isPersonal(t)) else null
+            val paidByCardPosting = card?.let { savedCardBillBalance(t, it, expenses, now)?.remaining == 0.0 } == true
+            val paid = paidByCardPosting || if (ty == "BILL" || ty == "EMI") isPaidDue(t) else true
             out.add(
                 Due(
-                    dueKey.ifBlank { "exp:" + id(t) }, t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else "bill" },
+                    dueKey.ifBlank { "exp:" + id(t) }, kind,
                     t.s("title"), if (paid && t.s("dueKind") == "subscription") spendAmount(t) else amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
                     "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t),
                     if (paid && t.s("dueKind") == "subscription") rupees(paise(t.n("refundAmount") ?: 0.0)) else 0.0
@@ -771,10 +823,9 @@ object Ledger {
             // The bill for each statement whose due date falls in the range.
             for (k in -1..2) {
                 val stAt = endOfDay(dayOfMonth(st.lastStatementMillis, statementDay(card), k))
-                var due = dayOfMonth(stAt, cardDueDay(card))
-                if (due <= stAt) due = dayOfMonth(stAt, cardDueDay(card), 1)
+                val due = cardDueAfter(card, stAt)
                 if (due < from || due > to) continue
-                val key = "card:${id(card)}:${monthKey(due)}"
+                val key = cardBillKey(card, due)
                 if ((isPersonal(card) to key) in materialised) continue
                 val isCurrent = stAt == st.lastStatementMillis
                 val amountDue = if (isCurrent) st.statementAmount else if (stAt > now) st.unbilled else 0.0

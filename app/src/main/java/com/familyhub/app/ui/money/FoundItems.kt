@@ -88,24 +88,25 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
                 else -> null
             }
             val due = e.dateMillis ?: localNoon(now)
-            repo.saveScoped(
-                env.familyId, env.uid, "expenses", null,
-                mapOf(
-                    "type" to "BILL", "title" to e.title, "amountInr" to (e.amount ?: 0.0),
-                    "category" to a.category.ifBlank { "Utilities" }, "dateMillis" to due, "dueDateMillis" to due,
-                    "isPaid" to false, "isDeleted" to false, "paymentMethod" to "",
-                    // A card bill repeats spending already counted card swipe by swipe.
-                    "notExpense" to (a.kind == "card_due"),
-                    "card" to (card?.str("title") ?: "None"), "cardId" to (card?.str("id") ?: ""), "notes" to note, "sourceKey" to a.key,
-                    "memberUid" to env.uid, "memberName" to env.profile.name, "createdAt" to now
-                ),
-                !familyVisible
+            val total = (e.amount ?: a.amount ?: 0.0).takeIf { it.isFinite() && it >= 0 } ?: 0.0
+            val minimum = a.minDue?.takeIf { it.isFinite() && it in 0.0..total }
+            val expense = mapOf(
+                "type" to "BILL", "title" to e.title, "amountInr" to total,
+                "category" to a.category.ifBlank { "Utilities" }, "dateMillis" to due, "dueDateMillis" to due,
+                "isPaid" to false, "isDeleted" to false, "paymentMethod" to "",
+                "notExpense" to (a.kind == "card_due"),
+                "card" to (card?.str("title") ?: "None"), "cardId" to (card?.str("id") ?: ""), "notes" to note, "sourceKey" to a.key,
+                "memberUid" to env.uid, "memberName" to env.profile.name, "createdAt" to now
             )
-            // Like CRED: the bank's own bill is recorded on the card, so its bill, minimum and due date match the bank.
-            if (a.kind == "card_due" && card != null && card.str("id").isNotBlank()) runCatching {
-                repo.setFieldsMany(env.familyId, env.uid, "items", listOf(card to mapOf(
-                    "bankBillAmount" to (e.amount ?: a.amount), "bankMinDue" to a.minDue, "bankDueMillis" to due,
-                    "bankBillSeenAt" to now, "bankBillFrom" to a.source)))
+            val occurrence = card?.takeIf { a.hasStatementTotal && total > 0 && a.receivedMillis <= now }?.let {
+                Ledger.issuerCardOccurrence(it, due, a.receivedMillis)
+            }
+            if (card != null && occurrence != null) {
+                repo.saveIssuerCardBill(env.familyId, env.uid, card, occurrence, due, a.receivedMillis, a.source,
+                    expense + ("minDue" to minimum))
+            } else {
+                val details = if (card == null) emptyMap() else mapOf("dueKind" to "card", "minDue" to minimum)
+                repo.saveScoped(env.familyId, env.uid, "expenses", null, expense + details, !familyVisible)
             }
         }
         "subscription" -> repo.saveScoped(

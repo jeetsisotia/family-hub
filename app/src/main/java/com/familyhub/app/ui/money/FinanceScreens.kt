@@ -240,7 +240,11 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val accounts = DueActions.paymentAccounts(env, d)
-    var amount by remember { mutableStateOf(Ledger.round2(d.amount).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) }
+    val payable = DueActions.payableAmount(env, d)
+    val savedCardBill = d.kind == "card" && d.sourceCollection == "expenses"
+    var amount by remember(d.key, d.personal) {
+        mutableStateOf(Ledger.round2(payable).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() })
+    }
     var accountId by remember(env.uid, env.familyId, d.key, d.personal) {
         mutableStateOf(accounts.firstOrNull()?.let(Ledger::id).orEmpty())
     }
@@ -280,14 +284,15 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
         Text(if (d.personal) "Only me" else "Family", style = MaterialTheme.typography.labelMedium)
             Text("Due ${formatDate(d.dueMillis)} • ${inr(d.amount)}" + (d.minAmount?.let { " • minimum ${inr(it)}" } ?: ""), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             if (d.status != "PAID") {
+                if (savedCardBill) Text("Remaining ${inr(payable)}", style = MaterialTheme.typography.labelLarge)
                 GlassInputField(
                     value = amount, onValueChange = { s -> amount = s.filter { it.isDigit() || it == '.' } }, label = { Text("Amount paid (₹)") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
                 )
                 if (d.minAmount != null && d.minAmount > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(onClick = { amount = Ledger.round2(d.amount).toString() }, label = { Text("Full") })
-                        AssistChip(onClick = { amount = Ledger.round2(d.minAmount).toString() }, label = { Text("Minimum") })
+                        AssistChip(onClick = { amount = Ledger.round2(payable).toString() }, label = { Text("Full") })
+                        AssistChip(onClick = { amount = Ledger.round2(minOf(payable, d.minAmount)).toString() }, label = { Text("Minimum") })
                     }
                 }
                 if (accounts.isNotEmpty()) {
@@ -304,7 +309,8 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                 }
                 Button(
                     onClick = { val a = amount.toDoubleOrNull() ?: d.amount; act { DueActions.markPaid(env, d, a, accountId, proof) } },
-                    enabled = !busy && (amount.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()
+                    enabled = !busy && (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                        (!savedCardBill || (amount.toDoubleOrNull() ?: 0.0) <= payable), modifier = Modifier.fillMaxWidth()
                 ) { Icon(Icons.Outlined.TaskAlt, null); Spacer(Modifier.width(6.dp)); Text("Mark as paid") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { act { DueActions.snooze(env, d, System.currentTimeMillis() + Ledger.DAY) } }, enabled = !busy) { Text("Snooze 1 day") }
@@ -649,16 +655,18 @@ fun CreditCardsScreen(env: AppEnv) {
             items(cards.indices.toList()) { i ->
                 val c = status[i]
                 var payIt by remember { mutableStateOf(false) }
+                val issuerDue = remember(env.data, cards[i]) { DueActions.savedBillForCard(env, cards[i], c, now) }
+                val issuerOpen = issuerDue?.takeUnless { it.status == "PAID" }
                 val ctxC = androidx.compose.ui.platform.LocalContext.current
                 if (payIt) {
                     val card = cards[i]
-                    DueSheet(env, Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))) { payIt = false }
+                    DueSheet(env, issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))) { payIt = false }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardFace(c, cards[i], i) { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }
                     CardReports(cards[i], now)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = c.outstanding > 0) { Text("Pay bill") }
+                        FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = issuerOpen != null || c.outstanding > 0) { Text(if (issuerDue?.status == "PAID") "Record other payment" else "Pay bill") }
                         OutlinedButton(onClick = { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }) { Text("Details") }
                         var more by remember { mutableStateOf(false) }
                         val scopeC = rememberCoroutineScope()
@@ -719,6 +727,8 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val card = Ledger.instrumentForRoute(env.data["items"].orEmpty(), "card", cardId) ?: run { Text("Card not found"); return }
     val tx = env.data["expenses"].orEmpty()
     val c = remember(env.data) { Ledger.cardStatus(card, tx, now) }
+    val issuerDue = remember(env.data, cardId) { DueActions.savedBillForCard(env, card, c, now) }
+    val issuerOpen = issuerDue?.takeUnless { it.status == "PAID" }
     var pay by remember { mutableStateOf(false) }
     val history = c.history.asReversed()
     var selectedStatement by remember(env.uid, env.familyId, cardId) { mutableStateOf<Long?>(null) }
@@ -733,7 +743,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     }
     val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }.toList().sortedByDescending { it.second }
     if (pay) {
-        val d = Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
+        val d = issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }
     }
     Column(Modifier.fillMaxSize()) {
@@ -748,7 +758,12 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                         Row { Stat("Paid since bill", inr(c.paidSinceStatement), Modifier.weight(1f), Green); Stat("Rewards", (card["rewardPoints"] as? Number)?.toLong()?.toString() ?: "—", Modifier.weight(1f)); Stat("Next statement", formatDate(c.nextStatementMillis), Modifier.weight(1f)) }
                         CardReports(card, now)
                         if (c.creditBalance > 0) Text("Excess credit ${inr(c.creditBalance)}", style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { pay = true }, enabled = c.outstanding > 0, modifier = Modifier.fillMaxWidth()) { Text("Pay bill (full, minimum or part)") }
+                        issuerOpen?.let {
+                            Text("Issuer bill remaining ${inr(DueActions.payableAmount(env, it))}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Button(onClick = { pay = true }, enabled = issuerOpen != null || c.outstanding > 0, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (issuerDue?.status == "PAID") "Record other payment" else "Pay bill (full, minimum or part)")
+                        }
                     }
                 }
             }

@@ -781,6 +781,30 @@ fun main() {
                 Ledger.renewalReviewOptions(payment + ("loanId" to "loan"), listOf(plan), emptyList(), paidAt).isEmpty())
     }
 
+    run {
+        val card = mapOf("id" to "alert-card", "type" to "card", "statementDay" to 26, "dueDay" to 2)
+        val dueDate = at(2027, 1, 31)
+        val received = at(2027, 1, 27)
+        val cycle = Ledger.issuerCardOccurrence(card, dueDate, received)
+        check("a verified issuer date can belong to a cycle whose configured due date falls in the next month",
+            cycle?.key == "card:alert-card:2027-02" && cycle.closedAt == Ledger.endOfDay(at(2027, 1, 26)) &&
+                Ledger.issuerCardOccurrence(card, dueDate, at(2027, 1, 24)) == null)
+        val bill = mapOf("id" to "notice", "type" to "BILL", "sourceKey" to "sms-due-notice", "cardId" to "alert-card",
+            "notExpense" to true, "amountInr" to 500.0, "isPaid" to false, "dateMillis" to dueDate,
+            "dueKey" to cycle?.key, "issuerDueMillis" to dueDate, "cardStatementMillis" to cycle?.closedAt)
+        val posting = mapOf("type" to "CARD_PAYMENT", "cardId" to "alert-card", "amountInr" to 499.5, "dateMillis" to at(2027, 1, 30))
+        val unrelated = posting + mapOf("amountInr" to 50.0, "_private" to true)
+        val future = posting + mapOf("amountInr" to 50.0, "dateMillis" to at(2027, 2, 1))
+        val expenses = listOf(bill, posting, unrelated, future)
+        val remaining = Ledger.savedCardBillBalance(bill, card, expenses, dueDate)
+        val due = Ledger.dues(mapOf("items" to listOf(card), "expenses" to expenses), dueDate, dueDate, dueDate).singleOrNull()
+        check("issuer statements use same-space posted payments, keep exact paise and do not duplicate generated dues",
+            remaining?.remaining == 0.5 && due?.kind == "card" && due.status == "UNPAID")
+        val part = posting + ("amountInr" to 0.5)
+        val settled = Ledger.dues(mapOf("items" to listOf(card), "expenses" to expenses + part), dueDate, dueDate, dueDate).singleOrNull()
+        check("verified card postings can settle the matching saved alert", settled?.status == "PAID")
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

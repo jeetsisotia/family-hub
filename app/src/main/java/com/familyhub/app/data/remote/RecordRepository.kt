@@ -322,6 +322,98 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    /** Store the reviewed issuer statement on the existing cycle, preserving any payment already recorded. */
+    suspend fun saveIssuerCardBill(
+        familyId: String, uid: String, card: Rec, occurrence: Ledger.CardStatementOccurrence,
+        originalDueAt: Long, receivedAt: Long, source: String, data: Rec
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record this card statement." }
+        val personal = Ledger.isPersonal(card)
+        val cardRef = target(familyId, uid, "items", personal).document(Ledger.id(card))
+        val dueRef = target(familyId, uid, "expenses", personal).document(Ledger.renewalDocumentId(occurrence.key))
+        val amount = Ledger.amount(data)
+        require(amount.isFinite() && amount > 0) { "Enter the issuer's total due." }
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val fresh = checkNotNull(tx.get(cardRef).data) { "This card is no longer available." }
+            check(Ledger.issuerCardOccurrence(fresh + ("id" to cardRef.id), originalDueAt, receivedAt) == occurrence) {
+                "This card's statement cycle changed. Review the statement again."
+            }
+            val prior = tx.get(dueRef).data
+            val lastBill = (fresh["bankBillReceivedAt"] as? Number)?.toLong() ?: 0L
+            val previousReceipt = (prior?.get("issuerStatementReceivedAt") as? Number)?.toLong() ?: 0L
+            check(prior == null || prior["dueKey"] == occurrence.key && prior["cardId"] == cardRef.id) {
+                "A different record already uses this statement cycle."
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (receivedAt > lastBill) tx.update(cardRef, mapOf(
+                "bankBillAmount" to amount, "bankMinDue" to data["minDue"], "bankDueMillis" to originalDueAt,
+                "bankBillReceivedAt" to receivedAt, "bankBillSeenAt" to now, "bankBillFrom" to source
+            ))
+            if (prior?.get("isDeleted") == true || prior?.get("isPaid") == true || receivedAt <= previousReceipt) return@runTransaction
+            val evidence = mapOf(
+                "cardStatementMillis" to occurrence.closedAt, "issuerDueMillis" to originalDueAt,
+                "issuerStatementReceivedAt" to receivedAt, "dueKind" to "card", "notExpense" to true
+            )
+            if (prior == null) tx.set(dueRef, clean(data + evidence + ("dueKey" to occurrence.key)))
+            else tx.update(dueRef, evidence + mapOf(
+                "amountInr" to amount, "minDue" to data["minDue"], "sourceKey" to data["sourceKey"], "updatedAt" to now
+            ))
+            Unit
+        }.await()
+    }
+
+    /** Commit the posting and the recorded bill balance together, sharing the Web due marker. */
+    suspend fun recordSavedCardBillPayment(
+        familyId: String, uid: String, due: Ledger.Due, amount: Double, accountId: String, userName: String,
+        proof: String?, expenses: List<Rec>
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val user = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record this payment." }
+        require(amount.isFinite() && amount > 0 && amount == Ledger.round2(amount)) { "Enter a valid amount in rupees and paise." }
+        val collection = target(familyId, uid, "expenses", due.personal)
+        val billRef = collection.document(due.sourceId)
+        val paymentRef = collection.document()
+        val items = target(familyId, uid, "items", due.personal)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, user, familyId, due.personal)
+            val bill = checkNotNull(tx.get(billRef).data) { "This card bill is no longer available." }
+            val cardId = (bill["cardId"] as? String)?.takeIf { it.isNotBlank() }
+                ?: error("This card bill no longer has a credit card.")
+            val card = checkNotNull(tx.get(items.document(cardId)).data) { "This credit card is no longer available." }
+            val account = if (accountId.isBlank()) null else checkNotNull(tx.get(items.document(accountId)).data) {
+                "This payment account is no longer available."
+            }
+            if (account != null) check(Ledger.live(account) && account["type"] == "account") { "Choose an active payment account." }
+            val balance = Ledger.savedCardBillBalance(bill + (PRIVATE_FLAG to due.personal),
+                card + mapOf("id" to cardId, PRIVATE_FLAG to due.personal), expenses, now)
+            check(balance != null && Ledger.paiseOf(bill) == Ledger.paise(due.amount) && amount <= balance.remaining) {
+                "The bill changed or the amount exceeds the unpaid balance. Reopen the bill."
+            }
+            check(now > balance.statementMillis && now <= balance.originalDueMillis + 20 * Ledger.DAY) {
+                "Use Transfers to record a payment outside this statement's payment window."
+            }
+            check(auth.currentUser === user) { "The signed-in account changed." }
+            val cardTitle = (card["title"] as? String).orEmpty().ifBlank { "Card" }
+            tx.set(paymentRef, mapOf(
+                "type" to "CARD_PAYMENT", "title" to "$cardTitle payment", "amountInr" to amount, "dateMillis" to now,
+                "cardId" to cardId, "card" to cardTitle, "accountId" to accountId, "account" to (account?.get("title") ?: ""),
+                "category" to "Credit card", "isDeleted" to false, "createdAt" to now, "memberUid" to uid, "memberName" to userName,
+                "proofPhoto" to proof
+            ))
+            val paid = Ledger.paise(balance.paid) + Ledger.paise(amount)
+            tx.update(billRef, mapOf(
+                "isPaid" to (paid >= Ledger.paise(due.amount)), "paidOnMillis" to now,
+                "_webPaidAmountInr" to Ledger.rupees(paid), "_webCardStatementMillis" to balance.statementMillis,
+                "snoozedUntilMillis" to null, "updatedAt" to now, "proofPhoto" to (proof ?: bill["proofPhoto"])
+            ))
+            Unit
+        }.await()
+    }
+
     suspend fun linkRenewal(
         familyId: String, uid: String, payment: Rec, selection: Ledger.RenewalMatch, expenses: List<Rec>
     ) {

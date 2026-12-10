@@ -120,9 +120,11 @@ fun statementChecks() {
         parser.parseDate("2027-02-29", now) == null && parser.parseDate("31 April 2027", now) == null &&
             parser.parseDate("29/02/2028", now) == com.familyhub.app.money.Ledger.importedNoon(2028, 2, 29))
     val icici = a("Amazon Pay ICICI Bank Credit Card Statement. Card No: 4375XXXXXXXX9007. Total Amount due Rs. 83,745.19 Minimum Amount due Rs. 4,190.00 Payment due by December 1, 2026.", "icicibank.com")
-    check("ICICI statement: card 9007, total and minimum", icici?.kind == "card_due" && icici.last4 == "9007" && icici.amount == 83745.19 && icici.minDue == 4190.0, icici)
+    check("ICICI statement: card 9007, total and minimum", icici?.kind == "card_due" && icici.last4 == "9007" && icici.amount == 83745.19 && icici.minDue == 4190.0 && icici.hasStatementTotal, icici)
     val axis = a("Your Axis Bank My Zone Credit Card Statement ending XX11 - November 2026. Total Payment Due INR 590.00 Minimum Payment Due INR 200.00 Payment Due Date 08/12/2026", "axisbank.com")
     check("Axis statement: ends with 11, total 590", axis?.kind == "card_due" && axis.last4 == "11" && axis.amount == 590.0 && axis.bank == "Axis Bank", axis)
+    val reminder = a("ICICI Bank: Credit card ending 9007. Minimum due Rs. 300. Payment due by December 1, 2026.", "icicibank.com")
+    check("due reminders without a statement total cannot replace a card statement", reminder?.hasStatementTotal == false, reminder)
     val hdfc = a("HDFC Bank Regalia Gold Credit Card XXXX XXXX XXXX 8071 statement. Total Dues Rs. 30,665.00 Minimum Due Rs. 1,540.00 Payment Due Date 03 Dec 2026", "hdfcbank.net")
     check("HDFC statement: 8071, Total Dues", hdfc?.kind == "card_due" && hdfc.last4 == "8071" && hdfc.amount == 30665.0, hdfc)
 }

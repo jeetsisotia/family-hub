@@ -352,6 +352,10 @@ export function renewalRefundPurchase(credit, expenses) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function isSavedCardBill(row) {
+  return type(row) === "BILL" && !!str(row, "cardId") && (row.dueKind === "card" ||
+    row.notExpense === true && /^(sms|email)-due-/.test(str(row, "sourceKey")));
+}
 function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
   const output = [], materialised = new Set(), today = startOfDay(now);
   const status = (isPaid, at) => isPaid ? "PAID" : at < today ? "OVERDUE" : "UNPAID";
@@ -361,10 +365,16 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
     if (!live(tx) || tx.mergedInto || (!key && !["BILL", "EMI"].includes(kind))) continue;
     const at = number(tx.dueDateMillis) ?? number(tx.dateMillis); if (at === null || at < from || at > to) continue;
     const isPaid = ["BILL", "EMI"].includes(kind) ? paid(tx) : true;
-    add({ key: key || `exp:${tx.id}`, kind: tx.dueKind || (kind === "EMI" ? "emi" : "bill"), title: tx.title || "Bill", amount: isPaid && tx.dueKind === "subscription" ? purchaseNetAmount(tx) : n(tx, "amountInr"),
+    const due = { key: key || `exp:${tx.id}`, kind: tx.dueKind || (kind === "EMI" ? "emi" : isSavedCardBill(tx) ? "card" : "bill"),
+      title: tx.title || "Bill", amount: isPaid && tx.dueKind === "subscription" ? purchaseNetAmount(tx) : n(tx, "amountInr"),
       renewalRefund: isPaid && tx.dueKind === "subscription" ? n(tx, "refundAmount") : 0,
       minAmount: number(tx.minDue), dueMillis: at, status: status(isPaid, at), snoozedUntil: number(tx.snoozedUntilMillis),
-      sourceCollection: "expenses", sourceId: tx.id, paidTxnId: isPaid ? tx.id : null, category: tx.category || "Bills" });
+      sourceCollection: "expenses", sourceId: tx.id, paidTxnId: isPaid ? tx.id : null, category: tx.category || "Bills", _private: privateScope };
+    if (!isPaid && due.kind === "card") {
+      const info = duePaymentInfo(due, { items, expenses }, now);
+      if (!info.unavailable && info.remaining === 0) { due.status = "PAID"; due.paidTxnId = tx.id; }
+    }
+    add(due);
   }
   const payments = expenses.filter((tx) => live(tx) && type(tx) === "CARD_PAYMENT");
   for (const card of items.filter((row) => live(row) && row.type === "card")) {
@@ -450,11 +460,13 @@ export function duePaymentInfo(due, state, now = state.now ?? Date.now()) {
   const card = (state.items || []).find((row) => row.id === cardId && sameScope(row, due) && row.type === "card" && live(row));
   if (!card) return { remaining: due.amount, minAmount: due.minAmount, unavailable: true };
   const cycle = due.key.match(/:(\d{4}-\d{2})$/)?.[1];
-  const originalDue = cycle ? dayOfMonth(dateMillis(`${cycle}-01`), cardDueDay(card)) : due.dueMillis;
-  let statementAt = endOfDay(dayOfMonth(originalDue, statementDay(card)));
-  if (statementAt >= originalDue) statementAt = endOfDay(dayOfMonth(originalDue, statementDay(card), -1));
+  const originalDue = number(source?.issuerDueMillis) ?? (cycle ? dayOfMonth(dateMillis(`${cycle}-01`), cardDueDay(card)) : due.dueMillis);
+  let fallbackStatement = endOfDay(dayOfMonth(originalDue, statementDay(card)));
+  if (fallbackStatement >= originalDue) fallbackStatement = endOfDay(dayOfMonth(originalDue, statementDay(card), -1));
+  const recordedStatement = number(source?.cardStatementMillis) ?? number(source?._webCardStatementMillis);
+  const statementAt = recordedStatement !== null && recordedStatement > 0 && recordedStatement < originalDue ? recordedStatement : fallbackStatement;
   const observedPaid = (state.expenses || []).filter((tx) => live(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) &&
-    n(tx, "dateMillis") > statementAt && n(tx, "dateMillis") <= originalDue + 20 * DAY).reduce((total, tx) => total + paise(n(tx, "amountInr")), 0);
+    n(tx, "dateMillis") > statementAt && n(tx, "dateMillis") <= Math.min(endOfDay(now), originalDue + 20 * DAY)).reduce((total, tx) => total + paise(n(tx, "amountInr")), 0);
   const marker = (state.expenses || []).find((row) => sameScope(row, due) && row.id === generatedDueId(due.key));
   const previousPaid = Math.max(observedPaid, paise(n(source, "_webPaidAmountInr")), paise(n(marker, "_webPaidAmountInr")));
   const remaining = due.status === "PAID" ? 0 : rupees(Math.max(0, paise(due.amount) - previousPaid));
@@ -611,7 +623,7 @@ export function financePlan(intent, state) {
     write(paymentRef, { type: "CARD_PAYMENT", title: `${card.title || "Card"} payment`, amountInr: amount, dateMillis: at,
       account: account.title || "", accountId: account.id, cardId: card.id, card: card.title || "", category: "Credit card",
       isDeleted: false, ...actor, _financeOperationId: intent.operationId });
-    write(target, { ...base, isPaid: previousPaid + paise(amount) + 50 >= paise(due.amount), paidOnMillis: at, notExpense: true,
+    write(target, { ...base, isPaid: previousPaid + paise(amount) >= paise(due.amount), paidOnMillis: at, notExpense: true,
       _webPaidAmountInr: rupees(previousPaid + paise(amount)), _webCardStatementMillis: info.statementAt });
     return finish("Card payment recorded. No bank payment was sent.");
   }
