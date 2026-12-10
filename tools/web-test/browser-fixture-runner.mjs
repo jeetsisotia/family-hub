@@ -347,7 +347,17 @@ async function run() {
       "The PWA did not write the active family to the shared profile used by Android");
     check(items().includes("Alice personal task") && !items().includes("Alice alternate task"),
       "The browser family switch dropped private tasks or kept the previous family's tasks");
+    const browser = frame.contentWindow;
+    browser.dispatchEvent(new browser.ErrorEvent("error", {
+      error: new browser.TypeError("Alice private message"), filename: browser.location.href + "?private=alice", lineno: 30
+    }));
+    show("settings");
+    await until(() => el("problemNote").textContent.includes("TypeError"), "The current session did not show its diagnostic");
+    check(!el("problemNote").textContent.includes("Alice private message"), "Diagnostic included raw error text");
     await select("bob");
+    show("settings");
+    await until(() => el("problemCopy").disabled && el("problemNote").textContent.includes("No problems recorded"),
+      "The next account received the prior account's diagnostic");
     showSpace("all");
     await until(() => items().includes("Bob personal task") && items().includes("Bob family task"),
       "The next account's records did not sync");

@@ -751,19 +751,52 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
-    suspend fun statementSource(uid: String, familyId: String, entry: Rec): String? {
+    data class OriginalStatement(val narration: String, val reference: String?) {
+        val display: String get() = listOfNotNull(narration, reference?.takeIf(String::isNotBlank)).joinToString("\n")
+    }
+
+    suspend fun statementSource(uid: String, familyId: String, entry: Rec): OriginalStatement? {
         val account = FirebaseAuth.getInstance().currentUser ?: return null
         if (account.uid != uid || Ledger.id(entry).isBlank()) return null
+        val source = statementSourceRef(uid, familyId, entry).get().await()
+        if (FirebaseAuth.getInstance().currentUser !== account) return null
+        val note = statementSourceNote(entry, source.data)
+        val narration = note?.get("narration") as? String ?: return null
+        return OriginalStatement(narration, note["reference"] as? String)
+    }
+
+    private fun statementSourceRef(uid: String, familyId: String, entry: Rec): DocumentReference {
         val scope = if (Ledger.isPersonal(entry)) "personal" else "family:" + familyId
         val batch = (entry["statementSourceBatch"] as? String)?.takeIf { it.startsWith("statement_") && '/' !in it }
         val sourceId = if (batch == null) scope + ":" + Ledger.id(entry) else "batch:" + scope + ":" + batch
-        val source = userRef(uid).collection("statement_sources").document(sourceId).get().await()
-        if (FirebaseAuth.getInstance().currentUser !== account) return null
-        val rows = source.data?.get("rows") as? Map<*, *>
-        val note = if (batch == null) source.data else rows?.get(Ledger.id(entry)) as? Map<*, *>
-        return listOfNotNull(note?.get("narration") as? String,
-            (note?.get("reference") as? String)?.takeIf(String::isNotBlank))
-            .joinToString("\n").ifBlank { null }
+        return userRef(uid).collection("statement_sources").document(sourceId)
+    }
+
+    private fun statementSourceNote(entry: Rec, source: Rec?): Map<*, *>? {
+        val rows = source?.get("rows") as? Map<*, *>
+        return if (rows == null) source else rows[Ledger.id(entry)] as? Map<*, *>
+    }
+
+    suspend fun correctStatementSettlement(familyId: String, uid: String, entry: Rec, undo: Boolean) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to review the statement." }
+        val personal = Ledger.isPersonal(entry)
+        val expense = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val row = tx.get(expense).data
+                ?.plus(mapOf("id" to Ledger.id(entry), PRIVATE_FLAG to personal))
+                ?: error("This transaction is unavailable.")
+            require(listOf("type", "amountInr", "dateMillis", "accountId", "cardId").all { row[it] == entry[it] }) {
+                "This transaction changed. Reopen it to review the original statement entry."
+            }
+            val source = tx.get(statementSourceRef(uid, familyId, row)).data
+            val narration = statementSourceNote(row, source)?.get("narration") as? String
+            val change = narration?.let { StatementImport.legacySettlementChange(row, it, undo) }
+                ?: error("The original entry no longer supports this correction.")
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(expense, change + ("updatedAt" to System.currentTimeMillis()))
+        }.await()
     }
 
     suspend fun reviewDuplicates(familyId: String, uid: String, keep: Rec, selected: List<Rec>, undo: Boolean = false) {
