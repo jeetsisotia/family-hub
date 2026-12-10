@@ -1,3 +1,5 @@
+import { hasRefundLink, isPosted } from "./finance-tools.mjs";
+
 export const statementLimit = 200;
 
 function readCsv(text) {
@@ -155,6 +157,19 @@ function merchantKey(value) {
 const statementRefund = /\b(refund(?:ed)?|revers(?:ed|al)|chargeback)\b/i;
 const bankCardPayment = /\b(?:credit ?card (?:bill )?pay(?:ment|ments|ing)?\b|cc ?(?:bill )?pay(?:ment|ments|ing)?\b|card bill payment\b|bbps.*credit card\b|autopay.*credit card\b)/i;
 const cardPaymentReceipt = /\b(?:payment received|thank you for (?:your )?payment)\b/i;
+
+export function legacySettlementChange(record, narration, undo) {
+  if (record.source !== "statement_csv" || record.hasStatementSource !== true || !isPosted(record) ||
+      hasRefundLink(record) || record.importedRenewal === true ||
+      ["dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId"].some(key => record[key]) ||
+      typeof narration !== "string" || statementRefund.test(narration) || !bankCardPayment.test(narration)) return null;
+  if (undo) {
+    return record.type === "CARD_PAYMENT" && record.statementSettlementCorrected === true
+      ? { type: "EXPENSE", statementSettlementCorrected: false, cardId: "", card: "" } : null;
+  }
+  return record.type === "EXPENSE" && !record.cardId && record.notExpense !== true
+    ? { type: "CARD_PAYMENT", statementSettlementCorrected: true } : null;
+}
 
 // Match a masked suffix only when the issuer appears beside it in the narration.
 export function statementSettlementCard(narration, cards) {

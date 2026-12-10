@@ -226,11 +226,44 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         )
     }
     val statementSource by key(env.uid, env.familyId, Ledger.scopedKey(rec)) {
-        produceState<String?>(null, rec["hasStatementSource"]) {
+        produceState<com.familyhub.app.data.remote.RecordRepository.OriginalStatement?>(null, rec["hasStatementSource"]) {
             if (rec["hasStatementSource"] == true) {
                 value = runCatching { env.repo.statementSource(env.uid, env.familyId, rec) }.getOrNull()
             }
         }
+    }
+    val undoSettlement = rec["statementSettlementCorrected"] == true
+    val settlementLabel = if (undoSettlement) "Restore as expense" else "Correct to card payment"
+    val settlementEligible = (Ledger.isPersonal(rec) || canEditMoney(env)) && statementSource?.let {
+        com.familyhub.app.money.StatementImport.legacySettlementChange(rec, it.narration, undoSettlement) != null
+    } == true
+    var confirmSettlement by remember(env.uid, env.familyId, Ledger.scopedKey(rec)) { mutableStateOf(false) }
+    if (confirmSettlement) {
+        AlertDialog(
+            onDismissRequest = { if (!statusBusy) confirmSettlement = false },
+            title = { Text(settlementLabel) },
+            text = { Text(statusError.ifBlank {
+                if (undoSettlement) "This payment will count as an expense again. Its original amount and bank account are retained."
+                else "This payment will be removed from spending. Its original amount and bank account are retained."
+            }) },
+            confirmButton = { TextButton(enabled = !statusBusy && settlementEligible, onClick = {
+                statusBusy = true
+                statusScope.launch {
+                    try {
+                        env.repo.correctStatementSettlement(env.familyId, env.uid, rec, undoSettlement)
+                        confirmSettlement = false
+                        onDismiss()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        statusError = failure.message ?: "Could not correct this payment."
+                    } finally {
+                        statusBusy = false
+                    }
+                }
+            }) { Text("Confirm") } },
+            dismissButton = { TextButton(enabled = !statusBusy, onClick = { confirmSettlement = false }) { Text("Cancel") } }
+        )
     }
     var showNotes by remember(env.uid, env.familyId, Ledger.scopedKey(rec)) { mutableStateOf(false) }
     if (showNotes) {
@@ -238,7 +271,12 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     }
     TransactionSheet(
         rec = rec,
-        statementSource = statementSource,
+        statementSource = statementSource?.display,
+        statementCorrectionLabel = settlementLabel.takeIf { settlementEligible },
+        onStatementCorrection = {
+            statusError = ""
+            confirmSettlement = true
+        },
         onPostingStatus = if (Ledger.isPersonal(rec) || canEditMoney(env)) { status ->
             statusError = ""
             selectedPostingStatus = status

@@ -8,7 +8,7 @@ import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
-import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementPosting, statementBalance, statementSettlementCard } from "./statement-csv.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementPosting, statementBalance, statementSettlementCard, legacySettlementChange } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
@@ -2403,27 +2403,95 @@ $("txRenewalUnlink").addEventListener("click", async () => {
   } finally { button.disabled = false; }
 });
 
+let statementCorrection = null;
+function resetStatementCorrection() {
+  statementCorrection = null;
+  const button = $("txStatementCorrection");
+  button.hidden = true;
+  button.disabled = false;
+  delete button.dataset.armed;
+}
+function originalStatementReference(entry, scope) {
+  const space = entry._private ? "personal" : "family:" + scope.familyId;
+  const batch = typeof entry.statementSourceBatch === "string" && /^statement_[a-f0-9]{64}(?:_[0-9]+)?$/.test(entry.statementSourceBatch);
+  const sourceId = batch ? "batch:" + space + ":" + entry.statementSourceBatch : space + ":" + entry.id;
+  return { ref: doc(db, "users", scope.session.uid, "statement_sources", sourceId), batch };
+}
+function originalStatementNote(snapshot, entry, batch) {
+  return batch ? snapshot.data()?.rows?.[entry.id] : snapshot.data();
+}
 $("txStatementSourceButton").addEventListener("click", async () => {
   const entry = editing, output = $("txStatementSource");
   if (!entry?.hasStatementSource || DEMO) return;
+  resetStatementCorrection();
   const scope = captureMutationScope();
   output.textContent = "Loading original statement entry…";
   const stillOpen = () => editing === entry && $("txDialog").open && isMutationScopeCurrent(scope);
   try {
-    const space = entry._private ? "personal" : "family:" + scope.familyId;
-    const sourceId = typeof entry.statementSourceBatch === "string" && /^statement_[a-f0-9]{64}(?:_[0-9]+)?$/.test(entry.statementSourceBatch)
-      ? "batch:" + space + ":" + entry.statementSourceBatch : space + ":" + entry.id;
-    const source = await getDoc(doc(db, "users", scope.session.uid, "statement_sources", sourceId));
+    const { ref, batch } = originalStatementReference(entry, scope);
+    const source = await getDoc(ref);
     if (!stillOpen()) return;
-    const note = sourceId.startsWith("batch:") ? source.data()?.rows?.[entry.id] : source.data();
+    const note = originalStatementNote(source, entry, batch);
     output.textContent = note ? [note.narration, note.reference].filter(Boolean).join("\n") :
       "The original statement entry is available only to the importing account.";
+    const undo = entry.statementSettlementCorrected === true;
+    if ((entry._private || canEditSection("finance")) && legacySettlementChange(entry, note?.narration, undo)) {
+      statementCorrection = { entry, scope, undo };
+      const button = $("txStatementCorrection");
+      button.hidden = false;
+      button.textContent = undo ? "Restore as expense" : "Correct to card payment";
+    }
   } catch (error) {
     if (stillOpen()) output.textContent = "Could not load the statement entry. " + mutationMessage(error);
   }
 });
+$("txStatementCorrection").addEventListener("click", async () => {
+  const draft = statementCorrection, button = $("txStatementCorrection");
+  if (!draft || editing !== draft.entry || !isMutationScopeCurrent(draft.scope)) return;
+  const { entry, scope, undo } = draft;
+  const output = $("txStatementSource");
+  if (!button.dataset.armed) {
+    button.dataset.armed = "true";
+    button.textContent = "Confirm correction";
+    output.textContent = (undo ? "This payment will count in spending again." : "This payment will be removed from spending.") +
+      " Its original amount and bank account are retained.";
+    return;
+  }
+  button.disabled = true;
+  try {
+    const ref = txRef(entry, scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!entry._private) {
+        if (!canEditSection("finance")) throw new Error("You have view access to Finance.");
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const snapshot = await transaction.get(ref);
+      const current = snapshot.data();
+      if (!snapshot.exists() || ["type", "amountInr", "dateMillis", "accountId", "cardId"].some(key => entry[key] !== current[key])) {
+        throw new Error("This transaction changed. Reopen it to review the original statement entry.");
+      }
+      const source = originalStatementReference({ ...current, id: entry.id, _private: entry._private }, scope);
+      const note = originalStatementNote(await transaction.get(source.ref), entry, source.batch);
+      const change = legacySettlementChange(current, note?.narration, undo);
+      if (!change) throw new Error("The original entry no longer supports this correction.");
+      assertMutationScope(scope);
+      transaction.update(ref, { ...change, updatedAt: Date.now() });
+    });
+    if (statementCorrection === draft && isMutationScopeCurrent(scope)) {
+      $("txDialog").close();
+      toast(undo ? "Expense restored." : "Card payment corrected. Edit it to choose a card.");
+    }
+  } catch (error) {
+    if (statementCorrection === draft && isMutationScopeCurrent(scope)) output.textContent = mutationMessage(error);
+  } finally {
+    if (statementCorrection === draft) button.disabled = false;
+  }
+});
 $("txDialog").addEventListener("close", () => {
   $("txStatementSource").textContent = "";
+  resetStatementCorrection();
   resetPrivateTransactionNotes(null);
   resetReceipt(null);
 });
@@ -2816,6 +2884,7 @@ function openTx(rec) {
   const linked = !!rec && (hasRefundLink(rec) || rec.importedRenewal === true);
   $("txStatementSourceButton").hidden = rec?.hasStatementSource !== true;
   $("txStatementSource").textContent = "";
+  resetStatementCorrection();
   $("txOriginalSms").hidden = typeof rec?.sourceKey !== "string" || !rec.sourceKey.startsWith("sms-");
   $("txRenewalUnlink").classList.toggle("hidden", rec?.importedRenewal !== true);
   $("txRenewalUnlink").textContent = "Unlink subscription renewal";

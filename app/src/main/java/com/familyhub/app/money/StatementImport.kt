@@ -138,6 +138,22 @@ object StatementImport {
                     .containsMatchIn(narration)
         }
 
+    fun legacySettlementChange(record: Map<String, Any?>, narration: String, undo: Boolean): Map<String, Any?>? {
+        if (record.s("source") != "statement_csv" || record["hasStatementSource"] != true ||
+            !Ledger.isPosted(record) || Ledger.hasRefundLink(record) || record["importedRenewal"] == true ||
+            listOf("dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId")
+                .any { record.s(it).isNotBlank() } ||
+            !StatementParser.isBankCardPayment(narration)) return null
+        return if (undo) {
+            if (Ledger.type(record) != "CARD_PAYMENT" || record["statementSettlementCorrected"] != true) null
+            else mapOf("type" to "EXPENSE", "statementSettlementCorrected" to false, "cardId" to "", "card" to "")
+        } else {
+            if (Ledger.type(record) != "EXPENSE" || record.s("cardId").isNotBlank() ||
+                !Ledger.isSpend(record)) null
+            else mapOf("type" to "CARD_PAYMENT", "statementSettlementCorrected" to true)
+        }
+    }
+
     private fun reportedInstrument(items: List<Map<String, Any?>>, t: ParsedTxn, type: String): Map<String, Any?>? {
         val issuer = issuerKey(t.bank)
         if (issuer.isBlank() || !t.last4.matches(Regex("[0-9]{4}"))) return null

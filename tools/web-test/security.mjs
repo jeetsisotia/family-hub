@@ -1094,6 +1094,42 @@ test("bank CSV repayments leave spending and use only the matching scoped card",
   assert.equal(entries[1].cardId, undefined);
   assert.equal(entries[1].notExpense, true);
 });
+test("legacy CSV correction requires private issuer evidence and a second click, then allows undo", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const expense = { id: "legacy", _private: true, source: "statement_csv", hasStatementSource: true,
+    type: "EXPENSE", amountInr: 600, accountId: "bank", dateMillis: 1796126400000 };
+  const narration = "CREDIT CARD PAYMENT HDFC XX4321";
+  const repair = statementCsv.legacySettlementChange(expense, narration, false);
+  assert.deepEqual(repair, { type: "CARD_PAYMENT", statementSettlementCorrected: true });
+  assert.equal(statementCsv.legacySettlementChange({ ...expense, dueKey: "linked" }, narration, false), null);
+  assert.equal(statementCsv.legacySettlementChange(expense, "CARD BILLING FEE", false), null);
+  assert.equal(statementCsv.legacySettlementChange(expense, narration, true), null);
+  const corrected = { ...expense, ...repair, cardId: "new-link" };
+  assert.deepEqual(statementCsv.legacySettlementChange(corrected, narration, true),
+    { type: "EXPENSE", statementSettlementCorrected: false, cardId: "", card: "" });
+  h.run(`editing = ${JSON.stringify(expense)}`);
+  h.node("txDialog").open = true;
+  let original = { narration };
+  h.state.read = async ref => {
+    const data = ref.path.includes("statement_sources") ? original : expense;
+    return { exists: () => !!data, data: () => data };
+  };
+  const reveal = h.node("txStatementSourceButton").handlers.get("click");
+  const apply = h.node("txStatementCorrection").handlers.get("click");
+  await reveal();
+  assert.equal(h.node("txStatementCorrection").hidden, false);
+  await apply();
+  assert.equal(h.updates.length, 0);
+  original = null;
+  await apply();
+  assert.equal(h.updates.length, 0);
+  original = { narration };
+  await apply();
+  assert.equal(h.updates[0].path.join("/"), "users/alice/expenses/legacy");
+  assert.equal(h.updates[0].data.type, "CARD_PAYMENT");
+  assert.equal(h.updates[0].data.accountId, undefined, "the existing bank posting is untouched");
+});
 test("credit-card CSV writes posted charges, refunds and settlements without counting card credits as income", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));

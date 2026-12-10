@@ -55,6 +55,16 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
         bankPosting("PAYMENT RECEIVED FOR BOOKS", items)["type"] == "EXPENSE" &&
             bankPosting("AUTOPAY DEBIT CARD STREAMING", items)["type"] == "EXPENSE" &&
             bankPosting("CARD BILLING FEE", items)["type"] == "EXPENSE")
+    val legacyExpense = mapOf("type" to "EXPENSE", "source" to "statement_csv", "hasStatementSource" to true,
+        "amountInr" to 12601.0, "accountId" to "a1", "category" to "Other")
+    val repair = StatementImport.legacySettlementChange(legacyExpense, rows[2].description, undo = false)
+    val repaired = legacyExpense + repair.orEmpty() + ("cardId" to "c1")
+    val undo = StatementImport.legacySettlementChange(repaired, rows[2].description, undo = true)
+    check("correct and restore an evidenced legacy settlement without editing its amount or bank posting",
+        repair != null && !Ledger.isSpend(repaired) && repaired["accountId"] == "a1" &&
+            undo != null && Ledger.isSpend(repaired + undo) && (repaired + undo)["cardId"] == "" &&
+            StatementImport.legacySettlementChange(legacyExpense + ("dueKey" to "claim"), rows[2].description, false) == null &&
+            StatementImport.legacySettlementChange(legacyExpense, "CARD BILLING FEE", false) == null)
 
     // Axio / Walnut style: one amount column with a DR/CR column.
     val axio = "DATE,TIME,PLACE,AMOUNT,DR/CR,ACCOUNT,EXPENSE,INCOME,CATEGORY,TAGS,NOTE\n05-11-2026,10:30,Zomato,349.00,DR,HDFC 1234,Yes,No,Food,,\n06-11-2026,09:00,Salary,85000,CR,HDFC 1234,No,Yes,Income,,"
