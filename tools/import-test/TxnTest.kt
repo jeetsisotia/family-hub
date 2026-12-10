@@ -115,6 +115,10 @@ fun inboxChecks() {
 fun statementChecks() {
     val now = 1_800_000_000_000L
     fun a(t: String, s: String) = com.familyhub.app.money.AlertParser.parse(t, s, now, "Email")
+    val parser = com.familyhub.app.money.AlertParser
+    check("bank alerts reject impossible dates instead of rolling into the next month",
+        parser.parseDate("2027-02-29", now) == null && parser.parseDate("31 April 2027", now) == null &&
+            parser.parseDate("29/02/2028", now) == com.familyhub.app.money.Ledger.importedNoon(2028, 2, 29))
     val icici = a("Amazon Pay ICICI Bank Credit Card Statement. Card No: 4375XXXXXXXX9007. Total Amount due Rs. 83,745.19 Minimum Amount due Rs. 4,190.00 Payment due by December 1, 2026.", "icicibank.com")
     check("ICICI statement: card 9007, total and minimum", icici?.kind == "card_due" && icici.last4 == "9007" && icici.amount == 83745.19 && icici.minDue == 4190.0, icici)
     val axis = a("Your Axis Bank My Zone Credit Card Statement ending XX11 - November 2026. Total Payment Due INR 590.00 Minimum Payment Due INR 200.00 Payment Due Date 08/12/2026", "axisbank.com")

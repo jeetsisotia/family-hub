@@ -51,6 +51,10 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
     val ar = StatementParser.rows(at, 0, am, true)
     check("axio rows", ar.size == 2 && !ar[0].isCredit && ar[1].isCredit && ar[0].category == "Food", ar)
 
+    check("statement calendar dates stay on the original month",
+        StatementParser.parseDate("31/04/2027") == null && StatementParser.parseDate("2027-02-29") == null &&
+            StatementParser.parseDate("29 February 2028") == Ledger.importedNoon(2028, 2, 29))
+
     // A card statement with signed amounts and "Cr" credits.
     val cc = "Transaction Date;Details;Amount (INR)\n03 Nov 2026;AMAZON PAY;2,199.00\n04-Nov-26;REFUND AMAZON;500.00 Cr\n05 Nov 2026;PAYMENT RECEIVED - THANK YOU;12,601.00 Cr"
     val ct = StatementParser.readCsv(cc)

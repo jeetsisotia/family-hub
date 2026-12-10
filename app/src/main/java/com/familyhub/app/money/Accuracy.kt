@@ -208,13 +208,20 @@ object Accuracy {
             }
         }
         for (c in cards) {
-            val st = Ledger.cardStatus(c, tx, now)
-            val avail = c.n("lastSeenAvailable"); val lim = st.limit
-            if (lim == null || lim <= 0) out.add(Issue(2, "${c.s("title")}: no credit limit", "Add the limit so available credit and the bank comparison work.", "card_list"))
-            if (avail != null && lim != null && lim > 0) {
-                val diff = Ledger.round2((lim - avail) - st.outstanding)
-                if (kotlin.math.abs(diff) >= 1) out.add(Issue(1, "${c.s("title")}: differs from the bank by ${inr(diff)}",
-                    "Bank alert: ${inr(lim - avail)} used; SARAH AI: ${inr(st.outstanding)}. Import the card statement to fill the gap.", "statement_import"))
+            val limit = c.n("limitInr")
+            if (limit == null || limit <= 0) out.add(Issue(2, "${c.s("title")}: no credit limit", "Add the limit so available credit and the bank comparison work.", "card_list"))
+            val report = Ledger.reportedCardCredit(c, now)
+            if (report != null && limit != null && limit > 0) {
+                val closing = Ledger.endOfDay(report.seenAt)
+                val opening = c.l("openingDateMillis")
+                val calculated = if (opening == null || Ledger.startOfDay(opening) <= closing)
+                    Ledger.cardStatus(c, tx, closing).available else null
+                if (calculated != null && kotlin.math.abs(report.available - calculated) >= 1) {
+                    val diff = Ledger.round2(report.available - calculated)
+                    out.add(Issue(1, "${c.s("title")}: issuer credit differs by ${inr(diff)}",
+                        "On the report date, the issuer showed ${inr(report.available)} available and SARAH AI calculated ${inr(calculated)} using the saved limit.",
+                        "ccard:" + Ledger.instrumentRouteKey(c)))
+                }
             }
         }
         val spendNoSource = tx.filter { t -> Ledger.isSpend(t) && Recategorize.untagged(t, live) }

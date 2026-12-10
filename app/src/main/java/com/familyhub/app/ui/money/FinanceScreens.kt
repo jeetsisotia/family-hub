@@ -656,21 +656,7 @@ fun CreditCardsScreen(env: AppEnv) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardFace(c, cards[i], i) { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }
-                    val bankBill = (cards[i]["bankBillAmount"] as? Number)?.toDouble()
-                    val bankDue = (cards[i]["bankDueMillis"] as? Number)?.toLong()
-                    if (bankBill != null && bankDue != null) Text("Bank bill ${inr(bankBill)}" + ((cards[i]["bankMinDue"] as? Number)?.toDouble()?.let { " (min ${inr(it)})" } ?: "") +
-                        " due ${formatDate(bankDue)}" + if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) " • Sarah AI's bill is ${inr(c.statementAmount)}" else " • matches",
-                        style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) Amber else Green)
-                    // What the bank last reported (from card alerts: "Avl Lmt"), so a wrong outstanding is easy to spot.
-                    val seenAvail = (cards[i]["lastSeenAvailable"] as? Number)?.toDouble()
-                    val lim = c.limit
-                    if (seenAvail != null && lim != null && lim > 0) {
-                        val bankOut = Ledger.round2(lim - seenAvail)
-                        val diff = Ledger.round2(bankOut - c.outstanding)
-                        Text(if (kotlin.math.abs(diff) < 1) "Matches the bank: ${inr(bankOut)} used of ${inr(lim)}"
-                            else "Bank alert says ${inr(bankOut)} used; Sarah AI has ${inr(c.outstanding)}. Import the statement or add missing entries.",
-                            style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(diff) < 1) Green else Amber)
-                    }
+                    CardReports(cards[i], now)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = c.outstanding > 0) { Text("Pay bill") }
                         OutlinedButton(onClick = { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }) { Text("Details") }
@@ -714,6 +700,20 @@ fun CreditCardsScreen(env: AppEnv) {
 }
 
 @Composable
+private fun CardReports(card: Rec, now: Long) {
+    Ledger.reportedCardBill(card)?.let { bill ->
+        val minimum = bill.minimum?.let { " • Minimum ${inr(it)}" }.orEmpty()
+        val source = bill.source.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        Text("Issuer bill ${inr(bill.amount)} • Due ${formatDate(bill.dueMillis)}$minimum$source",
+            style = MaterialTheme.typography.labelMedium)
+    }
+    Ledger.reportedCardCredit(card, now)?.let { report ->
+        Text("Issuer-reported available credit ${inr(report.available)} • ${formatDate(report.seenAt)}",
+            style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
 fun CardDetailScreen(env: AppEnv, cardId: String) {
     val now = remember { System.currentTimeMillis() }
     val card = Ledger.instrumentForRoute(env.data["items"].orEmpty(), "card", cardId) ?: run { Text("Card not found"); return }
@@ -743,9 +743,10 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row { Stat("Bill amount", inr(c.statementAmount), Modifier.weight(1f)); Stat("Due now", inr(c.amountDue), Modifier.weight(1f), if (c.amountDue > 0) Red else Green); Stat(if (c.minimumIsEstimate) "Est. minimum" else "Recorded minimum", inr(c.minDue), Modifier.weight(1f)) }
+                        Row { Stat("Calculated bill", inr(c.statementAmount), Modifier.weight(1f)); Stat("Calculated due", inr(c.amountDue), Modifier.weight(1f), if (c.amountDue > 0) Red else Green); Stat(if (c.minimumIsEstimate) "Est. minimum" else "Recorded minimum", inr(c.minDue), Modifier.weight(1f)) }
                         Row { Stat("Statement", formatDate(c.lastStatementMillis), Modifier.weight(1f)); Stat("Due date", formatDate(c.dueMillis), Modifier.weight(1f)); Stat("Unbilled", inr(c.unbilled), Modifier.weight(1f)) }
                         Row { Stat("Paid since bill", inr(c.paidSinceStatement), Modifier.weight(1f), Green); Stat("Rewards", (card["rewardPoints"] as? Number)?.toLong()?.toString() ?: "—", Modifier.weight(1f)); Stat("Next statement", formatDate(c.nextStatementMillis), Modifier.weight(1f)) }
+                        CardReports(card, now)
                         if (c.creditBalance > 0) Text("Excess credit ${inr(c.creditBalance)}", style = MaterialTheme.typography.bodySmall)
                         Button(onClick = { pay = true }, enabled = c.outstanding > 0, modifier = Modifier.fillMaxWidth()) { Text("Pay bill (full, minimum or part)") }
                     }
@@ -761,17 +762,21 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Statement history", style = MaterialTheme.typography.titleMedium)
-                        BarChart(
-                            labels = history.map { monthLabel.format(Date(it.statementMillis)) },
-                            values = history.map { it.closing },
-                            selected = selectedIndex,
-                            height = 100.dp,
-                            pointDescription = { i ->
-                                val cycle = history[i]
-                                "${formatDate(cycle.statementMillis)}, closing balance ${inr(cycle.closing)}"
-                            },
-                            onClick = { selectedStatement = history[it].statementMillis }
-                        )
+                        if (history.isEmpty()) {
+                            Text("No statement has closed since the opening balance date.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            BarChart(
+                                labels = history.map { monthLabel.format(Date(it.statementMillis)) },
+                                values = history.map { it.closing },
+                                selected = selectedIndex,
+                                height = 100.dp,
+                                pointDescription = { i ->
+                                    val cycle = history[i]
+                                    "${formatDate(cycle.statementMillis)}, closing balance ${inr(cycle.closing)}"
+                                },
+                                onClick = { selectedStatement = history[it].statementMillis }
+                            )
+                        }
                         selectedCycle?.let { cycle ->
                             Text(formatDate(cycle.statementMillis), fontWeight = FontWeight.SemiBold)
                             Text("Net charges ${inr(cycle.spent)} · Payments ${inr(cycle.paid)}", style = MaterialTheme.typography.bodySmall)
@@ -781,7 +786,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                     }
                 }
             }
-            if (activity.isEmpty()) item { Text("No saved card transactions in this statement.", style = MaterialTheme.typography.bodySmall) }
+            if (selectedCycle != null && activity.isEmpty()) item { Text("No saved card transactions in this statement.", style = MaterialTheme.typography.bodySmall) }
             items(activity) { posting ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -809,7 +814,7 @@ fun LoansScreen(env: AppEnv) {
             if (loans.isEmpty()) item { Text("Add a loan with its amount, interest rate, months and first EMI date to get the full EMI calendar.", style = MaterialTheme.typography.bodySmall) }
             items(status.indices.toList()) { i ->
                 val l = status[i]
-                GlassCard(Modifier.fillMaxWidth(), onClick = { env.navigate("loan:" + loans[i].str("id")) }) {
+                GlassCard(Modifier.fillMaxWidth(), onClick = { env.navigate("loan:" + Ledger.instrumentRouteKey(loans[i])) }) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row { Text(l.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(loans[i].str("loanType"), style = MaterialTheme.typography.labelSmall) }
                         LinearProgressIndicator(progress = { if (l.tenure > 0) l.paidCount.toFloat() / l.tenure else 0f }, modifier = Modifier.fillMaxWidth())
@@ -826,7 +831,8 @@ fun LoansScreen(env: AppEnv) {
 @Composable
 fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val now = remember { System.currentTimeMillis() }
-    val loan = env.data["items"].orEmpty().firstOrNull { it.str("id") == loanId } ?: run { Text("Loan not found"); return }
+    val loan = Ledger.instrumentForRoute(env.data["items"].orEmpty(), "loan", loanId) ?: run { Text("Loan not found"); return }
+    val recordId = loan.str("id")
     val l = remember(env.data) { Ledger.loanStatus(loan, env.data["expenses"].orEmpty(), now) }
     var payFor by remember { mutableStateOf<Ledger.Installment?>(null) }
     var openInst by remember { mutableStateOf<Int?>(null) }
@@ -834,7 +840,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val context = LocalContext.current
     payFor?.let { inst ->
         val st = if (inst.status == "PAID") "PAID" else if (inst.status == "OVERDUE") "OVERDUE" else "UNPAID"
-        val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", loanId, null, "Loan & EMI", Ledger.isPersonal(loan))
+        val d = Ledger.Due("loan:$recordId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", recordId, null, "Loan & EMI", Ledger.isPersonal(loan))
         DueSheet(env, d) { payFor = null }
     }
     // D08: one EMI: its payment, bank payments that may be it (link, never a second entry), or record a payment.

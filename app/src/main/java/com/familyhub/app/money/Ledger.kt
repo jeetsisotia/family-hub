@@ -170,8 +170,8 @@ object Ledger {
         if (!amount.isFinite() || amount <= 0 || amount > 1e10 || date !in 1..endOfDay(now)) return null
         val merchant = renewalMerchant(entry.s("merchant").ifBlank { entry.s("title") })
         if (merchant.length < 3 || merchant in setOf("payment", "refund", "unknown", "other")) return null
-        val start = startOfDay(date - 3 * DAY)
-        val end = endOfDay(date + 3 * DAY)
+        val start = startOfDay(shiftLocalDays(date, -3))
+        val end = endOfDay(shiftLocalDays(date, 3))
         return items.mapNotNull { sub ->
             if (!sameScope(entry, sub) || !live(sub) || sub.s("type") != "subscription" ||
                 sub.s("status").let { it.isNotBlank() && !it.equals("Active", true) } ||
@@ -198,7 +198,7 @@ object Ledger {
             purchase.b("importedRenewal") && sameScope(purchase, credit) && isSpend(purchase) &&
                 purchase.s("refNo").trim().equals(reference, true) &&
                 renewalMerchant(purchase.s("merchant").ifBlank { purchase.s("title") }) == merchant &&
-                startOfDay(date) >= startOfDay(charged) && date - charged <= 60 * DAY &&
+                date in startOfDay(charged)..endOfDay(shiftLocalDays(charged, 60)) &&
                 amount(credit).isFinite() && paiseOf(credit) in 1..paise(spendAmount(purchase))
         }
     }
@@ -238,6 +238,48 @@ object Ledger {
         if (savedId.isNotBlank()) return savedId == id(card)
         val legacy = t.s("card")
         return legacy.isNotBlank() && legacy != "None" && (legacy == id(card) || legacy == card.s("title"))
+    }
+
+    fun fundingSources(items: List<Map<String, Any?>>, personal: Boolean): List<Map<String, Any?>> =
+        items.filter { live(it) && isPersonal(it) == personal && it.s("type") in setOf("account", "card", "debit_card") }
+
+    fun savedFundingSource(record: Map<String, Any?>, sources: List<Map<String, Any?>>): Map<String, Any?>? {
+        val cards = sources.filter { it.s("type") != "account" && touchesCard(record, it) }
+        if (cards.isNotEmpty() || record.s("cardId").isNotBlank()) return cards.singleOrNull()
+        return sources.singleOrNull { it.s("type") == "account" && touchesAccount(record, it, emptyList()) }
+    }
+
+    /** Apply an explicit funding choice. Blank fields clear prior references during a merge. */
+    fun fundingFields(source: Map<String, Any?>?, sources: List<Map<String, Any?>>, previousMethod: String): Map<String, Any?> {
+        val fields = mutableMapOf<String, Any?>(
+            "account" to "None", "accountId" to "", "card" to "None", "cardId" to "",
+            "cardKind" to "", "paymentMethod" to ""
+        )
+        when (source?.s("type")) {
+            "card", "debit_card" -> {
+                val debit = source.s("type") == "debit_card"
+                fields["card"] = source.s("title")
+                fields["cardId"] = id(source)
+                fields["cardKind"] = if (debit) "debit" else "credit"
+                fields["paymentMethod"] = if (debit) "Debit card" else "Credit card"
+                if (debit) sources.singleOrNull {
+                    it.s("type") == "account" && sameScope(source, it) && matchesAccount(source, it, "accountId", "account")
+                }?.let {
+                    fields["account"] = it.s("title")
+                    fields["accountId"] = id(it)
+                }
+            }
+            "account" -> {
+                fields["account"] = source.s("title")
+                fields["accountId"] = id(source)
+                fields["paymentMethod"] = when {
+                    source.s("category").equals("Cash", true) || source.s("title").equals("Cash", true) -> "Cash"
+                    previousMethod in setOf("UPI", "Net banking") -> previousMethod
+                    else -> ""
+                }
+            }
+        }
+        return fields
     }
 
     private fun isCardPurchase(t: Map<String, Any?>): Boolean =
@@ -300,6 +342,22 @@ object Ledger {
         val unbilled: Double, val history: List<CardCycle>, val creditBalance: Double, val minimumIsEstimate: Boolean
     )
 
+    data class ReportedCardBill(val amount: Double, val minimum: Double?, val dueMillis: Long, val source: String)
+    data class ReportedCardCredit(val available: Double, val seenAt: Long)
+
+    fun reportedCardBill(card: Map<String, Any?>): ReportedCardBill? {
+        val amount = card.n("bankBillAmount")?.takeIf { it.isFinite() && it >= 0 } ?: return null
+        val due = card.l("bankDueMillis")?.takeIf { it > 0 } ?: return null
+        val minimum = card.n("bankMinDue")?.takeIf { it.isFinite() && it in 0.0..amount }
+        return ReportedCardBill(amount, minimum, due, card.s("bankBillFrom"))
+    }
+
+    fun reportedCardCredit(card: Map<String, Any?>, now: Long): ReportedCardCredit? {
+        val credit = card.n("lastSeenAvailable")?.takeIf { it.isFinite() } ?: return null
+        val seen = card.l("lastSeenAvailableAt")?.takeIf { it in 1..now } ?: return null
+        return ReportedCardCredit(credit, seen)
+    }
+
     data class CardCycle(
         val statementMillis: Long, val spent: Double, val paid: Double, val closing: Double, val credit: Double
     )
@@ -339,6 +397,17 @@ object Ledger {
         return c.timeInMillis
     }
 
+    /** Strict local date for imported financial records. Invalid calendar dates stay in review. */
+    fun importedNoon(year: Int, month: Int, day: Int): Long? = try {
+        java.time.LocalDate.of(year, month, day).atTime(12, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } catch (_: java.time.DateTimeException) {
+        null
+    }
+
+    private fun shiftLocalDays(at: Long, days: Int): Long =
+        Calendar.getInstance().apply { timeInMillis = at; add(Calendar.DAY_OF_MONTH, days) }.timeInMillis
+
     fun endOfDay(at: Long): Long {
         val c = Calendar.getInstance().apply { timeInMillis = at }
         c.set(Calendar.HOUR_OF_DAY, 23); c.set(Calendar.MINUTE, 59); c.set(Calendar.SECOND, 59); c.set(Calendar.MILLISECOND, 999)
@@ -367,10 +436,10 @@ object Ledger {
         // Due date: the first due day after the statement.
         var due = dayOfMonth(lastSt, dueDay)
         if (due <= lastSt) due = dayOfMonth(lastSt, dueDay, 1)
-        val opening = card.n("openingOutstanding") ?: 0.0
-        val openingAt = card.l("openingDateMillis")?.let { startOfDay(it) } ?: 0L
+        val openingAt = card.l("openingDateMillis")?.let(::startOfDay) ?: 0L
+        val through = endOfDay(now)
 
-        val postings = txns.mapNotNull { cardPosting(card, it) }.filter { it.dateMillis in openingAt..endOfDay(now) }
+        val postings = txns.mapNotNull { cardPosting(card, it) }.filter { it.dateMillis in openingAt..through }
         fun charge(posting: CardPosting): Long = when (posting.kind) {
             "Charge" -> posting.amountPaise
             "Credit" -> -posting.amountPaise
@@ -378,7 +447,7 @@ object Ledger {
         }
         fun payment(posting: CardPosting): Long = if (posting.kind == "Payment") posting.amountPaise else 0L
 
-        val openingP = paise(opening)
+        val openingP = if (openingAt <= through) paise(card.n("openingOutstanding") ?: 0.0) else 0L
         var chargesToStatement = 0L
         var paidToStatement = 0L
         var unbilled = 0L
@@ -402,8 +471,10 @@ object Ledger {
         val amountDue = rupees(dueP)
         val minDue = rupees(minP)
         val limit = card.n("limitInr")
-        val history = (0 until 6).map { k ->
+        val history = (0 until 6).mapNotNull { k ->
             val end = endOfDay(dayOfMonth(lastSt, stDay, -k))
+            // An opening balance does not describe any cycles that closed before its effective date.
+            if (end < openingAt) return@mapNotNull null
             val start = endOfDay(dayOfMonth(lastSt, stDay, -k - 1))
             var spent = 0L
             var paid = 0L

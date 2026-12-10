@@ -487,3 +487,45 @@ test("the statement drill-down uses the exact same scope, postings and boundarie
   assert.equal(cycle.spent, 250);
   assert.equal(cycle.paid, 100);
 });
+
+test("card history only shows cycles closing on or after the opening balance date", () => {
+  const card = { id: "cutoff", type: "card", statementDay: 5, openingOutstanding: 700, openingDateMillis: at("2026-11-10") };
+  const oldCharge = { type: "EXPENSE", cardId: "cutoff", amountInr: 100, dateMillis: at("2026-11-07") };
+  const nextCharge = { ...oldCharge, dateMillis: at("2026-11-12") };
+  const rows = [oldCharge, nextCharge];
+  assert.equal(cardStatus(card, rows, at("2026-11-09")).outstanding, 0);
+  const afterOpening = cardStatus(card, rows, at("2026-11-15"));
+  assert.equal(afterOpening.outstanding, 800);
+  assert.deepEqual(afterOpening.history, []);
+  const lastClosed = cardStatus(card, rows, at("2026-12-06")).history;
+  assert.deepEqual(lastClosed, [{ statementMillis: endOfDay(at("2026-12-05")), spent: 100, paid: 0, closing: 800, credit: 0 }]);
+  assert.deepEqual(cardCycleActivity(card, rows, lastClosed[0].statementMillis).map(({ row }) => row), [nextCharge]);
+});
+
+test("card panels preserve issuer bill figures and date-stamped available credit independently of the ledger", () => {
+  const row = { ...card, bankBillAmount: 499.99, bankMinDue: 75, bankDueMillis: at("2026-11-23"), bankBillFrom: "SMS",
+    lastSeenAvailable: 12001.5, lastSeenAvailableAt: at("2026-11-05") };
+  const report = financeOverview({ items: [row], expenses }, ...range("2026-11"), now).cards[0];
+  assert.equal(report.statementAmount, 8000);
+  assert.deepEqual(report.issuerBill, { amount: 499.99, minimum: 75, dueMillis: at("2026-11-23"), source: "SMS" });
+  assert.deepEqual(report.issuerCredit, { available: 12001.5, seenAt: at("2026-11-05") });
+  const undated = { ...row, bankMinDue: 500, lastSeenAvailableAt: null };
+  const invalid = financeOverview({ items: [undated], expenses }, ...range("2026-11"), now).cards[0];
+  assert.equal(invalid.issuerBill.minimum, null);
+  assert.equal(invalid.issuerCredit, null);
+});
+
+test("renewal matching uses local calendar days even at a daylight-saving boundary", () => {
+  const original = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    const paidAt = new Date(2027, 2, 15, 0, 30).getTime();
+    const sub = { id: "music", type: "subscription", title: "Music Plus", amountInr: 300 };
+    const charge = { type: "EXPENSE", title: "Music Plus", amountInr: 300, dateMillis: paidAt, isPaid: true };
+    assert.ok(matchImportedRenewal(charge, [{ ...sub, renewalMillis: at("2027-03-12") }], paidAt));
+    assert.equal(matchImportedRenewal(charge, [{ ...sub, renewalMillis: at("2027-03-11") }], paidAt), null);
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});

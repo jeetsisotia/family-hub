@@ -308,6 +308,7 @@ function startDemo() {
   S.members = [{ id: "demo", uid: "demo", name: "Demo User", status: "ACTIVE", role: "OWNER", isAdmin: true }, { id: "priya", uid: "priya", name: "Priya", status: "ACTIVE", role: "ADULT" }, { id: "ravi", uid: "ravi", name: "Ravi", status: "ACTIVE", role: "ADULT" }];
   const sampleAt = days => now - Math.min(days, new Date(now).getDate() - 1) * d;
   const monthStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
+  const cardHistoryStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth() - 1, 1).getTime();
   const tx = (title, cat, amt, days, extra = {}) => ({ id: title + days, type: "EXPENSE", title, category: cat, amountInr: amt, dateMillis: sampleAt(days), account: "None", card: "None", paymentMethod: "UPI", ...extra });
   S.shared.expenses = [
     tx("DMart", "Groceries", 2450, 1, { card: "HDFC Millennia", paymentMethod: "Credit card" }),
@@ -323,8 +324,8 @@ function startDemo() {
   Object.assign(S.shared.expenses[2], { createdAt: now - 26 * 3600e3, createdByName: "Ravi" });
   S.shared.items = [
     { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270", openingBalance: 146000, openingDateMillis: monthStart },
-    { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007", statementDay: 20, dueDay: 7, limitInr: 200000, openingOutstanding: 18400, openingDateMillis: monthStart },
-    { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071", statementDay: 15, dueDay: 2, limitInr: 100000, openingOutstanding: 0, openingDateMillis: monthStart },
+    { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007", statementDay: 20, dueDay: 7, limitInr: 200000, openingOutstanding: 18400, openingDateMillis: cardHistoryStart },
+    { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071", statementDay: 15, dueDay: 2, limitInr: 100000, openingOutstanding: 0, openingDateMillis: cardHistoryStart },
     { id: "s1", type: "subscription", title: "Family music plan", category: "Music", status: "Active", amountInr: 299, cycle: "Monthly", renewalMillis: now + 8 * d },
     { id: "g1", type: "goal", title: "Summer holiday", amountInr: 150000, savedInr: 64000, targetMillis: now + 180 * d },
     { id: "r1", type: "reminder", title: "Pay HDFC card bill", dateMillis: now + d, time: "10:00", repeat: "Monthly", done: false },

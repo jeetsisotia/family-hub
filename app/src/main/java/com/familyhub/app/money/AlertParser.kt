@@ -78,16 +78,14 @@ object AlertParser {
             if (m !in 1..12 || d !in 1..31) return null
             val yy = if (y < 100) 2000 + y else y
             if (yy !in 2000..2100) return null
-            return Calendar.getInstance().apply {
-                clear()
-                set(yy, m - 1, d, 12, 0, 0)
-            }.timeInMillis
+            return Ledger.importedNoon(yy, m, d)
         }
         fun nextYearly(m: Int, d: Int): Long? {
             val c = Calendar.getInstance().apply { timeInMillis = received }
-            var v = at(c.get(Calendar.YEAR), m, d) ?: return null
-            if (v < received - 20L * 86_400_000L) v = at(c.get(Calendar.YEAR) + 1, m, d) ?: return null
-            return v
+            val year = c.get(Calendar.YEAR)
+            val current = at(year, m, d)
+            if (current != null && current >= received - 20L * Ledger.DAY) return current
+            return at(year + 1, m, d)
         }
         Regex("""\b(20\d{2})-(\d{1,2})-(\d{1,2})\b""").find(t)?.let { m ->
             return at(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())

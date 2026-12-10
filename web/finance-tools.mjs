@@ -29,6 +29,7 @@ export function rupees(value) {
 const round2 = (value) => rupees(paise(value));
 const sum = (rows, get) => rupees(rows.reduce((total, row) => total + paise(get(row)), 0));
 export function startOfDay(at) { const d = new Date(at); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function shiftLocalDays(at, days) { const d = new Date(at); d.setDate(d.getDate() + days); return d.getTime(); }
 export function endOfDay(at) { const d = new Date(at); d.setHours(23, 59, 59, 999); return d.getTime(); }
 export function monthKey(at) { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
 export function dateInput(at) { const d = new Date(at); return `${monthKey(at)}-${String(d.getDate()).padStart(2, "0")}`; }
@@ -166,12 +167,12 @@ export function cardStatus(card, expenses, now = Date.now()) {
   const nextStatementMillis = endOfDay(dayOfMonth(lastStatementMillis, stDay, 1));
   let dueMillis = dayOfMonth(lastStatementMillis, dueDay);
   if (dueMillis <= lastStatementMillis) dueMillis = dayOfMonth(lastStatementMillis, dueDay, 1);
-  const opening = paise(n(card, "openingOutstanding"));
   const openingAt = card.openingDateMillis == null ? 0 : startOfDay(n(card, "openingDateMillis"));
+  const through = endOfDay(now);
+  const opening = openingAt <= through ? paise(n(card, "openingOutstanding")) : 0;
   const charge = (posting) => posting.kind === "Credit" ? -posting.amount : posting.kind === "Charge" ? posting.amount : 0;
   const payment = (posting) => posting.kind === "Payment" ? posting.amount : 0;
   let billed = 0, paidToStatement = 0, unbilled = 0, paidSince = 0;
-  const through = endOfDay(now);
   const rows = expenses.map(tx => cardPosting(card, tx)).filter(posting => posting && posting.at >= openingAt && posting.at <= through);
   for (const posting of rows) {
     if (posting.at <= lastStatementMillis) { billed += charge(posting); paidToStatement += payment(posting); }
@@ -183,17 +184,17 @@ export function cardStatus(card, expenses, now = Date.now()) {
   const estimate = Math.max(20000, Math.floor((Math.floor((due * 5 + 50) / 100) + 50) / 100) * 100);
   const minDue = due <= 0 ? 0 : Math.min(due, minAlert ?? estimate);
   const limit = number(card.limitInr);
-  const history = Array.from({ length: 6 }, (_, k) => {
-    const end = endOfDay(dayOfMonth(lastStatementMillis, stDay, -k));
-    const start = endOfDay(dayOfMonth(lastStatementMillis, stDay, -k - 1));
-    let spent = 0, paidTotal = 0, closing = opening;
-    for (const tx of rows) {
-      const at = tx.at;
-      if (at > start && at <= end) { spent += charge(tx); paidTotal += payment(tx); }
-      if (at <= end) closing += charge(tx) - payment(tx);
-    }
-    return { statementMillis: end, spent: rupees(spent), paid: rupees(paidTotal), closing: rupees(Math.max(0, closing)), credit: rupees(Math.max(0, -closing)) };
-  });
+  const history = Array.from({ length: 6 }, (_, k) => endOfDay(dayOfMonth(lastStatementMillis, stDay, -k)))
+    .filter(end => end >= openingAt).map(end => {
+      const start = endOfDay(dayOfMonth(end, stDay, -1));
+      let spent = 0, paidTotal = 0, closing = opening;
+      for (const tx of rows) {
+        const at = tx.at;
+        if (at > start && at <= end) { spent += charge(tx); paidTotal += payment(tx); }
+        if (at <= end) closing += charge(tx) - payment(tx);
+      }
+      return { statementMillis: end, spent: rupees(spent), paid: rupees(paidTotal), closing: rupees(Math.max(0, closing)), credit: rupees(Math.max(0, -closing)) };
+    });
   return { id: card.id, title: card.title || "Credit card", _private: !!card._private, limit, outstanding: rupees(outstanding),
     available: limit === null ? null : rupees(Math.max(0, paise(limit) - outstanding)), lastStatementMillis, nextStatementMillis, dueMillis,
     statementAmount: rupees(statement), paidSinceStatement: rupees(paidSince), amountDue: rupees(due), minDue: rupees(minDue),
@@ -282,7 +283,7 @@ export function matchImportedRenewal(entry, items, now = Date.now()) {
   if (amount <= 0 || amount > 1e10 || date < 1 || date > endOfDay(now)) return null;
   const merchant = renewalMerchant(str(entry, "merchant") || str(entry, "title"));
   if (merchant.length < 3 || ["payment", "refund", "unknown", "other"].includes(merchant)) return null;
-  const start = startOfDay(date - 3 * DAY), end = endOfDay(date + 3 * DAY), matches = [];
+  const start = startOfDay(shiftLocalDays(date, -3)), end = endOfDay(shiftLocalDays(date, 3)), matches = [];
   for (const sub of items) {
     if (!sameScope(entry, sub) || !live(sub) || sub.type !== "subscription" || !sub.id ||
         sub.status && str(sub, "status").toLowerCase() !== "active" ||
@@ -312,7 +313,7 @@ export function renewalRefundPurchase(credit, expenses) {
     return charged > 0 && purchase.importedRenewal && live(purchase) && type(purchase) === "EXPENSE" &&
       !purchase.notExpense && sameScope(credit, purchase) && str(purchase, "refNo").trim().toLowerCase() === reference &&
       renewalMerchant(str(purchase, "merchant") || str(purchase, "title")) === merchant &&
-      startOfDay(date) >= startOfDay(charged) && date - charged <= 60 * DAY &&
+      date >= startOfDay(charged) && date <= endOfDay(shiftLocalDays(charged, 60)) &&
       gross > 0 && gross <= purchaseNetAmount(purchase);
   });
   return matches.length === 1 ? matches[0] : null;
@@ -384,6 +385,17 @@ export function dues(data, from, to, now = Date.now()) {
     expenses: (data.expenses || []).filter((row) => !!row._private === privateScope) }, from, to, now, privateScope))
     .sort((a, b) => a.dueMillis - b.dueMillis || a.title.localeCompare(b.title));
 }
+export function reportedCardBill(card) {
+  const amount = number(card.bankBillAmount), dueMillis = number(card.bankDueMillis);
+  if (amount === null || amount < 0 || dueMillis === null || dueMillis <= 0) return null;
+  const minimum = number(card.bankMinDue);
+  return { amount, minimum: minimum !== null && minimum >= 0 && minimum <= amount ? minimum : null,
+    dueMillis, source: str(card, "bankBillFrom") };
+}
+export function reportedCardCredit(card, now) {
+  const available = number(card.lastSeenAvailable), seenAt = number(card.lastSeenAvailableAt);
+  return available !== null && seenAt !== null && seenAt > 0 && seenAt <= now ? { available, seenAt } : null;
+}
 export function financeOverview(state, from, to, now = state.now ?? Date.now()) {
   const items = (state.items || []).filter(live), expenses = state.expenses || [], debit = items.filter((row) => row.type === "debit_card");
   return { accounts: items.filter((row) => row.type === "account").map((row) => {
@@ -393,7 +405,9 @@ export function financeOverview(state, from, to, now = state.now ?? Date.now()) 
       const atReport = accountBalance(row, expenses, debit, endOfDay(reportedAt)).balance;
       return { ...balance, reported, reportedAt, reportedSource: str(row, "lastSeenBalanceFrom"), reportedDifference: round2(reported - atReport) };
     }),
-    cards: items.filter((row) => row.type === "card").map((row) => cardStatus(row, expenses, now)),
+    cards: items.filter((row) => row.type === "card").map(row => ({
+      ...cardStatus(row, expenses, now), issuerBill: reportedCardBill(row), issuerCredit: reportedCardCredit(row, now)
+    })),
     loans: items.filter((row) => row.type === "loan").map((row) => loanStatus(row, expenses, now)), dues: dues({ items, expenses }, from, to, now) };
 }
 export function duePaymentInfo(due, state, now = state.now ?? Date.now()) {

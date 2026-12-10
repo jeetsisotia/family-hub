@@ -29,7 +29,9 @@ export function mountFinancePanel(container, adapter) {
     const original = snapshot.items.find(row => row.type === "card" && recordKey(row) === key);
     const history = [...card.history].reverse();
     const selected = history.find(cycle => cycle.statementMillis === selectedStatements.get(key)) || history.at(-1);
-    if (!original || !selected) return "";
+    if (!original) return "";
+    if (!selected) return `<section class="finance-statement"><h4>Statement history</h4>
+      <p class="small muted">No statement has closed since the opening balance date.</p></section>`;
     const max = Math.max(1, ...history.map(cycle => cycle.closing));
     const drilledDown = selectedStatements.has(key);
     const rows = drilledDown ? cardCycleActivity(original, snapshot.expenses, selected.statementMillis) : [];
@@ -147,10 +149,12 @@ export function mountFinancePanel(container, adapter) {
         ${account.reported === undefined ? "" : `<p class="small muted">Reported ${amount(account.reported)} · ${date(account.reportedAt)}${account.reportedSource ? " · " + esc(account.reportedSource) : ""}. Difference at report date ${amount(account.reportedDifference)}.</p>`}</article>`).join("") || '<div class="card muted">Add bank, cash or wallet accounts in Money to see calculated balances.</div>');
       setHtml($("cards"), overview.cards.map((card) => `<article class="card"><div class="row wrap"><h3 class="grow">${esc(card.title)}</h3><span class="tag">${scopeName(card)}</span></div>
         <div class="grid two"><div><div class="small muted">Outstanding</div><div class="finance-amount">${amount(card.outstanding)}</div></div>
-        <div><div class="small muted">Statement balance remaining · Due ${date(card.dueMillis)}</div><div class="finance-amount">${amount(card.amountDue)}</div></div></div>
-        <p class="small muted">Statement ${amount(card.statementAmount)} · Payments since statement ${amount(card.paidSinceStatement)} · Unbilled ${amount(card.unbilled)}${card.available === null ? "" : ` · Available ${amount(card.available)}`}</p>
+        <div><div class="small muted">Calculated balance remaining · Due ${date(card.dueMillis)}</div><div class="finance-amount">${amount(card.amountDue)}</div></div></div>
+        <p class="small muted">Calculated statement ${amount(card.statementAmount)} · Payments since statement ${amount(card.paidSinceStatement)} · Unbilled ${amount(card.unbilled)}${card.available === null ? "" : ` · Available ${amount(card.available)}`}</p>
         ${card.creditBalance > 0 ? `<p class="small muted">Excess credit ${amount(card.creditBalance)}</p>` : ""}
         <p class="small muted">${card.minimumIsEstimate ? "Estimated minimum" : "Recorded minimum"}: ${amount(card.minDue)}. Check the issuer's statement before paying.</p>
+        ${card.issuerBill ? `<p class="small muted">Issuer bill ${amount(card.issuerBill.amount)} · Due ${date(card.issuerBill.dueMillis)}${card.issuerBill.minimum === null ? "" : " · Minimum " + amount(card.issuerBill.minimum)}${card.issuerBill.source ? " · " + esc(card.issuerBill.source) : ""}</p>` : ""}
+        ${card.issuerCredit ? `<p class="small muted">Issuer-reported available credit ${amount(card.issuerCredit.available)} · ${date(card.issuerCredit.seenAt)}</p>` : ""}
         ${statementChart(card, snapshot)}</article>`).join(""));
       const filter = $("dueFilter").value;
       const displayed = overview.dues.filter((due) => filter === "all" || filter === "paid" && due.status === "PAID" || filter === "overdue" && due.status === "OVERDUE" || filter === "open" && due.status !== "PAID");
