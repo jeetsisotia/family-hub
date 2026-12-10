@@ -125,6 +125,7 @@ fun ModuleScreen(
     isOwner: Boolean,
     repo: RecordRepository,
     onBack: (() -> Unit)?,
+    settleMembers: List<com.familyhub.app.money.Split.Party> = emptyList(),
     onSaveBudget: (Double) -> Unit = {},
     onExport: (() -> Unit)? = null,
     onOpen: ((String) -> Unit)? = null,
@@ -147,6 +148,8 @@ fun ModuleScreen(
         return
     }
     val viewOnly = !access.canEdit(section)
+    val settlementRoster = if (def.kind == "settle") settleMembers + com.familyhub.app.money.Split.Party(uid, userName) else emptyList()
+    val settlementParties = com.familyhub.app.money.Split.parties(settlementRoster)
     /** "Only me" records are always the person's own to change. */
     fun mayChange(rec: Rec?) = !viewOnly || rec?.get(com.familyhub.app.data.remote.PRIVATE_FLAG) == true
     val scope = rememberCoroutineScope()
@@ -228,6 +231,35 @@ fun ModuleScreen(
                 error = null
             } catch (e: Exception) {
                 error = "Could not save: ${e.message}"
+            }
+        }
+    }
+
+    fun recordSettlement(transfer: com.familyhub.app.money.Split.Transfer, trip: String, personal: Boolean, visibleRows: List<Rec>) {
+        if (!personal && viewOnly) return
+        val split = com.familyhub.app.money.Split
+        val from = split.partyName(transfer.from, settlementRoster, visibleRows)
+        val to = split.partyName(transfer.to, settlementRoster, visibleRows)
+        val fields = mutableMapOf<String, Any?>(
+            "title" to "Payment from $from to $to", "amountInr" to transfer.amount, "paidBy" to from,
+            "splitWith" to to, "splitMode" to split.EXACT, "splitDetail" to "$to ${transfer.amount}",
+            "trip" to trip, "isPayment" to true, "visibility" to if (personal) VIS_PRIVATE else VIS_FAMILY
+        )
+        if (transfer.from.startsWith("member:")) {
+            val payer = transfer.from.removePrefix("member:")
+            val recipient = transfer.to.removePrefix("member:")
+            fields.putAll(mapOf("paidByUid" to payer,
+                "splitSharesPaise" to mapOf(recipient to com.familyhub.app.money.Ledger.paise(transfer.amount)),
+                "splitPartyNames" to mapOf(payer to from, recipient to to)))
+        }
+        val paymentId = split.paymentIdentity(transfer, visibleRows)
+        scope.launch {
+            try {
+                repo.recordSplitPayment(familyId, uid, personal, paymentId, fields +
+                    mapOf("createdByName" to userName, "updatedByName" to userName, "updatedByUid" to uid), visibleRows)
+                error = null
+            } catch (e: Exception) {
+                error = e.message ?: "Could not record the payment."
             }
         }
     }
@@ -362,17 +394,12 @@ fun ModuleScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         overview?.invoke()
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
-                        ModuleHeader(def, records, monthlyBudget, isOwner, memberNames, onSaveBudget,
-                            onRecordPayment = if (viewOnly) null else { t, trip ->
-                                save(
-                                    mapOf(
-                                        "title" to "Payment: ${t.from} → ${t.to}", "amountInr" to t.amount, "paidBy" to t.from,
-                                        "splitWith" to t.to, "splitMode" to com.familyhub.app.money.Split.EXACT,
-                                        "splitDetail" to "${t.to} ${t.amount}", "trip" to trip, "isPayment" to true
-                                    ),
-                                    null
-                                )
-                            })
+                        ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget)
+                        if (def.kind == "settle") {
+                            key(uid, familyId) {
+                                SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
+                            }
+                        }
                         if (def.kind == "finance" && onOpen != null) {
                             com.familyhub.app.ui.hub.HubTiles(com.familyhub.app.ui.hub.Hubs.money.items, onOpen)
                         }
@@ -586,10 +613,11 @@ fun ModuleScreen(
                 RecordForm(
                     def = def,
                     initial = current,
-                    memberNames = memberNames,
-                    userName = userName,
+                    memberNames = if (def.kind == "settle") settlementParties.map { it.name } else memberNames,
+                    userName = settlementParties.firstOrNull { it.uid == uid }?.name ?: userName,
+                    settleMembers = settlementRoster,
                     extraOptions = extraOptions,
-                    families = families,
+                    families = if (def.kind == "settle") emptyList() else families,
                     currentFamilyId = familyId,
                     onDismiss = { showForm = false },
                     onSave = { m ->
@@ -774,9 +802,7 @@ private fun ModuleHeader(
     records: List<Rec>,
     monthlyBudget: Double,
     isOwner: Boolean,
-    memberNames: List<String>,
-    onSaveBudget: (Double) -> Unit,
-    onRecordPayment: ((com.familyhub.app.money.Split.Transfer, String) -> Unit)? = null
+    onSaveBudget: (Double) -> Unit
 ) {
     when (def.kind) {
         "finance" -> FinanceHeader(records, monthlyBudget, isOwner, onSaveBudget)
@@ -794,7 +820,6 @@ private fun ModuleHeader(
                 SummaryCard(listOf("Per month" to money(monthly), "Per year" to money(monthly * 12)))
             }
         }
-        "settle" -> SettleHeader(records, memberNames, onRecordPayment)
         "travel" -> TripHeader(records)
         "food" -> if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
@@ -1000,47 +1025,66 @@ private fun FinanceHeader(
     }
 }
 
-/** Settle up: balances from every open shared expense (equal, exact, % or shares), the fewest payments, per trip. */
+/** Keep open expenses and payments in their original visibility when settling. */
 @Composable
-private fun SettleHeader(records: List<Rec>, memberNames: List<String>, onRecord: ((com.familyhub.app.money.Split.Transfer, String) -> Unit)?) {
-    val S = com.familyhub.app.money.Split
-    val open = records.filter { !it.bool("settled") }
-    val trips = open.map { it.str("trip").trim() }.filter { it.isNotBlank() }.distinct().sorted()
+private fun SettleHeader(
+    records: List<Rec>,
+    members: List<com.familyhub.app.money.Split.Party>,
+    onRecord: (com.familyhub.app.money.Split.Transfer, String, Boolean, List<Rec>) -> Unit,
+    canRecordFamily: Boolean
+) {
+    val split = com.familyhub.app.money.Split
     var trip by remember { mutableStateOf("") }
-    val shown = if (trip.isBlank()) open else open.filter { it.str("trip").trim().equals(trip, ignoreCase = true) }
-    val people = (memberNames + shown.map { it.str("paidBy") } + shown.flatMap { S.names(it.str("splitWith")) })
-        .map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+    var pendingPayment by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    val open = records.filterNot { it.bool("settled") }
+    val trips = open.map { it.str("trip").trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val groups = open.filter { trip.isBlank() || it.str("trip").trim().equals(trip, ignoreCase = true) }
+        .groupBy { it[PRIVATE_FLAG] == true }
     if (records.isEmpty()) return
-    val expenses = shown.map { r ->
-        com.familyhub.app.money.Split.Expense(
-            id = r.str("id"), amount = r.num("amountInr") ?: 0.0, paidBy = r.str("paidBy"),
-            with = S.names(r.str("splitWith"), people), mode = r.str("splitMode").ifBlank { S.EQUAL },
-            detail = r.str("splitDetail"), group = r.str("trip")
+    pendingPayment?.let { (description, record) ->
+        AlertDialog(
+            onDismissRequest = { pendingPayment = null },
+            title = { Text("Record this payment?") },
+            text = { Text(description) },
+            confirmButton = { TextButton(onClick = { pendingPayment = null; record() }) { Text("Record payment") } },
+            dismissButton = { TextButton(onClick = { pendingPayment = null }) { Text("Cancel") } }
         )
     }
-    val b = S.balances(expenses, people)
-    val transfers = S.settlements(b.net)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (trips.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            com.familyhub.app.core.theme.GlassFilterChip(selected = trip.isBlank(), onClick = { trip = "" }, label = { Text("All") })
-            trips.forEach { t -> com.familyhub.app.core.theme.GlassFilterChip(selected = trip == t, onClick = { trip = t }, label = { Text(t) }) }
-        }
-        SummaryCard(
-            stats = listOf("Shared spending" to money(b.total), "Payments to settle" to "${transfers.size}"),
-            footer = buildString {
-                if (transfers.isEmpty()) append("Everyone is settled up.")
-                b.net.entries.sortedByDescending { it.value }.forEach { (who, v) ->
-                    if (isNotEmpty()) append("\n")
-                    append(if (v > 0) "$who gets back ${money(v)}" else "$who owes ${money(-v)}")
-                }
-                if (b.skipped.isNotEmpty()) append("\n${b.skipped.size} expense(s) skipped: their amounts, % or shares don't add up.")
+            com.familyhub.app.core.theme.GlassFilterChip(selected = trip.isBlank(), onClick = { trip = "" }, label = { Text("All trips") })
+            trips.forEach { t ->
+                com.familyhub.app.core.theme.GlassFilterChip(selected = trip == t, onClick = { trip = t }, label = { Text(t) })
             }
-        )
-        transfers.forEach { t ->
-            GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${t.from} pays ${t.to} ${money(t.amount)}", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    if (onRecord != null) TextButton(onClick = { onRecord(t, trip) }) { Text("Record payment") }
+        }
+        groups.forEach { (personal, rows) ->
+            val expenses = rows.mapNotNull { split.fromRecord(it, members) }
+            val balances = split.balances(expenses, emptyList())
+            val skipped = rows.size - expenses.size + balances.skipped.size
+            val transfers = if (skipped == 0) split.settlements(balances.net) else emptyList()
+            fun who(key: String) = split.partyName(key, members, rows)
+            Text(if (personal) "Personal" else "Family", style = MaterialTheme.typography.titleSmall)
+            SummaryCard(
+                stats = listOf("Shared spending" to money(balances.total), "Payments to settle" to if (skipped > 0) "Review" else "${transfers.size}"),
+                footer = buildString {
+                    if (skipped > 0) append("Review $skipped split(s) that need confirmed participants or valid amounts.")
+                    else if (transfers.isEmpty()) append("Everyone is settled up.")
+                    balances.net.entries.sortedByDescending { it.value }.forEach { (key, value) ->
+                        if (isNotEmpty()) append("\n")
+                        append(if (value > 0) "${who(key)} gets back ${money(value)}" else "${who(key)} owes ${money(-value)}")
+                    }
+                }
+            )
+            transfers.forEach { transfer ->
+                GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val description = "${who(transfer.from)} pays ${who(transfer.to)} ${money(transfer.amount)}"
+                        Text(description,
+                            modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        if (personal || canRecordFamily) TextButton(onClick = {
+                            pendingPayment = description to { onRecord(transfer, trip, personal, rows) }
+                        }) { Text("Record payment") }
+                    }
                 }
             }
         }
@@ -1087,6 +1131,7 @@ private fun RecordForm(
     memberNames: List<String>,
     userName: String,
     extraOptions: Map<String, List<String>>,
+    settleMembers: List<com.familyhub.app.money.Split.Party> = emptyList(),
     families: List<com.familyhub.app.data.remote.FamilyInfo> = emptyList(),
     currentFamilyId: String = "",
     onDismiss: () -> Unit,
@@ -1141,6 +1186,12 @@ private fun RecordForm(
                                 leadingIcon = { Icon(Icons.Outlined.FamilyRestroom, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             )
                         }
+                    }
+                }
+                if (def.kind == "settle" && settleMembers.isNotEmpty()) {
+                    Text("Use these member labels for the split. " + memberNames.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                    if (initial != null && initial["splitSharesPaise"] == null) {
+                        Text("Review the participants before saving this older split.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 def.fields.forEach { f ->
@@ -1231,7 +1282,16 @@ private fun RecordForm(
         confirmButton = {
             TextButton(onClick = {
                 val (built, err) = buildRecord(def, draft, nums)
-                if (built == null) formError = err else onSave(built)
+                if (built == null) {
+                    formError = err
+                } else if (def.kind == "settle" && settleMembers.isNotEmpty() &&
+                    (initial == null || initial["splitSharesPaise"] == null ||
+                        listOf("paidBy", "splitWith", "splitMode", "splitDetail").any { initial[it] != built[it] } ||
+                        initial.num("amountInr") != built.num("amountInr"))) {
+                    val stable = com.familyhub.app.money.Split.memberFields(built, settleMembers)
+                    if (stable == null) formError = "Choose the payer and enter valid shares. Use the full label for members with the same name."
+                    else onSave(built + stable)
+                } else onSave(built)
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

@@ -289,6 +289,7 @@ class DemoActivity : FragmentActivity() {
                                 uid = DemoData.UID,
                                 userName = "Demo User",
                                 memberNames = env.memberNames,
+                                settleMembers = env.members.map { com.familyhub.app.money.Split.Party(it.uid, it.name) },
                                 monthlyBudget = env.family.monthlyBudget,
                                 isOwner = true,
                                 repo = recordRepository,
@@ -512,7 +513,8 @@ object DemoData {
         // Shared costs for Settle up: equal, exact and shares, one Jaipur trip.
         fun settleItems(t: Long) = listOf(
             rec("type" to "settle", "title" to "Hotel", "amountInr" to 9000.0, "paidBy" to "Asha", "trip" to "Jaipur",
-                "splitMode" to com.familyhub.app.money.Split.EQUAL, "settled" to false, "createdAt" to t - 2 * d),
+                "splitWith" to "Asha, Ravi, Demo User", "splitMode" to com.familyhub.app.money.Split.EQUAL,
+                "settled" to false, "createdAt" to t - 2 * d),
             rec("type" to "settle", "title" to "Dinner", "amountInr" to 1500.0, "paidBy" to "Ravi", "trip" to "Jaipur",
                 "splitMode" to com.familyhub.app.money.Split.EXACT, "splitDetail" to "Asha 500, Ravi 400, Demo User 600", "settled" to false, "createdAt" to t - d),
             rec("type" to "settle", "title" to "Groceries", "amountInr" to 600.0, "paidBy" to "Demo User",

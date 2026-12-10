@@ -656,6 +656,29 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    suspend fun recordSplitPayment(
+        familyId: String, uid: String, personal: Boolean, paymentId: String, payment: Rec, sources: List<Rec>
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record this payment." }
+        require(sources.isNotEmpty() && sources.all { Ledger.id(it).isNotBlank() && Ledger.isPersonal(it) == personal })
+        val ref = target(familyId, uid, "items", personal)
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val destination = ref.document(paymentId)
+            if (tx.get(destination).exists()) return@runTransaction
+            sources.forEach { source ->
+                val fresh = tx.get(ref.document(Ledger.id(source))).data
+                check(fresh != null && Ledger.live(fresh) && fresh["type"] == "settle" && fresh["settled"] != true &&
+                    fresh["updatedAt"] == source["updatedAt"]) { "A split changed. Review the updated balances before recording a payment." }
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            val now = System.currentTimeMillis()
+            tx.set(destination, clean(payment + mapOf("type" to "settle", "familyId" to familyId, "settled" to false,
+                "createdByUid" to uid, "createdAtMillis" to now, "updatedAt" to now, "isDeleted" to false)))
+        }.await()
+    }
+
     suspend fun correctInstrumentType(familyId: String, uid: String, instrument: Rec, type: String) {
         require(type == "account" || type == "debit_card")
         val auth = FirebaseAuth.getInstance()

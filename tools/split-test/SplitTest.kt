@@ -27,12 +27,31 @@ fun main() {
     val t = Split.settlements(b.net)
     check("fewest payments settle everyone", t == listOf(Split.Transfer("Dadi", "Asha", 175.0), Split.Transfer("Ravi", "Asha", 25.0)), t)
     val after = Split.balances(listOf(Expense("a", 300.0, "Asha"), Expense("b", 150.0, "Ravi", listOf("Ravi", "Dadi"))) + t.mapIndexed { i, x -> Split.payment("p$i", x) }, ppl)
-    check("recording the suggested payments settles everyone", after.net.isEmpty(), after.net)
+    check("recording the suggested payments settles everyone and leaves purchases unchanged", after.net.isEmpty() && after.total == 450.0, after.net)
     val bad = Split.balances(listOf(Expense("x", 100.0, "Asha", mode = Split.EXACT, detail = "Ravi 10")), ppl)
     check("an expense that cannot be split is skipped and reported", bad.skipped == listOf("x") && bad.net.isEmpty())
     check("no payer, skipped", Split.balances(listOf(Expense("y", 50.0, "")), ppl).skipped == listOf("y"))
     val many = Split.balances((1..7).map { Expense("m$it", 10.0 * it, ppl[it % 3]) }, ppl)
     check("settlements never exceed people − 1", Split.settlements(many.net).size <= 2)
+    val members = listOf(Split.Party("a", "Asha"), Split.Party("b", "Asha"))
+    val invoice = mapOf("id" to "invoice", "amountInr" to 100.01, "paidBy" to "Asha (member 1)", "updatedAt" to 100L)
+    val stored = Split.memberFields(invoice, members)
+    check("same-name members have stable independent amounts",
+        stored?.get("paidByUid") == "a" && stored["splitSharesPaise"] == mapOf("a" to 5001L, "b" to 5000L))
+    check("ambiguous legacy payer requires review", Split.fromRecord(invoice + ("paidBy" to "Asha"), members) == null)
+    check("legacy blank participants require review before using current membership", Split.fromRecord(invoice, members) == null)
+    val row = invoice + stored.orEmpty()
+    val renamed = listOf(Split.Party("a", "Renamed"))
+    val charge = Split.fromRecord(row, renamed)!!
+    val payment = Split.fromRecord(mapOf("id" to "payment", "amountInr" to 50.0, "paidByUid" to "b", "isPayment" to true,
+        "splitSharesPaise" to mapOf("a" to 5000L)), renamed)!!
+    check("member departure cannot reallocate stored shares", Split.balances(listOf(charge), emptyList()).net ==
+        mapOf("member:a" to 50.0, "member:b" to -50.0))
+    val cleared = Split.balances(listOf(charge, payment), emptyList())
+    check("recorded payment settles balances and does not increase spending", cleared.net.isEmpty() && cleared.total == 100.01)
+    val settlement = Split.Transfer("member:b", "member:a", 50.0)
+    check("the same settlement snapshot has one compatible payment ID", Split.paymentIdentity(settlement, listOf(row)) ==
+        "split_pay_a7e6bf49d4d6ebc0fa89984875ebb9d8ad34811b2ef880263a61a09647281f6a")
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

@@ -13,6 +13,7 @@ object Split {
     const val PERCENT = "Percentages"
     const val SHARES = "Shares"
     val MODES = listOf(EQUAL, EXACT, PERCENT, SHARES)
+    private const val MAX_SAFE_PAISE = 9_007_199_254_740_991L
 
     data class Expense(
         val id: String,
@@ -23,7 +24,9 @@ object Split {
         val mode: String = EQUAL,
         /** For Exact / Percentages / Shares: "Asha 500, Ravi 300" (name then number). */
         val detail: String = "",
-        val group: String = ""
+        val group: String = "",
+        val storedShares: Map<String, Long>? = null,
+        val payment: Boolean = false
     )
 
     data class Transfer(val from: String, val to: String, val amount: Double)
@@ -54,10 +57,11 @@ object Split {
     /** Splits [total] paise by [weights]; leftover paise go one each to the largest remainders (fair and exact). */
     private fun byWeights(total: Long, weights: Map<String, Double>): Map<String, Long>? {
         val sum = weights.values.sum()
-        if (weights.isEmpty() || sum <= 0 || weights.values.any { it < 0 }) return null
-        val raw = weights.mapValues { total * it.value / sum }
+        if (weights.isEmpty() || !sum.isFinite() || sum <= 0 || weights.values.any { !it.isFinite() || it < 0 }) return null
+        val raw = weights.mapValues { total * (it.value / sum) }
         val floor = raw.mapValues { kotlin.math.floor(it.value).toLong() }.toMutableMap()
         var left = total - floor.values.sum()
+        if (left !in 0L..weights.size.toLong()) return null
         for (k in raw.keys.sortedByDescending { raw.getValue(it) - floor.getValue(it) }) {
             if (left <= 0) break
             floor[k] = floor.getValue(k) + 1; left--
@@ -70,12 +74,19 @@ object Split {
      * (exact amounts that do not add up, percentages that are not 100, nobody to split with).
      */
     fun shares(e: Expense, people: List<String>): Map<String, Double>? {
+        if (!e.amount.isFinite()) return null
         val total = paise(e.amount)
-        if (total <= 0) return null
+        if (total !in 1..MAX_SAFE_PAISE) return null
+        e.storedShares?.let { stored ->
+            if (stored.isEmpty() || stored.values.any { it < 0 || it > total } || stored.values.sum() != total) return null
+            return stored.filterValues { it != 0L }.mapValues { it.value / 100.0 }
+        }
         val with = names(e.with.joinToString(","), people).ifEmpty { people }
         val p = when (e.mode) {
             EXACT -> {
-                val d = parseDetail(e.detail, people).mapValues { paise(it.value) }
+                val parsed = parseDetail(e.detail, people)
+                if (parsed.values.any { !it.isFinite() || it < 0 || paise(it) > total }) return null
+                val d = parsed.mapValues { paise(it.value) }
                 if (d.isEmpty() || d.values.sum() != total || d.values.any { it < 0 }) null else d
             }
             PERCENT -> {
@@ -99,7 +110,7 @@ object Split {
             val s = shares(e, people)
             if (s == null || e.paidBy.isBlank()) { skipped += e.id; continue }
             val payer = people.firstOrNull { it.equals(e.paidBy, ignoreCase = true) } ?: e.paidBy
-            total += paise(e.amount)
+            if (!e.payment) total += paise(e.amount)
             net[payer] = (net[payer] ?: 0L) + paise(e.amount)
             s.forEach { (who, amt) -> net[who] = (net[who] ?: 0L) - paise(amt) }
         }
@@ -108,8 +119,9 @@ object Split {
 
     /** The fewest simple payments that settle everyone (largest debtor pays largest creditor first). */
     fun settlements(net: Map<String, Double>): List<Transfer> {
-        val cred = net.filter { it.value > 0.004 }.map { it.key to paise(it.value) }.sortedByDescending { it.second }.toMutableList()
-        val debt = net.filter { it.value < -0.004 }.map { it.key to -paise(it.value) }.sortedByDescending { it.second }.toMutableList()
+        val rank = compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first }
+        val cred = net.filter { it.value > 0.004 }.map { it.key to paise(it.value) }.sortedWith(rank).toMutableList()
+        val debt = net.filter { it.value < -0.004 }.map { it.key to -paise(it.value) }.sortedWith(rank).toMutableList()
         val out = mutableListOf<Transfer>()
         var i = 0; var j = 0
         while (i < debt.size && j < cred.size) {
@@ -124,5 +136,93 @@ object Split {
     }
 
     /** A payment from one person to another, recorded as an expense paid by [from] and owed entirely by [to]. */
-    fun payment(id: String, t: Transfer) = Expense(id, t.amount, t.from, listOf(t.to), EXACT, "${t.to} ${t.amount}")
+    fun payment(id: String, t: Transfer) = Expense(id, t.amount, t.from, listOf(t.to), EXACT, "${t.to} ${t.amount}", payment = true)
+
+    data class Party(val uid: String, val name: String)
+
+    private fun label(name: String) = name.trim().lowercase(java.util.Locale.ROOT)
+
+    /** Disambiguate repeated display names while keeping the UID as the accounting identity. */
+    fun parties(members: List<Party>): List<Party> {
+        val sorted = members.filter { it.uid.isNotBlank() && it.name.isNotBlank() }.distinctBy { it.uid }.sortedBy { it.uid }
+        val groups = sorted.groupBy { label(it.name) }
+        return sorted.map { person ->
+            val same = groups.getValue(label(person.name))
+            if (same.size == 1) person else person.copy(name = "${person.name} (member ${same.indexOf(person) + 1})")
+        }
+    }
+
+    private fun memberKey(id: String) = "member:$id"
+
+    private fun readShares(value: Any?): Map<String, Long>? {
+        val raw = value as? Map<*, *> ?: return null
+        val result = mutableMapOf<String, Long>()
+        for ((key, valueAtKey) in raw) {
+            val id = key as? String ?: return null
+            val amount = (valueAtKey as? Number)?.toDouble() ?: return null
+            if (id.isBlank() || !amount.isFinite() || amount != amount.toLong().toDouble()) return null
+            result[if (id.startsWith("guest:")) id else memberKey(id)] = amount.toLong()
+        }
+        return result
+    }
+
+    fun fromRecord(record: Map<String, Any?>, active: List<Party>, confirmEveryone: Boolean = false): Expense? {
+        fun text(field: String) = (record[field] as? String).orEmpty()
+        val amount = (record["amountInr"] as? Number)?.toDouble() ?: return null
+        val row = Expense(text("id"), amount, text("paidBy"), names(text("splitWith")),
+            text("splitMode").ifBlank { EQUAL }, text("splitDetail"), text("trip"), payment = record["isPayment"] == true)
+        val payer = text("paidByUid")
+        if (record.containsKey("splitSharesPaise") || payer.isNotBlank()) {
+            if (payer.isBlank()) return null
+            return row.copy(paidBy = memberKey(payer), storedShares = readShares(record["splitSharesPaise"]) ?: return null)
+        }
+        if (row.mode == EQUAL && row.with.isEmpty() && !confirmEveryone) return null
+        val roster = parties(active)
+        val sourceNames = active.filter { it.uid.isNotBlank() && it.name.isNotBlank() }.distinctBy { it.uid }
+        val resolved = shares(row, roster.map { it.name }) ?: return null
+        fun resolve(name: String): String? {
+            val clean = label(name)
+            if (clean.isBlank()) return null
+            val named = sourceNames.filter { label(it.name) == clean }
+            if (named.size > 1) return null
+            val party = named.singleOrNull() ?: roster.singleOrNull { label(it.name) == clean }
+            return party?.let { memberKey(it.uid) } ?: "guest:$clean"
+        }
+        val split = mutableMapOf<String, Long>()
+        for ((person, share) in resolved) {
+            val key = resolve(person) ?: return null
+            split[key] = (split[key] ?: 0L) + paise(share)
+        }
+        return row.copy(paidBy = resolve(row.paidBy) ?: return null, storedShares = split)
+    }
+
+    /** Save the exact allocation so changes to family membership cannot change past balances. */
+    fun memberFields(row: Map<String, Any?>, members: List<Party>): Map<String, Any?>? {
+        val parties = parties(members)
+        val payer = parties.singleOrNull { label(it.name) == label(row["paidBy"] as? String ?: "") } ?: return null
+        val expense = fromRecord(row - listOf("paidByUid", "splitSharesPaise"), members, confirmEveryone = true) ?: return null
+        val allocations = expense.storedShares.orEmpty()
+        if (shares(expense, emptyList()) == null) return null
+        val memberShares = allocations.mapKeys { it.key.removePrefix("member:") }
+        return mapOf("paidByUid" to payer.uid, "splitSharesPaise" to memberShares,
+            "splitPartyNames" to parties.filter { it.uid == payer.uid || it.uid in memberShares }.associate { it.uid to it.name })
+    }
+
+    fun partyName(key: String, members: List<Party>, rows: List<Map<String, Any?>>): String {
+        if (!key.startsWith("member:")) return key.removePrefix("guest:")
+        val id = key.removePrefix("member:")
+        return parties(members).firstOrNull { it.uid == id }?.name
+            ?: rows.firstNotNullOfOrNull { (it["splitPartyNames"] as? Map<*, *>)?.get(id) as? String }
+            ?: "Former member"
+    }
+
+    fun paymentIdentity(transfer: Transfer, rows: List<Map<String, Any?>>): String {
+        val parts = listOf(transfer.from, transfer.to, paise(transfer.amount).toString()) +
+            rows.sortedBy { it["id"] as? String ?: "" }.flatMap {
+                listOf((it["id"] as? String).orEmpty(), ((it["updatedAt"] as? Number)?.toLong() ?: 0L).toString())
+            }
+        val input = parts.joinToString("") { "${it.length}:$it" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return "split_pay_" + digest.joinToString("") { "%02x".format(it) }
+    }
 }
