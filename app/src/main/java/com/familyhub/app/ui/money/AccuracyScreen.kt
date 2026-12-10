@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.core.theme.SegmentedControl
 import com.familyhub.app.money.Accuracy
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.Ledger
@@ -29,9 +30,21 @@ import kotlinx.coroutines.launch
 
 /** Accuracy check: everything that can make balances or card figures wrong, most important first, each with a fix. */
 @Composable
-fun AccuracyScreen(env: AppEnv) {
-    val family = Space.family.value && env.familyId.isNotBlank()
-    key(env.uid, env.familyId, family) { TransactionReview(env, family) }
+fun AccuracyScreen(env: AppEnv, initialFamily: Boolean = Space.family.value) {
+    var family by remember(env.uid, env.familyId) { mutableStateOf(initialFamily && env.familyId.isNotBlank()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.fillMaxSize()) {
+        ScreenTopBar("Review transactions", env.onBack)
+        if (env.familyId.isNotBlank()) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SegmentedControl(listOf("Personal", "Family"), if (family) "Family" else "Personal", {
+                    family = it == "Family"
+                    Space.set(context, family)
+                })
+            }
+        }
+        key(env.uid, env.familyId, family) { TransactionReview(env, family) }
+    }
 }
 
 @Composable
@@ -47,7 +60,8 @@ private fun TransactionReview(env: AppEnv, family: Boolean) {
     val groups by produceState(emptyList<Accuracy.ReviewGroup>(), data) {
         value = withContext(Dispatchers.Default) { Accuracy.reviewGroups(instruments, transactions) }
     }
-    val list = issues.orEmpty().filter { it.route !in setOf("transactions_untagged", "transactions_uncategorised") }
+    val linkIssue = issues.orEmpty().firstOrNull { it.route == "accuracy" }
+    val list = issues.orEmpty().filter { it.route !in setOf("transactions_untagged", "transactions_uncategorised", "accuracy") }
     val fixes by produceState(emptyList<Accuracy.Fix>(), data) {
         value = withContext(Dispatchers.Default) { Accuracy.linkFixes(instruments, transactions) }
     }
@@ -70,7 +84,6 @@ private fun TransactionReview(env: AppEnv, family: Boolean) {
             }
         }) { Text("Fix") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Review transactions", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 GlassCard(strong = true) {
@@ -92,7 +105,12 @@ private fun TransactionReview(env: AppEnv, family: Boolean) {
                 }
             }
             if (fixes.isNotEmpty()) item {
-                Button(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.AutoFixHigh, null); Spacer(Modifier.width(8.dp)); Text("Review suggested payment sources (" + fixes.size + ")") }
+                GlassCard(onClick = { confirm = true }) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(linkIssue?.title ?: "Review suggested payment sources", fontWeight = FontWeight.SemiBold)
+                        Text("Review suggested payment sources (" + fixes.size + ")", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             if (msg.isNotBlank()) item { Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
             items(groups, key = { it.title }) { group ->

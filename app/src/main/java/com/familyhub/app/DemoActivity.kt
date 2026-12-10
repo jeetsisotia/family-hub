@@ -281,6 +281,7 @@ class DemoActivity : FragmentActivity() {
                                 val r = all.firstOrNull { (it["title"] as? String).orEmpty().startsWith("Swiggy order") } ?: all.first { it["type"] == "EXPENSE" }
                                 com.familyhub.app.ui.money.TransactionDetails(env, r, all, {}) {}
                             }
+                            route == "accuracy" -> com.familyhub.app.ui.money.AccuracyScreen(env, initialFamily = false)
                             isExtraRoute(route) -> ExtraRoute(route, env)
                             def != null -> ModuleScreen(
                                 def = def,
