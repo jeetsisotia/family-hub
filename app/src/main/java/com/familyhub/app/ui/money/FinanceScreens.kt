@@ -759,6 +759,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val activity = remember(card, tx, selectedCycle) {
         selectedCycle?.let { Ledger.cardCycleActivity(card, tx, it.statementMillis) }.orEmpty()
     }
+    val breakdown = remember(activity) { Ledger.cardStatementBreakdown(activity) }
     val monthLabel = remember { SimpleDateFormat("MMM", Locale.getDefault()) }
     val spends = remember(env.data) {
         tx.filter { Ledger.isSpend(it) && Ledger.touchesCard(it, card) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) > c.lastStatementMillis - 90 * Ledger.DAY }
@@ -819,6 +820,9 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                             Text("Net charges ${inr(cycle.spent)} · Payments ${inr(cycle.paid)}", style = MaterialTheme.typography.bodySmall)
                             Text(if (cycle.credit > 0) "Closing credit ${inr(cycle.credit)}" else "Closing balance ${inr(cycle.closing)}",
                                 style = MaterialTheme.typography.bodySmall)
+                            for ((label, amount) in breakdown) {
+                                if (amount != 0.0) Text(label + " " + inr(amount), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
@@ -828,7 +832,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(posting.record.str("title").ifBlank { posting.kind }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${formatDate(posting.dateMillis)} · ${posting.kind}", style = MaterialTheme.typography.labelSmall)
+                        Text(formatDate(posting.dateMillis) + " · " + Ledger.cardPostingLabel(posting), style = MaterialTheme.typography.labelSmall)
                     }
                     Text(inr(Ledger.rupees(posting.amountPaise)), fontWeight = FontWeight.SemiBold)
                 }

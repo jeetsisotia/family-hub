@@ -6,6 +6,7 @@ import com.familyhub.app.core.platform.ApprovalExecutionRules
 import com.familyhub.app.core.platform.FamilyReadGate
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
@@ -635,6 +636,119 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
+    }
+
+    suspend fun setPostingStatus(familyId: String, uid: String, entry: Rec, status: Ledger.PostingStatus) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change posting status." }
+        val personal = Ledger.isPersonal(entry)
+        val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(ref).data) { "Transaction not found." }
+            check(listOf("status", "isPaid", "amountInr", "dateMillis", "type").all { entry[it] == current[it] }) {
+                "This transaction changed. Reopen it to check its posting status."
+            }
+            val patch = Ledger.postingStatusChange(current, status)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(ref, patch + ("updatedAt" to now))
+        }.await()
+    }
+
+    data class TransactionNotes(val remark: String, val notes: String, val tags: List<String>, val revision: String)
+
+    private fun transactionNotesRef(familyId: String, uid: String, entry: Rec): DocumentReference {
+        val personal = Ledger.isPersonal(entry)
+        require(Ledger.id(entry).isNotBlank() && (personal || familyId.isNotBlank()))
+        val space = if (personal) "personal" else "family:" + familyId
+        return userRef(uid).collection("transaction_notes").document(space + ":" + Ledger.id(entry))
+    }
+
+    suspend fun loadTransactionNotes(familyId: String, uid: String, entry: Rec): TransactionNotes {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to read private notes." }
+        val source = transactionNotesRef(familyId, uid, entry).get().await()
+        check(auth.currentUser === account) { "The signed-in account changed." }
+        val tags = (source.get("tags") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        return TransactionNotes(source.getString("remark").orEmpty(), source.getString("notes").orEmpty(),
+            tags, source.getString("revision").orEmpty())
+    }
+
+    suspend fun transactionTags(familyId: String, uid: String, personal: Boolean): Map<Pair<Boolean, String>, List<String>> {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to find private tags." }
+        val space = if (personal) "personal" else "family:" + familyId
+        val documents = userRef(uid).collection("transaction_notes").whereEqualTo("space", space).get().await()
+        check(auth.currentUser === account) { "The signed-in account changed." }
+        return documents.mapNotNull { record ->
+            val transactionId = record.getString("transactionId") ?: return@mapNotNull null
+            val tags = (record.get("tags") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            if (tags.isEmpty()) null else (personal to transactionId) to tags
+        }.toMap()
+    }
+
+    suspend fun updateTransactionTags(
+        familyId: String, uid: String, entries: List<Rec>, renameFrom: String?, newLabel: String
+    ): Int {
+        val source = entries.distinctBy(Ledger::scopedKey)
+        require(source.size in 1..100) { "Select up to 100 transactions." }
+        val personal = Ledger.isPersonal(source.first())
+        require(source.all { Ledger.isPersonal(it) == personal }) { "Choose transactions in one space." }
+        val name = newLabel.trim().replace(Regex("\\s+"), " ")
+        require(name.length in 1..32 && ',' !in name) { "Enter a tag of 1–32 characters without a comma." }
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change your tags." }
+        val collection = target(familyId, uid, "expenses", personal)
+        val space = if (personal) "personal" else "family:" + familyId
+        val revision = java.util.UUID.randomUUID().toString()
+        return firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val changes = source.mapNotNull { entry ->
+                val current = tx.get(collection.document(Ledger.id(entry))).data
+                if (current == null || !Ledger.live(current)) return@mapNotNull null
+                val ref = transactionNotesRef(familyId, uid, entry)
+                val saved = tx.get(ref)
+                val tags = (saved.get("tags") as? List<*>)?.filterIsInstance<String>().orEmpty()
+                if (renameFrom != null && tags.none { it.equals(renameFrom, true) }) return@mapNotNull null
+                val updated = (tags.filterNot { renameFrom != null && it.equals(renameFrom, true) } + name)
+                    .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+                require(updated.size <= 12) { "A selected transaction already has 12 tags." }
+                if (tags == updated) null else ref to mapOf("tags" to updated, "revision" to revision,
+                    "space" to space, "transactionId" to Ledger.id(entry))
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            changes.forEach { (ref, patch) -> tx.set(ref, patch, SetOptions.merge()) }
+            changes.size
+        }.await()
+    }
+
+    suspend fun saveTransactionNotes(
+        familyId: String, uid: String, entry: Rec, revision: String, remark: String, notes: String, tags: String
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to save private notes." }
+        val short = remark.trim()
+        val body = notes.trim()
+        val labels = tags.split(',').map { it.trim().replace(Regex("\\s+"), " ") }.filter(String::isNotBlank)
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+        require(short.length <= 160 && body.length <= 4000) { "Use up to 160 characters for the remark and 4,000 for the notes." }
+        require(labels.size <= 12 && labels.all { it.length <= 32 }) { "Use up to 12 tags of 32 characters each." }
+        val ref = transactionNotesRef(familyId, uid, entry)
+        val personal = Ledger.isPersonal(entry)
+        val expense = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        val version = java.util.UUID.randomUUID().toString()
+        val space = if (personal) "personal" else "family:" + familyId
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val record = tx.get(expense).data
+            require(record != null && Ledger.live(record)) { "This transaction changed. Reopen it to check your notes." }
+            val current = tx.get(ref)
+            require(current.getString("revision").orEmpty() == revision) { "Your notes changed on another device. Reopen them to get the latest version." }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.set(ref, mapOf("remark" to short, "notes" to body, "tags" to labels, "revision" to version,
+                "space" to space, "transactionId" to Ledger.id(entry)))
+        }.await()
     }
 
     suspend fun statementSource(uid: String, familyId: String, entry: Rec): String? {

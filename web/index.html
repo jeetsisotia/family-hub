@@ -208,11 +208,16 @@
         </div>
         <div class="row wrap tools">
           <button class="btn" id="btnSelect" type="button">Select</button>
+          <button class="btn" id="txLoadPrivateTags" type="button">Filter by private tag</button>
+          <select id="txPrivateTagFilter" aria-label="Private tag" hidden></select>
+          <button class="btn" id="txRenameTag" type="button" hidden>Rename or merge tag</button>
+          <p class="small muted" id="txPrivateTagStatus" aria-live="polite"></p>
           <button class="btn" id="btnCatMerge" type="button" title="Move every entry of one category into another">Merge categories</button>
           <button class="btn hidden" id="btnCatMergeUndo" type="button">Undo merge</button>
           <button class="btn" id="btnCatOrder" type="button" title="Set the order of your own categories">Order categories</button>
           <span id="bulkBar" class="row hidden"><span id="bulkCount" class="small muted">0 selected</span>
             <select id="bulkCat" aria-label="New category"></select><button class="btn primary" id="btnBulkApply" type="button">Set category</button>
+            <button class="btn" id="txBulkTag" type="button">Add private tag</button>
             <button class="btn" id="btnBulkFamily" type="button" title="Share the selected entries with the family">Share with family</button>
             <button class="btn" id="btnBulkPrivate" type="button" title="Make the selected entries Only me">Make Only me</button></span>
           <span class="grow"></span>
@@ -230,6 +235,10 @@
           <button id="txReviewUndo" type="button" class="btn" hidden>Undo last duplicate removal</button>
           <p id="txReviewStatus" class="small muted" aria-live="polite"></p>
           <div id="txReviewGroups" class="stack"></div>
+          <details id="txArchivedDuplicates" hidden>
+            <summary>Recently removed duplicates</summary>
+            <ul id="txArchivedDuplicateList" class="list"></ul>
+          </details>
         </details>
         <div class="card"><h3>Transactions</h3><ul id="txList" class="list"></ul></div>
         <div class="card"><h3>Accounts and cards</h3><ul id="srcList" class="list"></ul>
@@ -634,14 +643,56 @@
       <div class="row"><button class="btn primary" id="catMergeGo" type="button">Merge</button><button class="btn" value="cancel">Cancel</button></div>
     </form>
   </dialog>
+  <dialog id="txTagDialog" aria-labelledby="txTagTitle">
+    <form id="txTagForm" method="dialog" class="stack">
+      <h3 id="txTagTitle">Add a private tag</h3>
+      <p id="txTagIntro" class="small muted"></p>
+      <label>Tag <input id="txTagName" maxlength="32" required></label>
+      <p id="txTagError" class="small muted" aria-live="polite"></p>
+      <div class="row end"><button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" id="txSaveTag" value="save">Save tag</button></div>
+    </form>
+  </dialog>
   <dialog id="txDialog" aria-labelledby="txHead">
     <form id="txForm" method="dialog" class="stack">
       <h3 id="txHead">Add transaction</h3>
       <div class="row" id="txKindRow"><label class="check"><input type="radio" name="kind" value="EXPENSE" checked> Expense</label><label class="check"><input type="radio" name="kind" value="INCOME"> Income</label></div>
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
+      <details id="txPostingEdit" hidden>
+        <summary>Change posting status</summary>
+        <div class="stack">
+          <label>Posting status <select id="txPostingChoice">
+            <option value="POSTED">Posted</option><option value="PENDING">Pending</option><option value="FAILED">Failed</option>
+          </select></label>
+          <button class="btn" id="txPostingApply" type="button">Review status change</button>
+          <p class="small muted" id="txPostingMessage" aria-live="polite"></p>
+        </div>
+      </details>
       <p id="txPostingStatus" class="small muted" hidden></p>
       <p id="txRefundSummary" class="small muted" hidden></p>
+      <details id="txReceipt" hidden>
+        <summary>Receipt photo</summary>
+        <p class="small muted">The receipt stays in this browser. You can download a copy for your records.</p>
+        <img id="txReceiptImage" alt="Receipt preview" hidden style="max-width:100%;max-height:220px;object-fit:contain">
+        <label>Choose a photo <input id="txReceiptFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <div class="row wrap">
+          <a class="btn" id="txReceiptDownload" download="receipt.jpg" hidden>Download receipt</a>
+          <button class="btn" id="txReceiptRemove" type="button" hidden>Remove receipt</button>
+        </div>
+        <p id="txReceiptStatus" class="small muted" aria-live="polite"></p>
+      </details>
+      <details id="txPrivateNotes" hidden>
+        <summary>Private notes and tags</summary>
+        <div class="stack">
+          <p class="small muted">Only you can read these notes and tags, including on a shared transaction.</p>
+          <label>Remark <input id="txPrivateRemark" maxlength="160" disabled></label>
+          <label>Notes <textarea id="txPrivateNotesBody" maxlength="4000" rows="4" disabled></textarea></label>
+          <label>Tags, separated by commas <input id="txPrivateTags" disabled></label>
+          <p id="txPrivateNotesStatus" class="small muted" aria-live="polite"></p>
+          <button id="txPrivateNotesSave" class="btn" type="button" disabled>Save notes</button>
+        </div>
+      </details>
       <button id="txStatementSourceButton" class="btn" type="button" hidden>Original statement entry</button>
       <p id="txStatementSource" class="small muted" aria-live="polite"></p>
       <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
@@ -823,14 +874,14 @@
   </dialog>
 
   <dialog id="statementDialog" aria-labelledby="statementHeading">
-    <h3 id="statementHeading">Import bank statement</h3>
+    <h3 id="statementHeading">Import statement</h3>
     <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. Review each transaction before importing. The file stays on this device.</p>
     <label id="statementDestinationRow" hidden>Import into
       <select id="statementDestination"><option value="personal">Only me</option><option value="family">Family</option></select>
     </label>
     <p id="statementSharing" class="small muted" hidden>Family Finance can see the selected transaction dates, amounts and linked sources. Original narration and references are private to you.</p>
-    <label id="statementAccountRow" hidden>Bank account
-      <select id="statementAccount"><option value="">No linked account</option></select>
+    <label id="statementAccountRow" hidden>Bank account or credit card
+      <select id="statementAccount"><option value="">No linked source</option></select>
     </label>
     <p id="statementAccountNote" class="small muted" hidden>An optional Balance column records the bank's reported balance for the linked account.</p>
     <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>
@@ -842,7 +893,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=250"></script>
+  <script type="module" src="app.js?v=251"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

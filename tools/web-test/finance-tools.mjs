@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DAY, isPosted, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
+  DAY, isPosted, postingStatusChange, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, subscriptionPayments, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -642,4 +642,69 @@ test("unposted card payments, charges and refund authorizations never affect rec
   assert.throws(() => refundChange({ ...pending, id: "charged", status: "POSTED", amountInr: 100 }, refund), /confirmed/);
   assert.throws(() => refundChange(pending, { ...refund, status: "POSTED" }), /active expense/);
   assert.equal(new Map(transactionReviewGroups([pending, failed, refund], [], now)).get("Unposted transactions").length, 3);
+});
+
+test("a statement explains its recorded fees, interest, taxes and credits without changing its closing amount", () => {
+  const date = at("2026-11-02");
+  const cardRow = (id, amountInr, extra = {}) => ({
+    id, type: "EXPENSE", cardId: card.id, cardKind: "credit", amountInr, dateMillis: date, ...extra
+  });
+  const rows = [
+    cardRow("purchase", 1000), cardRow("fee", 150, { cardStatementKind: "fee" }),
+    cardRow("interest", 34.25, { category: "Finance charges" }),
+    cardRow("tax", 27, { cardStatementKind: "tax" }),
+    cardRow("cashback", 50, { type: "INCOME", cardStatementKind: "cashback" }),
+    cardRow("refund", 25, { type: "INCOME", isRefund: true }),
+    cardRow("paid", 600, { type: "CARD_PAYMENT" }),
+    cardRow("same-id-in-personal", 700, { _private: true, cardStatementKind: "fee" })
+  ];
+  const status = cardStatus(card, rows, now);
+  assert.equal(status.statementAmount, 536.25);
+  const result = Object.fromEntries(cardStatementBreakdown(cardCycleActivity(card, rows, status.lastStatementMillis)));
+  assert.deepEqual(result, { "Purchases and other charges": 1000, Fees: 150, Interest: 34.25, GST: 27,
+    Cashback: 50, Refunds: 25, Payments: 600 });
+});
+
+test("only unlinked expenses and credits can change posting status", () => {
+  const entry = { type: "EXPENSE", amountInr: 101, accountId: "bank" };
+  assert.deepEqual(postingStatusChange(entry, "PENDING"), { status: "PENDING", isPaid: false });
+  assert.equal(isPosted({ ...entry, ...postingStatusChange(entry, "FAILED") }), false);
+  assert.equal(isPosted({ ...entry, ...postingStatusChange({ ...entry, status: "FAILED" }, "POSTED") }), true);
+  for (const linked of [{ refundAmount: 0.01 }, { importedRenewal: true }, { dueKey: "renewal" }, { type: "TRANSFER" }]) {
+    assert.throws(() => postingStatusChange({ ...entry, ...linked }, "PENDING"), /linked/);
+  }
+});
+
+test("private note fields keep the remark and notes separate and normalize reusable tags", () => {
+  assert.deepEqual(transactionNotesFields(" Receipt checked ", " First line\nSecond line ", "Tax, tax, Home   office, "), {
+    remark: "Receipt checked", notes: "First line\nSecond line", tags: ["Tax", "Home office"]
+  });
+  assert.throws(() => transactionNotesFields("x".repeat(161), "", ""), /160/);
+  assert.throws(() => transactionNotesFields("", "", "x".repeat(33)), /32/);
+});
+
+test("renaming into an existing tag merges while preserving unrelated labels", () => {
+  assert.deepEqual(transactionTagChange(["Taxes", "Office", "travel"], "Taxes", "office"), ["Office", "travel"]);
+  assert.deepEqual(transactionTagChange(["Taxes"], "Taxes", "Tax"), ["Tax"]);
+  assert.equal(transactionTagChange(["Tax"], null, "tax"), null);
+  assert.equal(transactionTagChange(["Tax"], "Missing", "Travel"), null);
+  assert.throws(() => transactionTagChange([], null, "One, two"), /comma/);
+});
+
+test("subscription history uses recorded renewals and forecast dates keep the original month-end", () => {
+  const date = at("2027-02-28");
+  const sub = { id: "same", title: "Music", type: "subscription", status: "Active", renewalMillis: at("2027-01-31"),
+    amountInr: 299, cycle: "Monthly" };
+  const payment = { id: "paid", type: "EXPENSE", dueKind: "subscription", subscriptionId: sub.id,
+    dueDateMillis: date, dueKey: "sub:same:2027-02", dateMillis: date, amountInr: 319, refundAmount: 20 };
+  const foreign = { ...payment, id: "private", _private: true, amountInr: 500 };
+  const skipped = { ...payment, id: "skipped", dateMillis: at("2027-03-31"), dueDateMillis: at("2027-03-31"),
+    dueKey: "sub:same:2027-03", skipped: true, isDeleted: true };
+  const pending = { ...payment, id: "pending", status: "PENDING" };
+  const summary = subscriptionPayments(sub, [payment, foreign, skipped, pending], date);
+  assert.deepEqual(summary.recent, [payment]);
+  assert.equal(summary.priceDifference, 20, "refunds do not change the recorded gross charge");
+  assert.equal(purchaseNetAmount(summary.recent[0]), 299);
+  assert.equal(dateInput(summary.nextRenewal), "2027-04-30");
+  assert.equal(subscriptionPayments({ ...sub, status: "Paused" }, [payment], date).nextRenewal, null);
 });

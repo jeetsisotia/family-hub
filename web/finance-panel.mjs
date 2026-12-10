@@ -1,4 +1,4 @@
-import { financeOverview, financePlan, duePaymentInfo, dueIdentity, recordKey, dateInput, dateMillis, startOfDay, endOfDay, monthKey, cardCycleActivity, rupees } from "./finance-tools.mjs";
+import { financeOverview, financePlan, duePaymentInfo, dueIdentity, recordKey, dateInput, dateMillis, startOfDay, endOfDay, monthKey, cardCycleActivity, cardPostingLabel, cardStatementBreakdown, rupees } from "./finance-tools.mjs";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
 const amount = (value) => money.format(value || 0);
@@ -35,6 +35,7 @@ export function mountFinancePanel(container, adapter) {
     const max = Math.max(1, ...history.map(cycle => cycle.closing));
     const drilledDown = selectedStatements.has(key);
     const rows = drilledDown ? cardCycleActivity(original, snapshot.expenses, selected.statementMillis) : [];
+    const breakdown = cardStatementBreakdown(rows).filter(([, value]) => value !== 0);
     return `<section class="finance-statement">
       <h4>Statement history</h4>
       <div class="finance-statement-chart" role="group" aria-label="Closing balance by statement">
@@ -45,8 +46,10 @@ export function mountFinancePanel(container, adapter) {
       </div>
       <p class="small" aria-live="polite"><b>${date(selected.statementMillis)}</b> · Net charges ${amount(selected.spent)} · Payments ${amount(selected.paid)}
         · ${selected.credit > 0 ? "Closing credit " + amount(selected.credit) : "Closing balance " + amount(selected.closing)}</p>
-      ${drilledDown ? `<ul class="list finance-list">${rows.map(({ row, at, amount: postingAmount, kind }) =>
-        `<li><div><b>${esc(row.title || kind)}</b><div class="small muted">${date(at)} · ${kind}</div></div><span>${amount(rupees(postingAmount))}</span></li>`).join("") ||
+      ${breakdown.length ? `<dl class="finance-breakdown small">${breakdown.map(([label, value]) =>
+        `<div><dt>${label}</dt><dd>${amount(value)}</dd></div>`).join("")}</dl>` : ""}
+      ${drilledDown ? `<ul class="list finance-list">${rows.map(posting =>
+        `<li><div><b>${esc(posting.row.title || posting.kind)}</b><div class="small muted">${date(posting.at)} · ${cardPostingLabel(posting)}</div></div><span>${amount(rupees(posting.amount))}</span></li>`).join("") ||
         '<li class="small muted">No saved card transactions in this statement.</li>'}</ul>` : ""}
       </section>`;
   }
@@ -71,6 +74,9 @@ export function mountFinancePanel(container, adapter) {
       [data-finance-panel] .finance-statement-chart { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; }
       [data-finance-panel] .finance-statement-chart button { display:grid; gap:4px; justify-items:center; min-width:0; padding:6px 2px; font-size:.8rem; }
       [data-finance-panel] .finance-statement-chart button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+      [data-finance-panel] .finance-breakdown { display:grid; gap:4px; margin:8px 0; }
+      [data-finance-panel] .finance-breakdown div { display:flex; justify-content:space-between; gap:12px; }
+      [data-finance-panel] .finance-breakdown dd { margin:0; font-variant-numeric:tabular-nums; }
       [data-finance-panel] .finance-statement-track { display:flex; align-items:flex-end; width:100%; height:44px; }
       [data-finance-panel] .finance-statement-track span { width:100%; background:var(--accent); opacity:.45; border-radius:4px 4px 0 0; }
       [data-finance-panel] .finance-statement-chart button[aria-pressed="true"] .finance-statement-track span { opacity:1; }

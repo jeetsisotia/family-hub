@@ -84,6 +84,19 @@ export function purchaseNetAmount(row) {
   return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount"))));
 }
 export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+export function canChangePostingStatus(record) {
+  return Boolean(record) && live(record) && ["EXPENSE", "INCOME"].includes(type(record)) &&
+    !hasRefundLink(record) && !record.importedRenewal &&
+    ["dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId"].every(field => !str(record, field));
+}
+
+export function postingStatusChange(record, status) {
+  if (!canChangePostingStatus(record) || !["POSTED", "PENDING", "FAILED"].includes(status)) {
+    throw new Error("Review the linked payment or refund before changing posting status.");
+  }
+  return { status, isPaid: status === "POSTED" };
+}
+
 const canRepairRefund = (purchase, credit) => !!purchase.id && credit.refundOf === purchase.id &&
   sameScope(purchase, credit) && number(credit.refundAppliedPaise) === null && paise(n(purchase, "refundAmount")) === 0;
 
@@ -156,6 +169,32 @@ function cardPosting(card, row) {
   const amount = paise(n(row, "amountInr"));
   return amount !== 0 ? { row, at, amount, kind } : null;
 }
+const cardComponentLabels = new Map([
+    ["fee", "Fees"], ["interest", "Interest"], ["tax", "GST"], ["card fees", "Fees"], ["annual fee", "Fees"],
+    ["late fee", "Fees"], ["processing fee", "Fees"], ["finance charges", "Interest"], ["gst", "GST"], ["igst", "GST"],
+    ["cgst", "GST"], ["sgst", "GST"]
+  ]);
+
+export function cardPostingLabel(posting) {
+  if (posting.kind === "Payment") return "Payments";
+  const category = str(posting.row, "category").trim().toLowerCase();
+  const recorded = str(posting.row, "cardStatementKind");
+  if (posting.kind === "Credit") {
+    if (posting.row.isRefund) return "Refunds";
+    return recorded === "cashback" || category === "cashback" ? "Cashback" : "Other credits";
+  }
+  return cardComponentLabels.get(recorded || category) || "Purchases and other charges";
+}
+
+export function cardStatementBreakdown(postings) {
+  const values = new Map();
+  for (const posting of postings) {
+    const label = cardPostingLabel(posting);
+    values.set(label, (values.get(label) || 0) + posting.amount);
+  }
+  return [...values].map(([key, value]) => [key, rupees(value)]);
+}
+
 export function cardCycleActivity(card, expenses, statement) {
   const previous = endOfDay(dayOfMonth(statement, statementDay(card), -1));
   const opening = card.openingDateMillis == null ? 0 : startOfDay(n(card, "openingDateMillis"));
@@ -338,6 +377,33 @@ export function renewalReviewOptions(payment, items, expenses, now = Date.now())
     a.title.localeCompare(b.title));
 }
 
+export function transactionNotesFields(remark, notes, tags) {
+  const short = String(remark || "").trim(), body = String(notes || "").trim();
+  const labels = new Map();
+  for (const part of String(tags || "").split(",")) {
+    const tag = part.trim().replace(/\s+/g, " ");
+    if (tag && !labels.has(tag.toLowerCase())) labels.set(tag.toLowerCase(), tag);
+  }
+  if (short.length > 160 || body.length > 4000) {
+    throw new Error("Use up to 160 characters for the remark and 4,000 for the notes.");
+  }
+  if (labels.size > 12 || [...labels.values()].some(tag => tag.length > 32)) {
+    throw new Error("Use up to 12 tags of 32 characters each.");
+  }
+  return { remark: short, notes: body, tags: [...labels.values()] };
+}
+
+export function transactionTagChange(tags, previous, label) {
+  const name = String(label || "").trim().replace(/\s+/g, " ");
+  if (!name || name.length > 32 || name.includes(",")) throw new Error("Enter a tag of 1–32 characters without a comma.");
+  const current = (Array.isArray(tags) ? tags : []).filter(tag => typeof tag === "string");
+  const old = previous?.toLowerCase();
+  if (old && !current.some(tag => tag.toLowerCase() === old)) return null;
+  const combined = [...current.filter(tag => !old || tag.toLowerCase() !== old), name];
+  const updated = transactionNotesFields("", "", combined.join(",")).tags;
+  return current.length === updated.length && current.every((tag, index) => tag === updated[index]) ? null : updated;
+}
+
 /** Fill missing transfer endpoints while preserving the existing linked accounts. */
 export function reconcileTransfer(entry, from, to) {
   if (!live(entry) || type(entry) !== "TRANSFER" || ![from, to].every(account =>
@@ -438,6 +504,28 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
     });
   }
   return [...groups].filter(([, entries]) => entries.length);
+}
+
+export function subscriptionPayments(subscription, transactions, now = Date.now()) {
+  const account = row => sameScope(subscription, row) && row.dueKind === "subscription" &&
+    subscription.id && row.subscriptionId === subscription.id;
+  const posted = transactions.filter(row => account(row) && isPosted(row) && !row.notExpense &&
+    ["EXPENSE", "BILL", "EMI"].includes(type(row)) && n(row, "dateMillis") > 0 && n(row, "dateMillis") <= endOfDay(now))
+    .sort((a, b) => n(b, "dateMillis") - n(a, "dateMillis"));
+  const planned = number(subscription.amountInr);
+  const delta = posted.length && planned !== null && planned >= 0 ? rupees(paise(n(posted[0], "amountInr")) - paise(planned)) : 0;
+  const result = { recent: posted.slice(0, 12), nextRenewal: null, priceDifference: delta || null };
+  const cycle = str(subscription, "cycle").trim().toLowerCase(), anchor = n(subscription, "renewalMillis");
+  const status = str(subscription, "status").trim().toLowerCase();
+  if (!subscription.id || status && status !== "active" || anchor <= 0 || !renewableCycles.has(cycle)) return result;
+  const used = new Set([...posted, ...transactions.filter(row => account(row) && row.skipped === true)].map(row =>
+    row.dueKey || (n(row, "dueDateMillis") ? subscriptionDueKey(subscription, row.dueDateMillis) : "")));
+  const months = cycleMonths(cycle), today = startOfDay(now);
+  let index = 0, date = anchor;
+  while (index < 1200 && (date < today || used.has(subscriptionDueKey(subscription, date)) ||
+      Object.hasOwn(subscription.renewalClaims || {}, monthKey(date)))) date = addMonthsKeepingDay(anchor, ++index * months);
+  if (index < 1200) result.nextRenewal = date;
+  return result;
 }
 
 export function renewalRefundPurchase(credit, expenses) {

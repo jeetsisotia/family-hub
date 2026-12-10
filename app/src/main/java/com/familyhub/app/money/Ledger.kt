@@ -73,6 +73,18 @@ object Ledger {
 
     fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
 
+    enum class PostingStatus(val title: String) { POSTED("Posted"), PENDING("Pending"), FAILED("Failed") }
+
+    fun canChangePostingStatus(record: Map<String, Any?>): Boolean =
+        live(record) && type(record) in setOf("EXPENSE", "INCOME") && !hasRefundLink(record) &&
+            !record.b("importedRenewal") && listOf("dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId")
+                .all { record.s(it).isBlank() }
+
+    fun postingStatusChange(record: Map<String, Any?>, status: PostingStatus): Map<String, Any?> {
+        require(canChangePostingStatus(record)) { "Review the linked payment or refund before changing posting status." }
+        return mapOf("status" to status.name, "isPaid" to (status == PostingStatus.POSTED))
+    }
+
     /** Counts as spending in reports and budgets. */
     fun isSpend(r: Map<String, Any?>): Boolean {
         if (!isPosted(r) || r.b("notExpense")) return false
@@ -287,6 +299,38 @@ object Ledger {
         }
     }
 
+    data class SubscriptionPayments(val recent: List<Map<String, Any?>>, val nextRenewal: Long?, val priceDifference: Double?)
+
+    fun subscriptionPayments(subscription: Map<String, Any?>, transactions: List<Map<String, Any?>>, now: Long): SubscriptionPayments {
+        val subscriptionId = id(subscription)
+        val history = transactions.filter {
+            subscriptionId.isNotBlank() && sameScope(subscription, it) && isSpend(it) &&
+                it.s("dueKind") == "subscription" && it.s("subscriptionId") == subscriptionId &&
+                (it.l("dateMillis") ?: 0L) in 1..endOfDay(now)
+        }.sortedByDescending { it.l("dateMillis") ?: 0L }
+        val difference = history.firstOrNull()?.let { latest ->
+            subscription.n("amountInr")?.takeIf { it.isFinite() && it >= 0.0 }?.let { rupees(paiseOf(latest) - paise(it)) }
+        }?.takeUnless { it == 0.0 }
+        val anchor = subscription.l("renewalMillis")
+        val cycle = subscription.s("cycle").trim().lowercase(java.util.Locale.ROOT)
+        val active = subscription.s("status").trim().let { it.isEmpty() || it.equals("Active", true) }
+        if (!active || subscriptionId.isBlank() || anchor == null || anchor <= 0 || cycle !in renewableCycles) {
+            return SubscriptionPayments(history.take(12), null, difference)
+        }
+        val months = cycleMonths(cycle)
+        val skipped = transactions.filter { sameScope(subscription, it) && it.b("skipped") &&
+            it.s("dueKind") == "subscription" && it.s("subscriptionId") == subscriptionId }
+        val used = (history + skipped).map { row -> row.s("dueKey").ifBlank {
+            row.l("dueDateMillis")?.let { subscriptionDueKey(subscription, it) }.orEmpty()
+        } }.toSet()
+        val claims = subscription["renewalClaims"] as? Map<*, *>
+        var (index, date) = occurrenceAtOrAfter(anchor, months, startOfDay(now))
+        while (index < 1200 && (subscriptionDueKey(subscription, date) in used || claims?.containsKey(monthKey(date)) == true)) {
+            date = addMonths(anchor, ++index * months)
+        }
+        return SubscriptionPayments(history.take(12), date.takeIf { index < 1200 }, difference)
+    }
+
     private fun subscriptionDueKey(sub: Map<String, Any?>, due: Long): String = "sub:${id(sub)}:${monthKey(due)}"
 
     // ---------- matching records to accounts and cards ----------
@@ -486,6 +530,32 @@ object Ledger {
         val amount = paiseOf(record)
         return if (amount != 0L) CardPosting(record, at, amount, kind) else null
     }
+
+    fun cardPostingLabel(posting: CardPosting): String = when (posting.kind) {
+        "Payment" -> "Payments"
+        "Credit" -> when {
+            posting.record.b("isRefund") -> "Refunds"
+            posting.record.s("cardStatementKind") == "cashback" || posting.record.s("category").equals("Cashback", true) -> "Cashback"
+            else -> "Other credits"
+        }
+        else -> when (posting.record.s("cardStatementKind").ifBlank {
+            when (posting.record.s("category").trim().lowercase(java.util.Locale.ROOT)) {
+                "card fees", "annual fee", "late fee", "processing fee" -> "fee"
+                "interest", "finance charges" -> "interest"
+                "gst", "igst", "cgst", "sgst" -> "tax"
+                else -> ""
+            }
+        }) {
+            "fee" -> "Fees"
+            "interest" -> "Interest"
+            "tax" -> "GST"
+            else -> "Purchases and other charges"
+        }
+    }
+
+    fun cardStatementBreakdown(activity: List<CardPosting>): Map<String, Double> =
+        activity.groupingBy(::cardPostingLabel).fold(0L) { total, posting -> total + posting.amountPaise }
+            .mapValues { (_, amount) -> rupees(amount) }
 
     fun cardCycleActivity(card: Map<String, Any?>, txns: List<Map<String, Any?>>, statement: Long): List<CardPosting> {
         val previous = endOfDay(dayOfMonth(statement, statementDay(card), -1))

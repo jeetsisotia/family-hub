@@ -2,6 +2,7 @@
 
 package com.familyhub.app.ui.family
 
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFloatingActionButton
 import com.familyhub.app.core.theme.GlassInputField
@@ -389,18 +390,24 @@ private fun MonthGrid(monthStart: Long, occ: List<CalendarMath.Occurrence>, clas
 
 @Composable
 fun SubscriptionsOverview(env: AppEnv) {
-    val subs = remember(env.data) { env.data["items"].orEmpty().filter { it["type"] == "subscription" } }
+    val family = com.familyhub.app.ui.home.Space.family.value && env.familyId.isNotBlank()
+    val subs = remember(env.data, family) {
+        env.data["items"].orEmpty().filter { it["type"] == "subscription" && Ledger.isPersonal(it) != family }
+    }
     if (subs.isEmpty()) return
     val t = remember(subs) { Subscriptions.totals(subs) }
-    val now = System.currentTimeMillis()
+    val now = remember { System.currentTimeMillis() }
     val fmt = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
-    val soon = subs.filter { Subscriptions.isLive(it) }.mapNotNull { s ->
-        val start = s.l("renewalMillis") ?: return@mapNotNull null
-        val every = Subscriptions.monthsPerCycle(s.s("cycle")).toInt().coerceAtLeast(1)
-        val c = Calendar.getInstance().apply { timeInMillis = start }
-        var k = 0; while (c.timeInMillis < now - 86_400_000L && k < 600) { c.add(Calendar.MONTH, every); k++ }
-        s to c.timeInMillis
-    }.filter { it.second <= now + 30 * 86_400_000L }.sortedBy { it.second }
+    val summaries = remember(env.data, subs, now) {
+        val expenses = env.data["expenses"].orEmpty().groupBy { Ledger.isPersonal(it) to it.s("subscriptionId") }
+        subs.filter(Ledger::live).associate { sub ->
+            val key = Ledger.scopedKey(sub)
+            key to Ledger.subscriptionPayments(sub, expenses[key].orEmpty(), now)
+        }
+    }
+    val soon = subs.mapNotNull { sub -> summaries[Ledger.scopedKey(sub)]?.nextRenewal?.let { sub to it } }
+        .filter { it.second <= Ledger.endOfDay(now + 30 * Ledger.DAY) }.sortedBy { it.second }
+    var expanded by remember(env.uid, env.familyId) { mutableStateOf<Pair<Boolean, String>?>(null) }
     val stopped = subs.filter { Subscriptions.status(it) != Subscriptions.Status.ACTIVE && it["isDeleted"] != true }
         .sortedByDescending { it.l("updatedAt") ?: 0L }
     GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = CARD_SHAPE) {
@@ -414,17 +421,29 @@ fun SubscriptionsOverview(env: AppEnv) {
                 Text("Renewing in the next 30 days", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                 soon.take(5).forEach { (s, d) -> Row { Text(s.s("title"), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${fmt.format(Date(d))} · ${inr((s["amountInr"] as? Number)?.toDouble() ?: 0.0)}") } }
             }
-            val paid = remember(env.data) {
-                val ex = env.data["expenses"].orEmpty()
-                subs.filter { it["isDeleted"] != true }.flatMap { s -> Subscriptions.payments(s, ex).take(3).map { s.s("title") to it } }
-                    .sortedByDescending { it.second.l("dateMillis") ?: 0L }
-            }
+            val paid = subs.filter { summaries[Ledger.scopedKey(it)]?.recent.orEmpty().isNotEmpty() }
+                .sortedByDescending { summaries[Ledger.scopedKey(it)]?.recent?.firstOrNull()?.l("dateMillis") ?: 0L }
             if (paid.isNotEmpty()) {
                 Text("Paid recently (from Finance)", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                paid.take(5).forEach { (name, e) ->
-                    Row {
-                        Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${e.l("dateMillis")?.let { fmt.format(Date(it)) } ?: ""} · ${inr((e["amountInr"] as? Number)?.toDouble() ?: 0.0)}",
+                paid.take(5).forEach { subscription ->
+                    val key = Ledger.scopedKey(subscription)
+                    val summary = summaries.getValue(key)
+                    val name = subscription.s("title")
+                    val latest = summary.recent.first()
+                    val scopeLabel = if (Ledger.isPersonal(subscription)) "Personal" else "Family"
+                    TextButton(onClick = { expanded = if (expanded == key) null else key }) {
+                        Text(name + " · " + scopeLabel + " · " + inr(Ledger.spendAmount(latest)))
+                    }
+                    summary.priceDifference?.let { difference ->
+                        Text("Latest charge was " + inr(kotlin.math.abs(difference)) +
+                            if (difference > 0) " above the saved price." else " below the saved price.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (expanded == key) summary.recent.forEach { payment ->
+                        val on = payment.l("dateMillis")?.let { fmt.format(Date(it)) }.orEmpty()
+                        val gross = Ledger.amount(payment)
+                        val net = Ledger.spendAmount(payment)
+                        Text(on + " · " + inr(net) + if (net < gross) " after refunds (" + inr(gross) + " charged)" else "",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -433,7 +452,7 @@ fun SubscriptionsOverview(env: AppEnv) {
                 Text("History",fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                 stopped.take(5).forEach { s -> Text("${s.s("title")}: ${Subscriptions.status(s).label.lowercase()}" + (s.l("updatedAt")?.let { " (changed ${fmt.format(Date(it))})" } ?: ""), style = MaterialTheme.typography.bodySmall) }
             }
-            Text("Totals count active subscriptions only. Nothing is paid or cancelled from here.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+            Text("Planned totals use the saved prices of active subscriptions.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
         }
     }
 }

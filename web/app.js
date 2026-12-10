@@ -8,14 +8,15 @@ import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
-import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementBalance } from "./statement-csv.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementPosting, statementBalance } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -509,6 +510,15 @@ function closeFamilyUi() {
   delete $("tripList").dataset.rendered;
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   recEditing = null; editing = null; editingSrc = null; menuFor = null;
+  resetPrivateTransactionNotes(null);
+  resetReceipt(null);
+  resetPrivateTagFilter();
+  $("txArchivedDuplicateList").replaceChildren();
+  $("txReviewGroups").replaceChildren();
+  $("txReviewStatus").textContent = "";
+  $("txArchivedDuplicates").open = false;
+  $("txReview").open = false;
+  tagChangeDraft = null;
   const recurring = $("moneyRecurring");
   recurring?.replaceChildren();
   if (recurring) { recurring.onclick = null; recurringMarkup.delete(recurring); }
@@ -1038,7 +1048,7 @@ function doRender() {
   dataPanel?.refresh();
   if (!S.user) return;
   try { renderAi(); } catch (e) { console.warn("ai", e); }
-  try { renderTasks(); renderTrips(); renderFamily(); renderTimeline(); renderHealth(); loadFitnessProfile(); renderMoneyExtras(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
+  try { renderTasks(); renderTrips(); renderFamily(); renderTimeline(); renderHealth(); loadFitnessProfile(); if ((location.hash || "").slice(1) === "insights") renderInsights(); } catch (e) { console.warn("tasks", e); }
   const tab = (location.hash || "#home").slice(1);
   if (tab === "apps") renderAppDirectory();
   if (tab.startsWith("records")) recordsPanel?.render();
@@ -1079,7 +1089,10 @@ function doRender() {
     $("hUpcoming").innerHTML = upcoming.length ? upcoming.map((x) => `<li><div><b>${esc(x.t)}</b><div class="small muted">${esc(x.k)}</div></div><span class="small">${fmtDate(x.at)}</span></li>`).join("") : `<li class="muted">Nothing coming up.</li>`;
   }
 
-  if (tab === "money") renderMoney(ex);
+  if (tab === "money") {
+    renderMoney(ex);
+    renderMoneyExtras(ex);
+  }
   if (tab === "chat") {renderChatSelector();renderChat();}
   if (tab === "plan") renderPlan(rems);
   if (tab === "docs") renderDocs();
@@ -1215,8 +1228,59 @@ function touches(t, item) {
 }
 function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
 
+function renderArchivedDuplicates(expenses) {
+  const current = new Set(expenses.map(row => JSON.stringify([!!row._private, row.id])));
+  const records = scopedRows("expenses").filter(row => row.isDeleted === true && row.duplicateOf && inSpace(row) &&
+    current.has(JSON.stringify([!!row._private, row.duplicateOf])) &&
+    (row._private || DEMO || canEditSection("finance")));
+  const list = $("txArchivedDuplicateList");
+  $("txArchivedDuplicates").hidden = !records.length;
+  const sorted = records.sort((a, b) => num(b.deletedAt) - num(a.deletedAt));
+  list.replaceChildren(...sorted.slice(0, 20).map(record => {
+    const item = document.createElement("li");
+    const info = document.createElement("span");
+    info.className = "grow";
+    info.textContent = [record.title || "Transaction", record._private ? "Personal" : "Family",
+      fmtDate(record.deletedAt || record.dateMillis)].join(" · ");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.dataset.archivedDuplicate = record.id;
+    button.dataset.archivedPrivate = String(!!record._private);
+    button.textContent = "Restore";
+    button.setAttribute("aria-label", "Restore " + (record.title || "transaction"));
+    item.append(info, button);
+    return item;
+  }));
+}
+$("txArchivedDuplicateList").addEventListener("click", async event => {
+  const button = event.target.closest("[data-archived-duplicate]");
+  if (!button) return;
+  const personal = button.dataset.archivedPrivate === "true";
+  const copy = scopedRows("expenses").find(row => row.id === button.dataset.archivedDuplicate &&
+    !!row._private === personal && row.isDeleted === true && row.duplicateOf && inSpace(row));
+  const keep = copy ? allExpenses().find(row => row.id === copy.duplicateOf && !!row._private === personal) : null;
+  if (!copy || !keep || !confirm("Restore this duplicate to the transaction list?")) return;
+  if (DEMO) { $("txReviewStatus").textContent = "Demo preview."; return; }
+  const scope = captureMutationScope();
+  button.disabled = true;
+  try {
+    await changeDuplicate(keep, copy, scope, true);
+    if (isMutationScopeCurrent(scope)) $("txReviewStatus").textContent = "Duplicate restored.";
+    if (lastDuplicateReview?.copy.id === copy.id && !!lastDuplicateReview.copy._private === personal) {
+      lastDuplicateReview = null;
+      updateDuplicateUndo();
+    }
+  } catch (error) {
+    if (isMutationScopeCurrent(scope)) $("txReviewStatus").textContent = mutationMessage(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 function renderTransactionReview(expenses) {
   updateDuplicateUndo();
+  renderArchivedDuplicates(expenses);
   const container = $("txReviewGroups");
   const openGroups = new Set([...container.querySelectorAll("details[open]")].map(group => group.dataset.group));
   const groups = transactionReviewGroups(expenses, scopedRows("items").filter(inSpace));
@@ -1258,6 +1322,129 @@ $("txReviewGroups").addEventListener("click", event => {
   if (record) openTx(record);
 });
 
+let privateTagFilter = null;
+function resetPrivateTagFilter() {
+  privateTagFilter = null;
+  $("txPrivateTagFilter").hidden = true;
+  $("txRenameTag").hidden = true;
+  $("txPrivateTagFilter").replaceChildren();
+  $("txPrivateTagStatus").textContent = "";
+}
+function currentPrivateTagFilter(draft) {
+  return draft === privateTagFilter && draft.space === S.space && isMutationScopeCurrent(draft.scope);
+}
+$("txLoadPrivateTags").addEventListener("click", async () => {
+  if (!S.user) return;
+  if (DEMO) { $("txPrivateTagStatus").textContent = "Demo: there are no private tags."; return; }
+  const draft = { scope: captureMutationScope(), space: S.space, rows: new Map() };
+  privateTagFilter = draft;
+  $("txPrivateTagFilter").hidden = true;
+  $("txRenameTag").hidden = true;
+  $("txPrivateTagStatus").textContent = "Loading private tags…";
+  const read = async (personal) => {
+    const key = personal ? "personal" : "family:" + draft.scope.familyId;
+    const target = collection(db, "users", draft.scope.session.uid, "transaction_notes");
+    const snapshot = await getDocsFromServer(query(target, where("space", "==", key)));
+    return snapshot.docs.map(document => ({ ...document.data(), personal }));
+  };
+  try {
+    const scopes = [draft.space !== "family" ? read(true) : [], draft.space !== "personal" && draft.scope.familyId ? read(false) : []];
+    const documents = (await Promise.all(scopes)).flat();
+    if (!currentPrivateTagFilter(draft)) return;
+    const visible = new Set(allExpenses().map(row => JSON.stringify([!!row._private, row.id])));
+    const labels = new Map();
+    for (const row of documents) {
+      const key = JSON.stringify([row.personal, row.transactionId]);
+      if (!visible.has(key) || !Array.isArray(row.tags)) continue;
+      const tags = row.tags.filter(tag => typeof tag === "string");
+      draft.rows.set(key, tags.map(tag => tag.toLowerCase()));
+      for (const tag of tags) if (!labels.has(tag.toLowerCase())) labels.set(tag.toLowerCase(), tag);
+    }
+    const filter = $("txPrivateTagFilter");
+    filter.replaceChildren(new Option("All private tags", ""), ...[...labels].sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([key, label]) => new Option(label, key)));
+    filter.hidden = !labels.size;
+    $("txPrivateTagStatus").textContent = labels.size ? "" : "Add private tags from a transaction to filter by them.";
+    render();
+  } catch {
+    if (currentPrivateTagFilter(draft)) $("txPrivateTagStatus").textContent = "Could not load private tags. Try again when connected.";
+  }
+});
+$("txPrivateTagFilter").addEventListener("change", () => {
+  $("txRenameTag").hidden = !$("txPrivateTagFilter").value;
+  render();
+});
+let tagChangeDraft = null;
+function openTagChange(entries, previous) {
+  const result = $("txPrivateTagStatus");
+  if (!entries.length || entries.length > 100 || entries.some(entry => !!entry._private !== !!entries[0]._private)) {
+    result.textContent = "Choose up to 100 transactions in one space.";
+    return;
+  }
+  tagChangeDraft = { scope: captureMutationScope(), entries, previous };
+  $("txTagTitle").textContent = previous ? "Rename or merge private tag" : "Add a private tag";
+  $("txTagIntro").textContent = "This changes your private tags on " + entries.length + " transactions." +
+    (previous ? " Enter an existing tag name to merge them." : "");
+  $("txTagName").value = previous ? $("txPrivateTagFilter").selectedOptions[0]?.textContent || previous : "";
+  $("txTagError").textContent = "";
+  $("txTagDialog").showModal();
+}
+$("txRenameTag").addEventListener("click", () => {
+  const previous = $("txPrivateTagFilter").value;
+  const current = privateTagFilter;
+  if (!current || !previous || !currentPrivateTagFilter(current)) return;
+  const rows = allExpenses().filter(row => current.rows.get(JSON.stringify([!!row._private, row.id]))?.includes(previous));
+  openTagChange(rows, previous);
+});
+$("txBulkTag").addEventListener("click", () => openTagChange(allExpenses().filter(record =>
+  S.sel.has(record.id + "|" + Boolean(record._private))), null));
+$("txTagForm").addEventListener("submit", async event => {
+  if (event.submitter?.value === "cancel") return;
+  event.preventDefault();
+  const draft = tagChangeDraft;
+  if (!draft || !isMutationScopeCurrent(draft.scope)) return;
+  const label = $("txTagName").value, button = $("txSaveTag");
+  const status = $("txTagError");
+  button.disabled = true;
+  try {
+    transactionTagChange([], null, label);
+    if (DEMO) { status.textContent = "Demo: nothing is saved."; return; }
+    const personal = Boolean(draft.entries[0]._private);
+    const account = draft.scope.session.uid, space = personal ? "personal" : "family:" + draft.scope.familyId;
+    const revision = crypto.randomUUID();
+    const changed = await runTransaction(db, async transaction => {
+      assertMutationScope(draft.scope);
+      if (!personal) {
+        const profile = await transaction.get(doc(db, "users", account));
+        if (profile.data()?.activeFamilyId !== draft.scope.familyId) throw new Error("The active family changed.");
+      }
+      const changes = (await Promise.all(draft.entries.map(async entry => {
+        const record = await transaction.get(txRef(entry, draft.scope));
+        if (!record.exists() || record.data()?.isDeleted) return null;
+        const ref = doc(db, "users", account, "transaction_notes", space + ":" + entry.id);
+        const saved = await transaction.get(ref);
+        const tags = transactionTagChange(saved.data()?.tags, draft.previous, label);
+        return tags ? { ref, tags, id: entry.id } : null;
+      }))).filter(Boolean);
+      assertMutationScope(draft.scope);
+      for (const { ref, tags, id } of changes) transaction.set(ref, { tags, revision, space, transactionId: id }, { merge: true });
+      return changes.length;
+    });
+    if (tagChangeDraft === draft && isMutationScopeCurrent(draft.scope)) {
+      resetPrivateTagFilter();
+      $("txPrivateTagStatus").textContent = "Updated tags on " + changed + (changed === 1 ? " transaction." : " transactions.");
+      $("txTagDialog").close();
+      S.selecting = false;
+      S.sel.clear();
+      updateBulk();
+      render();
+    }
+  } catch (error) {
+    if (tagChangeDraft === draft && isMutationScopeCurrent(draft.scope)) status.textContent = mutationMessage(error);
+  } finally { button.disabled = false; }
+});
+$("txTagDialog").addEventListener("close", () => { tagChangeDraft = null; });
+
 function renderMoney(ex) {
   if ($("txReview").open) renderTransactionReview(ex);
   const monthSel = $("txMonth");
@@ -1287,11 +1474,14 @@ function renderMoney(ex) {
     $("txFilter").value = "";
     spendingDrilldown = null;
   }
+  if (privateTagFilter && !currentPrivateTagFilter(privateTagFilter)) resetPrivateTagFilter();
+  const privateTag = $("txPrivateTagFilter").hidden ? "" : $("txPrivateTagFilter").value;
   const category = categorySel.value;
   const q = $("txFilter").value.trim().toLowerCase();
   const rows = ex.filter((r) => (monthSel.value === "all" || monthKey(num(r.dateMillis)) === monthSel.value) &&
     (!srcSel.value || sourceOf(r) === srcSel.value) &&
     (!category || (isSpend(r) && (r.category || "Other") === category)) &&
+    (!privateTag || privateTagFilter?.rows.get(JSON.stringify([!!r._private, r.id]))?.includes(privateTag)) &&
     (!q || [r.title, r.category, r.notes, sourceOf(r), r.memberName].join(" ").toLowerCase().includes(q)));
   const spent = spentOf(rows);
   const income = incomeOf(rows);
@@ -2221,7 +2411,225 @@ $("txStatementSourceButton").addEventListener("click", async () => {
     if (stillOpen()) output.textContent = "Could not load the statement entry. " + mutationMessage(error);
   }
 });
-$("txDialog").addEventListener("close", () => { $("txStatementSource").textContent = ""; });
+$("txDialog").addEventListener("close", () => {
+  $("txStatementSource").textContent = "";
+  resetPrivateTransactionNotes(null);
+  resetReceipt(null);
+});
+
+let receiptDraft = null, receiptUrl = "";
+function showReceiptPreview(blob) {
+  if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+  receiptUrl = blob ? URL.createObjectURL(blob) : "";
+  const preview = $("txReceiptImage"), download = $("txReceiptDownload");
+  preview.hidden = download.hidden = $("txReceiptRemove").hidden = !receiptUrl;
+  if (receiptUrl) { preview.src = receiptUrl; download.href = receiptUrl; }
+  else { preview.removeAttribute("src"); download.removeAttribute("href"); }
+}
+function resetReceipt(record) {
+  receiptDraft = null;
+  $("txReceipt").open = false;
+  $("txReceipt").hidden = !record;
+  $("txReceiptFile").value = "";
+  $("txReceiptFile").disabled = true;
+  $("txReceiptStatus").textContent = "";
+  showReceiptPreview(null);
+}
+const receiptCurrent = draft => receiptDraft === draft && editing === draft.entry && $("txDialog").open &&
+  isMutationScopeCurrent(draft.scope);
+$("txReceipt").addEventListener("toggle", async () => {
+  if (!$("txReceipt").open || receiptDraft || !editing) return;
+  if (DEMO) { $("txReceiptStatus").textContent = "Demo: receipts are not stored."; return; }
+  const scope = captureMutationScope(), entry = editing;
+  const draft = { scope, entry, key: receiptKey(scope.session.uid, scope.familyId, !!entry._private, entry.id) };
+  receiptDraft = draft;
+  try {
+    const image = await loadReceipt(draft.key);
+    if (!receiptCurrent(draft)) return;
+    showReceiptPreview(image);
+    $("txReceiptFile").disabled = false;
+  } catch {
+    if (receiptCurrent(draft)) {
+      receiptDraft = null;
+      $("txReceiptStatus").textContent = "Could not read browser storage. Close and reopen this section to retry.";
+    }
+  }
+});
+$("txReceiptFile").addEventListener("change", async () => {
+  const draft = receiptDraft, file = $("txReceiptFile").files[0];
+  if (!file || !draft || !receiptCurrent(draft)) return;
+  $("txReceiptFile").disabled = $("txReceiptRemove").disabled = true;
+  try {
+    const image = await saveReceipt(draft.key, file, () => receiptCurrent(draft));
+    if (receiptCurrent(draft)) {
+      showReceiptPreview(image);
+      $("txReceiptStatus").textContent = "Receipt saved in this browser.";
+    }
+  } catch (error) {
+    if (receiptCurrent(draft)) $("txReceiptStatus").textContent = error.message || "Could not save the receipt.";
+  } finally {
+    if (receiptCurrent(draft)) {
+      $("txReceiptFile").value = "";
+      $("txReceiptFile").disabled = $("txReceiptRemove").disabled = false;
+    }
+  }
+});
+$("txReceiptRemove").addEventListener("click", async () => {
+  const draft = receiptDraft;
+  if (!draft || !receiptCurrent(draft) || !confirm("Remove the receipt saved in this browser?")) return;
+  $("txReceiptRemove").disabled = $("txReceiptFile").disabled = true;
+  try {
+    await removeReceipt(draft.key, () => receiptCurrent(draft));
+    if (receiptCurrent(draft)) {
+      showReceiptPreview(null);
+      $("txReceiptStatus").textContent = "Receipt removed.";
+    }
+  } catch (error) {
+    if (receiptCurrent(draft)) $("txReceiptStatus").textContent = error.message || "Could not remove the receipt.";
+  } finally {
+    if (receiptCurrent(draft)) $("txReceiptRemove").disabled = $("txReceiptFile").disabled = false;
+  }
+});
+
+let privateNotesSession = null;
+const privateNotesFields = ["txPrivateRemark", "txPrivateNotesBody", "txPrivateTags", "txPrivateNotesSave"];
+function resetPrivateTransactionNotes(record) {
+  privateNotesSession = null;
+  $("txPrivateNotes").open = false;
+  $("txPrivateNotes").hidden = !record;
+  for (const id of privateNotesFields) {
+    $(id).disabled = true;
+    if (id !== "txPrivateNotesSave") $(id).value = "";
+  }
+  $("txPrivateNotesStatus").textContent = "";
+}
+function privateNotesCurrent(draft) {
+  return privateNotesSession === draft && editing === draft.record && $("txDialog").open &&
+    isMutationScopeCurrent(draft.scope);
+}
+$("txPrivateNotes").addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault();
+});
+$("txPrivateNotes").addEventListener("toggle", async () => {
+  if (!$("txPrivateNotes").open || !editing || privateNotesSession) return;
+  const record = editing, scope = captureMutationScope();
+  const space = record._private ? "personal" : "family:" + scope.familyId;
+  const ref = doc(db, "users", scope.session.uid, "transaction_notes", space + ":" + record.id);
+  const draft = { record, scope, ref };
+  privateNotesSession = draft;
+  if (DEMO) { $("txPrivateNotesStatus").textContent = "Demo: private notes are not loaded."; return; }
+  $("txPrivateNotesStatus").textContent = "Loading private notes…";
+  try {
+    const snapshot = await getDoc(ref);
+    if (!privateNotesCurrent(draft)) return;
+    const saved = snapshot.data();
+    draft.revision = saved?.revision || "";
+    $("txPrivateRemark").value = saved?.remark || "";
+    $("txPrivateNotesBody").value = saved?.notes || "";
+    $("txPrivateTags").value = Array.isArray(saved?.tags) ? saved.tags.join(", ") : "";
+    $("txPrivateNotesStatus").textContent = "";
+    for (const id of privateNotesFields) $(id).disabled = false;
+  } catch (error) {
+    if (privateNotesCurrent(draft)) {
+      $("txPrivateNotesStatus").textContent = "Could not load private notes. Close and reopen this section to try again.";
+      privateNotesSession = null;
+    }
+  }
+});
+$("txPrivateNotesSave").addEventListener("click", async () => {
+  const draft = privateNotesSession, status = $("txPrivateNotesStatus");
+  if (!draft || typeof draft.revision !== "string" || !privateNotesCurrent(draft)) return;
+  const nextVersion = crypto.randomUUID();
+  for (const id of privateNotesFields) $(id).disabled = true;
+  try {
+    const patch = transactionNotesFields($("txPrivateRemark").value, $("txPrivateNotesBody").value, $("txPrivateTags").value);
+    const entry = txRef(draft.record, draft.scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(draft.scope);
+      if (!draft.record._private) {
+        const profile = await transaction.get(doc(db, "users", draft.scope.session.uid));
+        if (profile.data()?.activeFamilyId !== draft.scope.familyId) throw new Error("The active family changed.");
+      }
+      const record = await transaction.get(entry);
+      const current = await transaction.get(draft.ref);
+      assertMutationScope(draft.scope);
+      if (!record.exists() || record.data()?.isDeleted) throw new Error("This transaction changed. Reopen it to check your notes.");
+      if ((current.data()?.revision || "") !== draft.revision) {
+        throw new Error("Your notes changed on another device. Reopen them to get the latest version.");
+      }
+      transaction.set(draft.ref, { ...patch, revision: nextVersion, transactionId: draft.record.id,
+        space: draft.record._private ? "personal" : "family:" + draft.scope.familyId });
+    });
+    if (privateNotesCurrent(draft)) {
+      draft.revision = nextVersion;
+      $("txPrivateTags").value = patch.tags.join(", ");
+      status.textContent = "Private notes saved.";
+      if (privateTagFilter) resetPrivateTagFilter();
+      render();
+    }
+  } catch (error) {
+    if (privateNotesCurrent(draft)) status.textContent = mutationMessage(error);
+  } finally {
+    if (privateNotesCurrent(draft)) for (const id of privateNotesFields) $(id).disabled = false;
+  }
+});
+
+function resetPostingEditor(record) {
+  const button = $("txPostingApply");
+  $("txPostingEdit").open = false;
+  $("txPostingEdit").hidden = !canChangePostingStatus(record) || !(record._private || DEMO || canEditSection("finance"));
+  $("txPostingChoice").value = record?.status === "FAILED" ? "FAILED" : isPosted(record || {}) ? "POSTED" : "PENDING";
+  $("txPostingMessage").textContent = "";
+  button.textContent = "Review status change";
+  delete button.dataset.armed;
+}
+$("txPostingChoice").addEventListener("change", () => {
+  const button = $("txPostingApply");
+  button.textContent = "Review status change";
+  $("txPostingMessage").textContent = "";
+  delete button.dataset.armed;
+});
+$("txPostingApply").addEventListener("click", async () => {
+  const entry = editing, button = $("txPostingApply"), status = $("txPostingChoice").value;
+  const output = $("txPostingMessage");
+  if (!canChangePostingStatus(entry)) return;
+  if (button.dataset.armed !== status) {
+    button.dataset.armed = status;
+    button.textContent = "Confirm status";
+    output.textContent = status === "POSTED" ? "A posted transaction can affect balances and spending." :
+      "This transaction stays in your history and stops affecting balances and spending.";
+    return;
+  }
+  if (DEMO) { output.textContent = "Demo: nothing is saved."; return; }
+  const scope = captureMutationScope();
+  button.disabled = true;
+  try {
+    const ref = txRef(entry, scope);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!entry._private) {
+        if (!canEditSection("finance")) throw new Error("You have view access to Finance.");
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const snapshot = await transaction.get(ref);
+      assertMutationScope(scope);
+      const current = snapshot.data();
+      if (!snapshot.exists() || ["status", "isPaid", "amountInr", "dateMillis", "type"].some(key => entry[key] !== current[key])) {
+        throw new Error("This transaction changed. Reopen it to check its posting status.");
+      }
+      transaction.update(ref, { ...postingStatusChange(current, status), updatedAt: Date.now() });
+    });
+    if (editing === entry && isMutationScopeCurrent(scope)) {
+      $("txDialog").close();
+      toast("Posting status saved.");
+    }
+  } catch (error) {
+    if (editing === entry && isMutationScopeCurrent(scope)) output.textContent = mutationMessage(error);
+  } finally {
+    if (editing === entry) button.disabled = false;
+  }
+});
 
 let lastDuplicateReview = null;
 function showDuplicateReview(entry) {
@@ -2364,6 +2772,9 @@ $("txTransferApply").addEventListener("click", async () => {
 let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
+  resetPostingEditor(rec);
+  resetPrivateTransactionNotes(rec);
+  resetReceipt(rec);
   $("txHead").textContent = rec ? "Edit transaction" : "Add transaction";
   $("txDelete").classList.toggle("hidden", !rec); $("txDelete").textContent = "Delete"; delete $("txDelete").dataset.armed;
   // Who sees it: "Only me" (private) or the family. Changing it moves the entry (same as the phone).
@@ -2761,16 +3172,22 @@ const statementReady = draft => draft.family ? canEditSection("finance") && [...
   : privateExpensesReady;
 const statementDoc = (draft, collection, id) => draft.family
   ? doc(db, "families", draft.scope.familyId, collection, id) : doc(db, "users", draft.uid, collection, id);
+const statementInstrument = draft => statementData(draft).items.find(row =>
+  row.id === draft.accountId && !row.isDeleted && ["account", "card"].includes(row.type));
 function refreshStatementAccounts() {
   const draft = statementDraft;
   if (!statementCurrent(draft) || draft.saving) return;
-  const accounts = statementData(draft).items.filter(row => row.type === "account" && !row.isDeleted);
+  const accounts = statementData(draft).items.filter(row => ["account", "card"].includes(row.type) && !row.isDeleted);
+  const instrument = statementInstrument(draft);
   const select = $("statementAccount");
   const unavailable = draft.accountId && !accounts.some(row => row.id === draft.accountId);
   $("statementAccountRow").hidden = accounts.length === 0 && !unavailable && !draft.accountUnavailable;
   $("statementAccountNote").hidden = accounts.length === 0;
-  const prompt = unavailable || draft.accountUnavailable ? '<option value="choose" disabled>Choose a bank account</option>' : "";
-  const html = prompt + '<option value="">No linked account</option>' + accounts.map(account =>
+  $("statementAccountNote").textContent = instrument?.type === "card"
+    ? "Card credits and payments reduce the balance. A CSV running balance is separate from the issuer statement amount due."
+    : "An optional Balance column records the bank's reported balance for the linked bank account.";
+  const prompt = unavailable || draft.accountUnavailable ? '<option value="choose" disabled>Choose a bank account or credit card</option>' : "";
+  const html = prompt + '<option value="">No linked source</option>' + accounts.map(account =>
     `<option value="${esc(account.id)}">${esc(account.title)}${account.last4 ? " ••" + esc(account.last4) : ""}</option>`).join("");
   if (select.dataset.accounts === html) return;
   select.innerHTML = html;
@@ -2778,7 +3195,7 @@ function refreshStatementAccounts() {
   if (unavailable) {
     draft.accountUnavailable = true;
     $("statementSave").disabled = true;
-    $("statementStatus").textContent = "The selected account is unavailable. Choose another account or No linked account.";
+    $("statementStatus").textContent = "The selected source is unavailable. Choose another source or No linked source.";
   }
   select.value = draft.accountUnavailable ? "choose" : draft.accountId || "";
 }
@@ -2787,6 +3204,11 @@ $("statementAccount").addEventListener("change", () => {
   if (!statementCurrent(draft) || draft.saving) return;
   draft.accountId = $("statementAccount").value;
   draft.accountUnavailable = false;
+  if (draft.rows.length && !draft.reading) {
+    draft.rows = statementReviewedRows(draft, draft.rows.map(row => ({ ...row, overlaps: [] })));
+    draft.reviewed = statementReady(draft);
+    renderStatementRows(draft);
+  }
   refreshStatementAccounts();
   $("statementStatus").textContent = draft.rows.length ? statementReviewMessage : "";
   statementAvailability();
@@ -2809,19 +3231,22 @@ function clearStatement() {
 }
 
 function statementReviewedRows(draft, rows, preserveSelection = false) {
-  const saved = statementData(draft).expenses;
+  const saved = statementData(draft).expenses, instrument = statementInstrument(draft);
   const savedIds = new Set(saved.map(record => record.id));
   const existing = saved.filter((record) => !record.isDeleted).map((record) => ({
     id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
-    type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100),
+    type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100), cardId: record.cardId || "",
     reference: record.statementReference || record.refNo || "", referenceKey: record.statementReferenceKey || ""
   }));
   return rows.map((row, index) => {
     if (row.error) return row;
     const alreadySaved = savedIds.has(row.id);
-    const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(row, record)).map((record) => "saved:" + record.id);
+    const posting = { ...row, type: statementPosting(row, instrument).type,
+      cardId: instrument?.type === "card" ? instrument.id : "" };
+    const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(posting, record)).map((record) => "saved:" + record.id);
     for (const prior of rows.slice(0, index)) {
-      if (statementPossibleMatch(row, prior)) overlaps.push("row:" + prior.id);
+      if (statementPossibleMatch(posting, { ...prior, type: statementPosting(prior, instrument).type,
+        cardId: posting.cardId })) overlaps.push("row:" + prior.id);
     }
     const newOverlap = overlaps.some((id) => !(row.overlaps || []).includes(id));
     return { ...row, alreadySaved, overlaps,
@@ -2833,7 +3258,9 @@ function statementReviewedRows(draft, rows, preserveSelection = false) {
 function renderStatementRows(draft) {
   $("statementRows").innerHTML = draft.rows.map((row, index) => {
     if (row.error) return `<li class="small muted">Row ${row.number} · ${esc(row.error)}</li>`;
-    const title = `${esc(row.title)} · ${row.day} · ${row.type === "EXPENSE" ? "Debit" : "Credit"} ${productCurrency.format(row.minor / 100)}`;
+    const posting = statementPosting(row, statementInstrument(draft));
+    const kind = posting.type === "CARD_PAYMENT" ? "Card payment" : row.type === "EXPENSE" ? "Debit" : "Credit";
+    const title = `${esc(row.title)} · ${row.day} · ${kind} ${productCurrency.format(row.minor / 100)}`;
     if (!draft.reviewed) return `<li class="small muted">${title} · Waiting to check saved transactions</li>`;
     if (row.alreadySaved) return `<li class="small muted">${title} · Already imported</li>`;
     const warning = row.overlaps.length ? " · Possible duplicate — select only if this is a separate transaction" : "";
@@ -2970,12 +3397,12 @@ $("statementSave").addEventListener("click", async () => {
   const privateSpace = !draft.family;
   const items = statementData(draft).items.filter(item => item.type === "subscription");
   const now = Date.now();
-  const accountId = draft.accountId;
+  const accountId = draft.accountId, instrument = statementInstrument(draft);
   const entries = selected.map((row) => ({
     id: row.id, ref: statementDoc(draft, "expenses", row.id),
-    data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
-      refNo: row.reference, statementReferenceKey: row.referenceKey || "", source: "statement_csv", paymentMethod: "Bank statement",
-      ...(row.type === "INCOME" && /\brefund\b/i.test(row.title) ? { isRefund: true, notExpense: true } : {}),
+    data: { title: row.title, dateMillis: noon(row.day), amountInr: row.minor / 100,
+      refNo: row.reference, statementReferenceKey: row.referenceKey || "", source: "statement_csv",
+      ...statementPosting(row, instrument),
       memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
       createdAt: now, isPaid: true, isDeleted: false, ...(row.merchant ? { merchant: row.merchant } : {}),
       ...(draft.family ? { familyId: draft.scope.familyId } : {}) }
@@ -2992,8 +3419,11 @@ $("statementSave").addEventListener("click", async () => {
       }
       const accountRef = accountId ? statementDoc(draft, "items", accountId) : null;
       const account = accountRef ? (await transaction.get(accountRef)).data() : null;
-      if (accountRef && (!account || account.type !== "account" || account.isDeleted)) throw new Error("The linked account is unavailable.");
-      const accountFields = accountRef ? { accountId, account: account.title || "" } : {};
+      if (accountRef && (!account || account.type !== instrument?.type || account.isDeleted)) {
+        throw new Error("The linked source changed or is unavailable. Review the import again.");
+      }
+      const accountFields = !accountRef ? {} : account.type === "card"
+        ? { cardId: accountId, card: account.title || "" } : { accountId, account: account.title || "" };
       const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
       const subscriptions = new Map();
       for (const proposal of proposals) {
@@ -3069,9 +3499,10 @@ $("statementSave").addEventListener("click", async () => {
       for (const holder of subscriptions.values()) {
         if (holder.changed) transaction.update(holder.ref, { renewalClaims: holder.claims });
       }
-      const reported = accountRef ? statementBalance(imported) : null;
+      const bank = account?.type === "account";
+      const reported = bank ? statementBalance(imported) : null;
       const reportedAt = reported ? noon(reported.day) : 0;
-      result.balanceConflict = !!accountRef && !reported && imported.some(row => Number.isSafeInteger(row.balanceMinor));
+      result.balanceConflict = bank && !reported && imported.some(row => Number.isSafeInteger(row.balanceMinor));
       if (reported && reportedAt > num(account.lastSeenBalanceAt) && reportedAt <= endOfDay(now)) {
         transaction.update(accountRef, { lastSeenBalance: reported.amount, lastSeenBalanceAt: reportedAt, lastSeenBalanceFrom: "Statement" });
       }
@@ -5029,19 +5460,48 @@ function renderRecurring(container) {
   };
 }
 
-function renderMoneyExtras() {
-  if (!$("subList")) return;
-  if (location.hash === "#money") renderRecurring($("moneyRecurring"));
+function renderMoneyExtras(expenses) {
+  renderRecurring($("moneyRecurring"));
   const subs = itemsOf(["subscription"]).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || num(a.renewalMillis) - num(b.renewalMillis));
-  const perMonth = (r) => num(r.amountInr) / ({ Quarterly: 3, Yearly: 12 }[r.cycle] || 1);
-  const live = subs.filter((r) => (r.status || "Active") === "Active");
-  $("subList").innerHTML = subs.map((r) => `<li class="click" data-t="subscription" data-id="${esc(r.id)}" data-p="${!!r._private}"><div><b>${esc(r.title)}</b><div class="small muted">${[r.provider, r.cycle || "Monthly", r.status && r.status !== "Active" ? r.status : "", num(r.renewalMillis) ? "renews " + fmtDate(num(r.renewalMillis)) : ""].filter(Boolean).map(esc).join(" · ")}</div></div><span>${inr(num(r.amountInr))}</span></li>`).join("")
-    + (live.length ? `<li><b>About ${inr(live.reduce((a, r) => a + perMonth(r), 0))} a month</b><span class="small muted">${inr(live.reduce((a, r) => a + perMonth(r), 0) * 12)} a year</span></li>` : "") || `<li class="muted small">No subscriptions saved.</li>`;
+  const perMonth = r => num(r.amountInr) / ({ Weekly: 12 / 52, Quarterly: 3, "Half-yearly": 6, Yearly: 12, Annual: 12 }[r.cycle] || 1);
+  const active = subs.filter(r => String(r.status || "Active").toLowerCase() === "active");
+  const planning = active.reduce((total, sub) => total + perMonth(sub), 0);
+  const now = Date.now();
+  const linked = new Map();
+  for (const row of expenses) {
+    if (!row.subscriptionId) continue;
+    const key = JSON.stringify([!!row._private, row.subscriptionId]);
+    if (!linked.has(key)) linked.set(key, []);
+    linked.get(key).push(row);
+  }
+  const subscriptionList = $("subList");
+  const expanded = new Set([...subscriptionList.querySelectorAll("details[open]")].map(row => row.dataset.subscription));
+  subscriptionList.innerHTML = subs.map(sub => {
+    const key = JSON.stringify([!!sub._private, sub.id]);
+    const result = subscriptionPayments(sub, linked.get(key) || [], now);
+    const subtitle = [sub._private ? "Personal" : "Family", sub.provider, sub.cycle || "Monthly",
+      sub.status && sub.status !== "Active" ? sub.status : "", result.nextRenewal ? "Next expected renewal " + fmtDate(result.nextRenewal) : ""];
+    const difference = result.priceDifference;
+    const compare = difference ? '<p class="small muted">Latest charge was ' + inr(Math.abs(difference)) +
+      (difference > 0 ? " above the saved price." : " below the saved price.") + "</p>" : "";
+    const history = result.recent.map(row => {
+      const gross = num(row.amountInr), net = spendAmt(row);
+      return "<li>" + fmtDate(row.dateMillis) + " · " + inr(net) +
+        (net < gross ? " after refunds (" + inr(gross) + " charged)" : "") + "</li>";
+    }).join("");
+    const details = history ? '<details data-subscription="' + esc(key) + '"' + (expanded.has(key) ? " open" : "") +
+      '><summary>Payment history</summary><ul class="list">' + history + "</ul></details>" : "";
+    return '<li class="click" data-t="subscription" data-id="' + esc(sub.id) + '" data-p="' + !!sub._private +
+      '"><div><b>' + esc(sub.title) + '</b><div class="small muted">' + subtitle.filter(Boolean).map(esc).join(" · ") +
+      "</div>" + compare + details + "</div><span>" + inr(num(sub.amountInr)) + "</span></li>";
+  }).join("") + (active.length ? "<li><b>About " + inr(planning) + ' a month</b><span class="small muted">' +
+    inr(planning * 12) + " a year</span></li>" : "") || '<li class="muted small">No subscriptions saved.</li>';
   const goals = itemsOf(["goal"]).filter((g) => !g.archived);
   $("goalList2").innerHTML = goals.map((g) => { const t = num(g.amountInr), sv = num(g.savedInr), pc = t ? Math.min(100, Math.round(sv / t * 100)) : 0;
     return `<li class="click" data-t="goal" data-id="${esc(g.id)}" data-p="${!!g._private}"><div class="grow"><b>${esc(g.title)}</b><div class="small muted">${inr(sv)} of ${inr(t)}${num(g.targetMillis) ? " · by " + fmtDate(num(g.targetMillis)) : ""}</div><div class="gbar"><i style="width:${pc}%"></i></div></div><span class="small">${pc}%</span></li>`; }).join("") || `<li class="muted small">No goals yet.</li>`;
 }
-["subList", "goalList2", "goalList"].forEach((id) => $(id).addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (!li) return;
+["subList", "goalList2", "goalList"].forEach((id) => $(id).addEventListener("click", (e) => { const li = e.target.closest("li[data-id]");
+  if (!li || e.target.closest("details[data-subscription]")) return;
   const t = li.dataset.t || "goal"; const r = itemsOf([t]).find((x) => x.id === li.dataset.id && String(!!x._private) === li.dataset.p); if (r) openRecord(t, r); }));
 
 

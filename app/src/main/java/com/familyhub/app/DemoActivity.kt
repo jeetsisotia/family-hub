@@ -378,7 +378,7 @@ object DemoData {
                 "statementDay" to 20.0, "dueDay" to 8.0, "limitInr" to 100000.0, private = true),
             rec("type" to "card", "title" to "SBI SimplyCLICK", "bank" to "SBI", "last4" to "9876",
                 "statementDay" to 3.0, "dueDay" to 23.0, "limitInr" to 60000.0, private = true),
-            rec("type" to "subscription", "title" to "Netflix", "amountInr" to 649.0, "cycle" to "Monthly",
+            rec("id" to "demo-netflix", "type" to "subscription", "title" to "Netflix", "amountInr" to 649.0, "cycle" to "Monthly",
                 "renewalDateMillis" to now + 3 * d, "renewalMillis" to now + 3 * d),
             rec("id" to "demo-hdfc", "type" to "account", "title" to "HDFC Savings", "category" to "Savings", "bank" to "HDFC", "last4" to "1234",
                 "openingBalance" to 142000.0, "openingDateMillis" to now - 100 * d, private = true),
@@ -539,6 +539,9 @@ object DemoData {
             rec("type" to "subscription", "title" to "Cult gym", "provider" to "Cult.fit", "amountInr" to 3000.0, "cycle" to "Quarterly",
                 "status" to "Paused", "renewalMillis" to now + 15 * d, "updatedAt" to now - 5 * d)
         )
+        expenses.add(rec("type" to "EXPENSE", "title" to "Netflix renewal", "category" to "Entertainment",
+            "amountInr" to 649.0, "dateMillis" to now - 35 * d, "dueDateMillis" to now - 35 * d,
+            "subscriptionId" to "demo-netflix", "dueKind" to "subscription", "isPaid" to true))
         // Sample "who did what" times for the activity timeline (sample data only).
         expenses.forEach { r ->
             val m = r as MutableMap<String, Any?>
