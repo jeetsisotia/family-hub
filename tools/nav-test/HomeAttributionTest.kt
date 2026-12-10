@@ -25,6 +25,14 @@ fun main() {
     check(onlyMe(mapOf("_private" to true)))
     check(!onlyMe(mapOf("createdByUid" to "alice"))) { "Personal Home keeps the Only me boundary" }
     check(homeSpaceFilter(true)(mapOf("createdByUid" to "alice")))
+    // One Personal rule for everyone: Only me plus the shared entries this person added, never another member's.
+    val personalOf = homeSpaceFilter(false, "alice", "Alex Rao", listOf("Alex Singh"))
+    check(personalOf(mapOf("_private" to true)) && personalOf(mapOf("createdByUid" to "alice"))) { "Personal includes the person's own shared entries" }
+    check(!personalOf(mapOf("createdByUid" to "bob"))) { "Personal never includes another member's shared entry" }
+    check(!homeSpaceFilter(true, "alice", "Alex Rao")(mapOf("_private" to true))) { "Family never includes Only me entries" }
+    check(homeSpaceFilter(true, "alice", "Alex Rao")(mapOf("createdByUid" to "alice")))
+    val mineShared = mapOf("id" to "m", "createdByUid" to "alice", "type" to "EXPENSE", "dateMillis" to currentMonthStart(), "amountInr" to 24674.0)
+    check(FinanceMonth.view(listOf(mineShared), currentMonthStart(), personalOf).spent == 2_467_400L) { "Personal Finance and Home count the person's own shared spending" }
     val privateBill = mapOf("id" to "same-id", "_private" to true, "title" to "Private bill")
     val familyBill = mapOf("id" to "same-id", "title" to "Family bill")
     val homeInputs = mapOf("expenses" to listOf(privateBill, familyBill))
@@ -63,3 +71,5 @@ fun main() {
     check(SmartDock.cards(8, false, true, "goals", emptySet(), hasGoalDue = true).none { it.id == "goals" })
     println("ALL PASSED (Home and Finance scope, totals, account switching, and Smart Dock)")
 }
+
+fun currentMonthStart(): Long = FinanceMonth.month(java.util.Calendar.getInstance().apply { clear(); set(2026, java.util.Calendar.DECEMBER, 8, 12, 0) }.timeInMillis).from
