@@ -938,6 +938,8 @@ jobs:
           n=$(ls -d parts/smoke-test-results-*/checks.txt 2>/dev/null | wc -l)
           [ "$n" -eq 5 ] || { echo "::error::Expected 5 shard reports, found $n."; exit 1; }
           cat parts/smoke-test-results-*/checks.txt > shots/checks.txt
+          dup=$(sed 's/: \(PASS\|FAIL\)$//' shots/checks.txt | sort | uniq -d)
+          [ -z "$dup" ] || { echo "::error::A check ran in more than one shard:"; echo "$dup"; exit 1; }
 
       # Validation and publishing must enforce the same screen checks.
       - name: Check the emulator results

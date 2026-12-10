@@ -27,6 +27,10 @@ def parse(text):
     tail_at = next(i for i, l in enumerate(lines) if l.startswith(TAIL_MARK))
     while tail_at > 0 and lines[tail_at - 1].startswith('sleep '):
         tail_at -= 1
+    # The relaunch just before the final wait belongs to the crash check, so every shard ends
+    # by starting the app again and confirming it stays up.
+    if tail_at > 0 and lines[tail_at - 1].startswith('adb shell am start -n $PKG/.MainActivity'):
+        tail_at -= 1
     body, tail = lines[:tail_at], lines[tail_at:]
     i, in_blocks, cur = 0, False, None
     demo_end = None
