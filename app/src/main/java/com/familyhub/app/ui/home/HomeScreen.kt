@@ -170,7 +170,7 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
                             )
                         }
                         "finance" -> MoneyBlock(env, mine, fam, alerts)
-                        "assistant" -> AiBlock(env)
+                        "assistant" -> AiBlock(env, fam, mine, alerts)
                         else -> Unit
                     }
                 }
@@ -451,8 +451,8 @@ private fun EditQuick(family: Boolean, onDone: () -> Unit) {
 }
 
 @Composable
-private fun AiBlock(env: AppEnv) {
-    if (GeminiClient.isConfigured()) { com.familyhub.app.ui.ai.AiBriefCard(env); return }
+private fun AiBlock(env: AppEnv, family: Boolean, mine: (Rec) -> Boolean, alerts: List<AlertItem>) {
+    if (env.uid.isNotBlank() && env.data.values.any { it.isNotEmpty() }) { BriefCard(env, mine, alerts); return }
     if (com.familyhub.app.core.ai.AiRouter.anyConnected(LocalContext.current)) return
     GlassCard(onClick = { env.navigate("ai_providers") }) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -532,6 +532,25 @@ private fun FamilyBlock(env: AppEnv, chatBadge: Int) {
                 AssistChip(onClick = { env.navigate("safety") }, label = { Text("Safety") }, leadingIcon = { Icon(Icons.Outlined.Shield, null) })
                 if (waiting > 0) AssistChip(onClick = { env.navigate("family") }, label = { Text("$waiting to approve") })
             }
+        }
+    }
+}
+
+
+/** Today's brief: plain facts from the same sources as the Money card and the reminders, never written by a model. */
+@Composable
+private fun BriefCard(env: AppEnv, mine: (Rec) -> Boolean, alerts: List<AlertItem>) {
+    val expenses = env.data["expenses"].orEmpty()
+    val now = System.currentTimeMillis()
+    val monthStart = FinanceMonth.month(now).from
+    val view = remember(expenses, monthStart, mine) { FinanceMonth.view(expenses, monthStart, mine) }
+    val lines = remember(alerts, view.spent, view.spentChangePct) { HomeBrief.lines(alerts, view.spent, view.spentChangePct, now) }
+    GlassCard(onClick = { env.navigate("assistant") }) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Today's brief", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            lines.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 1.dp)) }
+            Text("Ask or add →", color = com.familyhub.app.ui.ai.AiAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }

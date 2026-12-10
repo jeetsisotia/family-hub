@@ -230,11 +230,7 @@ fun CallOverlay(env: AppEnv?) {
     val renderedCallId = ui.callId
     val dark = Color(0xFF111418)
     // A chat box that was focused underneath must not keep the keyboard over the call controls.
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    androidx.compose.runtime.LaunchedEffect(renderedCallId) { focus.clearFocus(force = true); keyboard?.hide() }
-
-    Box(Modifier.fillMaxSize().background(dark)) {
+    Box(Modifier.fillMaxSize().background(dark).closeKeyboardForCall(renderedCallId to ui.phase)) {
         val remote by CallManager.remoteVideo.collectAsState()
         val engine = CallManager.engine
         val showVideo = ui.video && (ui.phase == CallPhase.ACTIVE || ui.phase == CallPhase.CONNECTING)

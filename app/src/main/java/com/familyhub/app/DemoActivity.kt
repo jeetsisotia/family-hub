@@ -195,6 +195,7 @@ class DemoActivity : FragmentActivity() {
                                 com.familyhub.app.data.model.FamilyMember(uid = "ravi", name = "Ravi", perms = mapOf("health" to "none", "finance" to "view")),
                                 onDismiss = {}, onSave = {}
                             )
+                            route == "call_keyboard" -> com.familyhub.app.ui.calls.CallKeyboardDemo()
                             route == "chat_list" -> com.familyhub.app.ui.chat.ChatListScreen(env) { }
                             route.startsWith("chat:") -> com.familyhub.app.ui.chat.ChatScreen(env, route.removePrefix("chat:"), onBack = {})
                             route == "assistant_new" -> AssistantScreen(env)
