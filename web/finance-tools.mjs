@@ -18,6 +18,15 @@ const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "s
 export const isPosted = row => live(row) && paid(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
+export function instrumentHasHistory(instrument, records) {
+  if (!instrument.id) return true;
+  const title = str(instrument, "title");
+  const links = [["cardId", "card"], ["accountId", "account"], ["toAccountId", "toAccount"]];
+  return records.some(row => sameScope(row, instrument) && links.some(([id, label]) => {
+    const linked = str(row, id);
+    return linked === instrument.id || (!linked && title && title !== "None" && row[label] === title);
+  }));
+}
 export const dueIdentity = (due) => `${due?._private ? "private" : "family"}:${due?.key || ""}`;
 export function paise(value) {
   const result = Math.round(Number(value) * 100);

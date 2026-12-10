@@ -4,10 +4,17 @@ import test from "node:test";
 import {
   DAY, isPosted, postingStatusChange, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, subscriptionPayments, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, subscriptionPayments, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, instrumentHasHistory
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
+test("source type changes preserve same-space ledger links, including archived and legacy records", () => {
+  const source = { id: "a", title: "Savings", _private: true };
+  assert.equal(instrumentHasHistory(source, [{ accountId: "a", _private: false }]), false);
+  assert.equal(instrumentHasHistory(source, [{ cardId: "b", card: "Savings", _private: true }]), false);
+  assert.equal(instrumentHasHistory(source, [{ toAccountId: "a", isDeleted: true, _private: true }]), true);
+  assert.equal(instrumentHasHistory(source, [{ account: "Savings", _private: true }]), true);
+});
 test("merchant history groups Unicode aliases and counts only posted purchases net of linked refunds", () => {
   const row = { id: "one", type: "EXPENSE", merchant: "Café नमस्ते", amountInr: 100.01, refundAmount: 1.01 };
   const alias = { ...row, id: "two", merchant: "CAFE\u0301 नमस्ते@upi", amountInr: 0.11, refundAmount: 0, dateMillis: at("2027-02-05") };

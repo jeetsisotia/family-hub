@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -3211,9 +3211,11 @@ async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope
 
 // ---------- what a card or account is ----------
 let editingSrc = null;
+let editingSourceScope = null;
 $("srcList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
   editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id && String(!!r._private) === li.dataset.priv); if (!editingSrc) return;
+  editingSourceScope = captureMutationScope();
   $("srcHead").textContent = editingSrc.title;
   const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && !!r._private === !!editingSrc._private && r.last4 && r.last4 === editingSrc.last4);
   $("srcInfo").textContent = (editingSrc.bank ? editingSrc.bank + " · " : "") + (editingSrc.last4 ? "ending " + editingSrc.last4 : "") +
@@ -3224,14 +3226,35 @@ $("srcList").addEventListener("click", (e) => {
 $("srcForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
-  const rec = editingSrc, type = $("srcType").value;
+  const rec = editingSrc, type = $("srcType").value, scope = editingSourceScope;
   $("srcDialog").close();
-  if (!rec || type === rec.type) return;
+  if (!rec || !scope || !["account", "card", "debit_card"].includes(type) || type === rec.type || !isMutationScopeCurrent(scope)) return;
   if (DEMO) { toast("Demo: nothing is saved"); return; }
-  const upd = { type, updatedAt: Date.now() };
-  if (type === "account" && !rec.category) upd.category = "Savings";
-  const ref = rec._private ? doc(db, "users", S.user.uid, "items", rec.id) : doc(db, "families", S.familyId, "items", rec.id);
-  try { await updateDoc(ref, upd); toast("Saved as " + $("srcType").selectedOptions[0].text.toLowerCase()); } catch (err) { toast("Could not change: " + err.code); }
+  const label = $("srcType").selectedOptions[0].text.toLowerCase();
+  const ref = rec._private ? doc(db, "users", scope.session.uid, "items", rec.id) : doc(db, "families", scope.familyId, "items", rec.id);
+  try {
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!rec._private) {
+        if (!canEditSection("finance")) throw new Error("You have view access to Finance.");
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const current = (await transaction.get(ref)).data();
+      assertMutationScope(scope);
+      if (!current || current.isDeleted || ["type", "title", "bank", "last4"].some(key => rec[key] !== current[key])) {
+        throw new Error("The payment source changed. Reopen it to review its details.");
+      }
+      const history = [...scopedRows("expenses"), ...scopedRows("items")];
+      if (instrumentHasHistory(rec, history)) throw new Error("This source has linked records. Add a separate source to preserve its history.");
+      const patch = { type, updatedAt: Date.now() };
+      if (type === "account" && !current.category) patch.category = "Savings";
+      transaction.update(ref, patch);
+    });
+    if (isMutationScopeCurrent(scope)) toast("Saved as " + label);
+  } catch (error) {
+    if (isMutationScopeCurrent(scope)) toast(mutationMessage(error));
+  }
 });
 
 
