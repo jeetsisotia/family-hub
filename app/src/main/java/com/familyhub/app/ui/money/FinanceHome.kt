@@ -466,7 +466,8 @@ fun FinanceDashboard(env: AppEnv) {
                         }
                     }
                 }
-                item { SectionHeader("Latest", "View all") { env.navigate("transactions") } }
+                // Open the list in the space and month shown here (the same route the category rows use), so it holds exactly these entries.
+                item { SectionHeader("Latest", "View all") { env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:") } }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
