@@ -43,6 +43,7 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
 fun moneyAlerts(data: Map<String, List<Rec>>, now: Long = System.currentTimeMillis()): List<AlertItem> =
     Ledger.dues(data, now - 30 * DAY_MS, now + 30 * DAY_MS, now)
         .filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }
+        .filter { d -> !emiPaidByUnlinkedDebit(d, data, now) }
         .filter { d ->
             val days = daysUntil(d.dueMillis, now)
             days <= when (d.kind) { "subscription" -> 7; "card" -> 10; else -> 30 }
@@ -51,6 +52,16 @@ fun moneyAlerts(data: Map<String, List<Rec>>, now: Long = System.currentTimeMill
             val what = when (d.kind) { "card" -> "Card bill due"; "emi" -> "EMI due"; "subscription" -> "Renews"; "policy" -> "Premium due"; else -> "Bill due" }
             AlertItem(d.title, if (d.amount > 0) "$what • ${inr(d.amount)}" else what, d.dueMillis, "due_calendar", daysUntil(d.dueMillis, now) < 0)
         }
+
+/** An EMI due whose exact bank debit is already in the ledger but not linked yet: no reminder for it. */
+private fun emiPaidByUnlinkedDebit(d: Ledger.Due, data: Map<String, List<Rec>>, now: Long): Boolean {
+    if (d.kind != "emi" || d.sourceCollection != "items" || !d.key.startsWith("loan:")) return false
+    val no = d.key.substringAfterLast(':').toIntOrNull() ?: return false
+    val loan = data["items"].orEmpty().firstOrNull { Ledger.id(it) == d.sourceId } ?: return false
+    val expenses = data["expenses"].orEmpty()
+    val inst = Ledger.loanStatus(loan, expenses, now).schedule.firstOrNull { it.no == no } ?: return false
+    return com.familyhub.app.money.EmiLink.likelyPaidBy(loan, inst, expenses) != null
+}
 
 /** Typed-in alerts plus worked-out ones, soonest first. */
 fun allAlerts(data: Map<String, List<Rec>>): List<AlertItem> =
