@@ -629,6 +629,7 @@
       <div class="row" id="txKindRow"><label class="check"><input type="radio" name="kind" value="EXPENSE" checked> Expense</label><label class="check"><input type="radio" name="kind" value="INCOME"> Income</label></div>
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
+      <p id="txPostingStatus" class="small muted" hidden></p>
       <p id="txRefundSummary" class="small muted" hidden></p>
       <button id="txStatementSourceButton" class="btn" type="button" hidden>Original statement entry</button>
       <p id="txStatementSource" class="small muted" aria-live="polite"></p>

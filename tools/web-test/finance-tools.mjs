@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
+  DAY, isPosted, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
   financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
@@ -629,4 +629,17 @@ test("duplicate confirmation preserves original data and scoped undo requires th
   assert.equal(duplicateReviewChange(keep, deleted, now, true).isDeleted, false);
   assert.throws(() => duplicateReviewChange(keep, { ...copy, _private: true }, now), /changed/);
   assert.throws(() => duplicateReviewChange({ ...keep, id: "c" }, deleted, now, true), /changed/);
+});
+
+test("unposted card payments, charges and refund authorizations never affect recorded balances", () => {
+  const pending = { id: "p", type: "EXPENSE", amountInr: 89, dateMillis: now,
+    accountId: account.id, status: " Processing " };
+  const failed = { ...pending, id: "f", type: "CARD_PAYMENT", cardId: card.id, status: "FAILED" };
+  const refund = { ...pending, id: "r", type: "INCOME", cardId: card.id, status: "AUTHORIZED", isRefund: true };
+  assert.equal([pending, failed, refund].some(isPosted), false);
+  assert.equal(accountBalance(account, [pending, failed, refund]).balance, account.openingBalance);
+  assert.equal(cardStatus(card, [pending, failed, refund], now).outstanding, 0);
+  assert.throws(() => refundChange({ ...pending, id: "charged", status: "POSTED", amountInr: 100 }, refund), /confirmed/);
+  assert.throws(() => refundChange(pending, { ...refund, status: "POSTED" }), /active expense/);
+  assert.equal(new Map(transactionReviewGroups([pending, failed, refund], [], now)).get("Unposted transactions").length, 3);
 });

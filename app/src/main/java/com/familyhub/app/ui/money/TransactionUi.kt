@@ -395,6 +395,7 @@ fun TransactionSheet(
                 else -> "Expense"
             }
             val status = when {
+                !Ledger.isPosted(rec) -> rec.str("status").ifBlank { "Unposted" }
                 rec.bool("notExpense") -> "Not counted"
                 (type == "BILL" || type == "EMI") && !rec.bool("isPaid") -> "Not paid yet"
                 else -> "Paid"

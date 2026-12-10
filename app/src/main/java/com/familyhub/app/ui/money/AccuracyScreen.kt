@@ -132,7 +132,7 @@ private fun TransactionReview(env: AppEnv, family: Boolean) {
         }
     }
     open?.let { entry ->
-        if (Ledger.type(entry) == "TRANSFER") TransferReviewDialog(env, entry, instruments) { open = null }
+        if (Ledger.type(entry) == "TRANSFER" && Ledger.isPosted(entry)) TransferReviewDialog(env, entry, instruments) { open = null }
         else TransactionDetails(env, entry, transactions, { open = null }) { editing = it }
     }
     editing?.let { entry -> TransactionForm(env, entry, FinanceMonth.Kind.EXPENSE) { editing = null } }

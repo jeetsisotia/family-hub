@@ -183,15 +183,18 @@ object Accuracy {
         now: Long = System.currentTimeMillis()
     ): List<ReviewGroup> {
         val rows = txns.filter { Ledger.live(it) && it.s("id").isNotBlank() }
-        val pending = setOf("PENDING", "FAILED", "DECLINED", "CANCELLED", "DISPUTED", "REVERSED")
+        val excluded = setOf("DISPUTED", "REVERSED")
         val available = rows.filter {
             (it.l("dateMillis") ?: 0L) in 1..Ledger.endOfDay(now) &&
-                it["isPaid"] != false && it.s("status").trim().uppercase(java.util.Locale.ROOT) !in pending
+                Ledger.isPosted(it) && it.s("status").trim().uppercase(java.util.Locale.ROOT) !in excluded
         }
         val claimed = rows.map { Ledger.isPersonal(it) to it.s("dueKey") }.toSet()
         val instruments = items.groupBy(Ledger::isPersonal)
         val deleted = instruments.mapValues { Recategorize.deletedCategoryNames(it.value) }
         return listOf(
+            ReviewGroup("Unposted transactions", rows.filter {
+                Ledger.type(it) in setOf("EXPENSE", "INCOME", "TRANSFER", "CARD_PAYMENT") && !Ledger.isPosted(it)
+            }),
             ReviewGroup("Unmatched refunds", available.filter {
                 Ledger.type(it) == "INCOME" && it["isRefund"] == true && it.s("refundOf").isBlank()
             }),

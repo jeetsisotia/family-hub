@@ -66,27 +66,31 @@ object Ledger {
     /** Money types that only move money around and never count as income or spending. */
     val MOVES = setOf("TRANSFER", "CARD_PAYMENT", "ADJUSTMENT")
 
-    fun isPaidDue(r: Map<String, Any?>): Boolean = r["isPaid"] as? Boolean ?: true
+    private val unpostedStatuses = setOf("PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")
+
+    fun isPaidDue(r: Map<String, Any?>): Boolean =
+        r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
+
+    fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
 
     /** Counts as spending in reports and budgets. */
     fun isSpend(r: Map<String, Any?>): Boolean {
-        if (!live(r) || r.b("notExpense")) return false
+        if (!isPosted(r) || r.b("notExpense")) return false
         return when (type(r)) {
             // Money put into savings is kept, not spent; it shows in the savings figure.
-            "EXPENSE" -> true
-            "BILL", "EMI" -> isPaidDue(r)
+            "EXPENSE", "BILL", "EMI" -> true
             else -> false
         }
     }
 
-    fun isIncome(r: Map<String, Any?>): Boolean = live(r) && !r.b("notExpense") && !r.b("isRefund") && type(r) == "INCOME"
+    fun isIncome(r: Map<String, Any?>): Boolean = isPosted(r) && !r.b("notExpense") && !r.b("isRefund") && type(r) == "INCOME"
 
     /**
      * Money back for a purchase (a refund or reversal) that has not been merged into that purchase.
      * It lowers spending in the month it arrives and is never income. A merged refund ("refundOf" set)
      * is already taken off its purchase, so it is not counted again.
      */
-    fun isRefund(r: Map<String, Any?>): Boolean = live(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
+    fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
     fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0)))
@@ -101,11 +105,11 @@ object Ledger {
         val purchaseId = id(purchase)
         require(purchaseId.isNotBlank() && id(credit).isNotBlank() && purchaseId != id(credit) &&
             sameScope(purchase, credit)) { "Choose two different entries in the same space." }
-        require(live(purchase) && live(credit) && isSpend(purchase) && type(credit) == "INCOME") {
+        val expense = type(purchase) in setOf("EXPENSE", "BILL", "EMI") && !purchase.b("notExpense")
+        require(live(purchase) && live(credit) && expense && (unlink || isPosted(purchase)) && type(credit) == "INCOME") {
             "Choose an active expense and refund credit."
         }
-        if (!unlink) require(credit["isPaid"] != false &&
-            credit.s("status").trim().uppercase() !in setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")) {
+        if (!unlink) require(isPosted(credit)) {
             "Only a confirmed refund credit can be linked."
         }
         val linked = credit.s("refundOf")
@@ -146,7 +150,7 @@ object Ledger {
     private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
     private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
     private val renewableCycles = setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")
-    private val unconfirmedRenewal = setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED")
+    private val unconfirmedRenewal = unpostedStatuses + "REVERSED"
 
     private fun renewalMerchant(value: String): String =
         java.text.Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC)
@@ -391,7 +395,7 @@ object Ledger {
         var outflow = 0L
         val aid = id(account)
         for (t in txns) {
-            if (!live(t) || t.s("dueKind") == "card") continue
+            if (!isPosted(t) || t.s("dueKind") == "card") continue
             val at = t.l("dateMillis") ?: 0L
             if (at < from || at > upTo) continue
             val ty = type(t)
@@ -406,7 +410,6 @@ object Ledger {
                 "INCOME" -> inflow += a
                 "ADJUSTMENT" -> if (a >= 0) inflow += a else outflow += -a
                 "TRANSFER", "CARD_PAYMENT" -> outflow += a
-                "BILL", "EMI" -> if (isPaidDue(t) && !isCardPurchase(t)) outflow += a
                 else -> if (!isCardPurchase(t)) outflow += a
             }
         }
@@ -471,13 +474,12 @@ object Ledger {
 
     private fun cardPosting(card: Map<String, Any?>, record: Map<String, Any?>): CardPosting? {
         val at = record.l("dateMillis") ?: return null
-        if (!live(record) || !touchesCard(record, card)) return null
+        if (!isPosted(record) || !touchesCard(record, card)) return null
         val type = type(record)
         val kind = when {
             type == "CARD_PAYMENT" -> "Payment"
             type in MOVES || record.s("dueKind") == "card" -> return null
             type == "INCOME" -> "Credit"
-            (type == "BILL" || type == "EMI") && !isPaidDue(record) -> return null
             isCardPurchase(record) || record.s("cardKind") == "credit" || record.s("paymentMethod").isBlank() -> "Charge"
             else -> return null
         }
@@ -577,7 +579,7 @@ object Ledger {
         val fallback = if (sameMonth < originalDue) sameMonth else endOfDay(dayOfMonth(originalDue, statementDay(card), -1))
         val statement = (bill.l("cardStatementMillis") ?: bill.l("_webCardStatementMillis"))?.takeIf { it in 1 until originalDue } ?: fallback
         val through = min(endOfDay(now), originalDue + 20 * DAY)
-        val observed = txns.filter { live(it) && type(it) == "CARD_PAYMENT" && touchesCard(it, card) &&
+        val observed = txns.filter { isPosted(it) && type(it) == "CARD_PAYMENT" && touchesCard(it, card) &&
             (it.l("dateMillis") ?: 0L) in (statement + 1)..through }.sumOf(::paiseOf)
         val recorded = max(observed, paise(bill.n("_webPaidAmountInr") ?: 0.0))
         val remaining = if (bill.b("isPaid")) 0L else max(0L, paiseOf(bill) - recorded)

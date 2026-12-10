@@ -13,7 +13,9 @@ const n = (row, key, fallback = 0) => number(row?.[key]) ?? fallback;
 const str = (row, key) => typeof row?.[key] === "string" ? row[key] : "";
 const live = (row) => row?.isDeleted !== true;
 const type = (row) => (str(row, "type") || "EXPENSE").toUpperCase();
-const paid = (row) => row?.isPaid !== false;
+const unpostedStatuses = new Set(["PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"]);
+const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
+export const isPosted = row => live(row) && paid(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
 export const dueIdentity = (due) => `${due?._private ? "private" : "family"}:${due?.key || ""}`;
@@ -90,11 +92,11 @@ export function refundChange(purchase, credit, unlink = false) {
   if (!purchase.id || !credit.id || purchase.id === credit.id || !sameScope(purchase, credit)) {
     throw new Error("Choose two different entries in the same space.");
   }
-  const spend = !purchase.notExpense && (type(purchase) === "EXPENSE" || (["BILL", "EMI"].includes(type(purchase)) && paid(purchase)));
+  const spend = !purchase.notExpense && ["EXPENSE", "BILL", "EMI"].includes(type(purchase)) && (unlink || isPosted(purchase));
   if (!live(purchase) || !live(credit) || !spend || type(credit) !== "INCOME") {
     throw new Error("Choose an active expense and refund credit.");
   }
-  if (!unlink && (credit.isPaid === false || ["PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"].includes(str(credit, "status").trim().toUpperCase()))) {
+  if (!unlink && !isPosted(credit)) {
     throw new Error("Only a confirmed refund credit can be linked.");
   }
   const linked = str(credit, "refundOf");
@@ -121,7 +123,7 @@ export function accountBalance(account, expenses, debitCards = [], upTo = Infini
   const opening = n(account, "openingBalance"), from = account.openingDateMillis == null ? 0 : startOfDay(n(account, "openingDateMillis"));
   let moneyIn = 0, moneyOut = 0;
   for (const tx of expenses) {
-    if (!sameScope(tx, account) || !live(tx) || tx.dueKind === "card") continue;
+    if (!sameScope(tx, account) || !isPosted(tx) || tx.dueKind === "card") continue;
     const at = n(tx, "dateMillis"); if (at < from || at > upTo) continue;
     const amount = paise(n(tx, "amountInr")), kind = type(tx);
     if (kind === "TRANSFER" && matchesAccount(tx, account, "toAccountId", "toAccount")) { moneyIn += amount; continue; }
@@ -129,7 +131,7 @@ export function accountBalance(account, expenses, debitCards = [], upTo = Infini
     if (kind === "INCOME") moneyIn += amount;
     else if (kind === "ADJUSTMENT") { if (amount >= 0) moneyIn += amount; else moneyOut -= amount; }
     else if (kind === "TRANSFER" || kind === "CARD_PAYMENT") moneyOut += amount;
-    else if ((kind !== "BILL" && kind !== "EMI" || paid(tx)) && !cardPurchase(tx)) moneyOut += amount;
+    else if (!cardPurchase(tx)) moneyOut += amount;
   }
   return { id: account.id, title: account.title || "Account", kind: account.category || "Savings", _private: !!account._private,
     opening, moneyIn: rupees(moneyIn), moneyOut: rupees(moneyOut), balance: rupees(paise(opening) + moneyIn - moneyOut) };
@@ -143,13 +145,12 @@ const cardDueDay = (card) => {
 };
 function cardPosting(card, row) {
   const at = number(row.dateMillis);
-  if (at === null || !live(row) || !touchesCard(row, card)) return null;
+  if (at === null || !isPosted(row) || !touchesCard(row, card)) return null;
   const transactionType = type(row);
   let kind;
   if (transactionType === "CARD_PAYMENT") kind = "Payment";
   else if (["TRANSFER", "ADJUSTMENT"].includes(transactionType) || row.dueKind === "card") return null;
   else if (transactionType === "INCOME") kind = "Credit";
-  else if (["BILL", "EMI"].includes(transactionType) && !paid(row)) return null;
   else if (cardPurchase(row) || row.cardKind === "credit" || !row.paymentMethod) kind = "Charge";
   else return null;
   const amount = paise(n(row, "amountInr"));
@@ -273,7 +274,7 @@ export function loanStatus(loan, expenses, now = Date.now()) {
 
 const renewalNoise = new Set(["upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for"]);
 const renewableCycles = new Set(["", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly"]);
-const unconfirmedRenewal = new Set(["PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED"]);
+const unconfirmedRenewal = new Set([...unpostedStatuses, "REVERSED"]);
 const renewalMerchant = value => value.toLowerCase().normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u)
   .filter(word => word && !renewalNoise.has(word)).join(" ");
 const subscriptionDueKey = (sub, due) => `sub:${sub.id}:${monthKey(due)}`;
@@ -385,7 +386,9 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
   const scopedItems = [false, true].map(scope => items.filter(item => Boolean(item._private) === scope));
   const instruments = scopedItems.map(scope => scope.filter(live));
   const groups = new Map([
-    ["Possible duplicates", []], ["Unmatched refunds", []], ["Possible subscription renewals", []],
+    ["Possible duplicates", []], ["Unmatched refunds", []], ["Unposted transactions", active.filter(row =>
+      ["EXPENSE", "INCOME", "TRANSFER", "CARD_PAYMENT"].includes(type(row)) && !isPosted(row))],
+    ["Possible subscription renewals", []],
     ["Transfers to reconcile", []], ["Needs a category", []], ["Needs a payment source", []]
   ]);
   const references = new Map();
@@ -481,7 +484,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
     }
     add(due);
   }
-  const payments = expenses.filter((tx) => live(tx) && type(tx) === "CARD_PAYMENT");
+  const payments = expenses.filter((tx) => isPosted(tx) && type(tx) === "CARD_PAYMENT");
   for (const card of items.filter((row) => live(row) && row.type === "card")) {
     const state = cardStatus(card, expenses, now);
     for (let k = -1; k <= 2; k++) {
@@ -573,7 +576,7 @@ export function duePaymentInfo(due, state, now = state.now ?? Date.now()) {
   if (fallbackStatement >= originalDue) fallbackStatement = endOfDay(dayOfMonth(originalDue, statementDay(card), -1));
   const recordedStatement = number(source?.cardStatementMillis) ?? number(source?._webCardStatementMillis);
   const statementAt = recordedStatement !== null && recordedStatement > 0 && recordedStatement < originalDue ? recordedStatement : fallbackStatement;
-  const observedPaid = (state.expenses || []).filter((tx) => live(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) &&
+  const observedPaid = (state.expenses || []).filter((tx) => isPosted(tx) && type(tx) === "CARD_PAYMENT" && touchesCard(tx, card) &&
     n(tx, "dateMillis") > statementAt && n(tx, "dateMillis") <= Math.min(endOfDay(now), originalDue + 20 * DAY)).reduce((total, tx) => total + paise(n(tx, "amountInr")), 0);
   const marker = (state.expenses || []).find((row) => sameScope(row, due) && row.id === generatedDueId(due.key));
   const previousPaid = Math.max(observedPaid, paise(n(source, "_webPaidAmountInr")), paise(n(marker, "_webPaidAmountInr")));

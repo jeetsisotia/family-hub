@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -91,9 +91,9 @@ function vibrate() { try { navigator.vibrate && navigator.vibrate(8); } catch (e
 // Same rules as the phone's money engine (money/Ledger.kt): spending is EXPENSE, plus BILL and EMI once paid;
 // transfers, card payments, adjustments and savings never count; a refund lowers spending and is not income.
 const T = (r) => String(r.type || "EXPENSE").toUpperCase();
-const isSpend = (r) => !r.isDeleted && r.notExpense !== true && (T(r) === "EXPENSE" || ((T(r) === "BILL" || T(r) === "EMI") && r.isPaid !== false));
-const isIncome = (r) => !r.isDeleted && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
-const isRefund = (r) => !r.isDeleted && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
+const isSpend = (r) => isPosted(r) && r.notExpense !== true && ["EXPENSE", "BILL", "EMI"].includes(T(r));
+const isIncome = (r) => isPosted(r) && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
+const isRefund = (r) => isPosted(r) && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
 const spendAmt = purchaseNetAmount;
 const spentOf = (rows) => Math.max(0, rows.filter(isSpend).reduce((s, r) => s + spendAmt(r), 0) - rows.filter(isRefund).reduce((s, r) => s + num(r.amountInr), 0));
 const incomeOf = (rows) => rows.filter(isIncome).reduce((s, r) => s + num(r.amountInr), 0);
@@ -2302,7 +2302,7 @@ $("txReviewUndo").addEventListener("click", async () => {
 });
 
 function showTransferReview(record) {
-  const visible = record && T(record) === "TRANSFER" &&
+  const visible = record && isPosted(record) && T(record) === "TRANSFER" &&
     (!record.accountId || !record.toAccountId) && (record._private || DEMO || canEditSection("finance"));
   $("txTransferReview").hidden = !visible;
   if (!visible) return false;
@@ -2374,6 +2374,8 @@ function openTx(rec) {
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
   const refundSummary = $("txRefundSummary");
+  $("txPostingStatus").hidden = !rec || isPosted(rec);
+  $("txPostingStatus").textContent = rec?.status || "Unposted";
   const net = rec && isSpend(rec) ? spendAmt(rec) : null;
   refundSummary.hidden = net === null || net === num(rec.amountInr);
   refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;

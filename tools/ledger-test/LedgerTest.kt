@@ -835,6 +835,19 @@ fun main() {
                 Ledger.accountAdjustment(statement, ledger.balance, -100.0, after, date)?.amount == -1000.0)
     }
 
+    val unpostedDate = 1_802_000_000_000L
+    val unpostedBank = mapOf("id" to "unposted-bank", "type" to "account", "openingBalance" to 1000.0)
+    val unpostedCard = mapOf("id" to "unposted-card", "type" to "card", "statementDay" to 5)
+    val unpostedExpense = mapOf("type" to "EXPENSE", "id" to "auth", "amountInr" to 89.0,
+        "dateMillis" to unpostedDate, "accountId" to "unposted-bank", "status" to "PROCESSING")
+    val failedPayment = unpostedExpense + mapOf("id" to "failed", "type" to "CARD_PAYMENT", "cardId" to "unposted-card", "status" to "FAILED")
+    val authorizedRefund = unpostedExpense + mapOf("id" to "refund-auth", "type" to "INCOME", "cardId" to "unposted-card",
+        "status" to "AUTHORIZED", "isRefund" to true)
+    val unposted = listOf(unpostedExpense, failedPayment, authorizedRefund)
+    check("unposted authorizations, payments and credits have no impact on recorded balances",
+        unposted.none(Ledger::isPosted) && Ledger.accountBalance(unpostedBank, unposted, emptyList()).balance == 1000.0 &&
+            Ledger.cardStatus(unpostedCard, unposted, unpostedDate).outstanding == 0.0 &&
+            !Ledger.isRefund(authorizedRefund) && !Ledger.isSpend(unpostedExpense))
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
