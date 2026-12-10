@@ -581,6 +581,18 @@ jobs:
           adb shell pm revoke $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1; sleep 2
           call_stress "microphone denied" no
           adb shell pm grant $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1
+          # ---- Call keyboard (10 Dec): a call screen opening over a focused chat box must close the keyboard and keep it closed ----
+          adb shell am start -W -n $PKG/.DemoActivity --es route call_keyboard >/dev/null 2>&1; sleep 4
+          kb_before=$(adb shell dumpsys input_method | grep -c "mInputShown=true"); echo "INFO keyboard shown before the call screen: $kb_before"
+          sleep 5; shot demo_call_keyboard; screen_text call_kb
+          seen 'CALL SCREEN' call_kb "call keyboard: the call screen is showing"
+          sleep 3
+          kb_after=$(adb shell dumpsys input_method | grep -c "mInputShown=true")
+          if [ "$kb_after" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK call keyboard: keyboard closed while the call screen is showing: $r"; echo "CHECK call keyboard: keyboard closed while the call screen is showing: $r" >> shots/checks.txt
+          adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -n $PKG/.DemoActivity >/dev/null 2>&1; sleep 3
+          kb_back=$(adb shell dumpsys input_method | grep -c "mInputShown=true")
+          if [ "$kb_back" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK call keyboard: not reopened after background and return: $r"; echo "CHECK call keyboard: not reopened after background and return: $r" >> shots/checks.txt
+          adb shell am force-stop $PKG
           # ---- Savings challenges and the widget privacy setting ----
           srch challenges none chal; seen 'Challenge progress' chal "challenges: progress card"
           seen 'behind plan' chal "challenges: 52-week shows how far behind plan"
