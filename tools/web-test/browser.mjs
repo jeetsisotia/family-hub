@@ -111,7 +111,7 @@ try {
   await dock.getByRole("button", { name: "Collapse" }).click();
   await page.reload();
   await waitForRoute("home");
-  assert.equal(await dock.getByRole("button", { name: "Expand" }).isVisible(), true);
+  await dock.getByRole("button", { name: "Expand" }).waitFor({ state: "visible", timeout: 10000 }); // isVisible() does not wait; the dock renders after sign-in state settles
   await dock.getByRole("button", { name: "Expand" }).click();
   const firstDockCard = dock.locator(".smart-dock-card").first();
   const dockTitle = await firstDockCard.getByRole("link").textContent();
