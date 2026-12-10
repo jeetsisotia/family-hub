@@ -478,7 +478,7 @@ object Ledger {
         val first = loan.l("startMillis") ?: loan.l("nextDueMillis") ?: now
         // Entries merged into a linked bank payment (EmiLink) are kept for the record but are not payments.
         val payments = txns.filter {
-            live(it) && type(it) == "EMI" && isPaidDue(it) && it.s("mergedInto").isBlank() &&
+            live(it) && isPersonal(it) == isPersonal(loan) && type(it) == "EMI" && isPaidDue(it) && it.s("mergedInto").isBlank() &&
                 (it.s("loanId") == id(loan) || (it.s("loanId").isBlank() && it.s("loan") == loan.s("title")))
         }
         // Money paid towards each numbered instalment, in paise (several part payments add up).

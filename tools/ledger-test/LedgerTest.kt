@@ -712,6 +712,20 @@ fun emiLinkChecks() {
     check("EMI link: income cannot be an EMI payment", !L.link(kia, inst25, salary, txns, now).ok)
     check("EMI link: no double count is reported after linking", L.possibleDoubles(after).isEmpty() && L.possibleDoubles(txns).size == 1)
 
+    val privateDebit = ach + ("_private" to true)
+    val privateEmi = appEmi + ("_private" to true)
+    check("EMI source: a matching debit in another space is neither suggested nor linkable",
+        L.suggestions(kia, inst25, listOf(privateDebit)).isEmpty() && !L.link(kia, inst25, privateDebit, listOf(privateDebit), now).ok)
+    check("EMI source: a same-ID instalment in another space stays unpaid",
+        Ledger.loanStatus(kia, listOf(privateEmi), now).schedule[24].status != "PAID")
+    check("EMI source: link leaves another space's matching EMI alone",
+        L.link(kia, inst25, ach, listOf(ach, privateEmi), now).changes.map { it.rec["id"] } == listOf("ach"))
+    check("EMI source: unlink leaves another space's same-ID merged entry alone",
+        L.unlink(ach + f, listOf(privateEmi + ("mergedInto" to "ach")), now).changes.size == 1)
+    check("EMI source: linked renewal and refund payments are never reclassified",
+        !L.link(kia, inst25, ach + ("dueKind" to "subscription"), txns, now).ok &&
+            !L.link(kia, inst25, ach + ("refundAmount" to 10.0), txns, now).ok)
+
     // Unlink restores both entries exactly.
     val un = L.unlink(after.first { it["id"] == "ach" }, after, now + 1)
     val back = after.map { r -> un.changes.firstOrNull { it.rec["id"] == r["id"] }?.let { (r + it.fields).filterValues { v -> v != null } } ?: r }

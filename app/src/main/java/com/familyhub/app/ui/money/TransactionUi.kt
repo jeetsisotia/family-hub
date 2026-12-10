@@ -314,7 +314,9 @@ fun TransactionSheet(
     }
 
     var linking by remember { mutableStateOf(false) }
-    val loans = remember(categoryItems) { categoryItems.filter { it.str("type") == "loan" && !it.bool("isDeleted") } }
+    val loans = remember(categoryItems, rec) {
+        categoryItems.filter { it.str("type") == "loan" && Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(rec) }
+    }
     if (showCategories) {
         CategoryPickerSheet(
             items = categoryItems, kind = kind, title = "Category for ${rec.str("title").ifBlank { "this entry" }.take(40)}",

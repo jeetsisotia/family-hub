@@ -134,9 +134,10 @@ private fun ConfirmLink(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmiLinkSheet(
-    txn: Rec, loans: List<Rec>, all: List<Rec>, byName: String,
+    txn: Rec, loans: List<Rec>, transactions: List<Rec>, byName: String,
     onDismiss: () -> Unit, onApply: (List<Pair<Rec, Map<String, Any?>>>) -> Unit
 ) {
+    val all = remember(transactions, txn) { transactions.filter { Ledger.isPersonal(it) == Ledger.isPersonal(txn) } }
     val now = remember { System.currentTimeMillis() }
     val linked = EmiLink.isBankLinked(txn)
     // When changing a link, the choices are worked out as if the old link were already removed.
@@ -183,7 +184,7 @@ fun EmiLinkSheet(
             PaymentLine(txn)
             if (linked && !changing) {
                 val (lid, no) = EmiLink.linkOf(txn) ?: ("" to 0)
-                val title = loans.firstOrNull { it.str("id") == lid }?.str("title") ?: txn.str("loan")
+                val title = loans.firstOrNull { Ledger.isPersonal(it) == Ledger.isPersonal(txn) && it.str("id") == lid }?.str("title") ?: txn.str("loan")
                 Text("This payment is $title EMI $no." + (txn.str("emiLinkedBy").takeIf { it.isNotBlank() }?.let { " Linked by $it" } ?: "") +
                     (txn.lng("emiLinkedAt")?.let { " on ${formatDate(it)}." } ?: ""), style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 8.dp))
@@ -261,9 +262,10 @@ fun EmiLinkSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InstalmentSheet(
-    loan: Rec, status: Ledger.LoanStatus, inst: Ledger.Installment, all: List<Rec>, byName: String,
+    loan: Rec, status: Ledger.LoanStatus, inst: Ledger.Installment, transactions: List<Rec>, byName: String,
     onDismiss: () -> Unit, onMarkPaid: () -> Unit, onApply: (List<Pair<Rec, Map<String, Any?>>>) -> Unit
 ) {
+    val all = remember(transactions, loan) { transactions.filter { Ledger.isPersonal(it) == Ledger.isPersonal(loan) } }
     val now = remember { System.currentTimeMillis() }
     val loanId = Ledger.id(loan)
     val payments = remember(all, loanId, inst.no) {
