@@ -713,6 +713,24 @@ try {
         assert.equal(await page.locator("#"+id).isVisible(),true,route+" missing global context "+id);
       }
       assert.equal(await page.locator('.view[data-view="'+route+'"]').isVisible(),true,route+" hidden");
+      if(route==="insights"){
+        const space = page.locator("#space"), previousSpace = await space.inputValue();
+        try {
+          await space.selectOption("family");
+          const search = page.locator("#insMerchantSearch");
+          await search.fill("swiggy");
+          await page.locator("#insMerchantChoice").selectOption("swiggy");
+          assert.match(await page.locator("#insMerchantSummary").textContent(), /1 posted purchase.*500/);
+          await page.locator("#insMerchantRows button").click();
+          assert.equal(await page.locator("#txDialog").isVisible(), true);
+          assert.equal(await page.locator("#txTitle").inputValue(), "Swiggy");
+          await page.locator('#txDialog button[value="cancel"]').click();
+          await search.fill("");
+          await noOverflow(viewport.width+"px merchant history");
+        } finally {
+          await space.selectOption(previousSpace);
+        }
+      }
       if(route==="health"){
         assert.equal(await page.locator('[data-health-tab="steps"]').isVisible(),true);
         await page.locator('[data-health-tab="steps"]').click();
