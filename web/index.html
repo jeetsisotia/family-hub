@@ -225,6 +225,12 @@
           <div class="card stat"><div class="label">Income</div><div class="big" id="mIncome">₹0</div></div>
           <div class="card stat"><div class="label">Entries</div><div class="big" id="mCount">0</div></div>
         </div>
+        <details id="txReview" class="card">
+          <summary>Review transactions</summary>
+          <button id="txReviewUndo" type="button" class="btn" hidden>Undo last duplicate removal</button>
+          <p id="txReviewStatus" class="small muted" aria-live="polite"></p>
+          <div id="txReviewGroups" class="stack"></div>
+        </details>
         <div class="card"><h3>Transactions</h3><ul id="txList" class="list"></ul></div>
         <div class="card"><h3>Accounts and cards</h3><ul id="srcList" class="list"></ul>
           <div class="row wrap"><button class="btn" type="button" data-add="account">+ Bank account</button><button class="btn" type="button" data-add="card">+ Credit card</button>
@@ -634,14 +640,39 @@
       <div class="row" id="txKindRow"><label class="check"><input type="radio" name="kind" value="EXPENSE" checked> Expense</label><label class="check"><input type="radio" name="kind" value="INCOME"> Income</label></div>
       <input id="txTitle" placeholder="What was it for?" required aria-label="Title">
       <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount (₹)" required aria-label="Amount">
+      <p id="txPostingStatus" class="small muted" hidden></p>
       <p id="txRefundSummary" class="small muted" hidden></p>
-      <button id="txRenewalUnlink" class="btn hidden" type="button">Unlink subscription renewal</button>
-      <details id="txRefundControls" hidden>
-        <summary>Link or unlink a refund</summary>
-        <label for="txRefundChoice">Purchase or refund credit</label>
-        <select id="txRefundChoice"></select>
-        <button class="btn" type="button" id="txRefundApply">Apply refund change</button>
-        <p id="txRefundStatus" class="small muted" aria-live="polite"></p>
+      <button id="txStatementSourceButton" class="btn" type="button" hidden>Original statement entry</button>
+      <p id="txStatementSource" class="small muted" aria-live="polite"></p>
+      <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
+      <details id="txReconcile" hidden>
+        <summary>Link or reconcile</summary>
+        <div id="txDuplicateReview" class="stack" hidden>
+          <label>Possible duplicate to remove <select id="txDuplicateChoice"></select></label>
+          <p class="small muted">The open transaction will be kept. The selected entry moves to Recently deleted.</p>
+          <p id="txDuplicateStatus" class="small muted" aria-live="polite"></p>
+          <button class="btn" type="button" id="txDuplicateApply">Review duplicate removal</button>
+        </div>
+        <div id="txTransferReview" class="stack" hidden>
+          <label>From account <select id="txTransferFrom"></select></label>
+          <label>To account <select id="txTransferTo"></select></label>
+          <p id="txTransferStatus" class="small muted" aria-live="polite"></p>
+          <button class="btn" type="button" id="txTransferApply">Save transfer accounts</button>
+        </div>
+        <div id="txRenewalControls" hidden>
+          <label for="txRenewalChoice">Subscription and renewal date</label>
+          <select id="txRenewalChoice"></select>
+          <p id="txRenewalPreview" class="small muted"></p>
+          <button class="btn" type="button" id="txRenewalLink" disabled>Link existing payment</button>
+          <p id="txRenewalStatus" class="small muted" aria-live="polite"></p>
+        </div>
+        <button id="txRenewalUnlink" class="btn hidden" type="button">Unlink subscription renewal</button>
+        <div id="txRefundControls" hidden>
+          <label for="txRefundChoice">Purchase or refund credit</label>
+          <select id="txRefundChoice"></select>
+          <button class="btn" type="button" id="txRefundApply">Apply refund change</button>
+          <p id="txRefundStatus" class="small muted" aria-live="polite"></p>
+        </div>
       </details>
       <input id="txDate" type="date" required aria-label="Date">
       <select id="txCategory" aria-label="Category"></select>
@@ -793,7 +824,15 @@
 
   <dialog id="statementDialog" aria-labelledby="statementHeading">
     <h3 id="statementHeading">Import bank statement</h3>
-    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. The file is read on this device. Wait for your saved transactions to sync, then review the rows before saving them to Only me. Select a possible duplicate only if it is a separate transaction.</p>
+    <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. Review each transaction before importing. The file stays on this device.</p>
+    <label id="statementDestinationRow" hidden>Import into
+      <select id="statementDestination"><option value="personal">Only me</option><option value="family">Family</option></select>
+    </label>
+    <p id="statementSharing" class="small muted" hidden>Family Finance can see the selected transaction dates, amounts and linked sources. Original narration and references are private to you.</p>
+    <label id="statementAccountRow" hidden>Bank account
+      <select id="statementAccount"><option value="">No linked account</option></select>
+    </label>
+    <p id="statementAccountNote" class="small muted" hidden>An optional Balance column records the bank's reported balance for the linked account.</p>
     <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>
     <p id="statementStatus" class="small muted" role="status"></p>
     <ul id="statementRows" class="list"></ul>
@@ -803,7 +842,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=239"></script>
+  <script type="module" src="app.js?v=250"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

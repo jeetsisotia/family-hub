@@ -66,27 +66,31 @@ object Ledger {
     /** Money types that only move money around and never count as income or spending. */
     val MOVES = setOf("TRANSFER", "CARD_PAYMENT", "ADJUSTMENT")
 
-    fun isPaidDue(r: Map<String, Any?>): Boolean = r["isPaid"] as? Boolean ?: true
+    private val unpostedStatuses = setOf("PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")
+
+    fun isPaidDue(r: Map<String, Any?>): Boolean =
+        r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
+
+    fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
 
     /** Counts as spending in reports and budgets. */
     fun isSpend(r: Map<String, Any?>): Boolean {
-        if (!live(r) || r.b("notExpense")) return false
+        if (!isPosted(r) || r.b("notExpense")) return false
         return when (type(r)) {
             // Money put into savings is kept, not spent; it shows in the savings figure.
-            "EXPENSE" -> true
-            "BILL", "EMI" -> isPaidDue(r)
+            "EXPENSE", "BILL", "EMI" -> true
             else -> false
         }
     }
 
-    fun isIncome(r: Map<String, Any?>): Boolean = live(r) && !r.b("notExpense") && !r.b("isRefund") && type(r) == "INCOME"
+    fun isIncome(r: Map<String, Any?>): Boolean = isPosted(r) && !r.b("notExpense") && !r.b("isRefund") && type(r) == "INCOME"
 
     /**
      * Money back for a purchase (a refund or reversal) that has not been merged into that purchase.
      * It lowers spending in the month it arrives and is never income. A merged refund ("refundOf" set)
      * is already taken off its purchase, so it is not counted again.
      */
-    fun isRefund(r: Map<String, Any?>): Boolean = live(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
+    fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
     fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0)))
@@ -101,11 +105,11 @@ object Ledger {
         val purchaseId = id(purchase)
         require(purchaseId.isNotBlank() && id(credit).isNotBlank() && purchaseId != id(credit) &&
             sameScope(purchase, credit)) { "Choose two different entries in the same space." }
-        require(live(purchase) && live(credit) && isSpend(purchase) && type(credit) == "INCOME") {
+        val expense = type(purchase) in setOf("EXPENSE", "BILL", "EMI") && !purchase.b("notExpense")
+        require(live(purchase) && live(credit) && expense && (unlink || isPosted(purchase)) && type(credit) == "INCOME") {
             "Choose an active expense and refund credit."
         }
-        if (!unlink) require(credit["isPaid"] != false &&
-            credit.s("status").trim().uppercase() !in setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")) {
+        if (!unlink) require(isPosted(credit)) {
             "Only a confirmed refund credit can be linked."
         }
         val linked = credit.s("refundOf")
@@ -145,16 +149,36 @@ object Ledger {
 
     private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
     private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
-    private val unconfirmedRenewal = setOf("PENDING", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED", "REVERSED")
+    private val renewableCycles = setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")
+    private val unconfirmedRenewal = unpostedStatuses + "REVERSED"
 
     private fun renewalMerchant(value: String): String =
         java.text.Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC)
             .split(renewalSeparator).filter { it.isNotBlank() && it !in renewalNoise }.joinToString(" ")
 
     /** The same occurrence identity is used by imports and the due editor on both platforms. */
-    fun renewalDocumentId(key: String): String =
-        "web_due_" + java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
+    fun renewalDocumentId(key: String): String = "web_due_" + encodeRecordKey(key)
+
+    private fun encodeRecordKey(key: String): String =
+        java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
             .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
+
+    /** Fill missing transfer endpoints without changing the transaction or its existing account links. */
+    fun reconcileTransfer(entry: Map<String, Any?>, from: Map<String, Any?>, to: Map<String, Any?>): Map<String, Any?> {
+        require(live(entry) && type(entry) == "TRANSFER" && listOf(from, to).all {
+            live(it) && sameScope(entry, it) && it.s("type") == "account" && id(it).isNotBlank()
+        } && id(from) != id(to)) { "Choose two different accounts in this transaction’s space." }
+        fun matches(key: String, title: String, account: Map<String, Any?>): Boolean {
+            val stored = entry.s(key)
+            return if (stored.isNotBlank()) stored == id(account)
+            else entry.s(title).isBlank() || entry.s(title) == account.s("title")
+        }
+        require(matches("accountId", "account", from) && matches("toAccountId", "toAccount", to)) {
+            "An existing transfer endpoint changed. Reopen the transaction."
+        }
+        return mapOf("accountId" to id(from), "account" to from.s("title"),
+            "toAccountId" to id(to), "toAccount" to to.s("title"))
+    }
 
     data class RenewalMatch(val subscriptionId: String, val key: String, val dueMillis: Long) {
         fun fields(): Map<String, Any?> =
@@ -170,15 +194,15 @@ object Ledger {
         if (!amount.isFinite() || amount <= 0 || amount > 1e10 || date !in 1..endOfDay(now)) return null
         val merchant = renewalMerchant(entry.s("merchant").ifBlank { entry.s("title") })
         if (merchant.length < 3 || merchant in setOf("payment", "refund", "unknown", "other")) return null
-        val start = startOfDay(date - 3 * DAY)
-        val end = endOfDay(date + 3 * DAY)
+        val start = startOfDay(shiftLocalDays(date, -3))
+        val end = endOfDay(shiftLocalDays(date, 3))
         return items.mapNotNull { sub ->
             if (!sameScope(entry, sub) || !live(sub) || sub.s("type") != "subscription" ||
                 sub.s("status").let { it.isNotBlank() && !it.equals("Active", true) } ||
                 id(sub).isBlank() || !amount(sub).isFinite() || paiseOf(sub) != paise(amount) ||
                 listOf(sub.s("title"), sub.s("provider")).none { renewalMerchant(it) == merchant }) return@mapNotNull null
             val cycle = sub.s("cycle").trim().lowercase(java.util.Locale.ROOT)
-            if (cycle !in setOf("", "monthly", "quarterly", "yearly", "annual", "annually", "half-yearly", "half yearly")) return@mapNotNull null
+            if (cycle !in renewableCycles) return@mapNotNull null
             val anchor = sub.l("renewalMillis")?.takeIf { it in 1..end } ?: return@mapNotNull null
             val due = nextOccurrence(anchor, cycleMonths(cycle), start)
             if (due !in start..end) return@mapNotNull null
@@ -186,19 +210,79 @@ object Ledger {
         }.singleOrNull()
     }
 
+    data class RenewalOption(val match: RenewalMatch, val title: String, val scheduledAmount: Double)
+
+    /** Explicit review can link a known payment when its merchant text or price has changed. */
+    fun renewalReviewOptions(
+        payment: Map<String, Any?>,
+        items: List<Map<String, Any?>>,
+        expenses: List<Map<String, Any?>>,
+        now: Long
+    ): List<RenewalOption> {
+        val charged = payment.l("dateMillis")?.takeIf { it in 1..endOfDay(now) } ?: return emptyList()
+        val gross = amount(payment)
+        if (type(payment) != "EXPENSE" || !isSpend(payment) || !isPaidDue(payment) || !gross.isFinite() ||
+            gross <= 0 || gross > 1e10 || id(payment).isBlank() || payment.b("isRefund") ||
+            listOf("dueKey", "loanId", "mergedInto", "subscriptionId").any { payment.s(it).isNotBlank() } ||
+            payment.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return emptyList()
+        val from = startOfDay(shiftLocalDays(charged, -35))
+        val to = endOfDay(shiftLocalDays(charged, 35))
+        val used = expenses.filter { sameScope(payment, it) }.mapNotNull { it.s("dueKey").takeIf(String::isNotBlank) }.toSet()
+        return buildList {
+            for (sub in items) {
+                if (!sameScope(payment, sub) || !live(sub) || sub.s("type") != "subscription" || id(sub).isBlank() ||
+                    sub.s("status").let { it.isNotBlank() && !it.equals("Active", true) }) continue
+                val cycle = sub.s("cycle").trim().lowercase(java.util.Locale.ROOT)
+                if (cycle !in renewableCycles) continue
+                val anchor = sub.l("renewalMillis")?.takeIf { it in 1..to } ?: continue
+                val scheduled = amount(sub).takeIf { it.isFinite() && it in 0.0..1e10 } ?: continue
+                val claims = sub["renewalClaims"] as? Map<*, *>
+                val months = cycleMonths(cycle)
+                var (count, date) = occurrenceAtOrAfter(anchor, months, from)
+                while (date in from..to && count < 1200) {
+                    val key = subscriptionDueKey(sub, date)
+                    if (key !in used && claims?.containsKey(monthKey(date)) != true) {
+                        add(RenewalOption(RenewalMatch(id(sub), key, date), sub.s("title").ifBlank { "Subscription" }, scheduled))
+                    }
+                    count++
+                    date = addMonths(anchor, months * count)
+                }
+            }
+        }.sortedWith(compareBy<RenewalOption> { kotlin.math.abs(it.match.dueMillis - charged) }.thenBy { it.title })
+    }
+
+    fun statementReferenceKey(value: String): String {
+        val reference = value.trim().lowercase(java.util.Locale.ROOT)
+        if (reference.length < 6) return ""
+        return java.security.MessageDigest.getInstance("SHA-256").digest(reference.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+    }
+
+    private fun matchingReference(a: Map<String, Any?>, b: Map<String, Any?>, minLength: Int): Boolean? {
+        val rawA = a.s("refNo").trim()
+        val rawB = b.s("refNo").trim()
+        val keyA = a.s("statementReferenceKey")
+        val keyB = b.s("statementReferenceKey")
+        if (keyA.isBlank() && keyB.isBlank()) {
+            return if (rawA.length >= minLength && rawB.length >= minLength) rawA.equals(rawB, true) else null
+        }
+        val first = keyA.ifBlank { statementReferenceKey(rawA) }
+        val second = keyB.ifBlank { statementReferenceKey(rawB) }
+        return if (first.isNotBlank() && second.isNotBlank()) first == second else null
+    }
+
     /** Auto-apply only an explicit confirmed refund whose reference matches the original charge. */
     fun renewalRefundPurchase(credit: Map<String, Any?>, expenses: List<Map<String, Any?>>): Map<String, Any?>? {
-        val reference = credit.s("refNo").trim()
         val date = credit.l("dateMillis") ?: return null
         val merchant = renewalMerchant(credit.s("merchant").ifBlank { credit.s("title") })
-        if (!isRefund(credit) || credit["isPaid"] != true || reference.length < 6 || merchant.length < 3 ||
+        if (!isRefund(credit) || credit["isPaid"] != true || merchant.length < 3 ||
             credit.s("status").trim().uppercase(java.util.Locale.ROOT) in unconfirmedRenewal) return null
         return expenses.singleOrNull { purchase ->
             val charged = purchase.l("dateMillis") ?: return@singleOrNull false
             purchase.b("importedRenewal") && sameScope(purchase, credit) && isSpend(purchase) &&
-                purchase.s("refNo").trim().equals(reference, true) &&
+                matchingReference(purchase, credit, 6) == true &&
                 renewalMerchant(purchase.s("merchant").ifBlank { purchase.s("title") }) == merchant &&
-                startOfDay(date) >= startOfDay(charged) && date - charged <= 60 * DAY &&
+                date in startOfDay(charged)..endOfDay(shiftLocalDays(charged, 60)) &&
                 amount(credit).isFinite() && paiseOf(credit) in 1..paise(spendAmount(purchase))
         }
     }
@@ -240,6 +324,52 @@ object Ledger {
         return legacy.isNotBlank() && legacy != "None" && (legacy == id(card) || legacy == card.s("title"))
     }
 
+    /** A transfer, adjustment, card settlement or card statement needs its original accounting links. */
+    fun canPickPaymentSource(record: Map<String, Any?>): Boolean =
+        live(record) && type(record) !in MOVES && record.s("dueKind") != "card" && !isSavedCardBill(record)
+
+    fun fundingSources(items: List<Map<String, Any?>>, personal: Boolean): List<Map<String, Any?>> =
+        items.filter { live(it) && isPersonal(it) == personal && it.s("type") in setOf("account", "card", "debit_card") }
+
+    fun savedFundingSource(record: Map<String, Any?>, sources: List<Map<String, Any?>>): Map<String, Any?>? {
+        val cards = sources.filter { it.s("type") != "account" && touchesCard(record, it) }
+        if (cards.isNotEmpty() || record.s("cardId").isNotBlank()) return cards.singleOrNull()
+        return sources.singleOrNull { it.s("type") == "account" && touchesAccount(record, it, emptyList()) }
+    }
+
+    /** Apply an explicit funding choice. Blank fields clear prior references during a merge. */
+    fun fundingFields(source: Map<String, Any?>?, sources: List<Map<String, Any?>>, previousMethod: String): Map<String, Any?> {
+        val fields = mutableMapOf<String, Any?>(
+            "account" to "None", "accountId" to "", "card" to "None", "cardId" to "",
+            "cardKind" to "", "paymentMethod" to ""
+        )
+        when (source?.s("type")) {
+            "card", "debit_card" -> {
+                val debit = source.s("type") == "debit_card"
+                fields["card"] = source.s("title")
+                fields["cardId"] = id(source)
+                fields["cardKind"] = if (debit) "debit" else "credit"
+                fields["paymentMethod"] = if (debit) "Debit card" else "Credit card"
+                if (debit) sources.singleOrNull {
+                    it.s("type") == "account" && sameScope(source, it) && matchesAccount(source, it, "accountId", "account")
+                }?.let {
+                    fields["account"] = it.s("title")
+                    fields["accountId"] = id(it)
+                }
+            }
+            "account" -> {
+                fields["account"] = source.s("title")
+                fields["accountId"] = id(source)
+                fields["paymentMethod"] = when {
+                    source.s("category").equals("Cash", true) || source.s("title").equals("Cash", true) -> "Cash"
+                    previousMethod in setOf("UPI", "Net banking") -> previousMethod
+                    else -> ""
+                }
+            }
+        }
+        return fields
+    }
+
     private fun isCardPurchase(t: Map<String, Any?>): Boolean =
         t.s("paymentMethod") == "Credit card" || (t.s("paymentMethod").isBlank() && t.s("cardKind") == "credit")
 
@@ -265,7 +395,7 @@ object Ledger {
         var outflow = 0L
         val aid = id(account)
         for (t in txns) {
-            if (!live(t) || t.s("dueKind") == "card") continue
+            if (!isPosted(t) || t.s("dueKind") == "card") continue
             val at = t.l("dateMillis") ?: 0L
             if (at < from || at > upTo) continue
             val ty = type(t)
@@ -280,7 +410,6 @@ object Ledger {
                 "INCOME" -> inflow += a
                 "ADJUSTMENT" -> if (a >= 0) inflow += a else outflow += -a
                 "TRANSFER", "CARD_PAYMENT" -> outflow += a
-                "BILL", "EMI" -> if (isPaidDue(t) && !isCardPurchase(t)) outflow += a
                 else -> if (!isCardPurchase(t)) outflow += a
             }
         }
@@ -288,6 +417,27 @@ object Ledger {
             aid, account.s("title"), account.s("category").ifBlank { "Savings" }, opening,
             rupees(inflow), rupees(outflow), rupees(paise(opening) + inflow - outflow)
         )
+    }
+
+    data class AccountAdjustment(val documentId: String, val amount: Double, val dateMillis: Long)
+
+    fun reportCutoff(account: Map<String, Any?>, at: Long): Long =
+        if (account.s("lastSeenBalanceFrom").equals("Statement", true)) endOfDay(at) else at
+
+    fun accountAdjustment(
+        account: Map<String, Any?>, calculated: Double, target: Double, now: Long, reportedAt: Long? = null
+    ): AccountAdjustment? {
+        require(calculated.isFinite() && target.isFinite() && kotlin.math.abs(target) <= 1e10) { "Enter a valid balance." }
+        require(id(account).isNotBlank() && live(account) && account.s("type") == "account") { "Choose an active account." }
+        val at = reportedAt?.let { reportCutoff(account, it) } ?: now
+        val openingAt = account.l("openingDateMillis")?.let(::startOfDay) ?: 0L
+        require(at in openingAt..endOfDay(now)) { "This date is outside the account's recorded history." }
+        val difference = paise(target) - paise(calculated)
+        if (difference == 0L) return null
+        val stamp = reportedAt?.let { "report:$it" } ?: "manual:${startOfDay(now)}:${paise(calculated)}"
+        val key = encodeRecordKey("${id(account)}:$stamp:${paise(target)}")
+        require(key.length <= 950) { "This account identifier is too long." }
+        return AccountAdjustment("balance_adjustment_$key", rupees(difference), at)
     }
 
     // ---------- credit cards ----------
@@ -300,6 +450,22 @@ object Ledger {
         val unbilled: Double, val history: List<CardCycle>, val creditBalance: Double, val minimumIsEstimate: Boolean
     )
 
+    data class ReportedCardBill(val amount: Double, val minimum: Double?, val dueMillis: Long, val source: String)
+    data class ReportedCardCredit(val available: Double, val seenAt: Long)
+
+    fun reportedCardBill(card: Map<String, Any?>): ReportedCardBill? {
+        val amount = card.n("bankBillAmount")?.takeIf { it.isFinite() && it >= 0 } ?: return null
+        val due = card.l("bankDueMillis")?.takeIf { it > 0 } ?: return null
+        val minimum = card.n("bankMinDue")?.takeIf { it.isFinite() && it in 0.0..amount }
+        return ReportedCardBill(amount, minimum, due, card.s("bankBillFrom"))
+    }
+
+    fun reportedCardCredit(card: Map<String, Any?>, now: Long): ReportedCardCredit? {
+        val credit = card.n("lastSeenAvailable")?.takeIf { it.isFinite() } ?: return null
+        val seen = card.l("lastSeenAvailableAt")?.takeIf { it in 1..now } ?: return null
+        return ReportedCardCredit(credit, seen)
+    }
+
     data class CardCycle(
         val statementMillis: Long, val spent: Double, val paid: Double, val closing: Double, val credit: Double
     )
@@ -308,13 +474,12 @@ object Ledger {
 
     private fun cardPosting(card: Map<String, Any?>, record: Map<String, Any?>): CardPosting? {
         val at = record.l("dateMillis") ?: return null
-        if (!live(record) || !touchesCard(record, card)) return null
+        if (!isPosted(record) || !touchesCard(record, card)) return null
         val type = type(record)
         val kind = when {
             type == "CARD_PAYMENT" -> "Payment"
             type in MOVES || record.s("dueKind") == "card" -> return null
             type == "INCOME" -> "Credit"
-            (type == "BILL" || type == "EMI") && !isPaidDue(record) -> return null
             isCardPurchase(record) || record.s("cardKind") == "credit" || record.s("paymentMethod").isBlank() -> "Charge"
             else -> return null
         }
@@ -339,6 +504,17 @@ object Ledger {
         return c.timeInMillis
     }
 
+    /** Strict local date for imported financial records. Invalid calendar dates stay in review. */
+    fun importedNoon(year: Int, month: Int, day: Int): Long? = try {
+        java.time.LocalDate.of(year, month, day).atTime(12, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } catch (_: java.time.DateTimeException) {
+        null
+    }
+
+    private fun shiftLocalDays(at: Long, days: Int): Long =
+        Calendar.getInstance().apply { timeInMillis = at; add(Calendar.DAY_OF_MONTH, days) }.timeInMillis
+
     fun endOfDay(at: Long): Long {
         val c = Calendar.getInstance().apply { timeInMillis = at }
         c.set(Calendar.HOUR_OF_DAY, 23); c.set(Calendar.MINUTE, 59); c.set(Calendar.SECOND, 59); c.set(Calendar.MILLISECOND, 999)
@@ -358,19 +534,68 @@ object Ledger {
     fun cardDueDay(card: Map<String, Any?>): Int =
         (card.n("dueDay")?.toInt() ?: (statementDay(card) + 18).let { if (it > 28) it - 28 else it }).coerceIn(1, 31)
 
+    fun cardBillKey(card: Map<String, Any?>, scheduled: Long): String = "card:${id(card)}:${monthKey(scheduled)}"
+
+    private fun cardDueAfter(card: Map<String, Any?>, statement: Long): Long {
+        val inMonth = dayOfMonth(statement, cardDueDay(card))
+        return if (inMonth > statement) inMonth else dayOfMonth(statement, cardDueDay(card), 1)
+    }
+
+    data class CardStatementOccurrence(val key: String, val closedAt: Long)
+
+    /** A reviewed issuer due can replace a generated estimate when it agrees with a unique saved cycle. */
+    fun issuerCardOccurrence(card: Map<String, Any?>, dueAt: Long, receivedAt: Long): CardStatementOccurrence? {
+        if (!live(card) || card.s("type") != "card" || id(card).isBlank() ||
+            card.n("statementDay") == null || card.n("dueDay") == null || receivedAt <= 0) return null
+        return (-2..0).mapNotNull { offset ->
+            val closed = endOfDay(dayOfMonth(dueAt, statementDay(card), offset))
+            val scheduled = cardDueAfter(card, closed)
+            if (dueAt <= closed || receivedAt !in startOfDay(closed)..endOfDay(dueAt) ||
+                dueAt !in startOfDay(shiftLocalDays(scheduled, -5))..endOfDay(shiftLocalDays(scheduled, 5))) return@mapNotNull null
+            CardStatementOccurrence(cardBillKey(card, scheduled), closed)
+        }.singleOrNull()
+    }
+
+    fun isSavedCardBill(record: Map<String, Any?>): Boolean =
+        type(record) == "BILL" && record.s("cardId").isNotBlank() &&
+            (record.s("dueKind") == "card" || record.b("notExpense") && (record.s("sourceKey").startsWith("sms-due-") ||
+                record.s("sourceKey").startsWith("email-due-")))
+
+    data class SavedCardBillBalance(val remaining: Double, val paid: Double, val statementMillis: Long, val originalDueMillis: Long)
+
+    fun savedCardBillBalance(
+        bill: Map<String, Any?>, card: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long
+    ): SavedCardBillBalance? {
+        if (!live(bill) || !isSavedCardBill(bill) || !touchesCard(bill, card) || card.s("type") != "card" || !live(card)) return null
+        val cycle = bill.s("dueKey").substringAfterLast(':').split('-')
+        val cycleStart = if (cycle.size == 2) {
+            val year = cycle[0].toIntOrNull()
+            val month = cycle[1].toIntOrNull()
+            if (year != null && month != null) importedNoon(year, month, 1) else null
+        } else null
+        val originalDue = bill.l("issuerDueMillis") ?: cycleStart?.let { dayOfMonth(it, cardDueDay(card)) }
+            ?: bill.l("dueDateMillis") ?: bill.l("dateMillis") ?: return null
+        val sameMonth = endOfDay(dayOfMonth(originalDue, statementDay(card)))
+        val fallback = if (sameMonth < originalDue) sameMonth else endOfDay(dayOfMonth(originalDue, statementDay(card), -1))
+        val statement = (bill.l("cardStatementMillis") ?: bill.l("_webCardStatementMillis"))?.takeIf { it in 1 until originalDue } ?: fallback
+        val through = min(endOfDay(now), originalDue + 20 * DAY)
+        val observed = txns.filter { isPosted(it) && type(it) == "CARD_PAYMENT" && touchesCard(it, card) &&
+            (it.l("dateMillis") ?: 0L) in (statement + 1)..through }.sumOf(::paiseOf)
+        val recorded = max(observed, paise(bill.n("_webPaidAmountInr") ?: 0.0))
+        val remaining = if (bill.b("isPaid")) 0L else max(0L, paiseOf(bill) - recorded)
+        return SavedCardBillBalance(rupees(remaining), rupees(recorded), statement, originalDue)
+    }
+
     fun cardStatus(card: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long): CardStatus {
         val stDay = statementDay(card)
-        val dueDay = cardDueDay(card)
         var lastSt = endOfDay(dayOfMonth(now, stDay))
         if (lastSt > now) lastSt = endOfDay(dayOfMonth(now, stDay, -1))
         val nextSt = endOfDay(dayOfMonth(lastSt, stDay, 1))
-        // Due date: the first due day after the statement.
-        var due = dayOfMonth(lastSt, dueDay)
-        if (due <= lastSt) due = dayOfMonth(lastSt, dueDay, 1)
-        val opening = card.n("openingOutstanding") ?: 0.0
-        val openingAt = card.l("openingDateMillis")?.let { startOfDay(it) } ?: 0L
+        val due = cardDueAfter(card, lastSt)
+        val openingAt = card.l("openingDateMillis")?.let(::startOfDay) ?: 0L
+        val through = endOfDay(now)
 
-        val postings = txns.mapNotNull { cardPosting(card, it) }.filter { it.dateMillis in openingAt..endOfDay(now) }
+        val postings = txns.mapNotNull { cardPosting(card, it) }.filter { it.dateMillis in openingAt..through }
         fun charge(posting: CardPosting): Long = when (posting.kind) {
             "Charge" -> posting.amountPaise
             "Credit" -> -posting.amountPaise
@@ -378,7 +603,7 @@ object Ledger {
         }
         fun payment(posting: CardPosting): Long = if (posting.kind == "Payment") posting.amountPaise else 0L
 
-        val openingP = paise(opening)
+        val openingP = if (openingAt <= through) paise(card.n("openingOutstanding") ?: 0.0) else 0L
         var chargesToStatement = 0L
         var paidToStatement = 0L
         var unbilled = 0L
@@ -402,8 +627,10 @@ object Ledger {
         val amountDue = rupees(dueP)
         val minDue = rupees(minP)
         val limit = card.n("limitInr")
-        val history = (0 until 6).map { k ->
+        val history = (0 until 6).mapNotNull { k ->
             val end = endOfDay(dayOfMonth(lastSt, stDay, -k))
+            // An opening balance does not describe any cycles that closed before its effective date.
+            if (end < openingAt) return@mapNotNull null
             val start = endOfDay(dayOfMonth(lastSt, stDay, -k - 1))
             var spent = 0L
             var paid = 0L
@@ -640,10 +867,13 @@ object Ledger {
             if (ty != "BILL" && ty != "EMI" && dueKey.isBlank()) continue
             val due = t.l("dueDateMillis") ?: t.l("dateMillis") ?: continue
             if (due < from || due > to) continue
-            val paid = if (ty == "BILL" || ty == "EMI") isPaidDue(t) else true
+            val kind = t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else if (isSavedCardBill(t)) "card" else "bill" }
+            val card = if (kind == "card") scopedRecord(items, t.s("cardId"), isPersonal(t)) else null
+            val paidByCardPosting = card?.let { savedCardBillBalance(t, it, expenses, now)?.remaining == 0.0 } == true
+            val paid = paidByCardPosting || if (ty == "BILL" || ty == "EMI") isPaidDue(t) else true
             out.add(
                 Due(
-                    dueKey.ifBlank { "exp:" + id(t) }, t.s("dueKind").ifBlank { if (ty == "EMI") "emi" else "bill" },
+                    dueKey.ifBlank { "exp:" + id(t) }, kind,
                     t.s("title"), if (paid && t.s("dueKind") == "subscription") spendAmount(t) else amount(t), t.n("minDue"), due, status(paid, due), t.l("snoozedUntilMillis"),
                     "expenses", id(t), if (paid) id(t) else null, t.s("category"), isPersonal(t),
                     if (paid && t.s("dueKind") == "subscription") rupees(paise(t.n("refundAmount") ?: 0.0)) else 0.0
@@ -658,10 +888,9 @@ object Ledger {
             // The bill for each statement whose due date falls in the range.
             for (k in -1..2) {
                 val stAt = endOfDay(dayOfMonth(st.lastStatementMillis, statementDay(card), k))
-                var due = dayOfMonth(stAt, cardDueDay(card))
-                if (due <= stAt) due = dayOfMonth(stAt, cardDueDay(card), 1)
+                val due = cardDueAfter(card, stAt)
                 if (due < from || due > to) continue
-                val key = "card:${id(card)}:${monthKey(due)}"
+                val key = cardBillKey(card, due)
                 if ((isPersonal(card) to key) in materialised) continue
                 val isCurrent = stAt == st.lastStatementMillis
                 val amountDue = if (isCurrent) st.statementAmount else if (stAt > now) st.unbilled else 0.0
@@ -782,9 +1011,7 @@ object Ledger {
             val cb = b.s("cardId").ifBlank { b.s("card") }.takeIf { it != "None" }.orEmpty()
             return ca.isBlank() || cb.isBlank() || ca == cb
         }
-        val ra = a.s("refNo")
-        val rb = b.s("refNo")
-        if (ra.isNotBlank() && rb.isNotBlank()) return ra == rb
+        matchingReference(a, b, 1)?.let { return it }
         val la = a.s("last4")
         val lb = b.s("last4")
         if (la.isNotBlank() && lb.isNotBlank() && la != lb) return false

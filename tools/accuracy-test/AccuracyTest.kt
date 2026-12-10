@@ -61,6 +61,19 @@ fun main() {
     val issues = Accuracy.check(items, tx, now)
     check("missing last4 flagged", issues.any { it.title.contains("without their last 4 digits") && it.count == 1 })
     check("not linked flagged", issues.any { it.title.contains("not linked") })
+    val refund = e("unlinked", "type" to "INCOME", "isRefund" to true)
+    val review = Accuracy.reviewGroups(items, listOf(
+        refund, refund + mapOf("id" to "pending", "status" to "PENDING"),
+        refund + mapOf("id" to "linked", "refundOf" to "t1"),
+        e("transfer", "type" to "TRANSFER", "accountId" to "a1"),
+        e("private", "_private" to true, "accountId" to "a1", "category" to "Food"),
+        e("imported", "category" to "Other", "refNo" to "abc", "paymentMethod" to "Cash"),
+        e("chosen", "category" to "Other", "categoryConfirmed" to true, "refNo" to "def", "paymentMethod" to "Cash")
+    ), now).associate { group -> group.title to group.entries.map { it["id"] } }
+    check("review flags only confirmed unlinked refunds", review["Unmatched refunds"] == listOf("unlinked"))
+    check("review flags an incomplete move", review["Transfers to reconcile"] == listOf("transfer"))
+    check("review distinguishes imported Other and chosen Other", review["Needs a category"] == listOf("imported"))
+    check("private review does not infer a source from Family instruments", "Needs a payment source" !in review)
     onlyAccountChecks()
     openingChecks()
     recordingChecks()

@@ -251,7 +251,7 @@ object StatementParser {
         if (m !in 1..12 || d !in 1..31) return null
         val year = if (y < 100) 2000 + y else y
         if (year !in 1990..2100) return null
-        return Calendar.getInstance().apply { clear(); set(year, m - 1, d, 12, 0, 0) }.timeInMillis
+        return Ledger.importedNoon(year, m, d)
     }
 
     /** Reads a date cell. [dayFirst] decides 03/04/2026 (3 April when true). Excel date numbers are understood too. */

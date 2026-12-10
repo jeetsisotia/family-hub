@@ -682,6 +682,172 @@ fun main() {
                 cycle.spent == 250.0 && cycle.paid == 100.0)
     }
 
+    run {
+        val sharedCard = mapOf("id" to "first", "type" to "card", "title" to "Bank card")
+        val otherCard = sharedCard + ("id" to "second")
+        val privateCard = sharedCard + ("_private" to true)
+        val privateAccount = mapOf("id" to "bank", "type" to "account", "title" to "Savings", "_private" to true)
+        val sharedAccount = privateAccount - "_private"
+        val debit = mapOf("id" to "debit", "type" to "debit_card", "title" to "Bank debit", "accountId" to "bank", "_private" to true)
+        val rows = listOf(sharedCard, otherCard, privateCard, privateAccount, debit, sharedAccount)
+        val family = Ledger.fundingSources(rows, false)
+        val personal = Ledger.fundingSources(rows, true)
+        val legacy = mapOf("card" to "Bank card")
+        check("manual funding: duplicate legacy labels cannot select a card",
+            Ledger.savedFundingSource(legacy, family) == null &&
+                Ledger.savedFundingSource(legacy + ("cardId" to "second"), family) == otherCard)
+        check("manual funding: same ID in the other space cannot select a card",
+            Ledger.savedFundingSource(mapOf("cardId" to "first", "_private" to true), family) == null &&
+                Ledger.savedFundingSource(mapOf("cardId" to "first", "_private" to true), personal) == privateCard)
+        val chosenCard = Ledger.fundingFields(otherCard, family, "UPI")
+        val changed = Ledger.fundingFields(sharedAccount, family, "Credit card")
+        val chosenDebit = Ledger.fundingFields(debit, rows, "")
+        val cleared = Ledger.fundingFields(null, family, "Credit card")
+        check("manual funding: select by ID, clear stale links, and resolve debit bank in the same space",
+            chosenCard["cardId"] == "second" && chosenCard["accountId"] == "" &&
+                changed["cardId"] == "" && changed["cardKind"] == "" && changed["accountId"] == "bank" &&
+                chosenDebit["accountId"] == "bank" && chosenDebit["cardId"] == "debit" &&
+                cleared["cardId"] == "" && cleared["accountId"] == "")
+        val loan = mapOf("id" to "loan", "type" to "loan")
+        val privateLoan = loan + ("_private" to true)
+        check("loan details: colliding loan IDs require a scoped route",
+            Ledger.instrumentForRoute(listOf(loan, privateLoan), "loan", "loan") == null &&
+                Ledger.instrumentForRoute(listOf(loan, privateLoan), "loan", Ledger.instrumentRouteKey(privateLoan)) == privateLoan)
+    }
+
+    run {
+        val card = mapOf("id" to "cutoff", "type" to "card", "statementDay" to 5,
+            "openingOutstanding" to 700, "openingDateMillis" to at(2026, 11, 10))
+        val oldCharge = mapOf("cardId" to "cutoff", "type" to "EXPENSE", "amountInr" to 100, "dateMillis" to at(2026, 11, 7))
+        val nextCharge = oldCharge + ("dateMillis" to at(2026, 11, 12))
+        val rows = listOf(oldCharge, nextCharge)
+        val beforeOpening = Ledger.cardStatus(card, rows, at(2026, 11, 9))
+        val afterOpening = Ledger.cardStatus(card, rows, at(2026, 11, 15))
+        val afterFirstClose = Ledger.cardStatus(card, rows, at(2026, 12, 6))
+        val first = afterFirstClose.history.singleOrNull()
+        check("card statement history starts at the first closing date with evidence",
+            beforeOpening.outstanding == 0.0 && afterOpening.outstanding == 800.0 && afterOpening.history.isEmpty() &&
+                first?.statementMillis == Ledger.endOfDay(at(2026, 12, 5)) && first.closing == 800.0 && first.spent == 100.0 &&
+                Ledger.cardCycleActivity(card, rows, first.statementMillis).map { it.record } == listOf(nextCharge))
+    }
+
+    run {
+        val reportDate = at(2026, 11, 5)
+        val card = mapOf("bankBillAmount" to 499.99, "bankMinDue" to 75.0, "bankDueMillis" to at(2026, 11, 23),
+            "bankBillFrom" to "SMS", "lastSeenAvailable" to 12001.5, "lastSeenAvailableAt" to reportDate)
+        val bill = Ledger.reportedCardBill(card)
+        val credit = Ledger.reportedCardCredit(card, at(2026, 11, 6))
+        check("issuer card observations retain reported amounts, provenance and dates",
+            bill?.amount == 499.99 && bill.minimum == 75.0 && bill.source == "SMS" &&
+                credit?.available == 12001.5 && credit.seenAt == reportDate &&
+                Ledger.reportedCardBill(card + ("bankMinDue" to 500))?.minimum == null &&
+                Ledger.reportedCardCredit(card, at(2026, 11, 4)) == null)
+    }
+
+    run {
+        val originalZone = java.util.TimeZone.getDefault()
+        try {
+            val zone = java.util.TimeZone.getTimeZone("America/Los_Angeles")
+            java.util.TimeZone.setDefault(zone)
+            val paidAt = Calendar.getInstance(zone).apply { clear(); set(2027, Calendar.MARCH, 15, 0, 30) }.timeInMillis
+            val sub = mapOf("id" to "music", "type" to "subscription", "title" to "Music Plus", "amountInr" to 300)
+            val charge = mapOf("type" to "EXPENSE", "title" to "Music Plus", "amountInr" to 300, "dateMillis" to paidAt, "isPaid" to true)
+            check("renewal matching uses local days across a daylight-saving change",
+                Ledger.matchImportedRenewal(charge, listOf(sub + ("renewalMillis" to at(2027, 3, 12))), paidAt) != null &&
+                    Ledger.matchImportedRenewal(charge, listOf(sub + ("renewalMillis" to at(2027, 3, 11))), paidAt) == null)
+        } finally {
+            java.util.TimeZone.setDefault(originalZone)
+        }
+    }
+
+    run {
+        val paidAt = at(2027, 2, 28)
+        val payment = mapOf("id" to "charge", "type" to "EXPENSE", "title" to "New provider descriptor",
+            "_private" to true, "amountInr" to 339.45, "dateMillis" to paidAt, "refundAmount" to 40.0)
+        val plan = mapOf("id" to "music", "type" to "subscription", "title" to "Music Plus",
+            "_private" to true, "amountInr" to 300, "renewalMillis" to at(2027, 1, 31))
+        val family = plan + mapOf("title" to "Family copy", "_private" to false)
+        val options = Ledger.renewalReviewOptions(payment, listOf(plan, family), emptyList(), paidAt)
+        val nearest = options.firstOrNull()
+        check("confirmed renewal review offers the nearest exact occurrence within the transaction's space",
+            nearest?.match?.key == "sub:music:2027-02" && nearest.match.dueMillis == paidAt &&
+                nearest.scheduledAmount == 300.0 && options.all { it.title == "Music Plus" })
+        val previous = mapOf("dueKey" to nearest?.match?.key, "_private" to true, "isDeleted" to true)
+        check("confirmed renewal review excludes recorded or skipped occurrences and failed or already linked expenses",
+            Ledger.renewalReviewOptions(payment, listOf(plan), listOf(previous), paidAt).none { it.match == nearest?.match } &&
+                Ledger.renewalReviewOptions(payment, listOf(plan + ("renewalClaims" to mapOf("2027-02" to "other"))),
+                    emptyList(), paidAt).none { it.match == nearest?.match } &&
+                Ledger.renewalReviewOptions(payment + ("status" to "Failed"), listOf(plan), emptyList(), paidAt).isEmpty() &&
+                Ledger.renewalReviewOptions(payment + ("loanId" to "loan"), listOf(plan), emptyList(), paidAt).isEmpty())
+    }
+
+    run {
+        val card = mapOf("id" to "alert-card", "type" to "card", "statementDay" to 26, "dueDay" to 2)
+        val dueDate = at(2027, 1, 31)
+        val received = at(2027, 1, 27)
+        val cycle = Ledger.issuerCardOccurrence(card, dueDate, received)
+        check("a verified issuer date can belong to a cycle whose configured due date falls in the next month",
+            cycle?.key == "card:alert-card:2027-02" && cycle.closedAt == Ledger.endOfDay(at(2027, 1, 26)) &&
+                Ledger.issuerCardOccurrence(card, dueDate, at(2027, 1, 24)) == null)
+        val bill = mapOf("id" to "notice", "type" to "BILL", "sourceKey" to "sms-due-notice", "cardId" to "alert-card",
+            "notExpense" to true, "amountInr" to 500.0, "isPaid" to false, "dateMillis" to dueDate,
+            "dueKey" to cycle?.key, "issuerDueMillis" to dueDate, "cardStatementMillis" to cycle?.closedAt)
+        val posting = mapOf("type" to "CARD_PAYMENT", "cardId" to "alert-card", "amountInr" to 499.5, "dateMillis" to at(2027, 1, 30))
+        val unrelated = posting + mapOf("amountInr" to 50.0, "_private" to true)
+        val future = posting + mapOf("amountInr" to 50.0, "dateMillis" to at(2027, 2, 1))
+        val expenses = listOf(bill, posting, unrelated, future)
+        val remaining = Ledger.savedCardBillBalance(bill, card, expenses, dueDate)
+        val due = Ledger.dues(mapOf("items" to listOf(card), "expenses" to expenses), dueDate, dueDate, dueDate).singleOrNull()
+        check("issuer statements use same-space posted payments, keep exact paise and do not duplicate generated dues",
+            remaining?.remaining == 0.5 && due?.kind == "card" && due.status == "UNPAID")
+        val part = posting + ("amountInr" to 0.5)
+        val settled = Ledger.dues(mapOf("items" to listOf(card), "expenses" to expenses + part), dueDate, dueDate, dueDate).singleOrNull()
+        check("verified card postings can settle the matching saved alert", settled?.status == "PAID")
+    }
+
+    run {
+        val plannedBill = mapOf("type" to "BILL", "dueKind" to "card", "cardId" to "card")
+        val legacyBill = mapOf("type" to "BILL", "notExpense" to true, "sourceKey" to "sms-due-card", "cardId" to "card")
+        check("the funding picker preserves the source and destination of moves and card bills",
+            listOf("CARD_PAYMENT", "TRANSFER", "ADJUSTMENT").none { Ledger.canPickPaymentSource(mapOf("type" to it)) } &&
+                !Ledger.canPickPaymentSource(plannedBill) && !Ledger.canPickPaymentSource(legacyBill) &&
+                Ledger.canPickPaymentSource(mapOf("type" to "EXPENSE")) &&
+                Ledger.canPickPaymentSource(mapOf("type" to "INCOME")))
+    }
+
+    run {
+        val date = at(2027, 1, 20)
+        val before = date - 90 * 60_000L
+        val after = date + 90 * 60_000L
+        val account = mapOf("id" to "balance-bank", "type" to "account", "openingBalance" to 1000,
+            "openingDateMillis" to at(2027, 1, 1), "lastSeenBalanceFrom" to "SMS")
+        val spend = mapOf("accountId" to "balance-bank", "type" to "EXPENSE", "amountInr" to 100, "dateMillis" to before)
+        val later = spend + ("dateMillis" to after)
+        val ledger = Ledger.accountBalance(account, listOf(spend, later), emptyList(), Ledger.reportCutoff(account, date))
+        val adjustment = Ledger.accountAdjustment(account, ledger.balance, 925.0, after, date)
+        val repeated = Ledger.accountAdjustment(account, ledger.balance - 10.0, 925.0, after, date)
+        check("matched bank notifications use the reported time and one stable adjustment document",
+            ledger.balance == 900.0 && adjustment?.amount == 25.0 && adjustment.dateMillis == date &&
+                adjustment.documentId == repeated?.documentId)
+        val statement = account + ("lastSeenBalanceFrom" to "Statement")
+        check("statement dates cover the whole day and can legitimately report a negative account balance",
+            Ledger.reportCutoff(statement, date) == Ledger.endOfDay(date) &&
+                Ledger.accountAdjustment(statement, ledger.balance, -100.0, after, date)?.amount == -1000.0)
+    }
+
+    val unpostedDate = 1_802_000_000_000L
+    val unpostedBank = mapOf("id" to "unposted-bank", "type" to "account", "openingBalance" to 1000.0)
+    val unpostedCard = mapOf("id" to "unposted-card", "type" to "card", "statementDay" to 5)
+    val unpostedExpense = mapOf("type" to "EXPENSE", "id" to "auth", "amountInr" to 89.0,
+        "dateMillis" to unpostedDate, "accountId" to "unposted-bank", "status" to "PROCESSING")
+    val failedPayment = unpostedExpense + mapOf("id" to "failed", "type" to "CARD_PAYMENT", "cardId" to "unposted-card", "status" to "FAILED")
+    val authorizedRefund = unpostedExpense + mapOf("id" to "refund-auth", "type" to "INCOME", "cardId" to "unposted-card",
+        "status" to "AUTHORIZED", "isRefund" to true)
+    val unposted = listOf(unpostedExpense, failedPayment, authorizedRefund)
+    check("unposted authorizations, payments and credits have no impact on recorded balances",
+        unposted.none(Ledger::isPosted) && Ledger.accountBalance(unpostedBank, unposted, emptyList()).balance == 1000.0 &&
+            Ledger.cardStatus(unpostedCard, unposted, unpostedDate).outstanding == 0.0 &&
+            !Ledger.isRefund(authorizedRefund) && !Ledger.isSpend(unpostedExpense))
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
+  DAY, isPosted, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalRefundPurchase
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -486,4 +486,160 @@ test("the statement drill-down uses the exact same scope, postings and boundarie
   assert.deepEqual(activity.map(({ kind, amount }) => [kind, amount]), [["Payment", 10000], ["Credit", 5000], ["Charge", 30000]]);
   assert.equal(cycle.spent, 250);
   assert.equal(cycle.paid, 100);
+});
+
+test("card history only shows cycles closing on or after the opening balance date", () => {
+  const card = { id: "cutoff", type: "card", statementDay: 5, openingOutstanding: 700, openingDateMillis: at("2026-11-10") };
+  const oldCharge = { type: "EXPENSE", cardId: "cutoff", amountInr: 100, dateMillis: at("2026-11-07") };
+  const nextCharge = { ...oldCharge, dateMillis: at("2026-11-12") };
+  const rows = [oldCharge, nextCharge];
+  assert.equal(cardStatus(card, rows, at("2026-11-09")).outstanding, 0);
+  const afterOpening = cardStatus(card, rows, at("2026-11-15"));
+  assert.equal(afterOpening.outstanding, 800);
+  assert.deepEqual(afterOpening.history, []);
+  const lastClosed = cardStatus(card, rows, at("2026-12-06")).history;
+  assert.deepEqual(lastClosed, [{ statementMillis: endOfDay(at("2026-12-05")), spent: 100, paid: 0, closing: 800, credit: 0 }]);
+  assert.deepEqual(cardCycleActivity(card, rows, lastClosed[0].statementMillis).map(({ row }) => row), [nextCharge]);
+});
+
+test("card panels preserve issuer bill figures and date-stamped available credit independently of the ledger", () => {
+  const row = { ...card, bankBillAmount: 499.99, bankMinDue: 75, bankDueMillis: at("2026-11-23"), bankBillFrom: "SMS",
+    lastSeenAvailable: 12001.5, lastSeenAvailableAt: at("2026-11-05") };
+  const report = financeOverview({ items: [row], expenses }, ...range("2026-11"), now).cards[0];
+  assert.equal(report.statementAmount, 8000);
+  assert.deepEqual(report.issuerBill, { amount: 499.99, minimum: 75, dueMillis: at("2026-11-23"), source: "SMS" });
+  assert.deepEqual(report.issuerCredit, { available: 12001.5, seenAt: at("2026-11-05") });
+  const undated = { ...row, bankMinDue: 500, lastSeenAvailableAt: null };
+  const invalid = financeOverview({ items: [undated], expenses }, ...range("2026-11"), now).cards[0];
+  assert.equal(invalid.issuerBill.minimum, null);
+  assert.equal(invalid.issuerCredit, null);
+});
+
+test("renewal matching uses local calendar days even at a daylight-saving boundary", () => {
+  const original = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    const paidAt = new Date(2027, 2, 15, 0, 30).getTime();
+    const sub = { id: "music", type: "subscription", title: "Music Plus", amountInr: 300 };
+    const charge = { type: "EXPENSE", title: "Music Plus", amountInr: 300, dateMillis: paidAt, isPaid: true };
+    assert.ok(matchImportedRenewal(charge, [{ ...sub, renewalMillis: at("2027-03-12") }], paidAt));
+    assert.equal(matchImportedRenewal(charge, [{ ...sub, renewalMillis: at("2027-03-11") }], paidAt), null);
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
+
+test("owners can review an existing payment against unclaimed occurrences without changing spending", () => {
+  const paidAt = at("2027-02-28");
+  const payment = { id: "charge", type: "EXPENSE", title: "New provider descriptor", amountInr: 339.45,
+    dateMillis: paidAt, refundAmount: 40, _private: true };
+  const plan = { id: "music", type: "subscription", title: "Music Plus", amountInr: 300,
+    renewalMillis: at("2027-01-31"), _private: true };
+  const shared = { ...plan, title: "Family copy", _private: false };
+  const options = renewalReviewOptions(payment, [plan, shared], [], paidAt);
+  assert.equal(options[0].match.dueKey, "sub:music:2027-02");
+  assert.equal(options[0].match.dueDateMillis, paidAt);
+  assert.equal(options[0].scheduledAmount, 300);
+  assert.ok(options.every(row => row.title === "Music Plus"));
+  assert.equal(purchaseNetAmount({ ...payment, ...options[0].match }), 299.45);
+  const previous = { ...options[0].match, isDeleted: true, _private: true };
+  assert.ok(!renewalReviewOptions(payment, [plan], [previous], paidAt).some(row => row.match.dueKey === previous.dueKey));
+  const claimed = { ...plan, renewalClaims: { "2027-02": "other" } };
+  assert.ok(!renewalReviewOptions(payment, [claimed], [], paidAt).some(row => row.match.dueKey === previous.dueKey));
+  assert.deepEqual(renewalReviewOptions({ ...payment, status: "Failed" }, [plan], [], paidAt), []);
+  assert.deepEqual(renewalReviewOptions({ ...payment, loanId: "loan" }, [plan], [], paidAt), []);
+});
+
+test("recognized existing and issuer-reported bills count only posted card payments in their own space", () => {
+  const dueDate = at("2027-01-31"), statement = endOfDay(at("2027-01-26"));
+  const card = { id: "issuer-card", type: "card", statementDay: 26, dueDay: 2 };
+  const bill = { id: "notice", type: "BILL", sourceKey: "sms-due-notice", notExpense: true, cardId: card.id,
+    amountInr: 500, isPaid: false, dateMillis: dueDate, issuerDueMillis: dueDate, cardStatementMillis: statement,
+    dueKey: "card:issuer-card:2027-02" };
+  const part = { type: "CARD_PAYMENT", cardId: card.id, dateMillis: at("2027-01-30"), amountInr: 499.5 };
+  const items = [card], expenses = [bill, part, { ...part, amountInr: 50, _private: true },
+    { ...part, amountInr: 50, dateMillis: at("2027-02-01") }];
+  const [due] = dues({ items, expenses }, ...range("2027-01"), dueDate);
+  assert.equal(due.kind, "card");
+  assert.equal(duePaymentInfo(due, { items, expenses }, dueDate).remaining, 0.5);
+  assert.equal(due.status, "UNPAID");
+  assert.equal(dues({ items, expenses: [...expenses, { ...part, amountInr: 0.5 }] }, ...range("2027-01"), dueDate)[0].status, "PAID");
+});
+
+test("matching an issuer report records one scoped adjustment at the original report cutoff", () => {
+  const reportAt = at("2026-11-03");
+  const row = { id: "report-bank", type: "account", title: "Savings", openingBalance: 1000,
+    openingDateMillis: at("2026-11-01"), lastSeenBalance: 925, lastSeenBalanceAt: reportAt, lastSeenBalanceFrom: "SMS", _private: true };
+  const before = { id: "before", type: "EXPENSE", accountId: row.id, dateMillis: reportAt - 3600000, amountInr: 100, _private: true };
+  const after = { ...before, id: "after", dateMillis: reportAt + 3600000 };
+  const family = { ...before, id: "family", amountInr: 500, _private: false };
+  const state = { user: actor, familyId: "family", now, items: [row, { ...row, _private: false }], expenses: [before, after, family] };
+  const intent = { kind: "match-balance", account: scope(row), reportAt, reportedAmount: 925, difference: 25 };
+  const plan = financePlan(intent, state);
+  assert.equal(plan.mutations.length, 1);
+  const [change] = plan.mutations;
+  assert.equal(change.private, true);
+  assert.equal(change.id, `balance_adjustment_report-bank%3Areport%3A${reportAt}%3A92500`);
+  assert.equal(change.data.type, "ADJUSTMENT");
+  assert.equal(change.data.dateMillis, reportAt);
+  assert.equal(change.data.amountInr, 25);
+  assert.equal(change.data.notExpense, true);
+  const applied = apply(state, plan);
+  assert.equal(accountBalance(row, applied.expenses, [], reportAt).balance, 925);
+  assert.ok(financePlan(intent, applied).alreadyRecorded);
+  assert.throws(() => financePlan({ ...intent, reportedAmount: 930 }, state), /reported balance changed/);
+  assert.throws(() => financePlan({ ...intent, difference: 20 }, state), /recorded balance changed/);
+});
+
+test("transaction review preserves scope, excludes pending credits and only flags repeated references", () => {
+  const sample = { type: "EXPENSE", title: "Coffee", category: "Food", amountInr: 109.95, dateMillis: now,
+    isPaid: true, refNo: "ref123", paymentMethod: "Cash" };
+  const refund = { ...sample, id: "refund", type: "INCOME", isRefund: true, refNo: "refund1" };
+  const same = { ...sample, id: "same" };
+  const separate = { ...sample, id: "different", refNo: "ref456" };
+  const groups = new Map(transactionReviewGroups([
+    same, { ...same, id: "cross", _private: true }, separate, { ...same, id: "copy" }, refund,
+    { ...refund, id: "pending", status: "PENDING" }, { ...refund, id: "linked", refundOf: "same" },
+    { ...sample, id: "uncategorized", category: "Other", refNo: "ref999" },
+    { ...sample, id: "chosen", category: "Other", categoryConfirmed: true, refNo: "ref1000" },
+    { ...sample, id: "transfer", type: "TRANSFER", accountId: "a1", refNo: "transfer1" }
+  ], [], now));
+  assert.deepEqual(groups.get("Possible duplicates").map(row => row.id), ["same", "copy"]);
+  assert.deepEqual(groups.get("Unmatched refunds").map(row => row.id), ["refund"]);
+  assert.deepEqual(groups.get("Needs a category").map(row => row.id), ["uncategorized"]);
+  assert.deepEqual(groups.get("Transfers to reconcile").map(row => row.id), ["transfer"]);
+});
+
+test("transfer reconciliation fills missing endpoints and rejects reassignment or cross-space accounts", () => {
+  const move = { type: "TRANSFER", accountId: "a1" };
+  assert.deepEqual(reconcileTransfer(move, account, cash), {
+    accountId: "a1", account: account.title, toAccountId: "a2", toAccount: cash.title
+  });
+  assert.throws(() => reconcileTransfer(move, account, { ...cash, _private: true }), /same|space/);
+  assert.throws(() => reconcileTransfer(move, cash, account), /endpoint changed/);
+});
+
+test("duplicate confirmation preserves original data and scoped undo requires the same retained entry", () => {
+  const keep = { id: "a", refNo: "ref-123", amountInr: 101.25, dateMillis: now };
+  const copy = { ...keep, id: "b", notes: "Original bank memo" };
+  const deleted = { ...copy, ...duplicateReviewChange(keep, copy, now) };
+  assert.equal(deleted.notes, copy.notes);
+  assert.equal(deleted.duplicateOf, keep.id);
+  assert.equal(duplicateReviewChange(keep, deleted, now, true).isDeleted, false);
+  assert.throws(() => duplicateReviewChange(keep, { ...copy, _private: true }, now), /changed/);
+  assert.throws(() => duplicateReviewChange({ ...keep, id: "c" }, deleted, now, true), /changed/);
+});
+
+test("unposted card payments, charges and refund authorizations never affect recorded balances", () => {
+  const pending = { id: "p", type: "EXPENSE", amountInr: 89, dateMillis: now,
+    accountId: account.id, status: " Processing " };
+  const failed = { ...pending, id: "f", type: "CARD_PAYMENT", cardId: card.id, status: "FAILED" };
+  const refund = { ...pending, id: "r", type: "INCOME", cardId: card.id, status: "AUTHORIZED", isRefund: true };
+  assert.equal([pending, failed, refund].some(isPosted), false);
+  assert.equal(accountBalance(account, [pending, failed, refund]).balance, account.openingBalance);
+  assert.equal(cardStatus(card, [pending, failed, refund], now).outstanding, 0);
+  assert.throws(() => refundChange({ ...pending, id: "charged", status: "POSTED", amountInr: 100 }, refund), /confirmed/);
+  assert.throws(() => refundChange(pending, { ...refund, status: "POSTED" }), /active expense/);
+  assert.equal(new Map(transactionReviewGroups([pending, failed, refund], [], now)).get("Unposted transactions").length, 3);
 });

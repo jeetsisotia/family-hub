@@ -54,6 +54,21 @@ function amountMinor(value) {
   return Number.isSafeInteger(minor) && Math.round((minor / 100) * 100) === minor ? minor : null;
 }
 
+function balanceMinor(value) {
+  if (!value) return null;
+  const negative = value.startsWith("-");
+  const minor = amountMinor(negative ? value.slice(1) : value);
+  if (minor === null || value === "-") return undefined;
+  return negative ? -minor : minor;
+}
+
+export function statementBalance(rows) {
+  const reported = rows.filter(row => !row.error && Number.isSafeInteger(row.balanceMinor));
+  const date = reported.reduce((latest, row) => row.day > latest ? row.day : latest, "");
+  const distinct = new Set(reported.filter(row => row.day === date).map(row => row.balanceMinor));
+  return distinct.size === 1 ? { day: date, amount: [...distinct][0] / 100 } : null;
+}
+
 export function parseStatementCsv(text) {
   const [header, ...rows] = readCsv(text);
   const columns = (header || []).map((cell) => cell.trim().toLowerCase());
@@ -63,6 +78,7 @@ export function parseStatementCsv(text) {
   const debit = find("debit", "debit amount", "withdrawal");
   const credit = find("credit", "credit amount", "deposit");
   const reference = find("reference", "reference number");
+  const balance = find("balance", "running balance", "account balance");
   if ([date, title, debit, credit].includes(-1)) throw new Error("Include Date, Description, Debit and Credit columns.");
 
   return rows.map((row, index) => {
@@ -71,12 +87,15 @@ export function parseStatementCsv(text) {
     const day = dateValue(row[date].trim()), description = row[title].trim();
     const outgoing = amountMinor(row[debit].trim()), incoming = amountMinor(row[credit].trim());
     const ref = reference < 0 ? "" : row[reference].trim();
+    const reported = balance < 0 ? null : balanceMinor(row[balance].trim());
     if (!day) return { number, error: "Use a valid YYYY-MM-DD or DD/MM/YYYY date." };
     if (!description || description.length > 500 || ref.length > 200) return { number, error: "Check the description and reference length." };
     if (outgoing === null || incoming === null || (outgoing > 0) === (incoming > 0)) {
       return { number, error: "Enter a positive amount in either Debit or Credit." };
     }
-    return { number, day, title: description, type: outgoing ? "EXPENSE" : "INCOME", minor: outgoing || incoming, reference: ref };
+    if (reported === undefined) return { number, error: "Check the reported balance." };
+    return { number, day, title: description, merchant: statementMerchant(description), type: outgoing ? "EXPENSE" : "INCOME",
+      minor: outgoing || incoming, reference: ref, balanceMinor: reported };
   });
 }
 
@@ -88,6 +107,11 @@ async function digest(value) {
   const input = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function statementReferenceKey(value) {
+  const reference = String(value || "").trim().toLowerCase();
+  return reference.length >= 6 ? digest(reference) : "";
 }
 
 export async function statementId(row, occurrence = 1, source = "") {
@@ -108,7 +132,7 @@ export async function statementRowsWithIds(rows) {
     const key = JSON.stringify([statementSignature(row.day, row.title, row.type, row.minor), row.reference]);
     const occurrence = (counts.get(key) || 0) + 1;
     counts.set(key, occurrence);
-    return { ...row, id: await statementId(row, occurrence, source) };
+    return { ...row, id: await statementId(row, occurrence, source), referenceKey: await statementReferenceKey(row.reference) };
   }));
 }
 
@@ -117,13 +141,15 @@ const merchantJunk = new Set(("upi dr cr imps neft rtgs pos ecom atm nfs ach nac
 
 // Match the merchant extraction used by Android's StatementParser without treating
 // it as proof that two purchases are the same transaction.
-function merchantKey(value) {
+function statementMerchant(value) {
   const text = String(value || "").trim();
   const parts = text.split(/[/|*\\:\-]+|\s{2,}/).map((part) => part.trim()).filter(Boolean);
-  const name = parts.find((part) => (part.match(/\p{L}/gu) || []).length >= 3 &&
+  return parts.find((part) => (part.match(/\p{L}/gu) || []).length >= 3 &&
     !merchantJunk.has(part.toLowerCase()) && !part.includes("@") &&
     (part.match(/\d/g) || []).length * 2 < part.length) || text;
-  return name.split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
+}
+function merchantKey(value) {
+  return statementMerchant(value).split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 export function statementPossibleMatch(row, existing) {
@@ -131,6 +157,7 @@ export function statementPossibleMatch(row, existing) {
   const day = dateValue(String(row.day || "")), previousDay = dateValue(String(existing.day || ""));
   if (!day || !previousDay || Math.abs(Date.parse(day + "T00:00:00Z") - Date.parse(previousDay + "T00:00:00Z")) > 86400000) return false;
   const reference = String(row.reference || "").trim(), previous = String(existing.reference || "").trim();
+  if (row.referenceKey && existing.referenceKey) return row.referenceKey === existing.referenceKey;
   if (reference && previous) return reference === previous;
   const key = merchantKey(row.merchant || row.title);
   return !!key && key === merchantKey(existing.merchant || existing.title);

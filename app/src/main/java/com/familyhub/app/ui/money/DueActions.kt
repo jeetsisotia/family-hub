@@ -67,6 +67,25 @@ object DueActions {
         else env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
     }
 
+    fun savedBillForCard(env: AppEnv, card: Rec, status: Ledger.CardStatus, now: Long): Ledger.Due? {
+        val expenses = env.data["expenses"].orEmpty()
+        val key = Ledger.cardBillKey(card, status.dueMillis)
+        val bill = expenses.singleOrNull {
+            Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(card) &&
+                it.str("dueKey") == key && Ledger.isSavedCardBill(it) && Ledger.touchesCard(it, card)
+        } ?: return null
+        val dueDate = (bill["dueDateMillis"] as? Number)?.toLong() ?: return null
+        return Ledger.dues(mapOf("items" to listOf(card), "expenses" to expenses), dueDate, dueDate, now)
+            .singleOrNull { it.key == key && it.sourceId == Ledger.id(bill) && it.sourceCollection == "expenses" }
+    }
+
+    fun payableAmount(env: AppEnv, due: Ledger.Due): Double {
+        if (due.kind != "card" || due.sourceCollection != "expenses") return due.amount
+        val bill = Ledger.scopedRecord(env.data["expenses"].orEmpty(), due.sourceId, due.personal) ?: return 0.0
+        val card = Ledger.scopedRecord(env.data["items"].orEmpty(), bill.str("cardId"), due.personal) ?: return 0.0
+        return Ledger.savedCardBillBalance(bill, card, env.data["expenses"].orEmpty(), System.currentTimeMillis())?.remaining ?: 0.0
+    }
+
     suspend fun markPaid(env: AppEnv, d: Ledger.Due, amount: Double, accountId: String, proof: String?) {
         require(amount.isFinite() && amount > 0) { "Enter a valid amount." }
         val account = paymentAccounts(env, d).firstOrNull { Ledger.id(it) == accountId }
@@ -74,8 +93,13 @@ object DueActions {
         val accountFields = mapOf("account" to account?.str("title").orEmpty(), "accountId" to account?.let(Ledger::id).orEmpty())
         val now = System.currentTimeMillis()
         val src = source(env, d)
+        if (d.kind == "card" && d.sourceCollection == "expenses") {
+            env.repo.recordSavedCardBillPayment(env.familyId, env.uid, d, amount, accountId, env.profile.name, proof,
+                env.data["expenses"].orEmpty())
+            return
+        }
         if (d.kind == "card") {
-            val cardId = if (d.sourceCollection == "items") d.sourceId else src.str("cardId")
+            val cardId = d.sourceId
             val card = requireNotNull(Ledger.scopedRecord(env.data["items"].orEmpty(), cardId, d.personal)
                 ?.takeIf { it.str("type") == "card" }) { "This credit card is no longer available in this space." }
             env.repo.saveScoped(
@@ -88,9 +112,6 @@ object DueActions {
                 ) + accountFields,
                 d.personal
             )
-            if (d.sourceCollection == "expenses" && amount + 0.5 >= d.amount) {
-                env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", src, mapOf("isPaid" to true, "paidOnMillis" to now))
-            }
             return
         }
         if (d.sourceCollection == "expenses") {
@@ -197,18 +218,13 @@ object DueActions {
     }
 
     /** Brings an account in line with its statement by recording the difference (not income or spending). */
-    suspend fun reconcile(env: AppEnv, account: Rec, appBalance: Double, statementBalance: Double, at: Long = System.currentTimeMillis()) {
-        val diff = Ledger.round2(statementBalance - appBalance)
-        if (kotlin.math.abs(diff) < 0.01) return
-        env.repo.saveScoped(
-            env.familyId, env.uid, "expenses", null,
-            mapOf(
-                "type" to "ADJUSTMENT", "title" to "Balance matched to statement", "amountInr" to diff,
-                "dateMillis" to at, "account" to account.str("title"), "accountId" to account.str("id"),
-                "category" to "Adjustment", "isDeleted" to false, "memberUid" to env.uid, "createdAt" to System.currentTimeMillis()
-            ),
-            account[PRIVATE_FLAG] == true
-        )
+    suspend fun reconcile(env: AppEnv, account: Rec, statementBalance: Double, reportedAt: Long? = null): Boolean {
+        val now = System.currentTimeMillis()
+        val cutoff = reportedAt?.let { Ledger.reportCutoff(account, it) } ?: Ledger.endOfDay(now)
+        val debit = env.data["items"].orEmpty().filter { Ledger.live(it) && it.str("type") == "debit_card" }
+        val calculated = Ledger.accountBalance(account, env.data["expenses"].orEmpty(), debit, cutoff).balance
+        val adjustment = Ledger.accountAdjustment(account, calculated, statementBalance, now, reportedAt) ?: return false
+        return env.repo.recordAccountAdjustment(env.familyId, env.uid, account, adjustment, statementBalance, reportedAt)
     }
 
     fun cardOutstandingNote(c: Ledger.CardStatus): String =

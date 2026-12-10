@@ -29,7 +29,9 @@ export function mountFinancePanel(container, adapter) {
     const original = snapshot.items.find(row => row.type === "card" && recordKey(row) === key);
     const history = [...card.history].reverse();
     const selected = history.find(cycle => cycle.statementMillis === selectedStatements.get(key)) || history.at(-1);
-    if (!original || !selected) return "";
+    if (!original) return "";
+    if (!selected) return `<section class="finance-statement"><h4>Statement history</h4>
+      <p class="small muted">No statement has closed since the opening balance date.</p></section>`;
     const max = Math.max(1, ...history.map(cycle => cycle.closing));
     const drilledDown = selectedStatements.has(key);
     const rows = drilledDown ? cardCycleActivity(original, snapshot.expenses, selected.statementMillis) : [];
@@ -97,7 +99,7 @@ export function mountFinancePanel(container, adapter) {
         <label>Notes (optional)<textarea data-f="transferNotes" rows="2"></textarea></label>
         <p class="small muted" data-f="transferState" role="status"></p><button class="btn primary" type="submit" data-f="transferSave">Record entry</button>
       </form></div></section>
-    <dialog data-f="dialog" aria-label="Record an action for this due"><form class="finance-form" data-f="dueForm">
+    <dialog data-f="dialog" aria-label="Review Finance entry"><form class="finance-form" data-f="dueForm">
       <h3 data-f="dialogTitle"></h3><p class="small muted" data-f="dialogDescription"></p>
       <label data-f="accountRow">Paid from<select data-f="paymentAccount" required></select></label>
       <label data-f="amountRow">Amount recorded (₹)<input data-f="paymentAmount" type="number" min="0.01" step="0.01" required></label>
@@ -106,7 +108,7 @@ export function mountFinancePanel(container, adapter) {
         <button class="btn" type="button" data-f="cancel">Cancel</button><button class="btn primary" type="submit" data-f="actionSave">Record payment</button>
       </div></form></dialog>`;
   const $ = (name) => container.querySelector(`[data-f="${name}"]`);
-  let currentTab = "balances", contextKey = "", currentDues = new Map(), editor = null, transferId = operationId();
+  let currentTab = "balances", contextKey = "", currentDues = new Map(), currentAccounts = new Map(), editor = null, transferId = operationId();
   let revision = 0, transferBusy = false, disposed = false;
   $("month").value = monthKey(Date.now()); $("transferDate").value = dateInput(Date.now());
   const events = [];
@@ -141,16 +143,21 @@ export function mountFinancePanel(container, adapter) {
       const selectedMonth = /^\d{4}-\d{2}$/.test($("month").value) ? $("month").value : monthKey(Date.now());
       const first = dateMillis(`${selectedMonth}-01`), end = new Date(first); end.setMonth(end.getMonth() + 1, 0);
       const overview = financeOverview(snapshot, startOfDay(first), endOfDay(end.getTime())), now = snapshot.now ?? Date.now();
+      currentAccounts = new Map(overview.accounts.map(account => [recordKey(account), account]));
       setHtml($("accounts"), overview.accounts.map((account) => `<article class="card"><div class="row wrap"><h3 class="grow">${esc(account.title)}</h3><span class="tag">${scopeName(account)}</span></div>
         <div class="finance-amount">${amount(account.balance)}</div><div class="small muted">${esc(account.kind)} · Calculated balance</div>
         <div class="small muted">Opening ${amount(account.opening)} · In ${amount(account.moneyIn)} · Out ${amount(account.moneyOut)}</div>
-        ${account.reported === undefined ? "" : `<p class="small muted">Reported ${amount(account.reported)} · ${date(account.reportedAt)}${account.reportedSource ? " · " + esc(account.reportedSource) : ""}. Difference at report date ${amount(account.reportedDifference)}.</p>`}</article>`).join("") || '<div class="card muted">Add bank, cash or wallet accounts in Money to see calculated balances.</div>');
+        ${account.reported === undefined ? "" : `<p class="small muted">Reported ${amount(account.reported)} · ${date(account.reportedAt)}${account.reportedSource ? " · " + esc(account.reportedSource) : ""}.  ${Number.isFinite(account.reportedDifference) ? "Difference at report date " + amount(account.reportedDifference) + "." : "This report predates the opening balance."}</p>
+        ${Number.isFinite(account.reportedDifference) && account.reportedDifference !== 0 && permitted(account._private)
+          ? `<button class="btn" type="button" data-match-account="${esc(recordKey(account))}">Match reported balance</button>` : ""}`}</article>`).join("") || '<div class="card muted">Add bank, cash or wallet accounts in Money to see calculated balances.</div>');
       setHtml($("cards"), overview.cards.map((card) => `<article class="card"><div class="row wrap"><h3 class="grow">${esc(card.title)}</h3><span class="tag">${scopeName(card)}</span></div>
         <div class="grid two"><div><div class="small muted">Outstanding</div><div class="finance-amount">${amount(card.outstanding)}</div></div>
-        <div><div class="small muted">Statement balance remaining · Due ${date(card.dueMillis)}</div><div class="finance-amount">${amount(card.amountDue)}</div></div></div>
-        <p class="small muted">Statement ${amount(card.statementAmount)} · Payments since statement ${amount(card.paidSinceStatement)} · Unbilled ${amount(card.unbilled)}${card.available === null ? "" : ` · Available ${amount(card.available)}`}</p>
+        <div><div class="small muted">Calculated balance remaining · Due ${date(card.dueMillis)}</div><div class="finance-amount">${amount(card.amountDue)}</div></div></div>
+        <p class="small muted">Calculated statement ${amount(card.statementAmount)} · Payments since statement ${amount(card.paidSinceStatement)} · Unbilled ${amount(card.unbilled)}${card.available === null ? "" : ` · Available ${amount(card.available)}`}</p>
         ${card.creditBalance > 0 ? `<p class="small muted">Excess credit ${amount(card.creditBalance)}</p>` : ""}
         <p class="small muted">${card.minimumIsEstimate ? "Estimated minimum" : "Recorded minimum"}: ${amount(card.minDue)}. Check the issuer's statement before paying.</p>
+        ${card.issuerBill ? `<p class="small muted">Issuer bill ${amount(card.issuerBill.amount)} · Due ${date(card.issuerBill.dueMillis)}${card.issuerBill.minimum === null ? "" : " · Minimum " + amount(card.issuerBill.minimum)}${card.issuerBill.source ? " · " + esc(card.issuerBill.source) : ""}</p>` : ""}
+        ${card.issuerCredit ? `<p class="small muted">Issuer-reported available credit ${amount(card.issuerCredit.available)} · ${date(card.issuerCredit.seenAt)}</p>` : ""}
         ${statementChart(card, snapshot)}</article>`).join(""));
       const filter = $("dueFilter").value;
       const displayed = overview.dues.filter((due) => filter === "all" || filter === "paid" && due.status === "PAID" || filter === "overdue" && due.status === "OVERDUE" || filter === "open" && due.status !== "PAID");
@@ -202,6 +209,22 @@ export function mountFinancePanel(container, adapter) {
     $("actionSave").textContent = ({ pay: "Record payment", snooze: "Save snooze", reschedule: "Save due date", skip: "Skip occurrence" })[kind];
     $("dialog").showModal();
   }
+  function openBalanceEditor(account) {
+    if (!account || !permitted(account._private) || !account.reportedDifference) return;
+    const scope = adapter.captureScope();
+    adapter.assertScope(scope);
+    editor = { kind: "match-balance", due: account, scope, revision };
+    $("dueForm").reset();
+    $("actionSave").disabled = false;
+    $("actionState").textContent = "";
+    $("dialogTitle").textContent = "Match reported balance";
+    $("dialogDescription").textContent = `${account.title} · ${scopeName(account)} · ${date(account.reportedAt)}. ` +
+      `Calculated ${amount(account.recordedAtReport)}. Issuer reported ${amount(account.reported)}. Save an adjustment of ${amount(account.reportedDifference)}.`;
+    for (const name of ["accountRow", "amountRow", "dateRow"]) $(name).classList.add("hidden");
+    for (const name of ["paymentAccount", "paymentAmount", "actionDate"]) $(name).disabled = true;
+    $("actionSave").textContent = "Save adjustment";
+    $("dialog").showModal();
+  }
   on(container, "click", (event) => {
     const tab = event.target.closest("[data-finance-tab]"); if (tab && container.contains(tab)) { selectTab(tab.dataset.financeTab); return; }
     const statement = event.target.closest("[data-statement-card]");
@@ -211,6 +234,12 @@ export function mountFinancePanel(container, adapter) {
       render();
       [...container.querySelectorAll("[data-statement-card]")].find(button =>
         button.dataset.statementCard === statementCard && button.dataset.statementDate === statementDate)?.focus();
+      return;
+    }
+    const balance = event.target.closest("[data-match-account]");
+    if (balance && container.contains(balance)) {
+      try { openBalanceEditor(currentAccounts.get(balance.dataset.matchAccount)); }
+      catch (error) { $("status").textContent = error.message; }
       return;
     }
     const action = event.target.closest("[data-due-action]");
@@ -243,9 +272,11 @@ export function mountFinancePanel(container, adapter) {
     try {
       adapter.assertScope(active.scope);
       const snapshot = state(), account = snapshot.items.find((row) => recordKey(row) === $("paymentAccount").value);
-      const intent = { kind: active.kind, due: active.due, operationId: active.operationId,
-        ...(active.kind === "pay" ? { amount: $("paymentAmount").value, account: account && selector(account) } : {}),
-        ...(active.kind === "skip" ? {} : { dateMillis: dateMillis($("actionDate").value) }) };
+      const intent = active.kind === "match-balance"
+        ? { kind: active.kind, account: selector(active.due), reportedAmount: active.due.reported, difference: active.due.reportedDifference, reportAt: active.due.reportedAt }
+        : { kind: active.kind, due: active.due, operationId: active.operationId,
+          ...(active.kind === "pay" ? { amount: $("paymentAmount").value, account: account && selector(account) } : {}),
+          ...(active.kind === "skip" ? {} : { dateMillis: dateMillis($("actionDate").value) }) };
       financePlan(intent, snapshot);
       $("actionSave").disabled = true; $("actionState").textContent = "Saving entry…";
       const result = await adapter.commitIntent(intent, active.scope);
@@ -256,7 +287,7 @@ export function mountFinancePanel(container, adapter) {
     }
   });
   function reset() {
-    revision++; transferBusy = false; closeEditor(); currentDues.clear(); selectedStatements.clear(); transferId = operationId();
+    revision++; transferBusy = false; closeEditor(); currentDues.clear(); currentAccounts.clear(); selectedStatements.clear(); transferId = operationId();
     $("transferForm").reset(); $("transferDate").value = dateInput(Date.now()); $("status").textContent = ""; $("transferState").textContent = "";
     for (const name of ["accounts", "cards", "loans", "dues"]) { $(name).replaceChildren(); delete $(name).dataset.rendered; }
   }

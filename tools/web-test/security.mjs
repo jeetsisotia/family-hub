@@ -744,6 +744,8 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
   assert.throws(() => statementCsv.parseStatementCsv('Date,Description,Debit,Credit\n2027-01-01,"unfinished'), /quoted field/);
 });
 
+const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
+
 test("statement import writes only selected owner records and retains existing rows", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
@@ -757,10 +759,10 @@ test("statement import writes only selected owner records and retains existing r
     set: (ref, data) => h.writes.push({ path: ref.path, data })
   });
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/statement_b");
-  assert.equal(h.writes[0].data.amountInr, 3.05);
-  assert.equal(h.writes[0].data.type, "INCOME");
+  assert.equal(expenseWrites(h).length, 1);
+  assert.equal(expenseWrites(h)[0].path.join("/"), "users/alice/expenses/statement_b");
+  assert.equal(expenseWrites(h)[0].data.amountInr, 3.05);
+  assert.equal(expenseWrites(h)[0].data.type, "INCOME");
 });
 
 function statementExpenses(h, records, metadata = { fromCache: false, hasPendingWrites: false }) {
@@ -805,8 +807,12 @@ test("statement duplicate review understands Android references and merchant tit
   assert.match(h.node("statementRows").innerHTML, /data-statement-row="0"><span>.*Possible duplicate/);
   chooseStatementRows(h, [0]);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1, "a reviewed possible duplicate remains selectable");
-  assert.equal(h.writes[0].data.refNo, "432112345678", "Android can compare the same reference");
+  assert.equal(expenseWrites(h).length, 1, "a reviewed possible duplicate remains selectable");
+  assert.equal(expenseWrites(h)[0].data.refNo, undefined);
+  assert.equal(expenseWrites(h)[0].data.statementReferenceKey, await statementCsv.statementReferenceKey("432112345678"));
+  const source = h.writes.find(write => write.path.includes("statement_sources"));
+  assert.equal(source.path.slice(0, 3).join("/"), "users/alice/statement_sources");
+  assert.match(Object.values(source.data.rows)[0].narration, /UPI.*SWIGGY.*swiggy@yesb/);
   assert.equal(statementCsv.statementPossibleMatch(
     { day: "2027-03-02", title: "UPI/DR/432112345678/SWIGGY/YESB/swiggy@yesb", type: "EXPENSE", minor: 64000, reference: "" },
     { day: "2027-03-02", title: "Swiggy", merchant: "Swiggy", type: "EXPENSE", minor: 64000, reference: "" }
@@ -833,11 +839,14 @@ test("confirmed identical statement rows save separately and uncertain-commit re
     return saved;
   };
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 2);
-  assert.notEqual(h.writes[0].path.at(-1), h.writes[1].path.at(-1));
+  assert.equal(expenseWrites(h).length, 2);
+  assert.notEqual(expenseWrites(h)[0].path.at(-1), h.writes[1].path.at(-1));
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 2, "retry must not overwrite either committed transaction");
-  statementExpenses(h, [...stored].map(([id, data]) => ({ id, ...data })));
+  assert.equal(expenseWrites(h).length, 2, "retry must not overwrite either committed transaction");
+  const sourceWrites = h.writes.filter(write => write.path.includes("statement_sources"));
+  assert.equal(sourceWrites.length, 1, "retry must not overwrite the selected source rows");
+  assert.equal(Object.keys(sourceWrites[0].data.rows).length, 2);
+  statementExpenses(h, [...stored].filter(([id]) => id.startsWith("statement_")).map(([id, data]) => ({ id, ...data })));
   await loadStatement(h, csv);
   assert.equal(h.run("statementDraft.rows.every((row) => row.alreadySaved)"), true);
   assert.equal(h.node("statementSave").disabled, true);
@@ -865,7 +874,145 @@ test("statement saving waits for a live owner snapshot and stops again when it b
   assert.equal(h.writes.length, 0, "unacknowledged owner writes cannot be treated as the complete server state");
   statementExpenses(h, []);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1);
+  assert.equal(expenseWrites(h).length, 1);
+});
+
+test("Family CSV review is opt-in and links only a same-family renewal with a live expense snapshot", async () => {
+  const { h } = await familyHarness();
+  const received = new Date();
+  const paidAt = new Date(received.getFullYear(), received.getMonth(), received.getDate(), 12);
+  const day = [paidAt.getFullYear(), String(paidAt.getMonth() + 1).padStart(2, "0"), String(paidAt.getDate()).padStart(2, "0")].join("-");
+  const csv = statementHeader + `${day},UPI/DR/123456789/Music Plus/YESB,299,,RFN123`;
+  const [row] = await statementCsv.statementRowsWithIds(statementCsv.parseStatementCsv(csv));
+  assert.equal(row.merchant, "Music Plus");
+  const subscription = { id: "music", type: "subscription", title: "Music Plus", amountInr: 299, renewalMillis: paidAt.getTime() };
+  const privateSubscription = { ...subscription, renewalClaims: { [day.slice(0, 7)]: "private-existing" } };
+  statementExpenses(h, [{ id: row.id, dateMillis: paidAt.getTime(), amountInr: 299, type: "EXPENSE", title: "Private" }]);
+  emitRows(liveListener(h, "users/alice/items"), [privateSubscription]);
+  const sharedExpenses = liveListener(h, "families/family/expenses");
+  emitRows(sharedExpenses, []);
+  const sharedItems = h.listeners.find(args => !args.stopped && args[0].path?.join("/") === "families/family/items" &&
+    (!args[0].constraints || args[0].constraints.some(rule => rule.operator === "in" && rule.value.includes("subscription"))));
+  emitRows(sharedItems, [subscription]);
+  assert.equal(h.run("S.shared.items.some(row => row.id === 'music')"), true);
+  await loadStatement(h, csv);
+  assert.equal(h.node("statementDestination").value, "personal");
+  assert.equal(h.run("statementDraft.rows[0].alreadySaved"), true);
+  assert.equal(h.node("statementSharing").hidden, true);
+
+  h.node("statementDestination").value = "family";
+  h.node("statementDestination").handlers.get("change")();
+  assert.equal(h.node("statementSharing").hidden, false);
+  assert.equal(h.run("statementDraft.rows.length"), 0);
+  assert.equal(h.node("statementFile").value, "");
+  h.node("statementFile").files = [{ size: Buffer.byteLength(csv), text: async () => csv }];
+  await h.node("statementFile").handlers.get("change")();
+  assert.equal(h.run("statementDraft.rows[0].alreadySaved"), false, "a private ID cannot suppress a family import");
+  chooseStatementRows(h, [0]);
+  emitRows(sharedExpenses, [], { ...serverMetadata, fromCache: true });
+  assert.equal(h.node("statementSave").disabled, true);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(h.writes.length, 0);
+
+  emitRows(sharedExpenses, []);
+  const privatePath = "users/alice/items/music", subPath = "families/family/items/music";
+  const db = new Map([["users/alice", { activeFamilyId: "family" }], [privatePath, privateSubscription], [subPath, subscription]]);
+  h.state.transact = callback => callback({
+    get: async ref => ({ exists: () => db.has(ref.path.join("/")), data: () => db.get(ref.path.join("/")) }),
+    set: (ref, data) => { h.writes.push({ path: ref.path, data }); db.set(ref.path.join("/"), data); },
+    update: (ref, data) => db.set(ref.path.join("/"), { ...db.get(ref.path.join("/")), ...data })
+  });
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(expenseWrites(h).length, 1);
+  assert.equal(expenseWrites(h)[0].path.join("/"), `families/family/expenses/${row.id}`);
+  assert.equal(expenseWrites(h)[0].data.refNo, undefined);
+  assert.equal(expenseWrites(h)[0].data.statementReference, undefined);
+  const provenancePath = `users/alice/statement_sources/batch:family:family:${row.id}`;
+  assert.equal(db.get(provenancePath).rows[row.id].narration, "UPI/DR/123456789/Music Plus/YESB");
+  assert.equal(db.get(provenancePath).rows[row.id].reference, "RFN123");
+  assert.doesNotMatch(JSON.stringify(expenseWrites(h)[0].data), /123456789|RFN123|YESB/);
+  assert.equal(h.writes.filter(write => write.path.includes("statement_sources")).length, 1);
+  assert.equal(expenseWrites(h)[0].data.importedRenewal, true);
+  assert.equal(db.get(subPath).renewalClaims[day.slice(0, 7)], row.id);
+  assert.equal(db.get(privatePath).renewalClaims[day.slice(0, 7)], "private-existing");
+});
+
+test("a Family CSV import cannot continue after Finance access is revoked", async () => {
+  const { h, member } = await familyHarness();
+  emitRows(liveListener(h, "families/family/expenses"), []);
+  h.node("statementOpen").handlers.get("click")();
+  h.node("statementDestination").value = "family";
+  h.node("statementDestination").handlers.get("change")();
+  const csv = statementHeader + "2027-03-02,Coffee,100,,REF1";
+  h.node("statementFile").files = [{ size: Buffer.byteLength(csv), text: async () => csv }];
+  await h.node("statementFile").handlers.get("change")();
+  chooseStatementRows(h, [0]);
+  const pending = deferred();
+  h.state.transact = callback => callback({
+    get: async ref => ref.path.length === 2 ? { data: () => ({ activeFamilyId: "family" }) } : pending.promise,
+    set: (ref, data) => h.writes.push({ path: ref.path, data })
+  });
+  const saving = h.node("statementSave").handlers.get("click")();
+  emitDocument(member, { uid: "alice", status: "ACTIVE", perms: { finance: "view" } });
+  pending.resolve({ exists: () => false });
+  await saving;
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.run("statementDraft"), null);
+  h.node("statementOpen").handlers.get("click")();
+  assert.equal(h.node("statementDestinationRow").hidden, true);
+  assert.equal(h.node("statementDestination").value, "personal");
+});
+
+test("CSV balances retain signed paise and require one value on the latest reported date", () => {
+  const header = `Date,Description,Debit,Credit,Balance
+`;
+  const rows = statementCsv.parseStatementCsv(header +
+    `2027-03-01,Fuel,300,,-170.05
+2027-03-02,Refund,,25,-145.05
+2027-03-03,Store,10,,`);
+  assert.equal(rows[1].balanceMinor, -14505);
+  assert.deepEqual(statementCsv.statementBalance(rows), { day: "2027-03-02", amount: -145.05 });
+  assert.equal(statementCsv.statementBalance([...rows, { ...rows[1], balanceMinor: -15505 }]), null);
+  assert.equal(statementCsv.parseStatementCsv(header + "2027-03-01,Fuel,300,,-")[0].error, "Check the reported balance.");
+});
+
+test("the selected CSV account receives the posting and a newer dated balance atomically", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  statementExpenses(h, []);
+  const account = { id: "bank", type: "account", title: "Savings", last4: "1234",
+    lastSeenBalance: 75, lastSeenBalanceAt: new Date(2026, 0, 1, 12).getTime() };
+  const ref = "users/alice/items/bank";
+  const rows = new Map([[ref, account]]);
+  h.run(`S.mine.items = ${JSON.stringify([account])}; S.shared.items = [{...S.mine.items[0], title: "Family bank"}];`);
+  await loadStatement(h, `Date,Description,Debit,Credit,Balance
+2026-01-31,Fuel,300,,-170.05`);
+  assert.match(h.node("statementAccount").innerHTML, /Savings/);
+  assert.doesNotMatch(h.node("statementAccount").innerHTML, /Family bank/);
+  h.node("statementAccount").value = "bank";
+  h.node("statementAccount").handlers.get("change")();
+  h.state.transact = callback => callback({
+    get: async path => ({ exists: () => rows.has(path.path.join("/")), data: () => rows.get(path.path.join("/")) }),
+    set: (path, data) => { h.writes.push({ path: path.path, data }); rows.set(path.path.join("/"), data); },
+    update: (path, data) => rows.set(path.path.join("/"), { ...rows.get(path.path.join("/")), ...data })
+  });
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(expenseWrites(h).length, 1);
+  assert.equal(expenseWrites(h)[0].data.accountId, "bank");
+  assert.equal(expenseWrites(h)[0].data.account, "Savings");
+  assert.equal(rows.get(ref).lastSeenBalance, -170.05);
+  assert.equal(rows.get(ref).lastSeenBalanceAt, new Date(2026, 0, 31, 12).getTime());
+  assert.equal(rows.get(ref).lastSeenBalanceFrom, "Statement");
+
+  await loadStatement(h, `Date,Description,Debit,Credit,Balance
+2026-01-15,Food,150,,500`);
+  h.node("statementAccount").value = "bank";
+  h.node("statementAccount").handlers.get("change")();
+  chooseStatementRows(h, [0]);
+  await h.node("statementSave").handlers.get("click")();
+  assert.equal(expenseWrites(h).length, 2);
+  assert.equal(rows.get(ref).lastSeenBalance, -170.05, "an older statement cannot overwrite a newer report");
 });
 
 test("a newly synced overlapping transaction requires another review before statement saving", async () => {
@@ -881,7 +1028,7 @@ test("a newly synced overlapping transaction requires another review before stat
   assert.match(h.node("statementStatus").textContent, /changed.*Review/);
   chooseStatementRows(h, [0]);
   await h.node("statementSave").handlers.get("click")();
-  assert.equal(h.writes.length, 1, "an explicit second review can confirm a genuinely separate transaction");
+  assert.equal(expenseWrites(h).length, 1, "an explicit second review can confirm a genuinely separate transaction");
 });
 
 test("an owner-expenses listener failure invalidates statement readiness and ignores its late snapshot", async () => {
@@ -1918,6 +2065,52 @@ test("statement import atomically claims the subscription and keeps one private 
   assert.equal(db.has("users/alice/expenses/statement_retry"), false);
   assert.ok([...db.keys()].every(path => path.startsWith("users/alice/")));
 });
+
+test("manual renewal review changes only the selected existing expense and a same-space claim", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const paidAt = new Date(2026, 0, 31, 12).getTime();
+  const sub = { id: "music", type: "subscription", title: "Music Plus", amountInr: 299, renewalMillis: paidAt };
+  const payment = { id: "old", type: "EXPENSE", title: "New bank description", amountInr: 350, dateMillis: paidAt,
+    refundAmount: 11, category: "Entertainment", isPaid: true };
+  const paymentPath = "users/alice/expenses/old", subPath = "users/alice/items/music";
+  const db = new Map([[subPath, sub], [paymentPath, payment]]);
+  const edits = [];
+  h.state.transact = callback => callback({
+    get: async ref => ({ exists: () => db.has(ref.path.join("/")), data: () => db.get(ref.path.join("/")) }),
+    update: (ref, data) => { const path = ref.path.join("/"); edits.push(path); db.set(path, { ...db.get(path), ...data }); }
+  });
+  h.run(`S.mine.items = ${JSON.stringify([sub])}; S.mine.expenses = ${JSON.stringify([payment])};
+    S.shared.items = [{ ...S.mine.items[0], title: "Family copy" }];
+    openTx({ ...S.mine.expenses[0], _private: true });`);
+  assert.match(h.node("txRenewalChoice").innerHTML, /Music Plus/);
+  assert.doesNotMatch(h.node("txRenewalChoice").innerHTML, /Family copy/);
+  h.node("txRenewalChoice").value = "0";
+  const apply = h.node("txRenewalLink").handlers.get("click");
+  const marker = "users/alice/expenses/web_due_sub%3Amusic%3A2026-01";
+  db.set(marker, { isPaid: true, dueKey: "sub:music:2026-01" });
+  await apply();
+  assert.equal(edits.length, 0);
+  assert.match(h.node("txRenewalStatus").textContent, /already has a payment/);
+  db.delete(marker);
+  await apply();
+  await apply();
+  assert.deepEqual(edits, [subPath, paymentPath]);
+  assert.equal(db.get(paymentPath).amountInr, 350);
+  assert.equal(db.get(paymentPath).refundAmount, 11);
+  assert.equal(db.get(paymentPath).category, "Entertainment");
+  assert.equal(db.get(paymentPath).dueKey, "sub:music:2026-01");
+  assert.equal(db.get(subPath).renewalClaims["2026-01"], payment.id);
+  h.run(`openTx(${JSON.stringify({ ...payment, importedRenewal: true, subscriptionId: "music", dueKey: "sub:music:2026-01", _private: true })});`);
+  const unlink = h.node("txRenewalUnlink").handlers.get("click");
+  await unlink();
+  await unlink();
+  assert.equal(db.get(subPath).renewalClaims["2026-01"], undefined);
+  assert.equal(db.get(paymentPath).dueKey, null);
+  assert.equal(db.get(paymentPath).refundAmount, 11);
+  assert.equal(db.get(paymentPath).category, "Entertainment");
+});
+
 
 test("Smart Dock ranks due, pinned and time-based shortcuts without crossing family scope", () => {
   const morning = smartDockCards(8, true, false, "finance", ["assistant"]);

@@ -3,6 +3,7 @@ package com.familyhub.app.ui.money
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
+import com.familyhub.app.core.theme.GlassInputField
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -237,7 +238,11 @@ fun TransactionSheet(
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
-    onUnlinkRenewal: ((Rec) -> Unit)? = null
+    onUnlinkRenewal: ((Rec) -> Unit)? = null,
+    onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
+    statementSource: String? = null,
+    originalOwnerUid: String = "",
+    originalFamilyId: String = ""
 ) {
     val type = rec.str("type").ifBlank { "EXPENSE" }
     val kind = if (type == "INCOME") com.familyhub.app.money.FinanceMonth.Kind.INCOME else com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
@@ -286,7 +291,27 @@ fun TransactionSheet(
     val amount = rec.num("amountInr") ?: 0.0
     val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
-    var showRefunds by remember { mutableStateOf(false) }
+    var showRefunds by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var showReconciliation by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var showRenewals by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var renewalSearch by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf("") }
+    var selectedRenewal by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf<Ledger.RenewalOption?>(null) }
+    val renewalOptions = remember(rec, categoryItems, all, onLinkRenewal != null) {
+        if (onLinkRenewal == null) emptyList() else Ledger.renewalReviewOptions(rec, categoryItems, all, System.currentTimeMillis())
+    }
+    selectedRenewal?.let { option ->
+        val day = com.familyhub.app.ui.common.formatDate(option.match.dueMillis)
+        GlassDialog(
+            onDismissRequest = { selectedRenewal = null },
+            title = { Text("Link this subscription renewal?") },
+            text = { Text("${option.title} • $day • Scheduled ${rupee(option.scheduledAmount)}. "
+                + "This records the existing ${rupee(amount)} payment without changing its amount, category or refunds.") },
+            confirmButton = {
+                TextButton(onClick = { selectedRenewal = null; onLinkRenewal?.invoke(rec, option.match) }) { Text("Link renewal") }
+            },
+            dismissButton = { TextButton(onClick = { selectedRenewal = null }) { Text("Cancel") } }
+        )
+    }
     var confirmRenewal by remember { mutableStateOf(false) }
     val renewal = rec["importedRenewal"] == true
     if (confirmRenewal) GlassDialog(
@@ -370,6 +395,7 @@ fun TransactionSheet(
                 else -> "Expense"
             }
             val status = when {
+                !Ledger.isPosted(rec) -> rec.str("status").ifBlank { "Unposted" }
                 rec.bool("notExpense") -> "Not counted"
                 (type == "BILL" || type == "EMI") && !rec.bool("isPaid") -> "Not paid yet"
                 else -> "Paid"
@@ -395,29 +421,32 @@ fun TransactionSheet(
             val notes = rec.str("notes")
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+            val sourceKey = rec.str("sourceKey")
+            if (statementSource != null) {
+                var expanded by remember(rec["id"]) { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }) { Text("Original statement entry") }
+                if (expanded) Text(statementSource, style = MaterialTheme.typography.bodySmall)
+            }
+            if (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank()) {
+                OriginalSmsNote(originalOwnerUid, originalFamilyId, rec[PRIVATE_FLAG] == true, sourceKey)
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
-            if (renewal) {
-                if (onUnlinkRenewal != null) SheetAction(Icons.Outlined.CallSplit, "Unlink subscription renewal") { confirmRenewal = true }
-            } else if (!Ledger.hasRefundLink(rec)) {
+            if (!renewal && !Ledger.hasRefundLink(rec)) {
                 SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
-            } else Text("Unlink refunds before editing or deleting this entry.")
+            } else if (!renewal) Text("Unlink refunds before editing or deleting this entry.")
             if (type != "TRANSFER" && type != "CARD_PAYMENT") {
                 SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
             }
-            if (!renewal && onSetMany != null && loans.isNotEmpty() && type != "INCOME" && type != "TRANSFER" && type != "CARD_PAYMENT" &&
-                rec.str("mergedInto").isBlank() && (com.familyhub.app.money.EmiLink.linkOf(rec) == null || com.familyhub.app.money.EmiLink.isBankLinked(rec))
-            ) {
-                val linked = com.familyhub.app.money.EmiLink.isBankLinked(rec)
-                SheetAction(Icons.Outlined.Link, if (linked) "Linked EMI" else "Link to loan EMI",
-                    note = if (linked) "Change or remove the link" else "This bank payment is an EMI: count it once, as that EMI") { linking = true }
-            }
-            if (type != "TRANSFER") {
+            if (Ledger.canPickPaymentSource(rec)) {
                 var showPaid by remember { mutableStateOf(false) }
                 val now = rec.str("card").takeIf { it.isNotBlank() && it != "None" } ?: rec.str("account")
                 SheetAction(Icons.Outlined.CreditCard, "Paid from (card, account or method)",
                     note = listOf(now, rec.str("paymentMethod")).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Not tagged yet" }) { showPaid = !showPaid }
-                if (showPaid) PaidFromPicker(rec, sources.filter { (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) }) { f -> onSet(rec, f + mapOf("updatedAt" to System.currentTimeMillis())); showPaid = false }
+                if (showPaid) PaidFromPicker(rec, Ledger.fundingSources(sources, Ledger.isPersonal(rec))) { fields ->
+                    onSet(rec, fields + ("updatedAt" to System.currentTimeMillis()))
+                    showPaid = false
+                }
             }
             if (type == "BILL" || type == "EMI") {
                 val paid = rec.bool("isPaid")
@@ -432,35 +461,73 @@ fun TransactionSheet(
                 note = if (excluded) "It's left out of spending and budgets now" else "Self transfers, card bill payments, money moved between your accounts"
             ) { onSet(rec, mapOf("notExpense" to !excluded)) }
 
-            if (onRefund != null) {
-                val linked = rec.str("refundOf")
-                val credits = if (Ledger.isSpend(rec)) all.filter {
-                    Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("refundOf") == rec.str("id")
-                } else emptyList()
-                val purchase = if (linked.isNotBlank()) all.firstOrNull {
-                    Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
-                } else null
-                if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
-                    SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
-                        showRefunds = !showRefunds
+            val canLinkEmi = !renewal && onSetMany != null && loans.isNotEmpty() &&
+                type !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT") && rec.str("mergedInto").isBlank() &&
+                (com.familyhub.app.money.EmiLink.linkOf(rec) == null || com.familyhub.app.money.EmiLink.isBankLinked(rec))
+            val canReconcileRefund = onRefund != null &&
+                (type == "INCOME" || Ledger.isSpend(rec) || Ledger.hasRefundLink(rec))
+            val canUnlinkRenewal = renewal && onUnlinkRenewal != null
+            if (canLinkEmi || canReconcileRefund || canUnlinkRenewal || renewalOptions.isNotEmpty()) {
+                SheetAction(Icons.Outlined.Link, "Link or reconcile",
+                    note = if (showReconciliation) "Hide transaction links" else "Review payments, refunds and linked records") {
+                    showReconciliation = !showReconciliation
+                }
+            }
+            if (showReconciliation) {
+                if (renewalOptions.isNotEmpty()) {
+                    SheetAction(Icons.Outlined.Link, "Link to subscription renewal") { showRenewals = !showRenewals }
+                    if (showRenewals) {
+                        GlassInputField(value = renewalSearch, onValueChange = { renewalSearch = it },
+                            label = { Text("Search subscriptions") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        val matches = renewalOptions.filter { it.title.contains(renewalSearch.trim(), ignoreCase = true) }
+                        if (matches.isEmpty()) Text("No subscriptions match your search.", style = MaterialTheme.typography.bodySmall)
+                        matches.take(20).forEach { option ->
+                            val day = com.familyhub.app.ui.common.formatDate(option.match.dueMillis)
+                            SheetAction(Icons.Outlined.ReceiptLong, option.title, note = "$day • ${rupee(option.scheduledAmount)}") {
+                                selectedRenewal = option
+                            }
+                        }
+                        if (matches.size > 20) Text("Search by subscription name to narrow the list.", style = MaterialTheme.typography.bodySmall)
                     }
-                    if (showRefunds) {
-                        val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
-                        RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
-                            if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+                }
+                if (canUnlinkRenewal) {
+                    SheetAction(Icons.Outlined.CallSplit, "Unlink subscription renewal") { confirmRenewal = true }
+                }
+                if (canLinkEmi) {
+                    val linked = com.familyhub.app.money.EmiLink.isBankLinked(rec)
+                    SheetAction(Icons.Outlined.Link, if (linked) "Linked EMI" else "Link to loan EMI",
+                        note = if (linked) "Change or remove the link" else "This bank payment is an EMI: count it once, as that EMI") { linking = true }
+                }
+                if (onRefund != null) {
+                    val linked = rec.str("refundOf")
+                    val credits = if (Ledger.isSpend(rec)) all.filter {
+                        Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("refundOf") == rec.str("id")
+                    } else emptyList()
+                    val purchase = if (linked.isNotBlank()) all.firstOrNull {
+                        Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
+                    } else null
+                    if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
+                        SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
+                            showRefunds = !showRefunds
+                        }
+                        if (showRefunds) {
+                            val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
+                            RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
+                                if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+                            }
                         }
                     }
-                }
-                credits.forEach { credit ->
-                    SheetAction(Icons.Outlined.CallSplit, "Unlink refund", note = credit.str("title") + " · " + rupee(Ledger.amount(credit))) {
-                        onRefund(rec, credit, true)
+                    credits.forEach { credit ->
+                        SheetAction(Icons.Outlined.CallSplit, "Unlink refund", note = credit.str("title") + " · " + rupee(Ledger.amount(credit))) {
+                            onRefund(rec, credit, true)
+                        }
                     }
-                }
-                if (purchase != null) {
-                    if (Ledger.canRepairRefund(purchase, rec)) {
-                        SheetAction(Icons.Outlined.CallMerge, "Repair refund total") { onRefund(purchase, rec, false) }
+                    if (purchase != null) {
+                        if (Ledger.canRepairRefund(purchase, rec)) {
+                            SheetAction(Icons.Outlined.CallMerge, "Repair refund total") { onRefund(purchase, rec, false) }
+                        }
+                        SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") { onRefund(purchase, rec, true) }
                     }
-                    SheetAction(Icons.Outlined.CallSplit, "Unmerge this refund") { onRefund(purchase, rec, true) }
                 }
             }
             if (onAskAi != null) {
@@ -604,14 +671,11 @@ fun BulkActionBar(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPick: (Map<String, Any?>) -> Unit) {
-    val live = sources.filter { it["isDeleted"] != true }
-    val cards = live.filter { it.str("type") == "card" || it.str("type") == "debit_card" }
-    val accounts = live.filter { it.str("type") == "account" }
-    fun end(r: Rec) = r.str("last4").let { if (it.isBlank()) "" else " ••$it" }
-    fun accountOf(d: Rec) = accounts.filter { (it[PRIVATE_FLAG] == true) == (d[PRIVATE_FLAG] == true) }.singleOrNull {
-        if (d.str("accountId").isNotBlank()) it.str("id") == d.str("accountId")
-        else d.str("account").isNotBlank() && it.str("title") == d.str("account")
-    }
+    val visible = sources.filter(Ledger::live)
+    val cards = visible.filter { it.str("type") in setOf("card", "debit_card") }
+    val accounts = visible.filter { it.str("type") == "account" }
+    val selectedSource = Ledger.savedFundingSource(rec, visible)
+    fun end(record: Rec) = record.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" }.orEmpty()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -620,26 +684,16 @@ internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPi
         cards.forEach { c ->
             val credit = c.str("type") == "card"
             GlassFilterChip(
-                selected = rec.str("cardId") == c.str("id"),
-                onClick = {
-                    val f = HashMap<String, Any?>()
-                    f["cardId"] = c.str("id"); f["card"] = c.str("title"); f["cardKind"] = if (credit) "credit" else "debit"
-                    f["paymentMethod"] = if (credit) "Credit card" else "Debit card"
-                    val a = if (credit) null else accountOf(c)
-                    f["accountId"] = a?.str("id") ?: ""; f["account"] = a?.str("title") ?: ""
-                    onPick(f)
-                },
+                selected = selectedSource == c,
+                onClick = { onPick(Ledger.fundingFields(c, visible, rec.str("paymentMethod"))) },
                 label = { Text((if (credit) "Credit card" else "Debit card") + " · " + c.str("title") + end(c)) },
                 leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
         }
         accounts.forEach { a ->
             GlassFilterChip(
-                selected = rec.str("accountId") == a.str("id") && rec.str("cardId").isBlank(),
-                onClick = {
-                    val m = rec.str("paymentMethod").takeIf { it == "UPI" || it == "Net banking" }.orEmpty()
-                    onPick(mapOf("accountId" to a.str("id"), "account" to a.str("title"), "cardId" to "", "card" to "None", "cardKind" to "", "paymentMethod" to m))
-                },
+                selected = selectedSource == a,
+                onClick = { onPick(Ledger.fundingFields(a, visible, rec.str("paymentMethod"))) },
                 label = { Text("Bank account · " + a.str("title") + end(a)) },
                 leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )

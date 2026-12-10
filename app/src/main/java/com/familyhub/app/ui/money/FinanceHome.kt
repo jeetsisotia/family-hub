@@ -191,8 +191,18 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+    val statementSource by key(env.uid, env.familyId, Ledger.scopedKey(rec)) {
+        produceState<String?>(null, rec["hasStatementSource"]) {
+            if (rec["hasStatementSource"] == true) {
+                value = runCatching { env.repo.statementSource(env.uid, env.familyId, rec) }.getOrNull()
+            }
+        }
+    }
     TransactionSheet(
         rec = rec,
+        statementSource = statementSource,
+        originalOwnerUid = env.uid,
+        originalFamilyId = env.familyId,
         all = all,
         onDismiss = onDismiss,
         onEdit = { onDismiss(); onEdit(rec) },
@@ -202,6 +212,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             env.scope.launch {
                 try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
                 catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not linked: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        },
+        onLinkRenewal = { payment, selection ->
+            env.scope.launch {
+                try {
+                    env.repo.linkRenewal(env.familyId, env.uid, payment, selection, all)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Could not link this renewal. Try again online.", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         },
         onUnlinkRenewal = { payment ->
@@ -286,14 +306,14 @@ fun FinanceDashboard(env: AppEnv) {
                     })
                 }
                 item { MonthBar(offset, { offset = it }, monthTitle(range)) }
-                // Things that make balances wrong, so the figures below can be trusted.
-                if (accIssues > 0) item {
+                // Reconciliation and accounting checks for the selected space.
+                item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("accuracy") }) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.FactCheck, null, tint = Color(0xFFFF9F0A))
                             Spacer(Modifier.width(10.dp))
-                            Text("$accIssues thing${if (accIssues > 1) "s" else ""} may make your balances wrong", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text("Fix", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text("Review transactions", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            if (accIssues > 0) Text(accIssues.toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -717,15 +737,18 @@ fun TransactionForm(
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
     var dateMillis by remember { mutableLongStateOf(existing?.lng("dateMillis") ?: noonToday()) }
-    val accounts = remember(items) { items.filter { it.str("type") == "account" && !it.bool("isDeleted") } }
-    val cards = remember(items) { items.filter { (it.str("type") == "card" || it.str("type") == "debit_card") && !it.bool("isDeleted") } }
-    var source by remember {
-        mutableStateOf(
-            existing?.str("card")?.takeIf { it.isNotBlank() && it != "None" }?.let { "card:$it" }
-                ?: existing?.str("account")?.takeIf { it.isNotBlank() && it != "None" }?.let { "account:$it" } ?: ""
-        )
+    var onlyMe by remember { mutableStateOf(existing?.let(Ledger::isPersonal) ?: (privateByDefault || env.familyId.isBlank())) }
+    val personal = onlyMe || env.familyId.isBlank()
+    val sameSpace = existing != null && personal == Ledger.isPersonal(existing)
+    val sources = remember(items, personal) { Ledger.fundingSources(items, personal) }
+    var fundingEdited by remember(env.uid, env.familyId, personal) { mutableStateOf(false) }
+    var fundingKey by remember(env.uid, env.familyId, personal) { mutableStateOf<Pair<String, String>?>(null) }
+    val source = if (fundingEdited) sources.singleOrNull { (it.str("type") to it.str("id")) == fundingKey }
+        else existing?.takeIf { sameSpace }?.let { Ledger.savedFundingSource(it, sources) }
+    val sourceLabel = source?.str("title") ?: existing?.takeIf { !fundingEdited && sameSpace }?.let {
+        it.str("card").takeUnless { label -> label.isBlank() || label == "None" }
+            ?: it.str("account").takeUnless { label -> label.isBlank() || label == "None" }
     }
-    var onlyMe by remember { mutableStateOf(if (existing == null) privateByDefault else existing[PRIVATE_FLAG] == true) }
     var photo by remember { mutableStateOf(existing?.str("proofPhoto")?.takeIf { it.isNotBlank() }) }
     var showReceipt by remember { mutableStateOf(photo != null) }
     var pickDate by remember { mutableStateOf(false) }
@@ -750,26 +773,9 @@ fun TransactionForm(
         data["title"] = title.trim().ifBlank { cat }
         data["dateMillis"] = dateMillis
         data["isDeleted"] = false
-        when {
-            source.startsWith("card:") -> {
-                val name = source.removePrefix("card:")
-                val debit = cards.any { it.str("title") == name && it.str("type") == "debit_card" }
-                data["card"] = name
-                data["account"] = "None"
-                data["paymentMethod"] = if (debit) "Debit card" else "Credit card"
-            }
-            source.startsWith("account:") -> {
-                val name = source.removePrefix("account:")
-                val cash = accounts.any { it.str("title") == name && it.str("category").equals("Cash", true) } || name.equals("Cash", true)
-                data["account"] = name
-                data["card"] = "None"
-                val pm = (data["paymentMethod"] as? String).orEmpty()
-                data["paymentMethod"] = if (cash) "Cash" else if (pm.isBlank() || pm == "Credit card" || pm == "Debit card" || pm == "Cash") "UPI" else pm
-            }
-            else -> {
-                data["account"] = "None"; data["card"] = "None"
-                if ((data["paymentMethod"] as? String).isNullOrBlank()) data["paymentMethod"] = "UPI"
-            }
+        if (simple && (fundingEdited || !sameSpace)) {
+            if (fundingKey != null && source == null) { error = "Choose an available funding source."; return }
+            data.putAll(Ledger.fundingFields(source, sources, existing?.str("paymentMethod").orEmpty()))
         }
         if (photo != null) data["proofPhoto"] = photo else data.remove("proofPhoto")
         data["familyId"] = env.familyId
@@ -780,12 +786,12 @@ fun TransactionForm(
             data["createdAt"] = System.currentTimeMillis()
         }
         FinanceModule.postProcess?.invoke(data, env.uid, env.profile.name)
-        val target = existing ?: mapOf("id" to newId, PRIVATE_FLAG to onlyMe)
+        val target = existing ?: mapOf("id" to newId, PRIVATE_FLAG to personal)
         // Firestore keeps the change on the phone at once and sends it when online, so the sheet closes now.
         onDismiss()
         env.scope.launch {
             try {
-                env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, onlyMe, announce = existing == null)
+                env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, personal, announce = existing == null)
             } catch (e: Exception) {
                 android.widget.Toast.makeText(appContext, "Could not save the transaction: ${e.message?.take(80)}", android.widget.Toast.LENGTH_LONG).show()
             }
@@ -833,26 +839,40 @@ fun TransactionForm(
                     Text(fmt.format(Date(dateMillis)), maxLines = 1)
                 }
             }
-            Box {
+            if (simple) Box {
                 OutlinedButton(onClick = { pickSource = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(if (source.startsWith("card:")) Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp))
+                    val icon = if (source?.str("type") in setOf("card", "debit_card")) Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(source.substringAfter(":").ifBlank { if (kind == FinanceMonth.Kind.INCOME) "Received in: not set" else "Paid from: not set" }, maxLines = 1)
+                    Text(sourceLabel ?: if (kind == FinanceMonth.Kind.INCOME) "Received in: not set" else "Paid from: not set", maxLines = 1)
                 }
                 com.familyhub.app.core.theme.GlassDropdownMenu(expanded = pickSource, onDismissRequest = { pickSource = false }) {
-                    DropdownMenuItem(text = { Text("Not set") }, onClick = { source = ""; pickSource = false })
-                    accounts.forEach { a ->
-                        DropdownMenuItem(text = { Text(a.str("title")) }, leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null) },
-                            onClick = { source = "account:" + a.str("title"); pickSource = false })
-                    }
-                    if (kind == FinanceMonth.Kind.EXPENSE) cards.forEach { c ->
-                        DropdownMenuItem(text = { Text(c.str("title") + (c.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" } ?: "")) },
-                            leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null) },
-                            onClick = { source = "card:" + c.str("title"); pickSource = false })
+                    DropdownMenuItem(text = { Text("Not set") }, onClick = {
+                        fundingKey = null; fundingEdited = true; pickSource = false
+                    })
+                    sources.forEach { row ->
+                        val type = row.str("type")
+                        val icon = if (type == "account") Icons.Outlined.AccountBalance else Icons.Outlined.CreditCard
+                        val label = when (type) {
+                            "card" -> "Credit card"
+                            "debit_card" -> "Debit card"
+                            else -> row.str("category").ifBlank { "Account" }
+                        }
+                        val suffix = row.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" }.orEmpty()
+                        DropdownMenuItem(text = {
+                            Column {
+                                Text(row.str("title") + suffix)
+                                Text(label, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }, leadingIcon = { Icon(icon, contentDescription = null) }, onClick = {
+                            fundingKey = type to row.str("id")
+                            fundingEdited = true
+                            pickSource = false
+                        })
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onlyMe = !onlyMe }) {
+            if (env.familyId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onlyMe = !onlyMe }) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Only me")
                     Text("Off: the family can see it.", style = MaterialTheme.typography.bodySmall)

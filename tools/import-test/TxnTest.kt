@@ -98,6 +98,16 @@ fun inboxChecks() {
     val r = S.parseInbox(list)
     check("inbox: 2 transactions, OTP skipped, copy dropped", r.txns.size == 2, r.txns.map { it.key })
     check("inbox: bank from the sender (HDFC, Axis)", r.txns.map { it.bank }.toSet() == setOf("HDFC Bank", "Axis Bank"), r.txns.map { it.bank })
+    check("originals: the original sender, raw body and received time are retained for eligible transactions",
+        r.originals.size == 2 && r.originals.values.contains(list.first()) && r.originals.values.contains(list.last()))
+    check("originals: duplicated inbox metadata and OTPs do not become retained sources",
+        r.originals.values.none { it.id == 2L || it.id == 3L })
+    val exact = list.first().copy(body = "  " + list.first().body + "\r\n ")
+    check("originals: normalization leaves the actual source body verbatim",
+        S.parseInbox(listOf(exact)).originals.values.single().body == exact.body)
+    check("originals: pasted text never claims verified device provenance",
+        S.parse(exact.body, now).originals.isEmpty())
+
 }
 
 
@@ -105,10 +115,16 @@ fun inboxChecks() {
 fun statementChecks() {
     val now = 1_800_000_000_000L
     fun a(t: String, s: String) = com.familyhub.app.money.AlertParser.parse(t, s, now, "Email")
+    val parser = com.familyhub.app.money.AlertParser
+    check("bank alerts reject impossible dates instead of rolling into the next month",
+        parser.parseDate("2027-02-29", now) == null && parser.parseDate("31 April 2027", now) == null &&
+            parser.parseDate("29/02/2028", now) == com.familyhub.app.money.Ledger.importedNoon(2028, 2, 29))
     val icici = a("Amazon Pay ICICI Bank Credit Card Statement. Card No: 4375XXXXXXXX9007. Total Amount due Rs. 83,745.19 Minimum Amount due Rs. 4,190.00 Payment due by December 1, 2026.", "icicibank.com")
-    check("ICICI statement: card 9007, total and minimum", icici?.kind == "card_due" && icici.last4 == "9007" && icici.amount == 83745.19 && icici.minDue == 4190.0, icici)
+    check("ICICI statement: card 9007, total and minimum", icici?.kind == "card_due" && icici.last4 == "9007" && icici.amount == 83745.19 && icici.minDue == 4190.0 && icici.hasStatementTotal, icici)
     val axis = a("Your Axis Bank My Zone Credit Card Statement ending XX11 - November 2026. Total Payment Due INR 590.00 Minimum Payment Due INR 200.00 Payment Due Date 08/12/2026", "axisbank.com")
     check("Axis statement: ends with 11, total 590", axis?.kind == "card_due" && axis.last4 == "11" && axis.amount == 590.0 && axis.bank == "Axis Bank", axis)
+    val reminder = a("ICICI Bank: Credit card ending 9007. Minimum due Rs. 300. Payment due by December 1, 2026.", "icicibank.com")
+    check("due reminders without a statement total cannot replace a card statement", reminder?.hasStatementTotal == false, reminder)
     val hdfc = a("HDFC Bank Regalia Gold Credit Card XXXX XXXX XXXX 8071 statement. Total Dues Rs. 30,665.00 Minimum Due Rs. 1,540.00 Payment Due Date 03 Dec 2026", "hdfcbank.net")
     check("HDFC statement: 8071, Total Dues", hdfc?.kind == "card_due" && hdfc.last4 == "8071" && hdfc.amount == 30665.0, hdfc)
 }

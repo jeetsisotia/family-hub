@@ -31,7 +31,12 @@ object SmsText {
         return "shared-" + java.lang.Long.toHexString(h)
     }
 
-    data class Result(val txns: List<ParsedTxn>, val alerts: List<ParsedAlert>, val unread: Int)
+    data class Result(
+        val txns: List<ParsedTxn>,
+        val alerts: List<ParsedAlert>,
+        val unread: Int,
+        val originals: Map<String, InboxSms> = emptyMap()
+    )
 
     fun parse(text: String, now: Long): Result {
         val txns = ArrayList<ParsedTxn>()
@@ -48,7 +53,9 @@ object SmsText {
     }
 
     /** One SMS from the phone's inbox. */
-    data class InboxSms(val id: Long, val address: String, val body: String, val dateMillis: Long)
+    data class InboxSms(val id: Long, val address: String, val body: String, val dateMillis: Long) {
+        override fun toString() = "InboxSms(redacted)"
+    }
 
     private val otpRx = Regex("""(?i)\b(otp|one[ -]time password|verification code|passcode|do not share|never share)\b""")
     // Indian business SMS come from headers like "VM-HDFCBK", "AX-ICICIT-S" or "JD-AXISBK"; people's numbers are digits.
@@ -66,15 +73,24 @@ object SmsText {
     fun parseInbox(list: List<InboxSms>): Result {
         val txns = ArrayList<ParsedTxn>()
         val alerts = ArrayList<ParsedAlert>()
+        val originals = mutableMapOf<String, InboxSms>()
+        val transactionKeys = mutableSetOf<String>()
         var unread = 0
         for (m in list) {
             if (!isBankSms(m.address, m.body)) continue
             val key = "sms-" + keyOf(m.body).removePrefix("shared-")
             val txn = TxnParser.parse(m.body, m.address, m.dateMillis, "SMS")
-            if (txn != null) { txns.add(txn.copy(key = key)); continue }
+            if (txn != null) {
+                if (!transactionKeys.add(key)) continue
+                txns.add(txn.copy(key = key))
+                if (AlertParser.bankName(m.address).isNotBlank() && m.body.length <= 32_768) {
+                    originals.putIfAbsent(key, m)
+                }
+                continue
+            }
             val alert = AlertParser.parse(m.body, m.address, m.dateMillis, "SMS", key)
             if (alert != null) alerts.add(alert) else unread++
         }
-        return Result(txns.distinctBy { it.key }, alerts.distinctBy { it.key } + AlertParser.accounts(txns), unread)
+        return Result(txns, alerts.distinctBy { it.key } + AlertParser.accounts(txns), unread, originals)
     }
 }

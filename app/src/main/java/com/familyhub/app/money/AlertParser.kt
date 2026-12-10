@@ -23,7 +23,8 @@ data class ParsedAlert(
     val last4: String = "",
     val bank: String = "",
     val category: String = "",
-    val receivedMillis: Long = 0L
+    val receivedMillis: Long = 0L,
+    val hasStatementTotal: Boolean = false
 )
 
 object AlertParser {
@@ -78,16 +79,14 @@ object AlertParser {
             if (m !in 1..12 || d !in 1..31) return null
             val yy = if (y < 100) 2000 + y else y
             if (yy !in 2000..2100) return null
-            return Calendar.getInstance().apply {
-                clear()
-                set(yy, m - 1, d, 12, 0, 0)
-            }.timeInMillis
+            return Ledger.importedNoon(yy, m, d)
         }
         fun nextYearly(m: Int, d: Int): Long? {
             val c = Calendar.getInstance().apply { timeInMillis = received }
-            var v = at(c.get(Calendar.YEAR), m, d) ?: return null
-            if (v < received - 20L * 86_400_000L) v = at(c.get(Calendar.YEAR) + 1, m, d) ?: return null
-            return v
+            val year = c.get(Calendar.YEAR)
+            val current = at(year, m, d)
+            if (current != null && current >= received - 20L * Ledger.DAY) return current
+            return at(year + 1, m, d)
         }
         Regex("""\b(20\d{2})-(\d{1,2})-(\d{1,2})\b""").find(t)?.let { m ->
             return at(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
@@ -150,13 +149,16 @@ object AlertParser {
         if (isCard && cardDueWords.containsMatchIn(lower) && !Regex("""payment (of .{0,20})?(has been )?received|thank you for (your )?payment""").containsMatchIn(lower)) {
             // Every issuer names the bill differently: ICICI/SBI/BOBCARD "Total Amount Due", Axis "Total Payment Due",
             // HDFC "Total Dues", Amex "Closing Balance", others "Amount payable" or "Outstanding".
-            val total = amountAfter(t, Regex("""(?i)total (?:amount )?(?:payment )?due|total dues|tad|total (?:amount )?outstanding|total amount payable|amount payable|closing balance|new balance|statement (?:amount|balance)""")) ?: firstAmount(t)
+            val explicitTotal = amountAfter(t, Regex("""(?i)total (?:amount )?(?:payment )?due|total dues|tad|total (?:amount )?outstanding|total amount payable|amount payable|closing balance|new balance|statement (?:amount|balance)"""))
+            val total = explicitTotal ?: firstAmount(t)
             val min = amountAfter(t, Regex("""(?i)min(?:imum)?\.? (?:amount |amt |payment )?(?:due|payable)|mad"""))
-            val due = dateAfter(t, dueLabel, received) ?: parseDate(t, received)
+            val due = dateAfter(t, dueLabel, received)
             return ParsedAlert(
                 key = "${source.lowercase(Locale.ROOT)}-due-$keyBase", kind = "card_due", source = source, sender = sender,
                 title = listOf(bank.ifBlank { "Credit" }, "card", if (last4.isNotBlank()) "••$last4" else "").filter { it.isNotBlank() }.joinToString(" "),
-                amount = total, minDue = min, dueMillis = due, last4 = last4, bank = bank, category = "EMI", receivedMillis = received
+                amount = total, minDue = min, dueMillis = due ?: parseDate(t, received), last4 = last4, bank = bank,
+                category = "EMI", receivedMillis = received, hasStatementTotal = explicitTotal != null && due != null &&
+                    Regex("""\bstatement\b""").containsMatchIn(lower)
             )
         }
 

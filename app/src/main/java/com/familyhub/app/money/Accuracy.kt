@@ -174,6 +174,50 @@ object Accuracy {
         return kind.isEmpty() || kind in setOf("savings", "salary", "current", "joint", "bank", "nre", "nro", "od", "overdraft")
     }
 
+    data class ReviewGroup(val title: String, val entries: List<Map<String, Any?>>)
+
+    /** Suggestions use scoped records and remain read-only until the user opens an entry. */
+    fun reviewGroups(
+        items: List<Map<String, Any?>>,
+        txns: List<Map<String, Any?>>,
+        now: Long = System.currentTimeMillis()
+    ): List<ReviewGroup> {
+        val rows = txns.filter { Ledger.live(it) && it.s("id").isNotBlank() }
+        val excluded = setOf("DISPUTED", "REVERSED")
+        val available = rows.filter {
+            (it.l("dateMillis") ?: 0L) in 1..Ledger.endOfDay(now) &&
+                Ledger.isPosted(it) && it.s("status").trim().uppercase(java.util.Locale.ROOT) !in excluded
+        }
+        val claimed = rows.map { Ledger.isPersonal(it) to it.s("dueKey") }.toSet()
+        val instruments = items.groupBy(Ledger::isPersonal)
+        val deleted = instruments.mapValues { Recategorize.deletedCategoryNames(it.value) }
+        return listOf(
+            ReviewGroup("Unposted transactions", rows.filter {
+                Ledger.type(it) in setOf("EXPENSE", "INCOME", "TRANSFER", "CARD_PAYMENT") && !Ledger.isPosted(it)
+            }),
+            ReviewGroup("Unmatched refunds", available.filter {
+                Ledger.type(it) == "INCOME" && it["isRefund"] == true && it.s("refundOf").isBlank()
+            }),
+            ReviewGroup("Possible subscription renewals", available.filter { row ->
+                Recategorize.imported(row) && Ledger.matchImportedRenewal(row, items, now)?.let {
+                    (Ledger.isPersonal(row) to it.key) !in claimed
+                } == true
+            }),
+            ReviewGroup("Transfers to reconcile", available.filter {
+                Ledger.type(it) == "TRANSFER" &&
+                    ((it.s("accountId").isBlank() && it.s("account").isBlank()) ||
+                        (it.s("toAccountId").isBlank() && it.s("toAccount").isBlank()))
+            }),
+            ReviewGroup("Needs a category", available.filter {
+                Ledger.isSpend(it) && Recategorize.uncategorised(it, deleted[Ledger.isPersonal(it)].orEmpty())
+            }),
+            ReviewGroup("Needs a payment source", available.filter {
+                Ledger.isSpend(it) && (it["sourceReviewRequired"] == true ||
+                    Recategorize.untagged(it, instruments[Ledger.isPersonal(it)].orEmpty()))
+            })
+        ).filter { it.entries.isNotEmpty() }
+    }
+
     fun check(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Issue> {
         val out = ArrayList<Issue>()
         val live = items.filter { Ledger.live(it) }
@@ -201,20 +245,27 @@ object Accuracy {
                 out.add(Issue(1, "${a.s("title")}: no opening balance", "Every balance starts from it. Add the balance on a date you know.", "accounts"))
             val seen = a.n("lastSeenBalance"); val at = a.l("lastSeenBalanceAt")
             if (seen != null && at != null) {
-                val app = Ledger.accountBalance(a, tx, debit, Ledger.endOfDay(at)).balance
+                val app = Ledger.accountBalance(a, tx, debit, Ledger.reportCutoff(a, at)).balance
                 val off = Ledger.round2(seen - app)
                 if (kotlin.math.abs(off) >= 1) out.add(Issue(1, "${a.s("title")}: differs from the bank by ${inr(off)}",
                     "The bank said ${inr(seen)}; SARAH AI has ${inr(app)}. Usually missing or doubled entries; or tap Match to correct it.", "acct:" + Ledger.instrumentRouteKey(a)))
             }
         }
         for (c in cards) {
-            val st = Ledger.cardStatus(c, tx, now)
-            val avail = c.n("lastSeenAvailable"); val lim = st.limit
-            if (lim == null || lim <= 0) out.add(Issue(2, "${c.s("title")}: no credit limit", "Add the limit so available credit and the bank comparison work.", "card_list"))
-            if (avail != null && lim != null && lim > 0) {
-                val diff = Ledger.round2((lim - avail) - st.outstanding)
-                if (kotlin.math.abs(diff) >= 1) out.add(Issue(1, "${c.s("title")}: differs from the bank by ${inr(diff)}",
-                    "Bank alert: ${inr(lim - avail)} used; SARAH AI: ${inr(st.outstanding)}. Import the card statement to fill the gap.", "statement_import"))
+            val limit = c.n("limitInr")
+            if (limit == null || limit <= 0) out.add(Issue(2, "${c.s("title")}: no credit limit", "Add the limit so available credit and the bank comparison work.", "card_list"))
+            val report = Ledger.reportedCardCredit(c, now)
+            if (report != null && limit != null && limit > 0) {
+                val closing = Ledger.endOfDay(report.seenAt)
+                val opening = c.l("openingDateMillis")
+                val calculated = if (opening == null || Ledger.startOfDay(opening) <= closing)
+                    Ledger.cardStatus(c, tx, closing).available else null
+                if (calculated != null && kotlin.math.abs(report.available - calculated) >= 1) {
+                    val diff = Ledger.round2(report.available - calculated)
+                    out.add(Issue(1, "${c.s("title")}: issuer credit differs by ${inr(diff)}",
+                        "On the report date, the issuer showed ${inr(report.available)} available and SARAH AI calculated ${inr(calculated)} using the saved limit.",
+                        "ccard:" + Ledger.instrumentRouteKey(c)))
+                }
             }
         }
         val spendNoSource = tx.filter { t -> Ledger.isSpend(t) && Recategorize.untagged(t, live) }

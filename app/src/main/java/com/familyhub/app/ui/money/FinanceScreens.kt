@@ -45,6 +45,7 @@ import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.common.plural
 import com.familyhub.app.ui.hub.homeViewFilter
+import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -240,7 +241,11 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val accounts = DueActions.paymentAccounts(env, d)
-    var amount by remember { mutableStateOf(Ledger.round2(d.amount).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) }
+    val payable = DueActions.payableAmount(env, d)
+    val savedCardBill = d.kind == "card" && d.sourceCollection == "expenses"
+    var amount by remember(d.key, d.personal) {
+        mutableStateOf(Ledger.round2(payable).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() })
+    }
     var accountId by remember(env.uid, env.familyId, d.key, d.personal) {
         mutableStateOf(accounts.firstOrNull()?.let(Ledger::id).orEmpty())
     }
@@ -280,14 +285,15 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
         Text(if (d.personal) "Only me" else "Family", style = MaterialTheme.typography.labelMedium)
             Text("Due ${formatDate(d.dueMillis)} • ${inr(d.amount)}" + (d.minAmount?.let { " • minimum ${inr(it)}" } ?: ""), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             if (d.status != "PAID") {
+                if (savedCardBill) Text("Remaining ${inr(payable)}", style = MaterialTheme.typography.labelLarge)
                 GlassInputField(
                     value = amount, onValueChange = { s -> amount = s.filter { it.isDigit() || it == '.' } }, label = { Text("Amount paid (₹)") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
                 )
                 if (d.minAmount != null && d.minAmount > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(onClick = { amount = Ledger.round2(d.amount).toString() }, label = { Text("Full") })
-                        AssistChip(onClick = { amount = Ledger.round2(d.minAmount).toString() }, label = { Text("Minimum") })
+                        AssistChip(onClick = { amount = Ledger.round2(payable).toString() }, label = { Text("Full") })
+                        AssistChip(onClick = { amount = Ledger.round2(minOf(payable, d.minAmount)).toString() }, label = { Text("Minimum") })
                     }
                 }
                 if (accounts.isNotEmpty()) {
@@ -304,7 +310,8 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                 }
                 Button(
                     onClick = { val a = amount.toDoubleOrNull() ?: d.amount; act { DueActions.markPaid(env, d, a, accountId, proof) } },
-                    enabled = !busy && (amount.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()
+                    enabled = !busy && (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                        (!savedCardBill || (amount.toDoubleOrNull() ?: 0.0) <= payable), modifier = Modifier.fillMaxWidth()
                 ) { Icon(Icons.Outlined.TaskAlt, null); Spacer(Modifier.width(6.dp)); Text("Mark as paid") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { act { DueActions.snooze(env, d, System.currentTimeMillis() + Ledger.DAY) } }, enabled = !busy) { Text("Snooze 1 day") }
@@ -431,7 +438,8 @@ fun AccountsScreen(env: AppEnv) {
     val items = env.data["items"].orEmpty()
     val debit = items.filter { it.str("type") == "debit_card" && Ledger.live(it) }
     val accounts = items.filter { it.str("type") == "account" && Ledger.live(it) }
-    val balances = remember(env.data) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit) } }
+    val through = Ledger.endOfDay(System.currentTimeMillis())
+    val balances = remember(env.data, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Accounts", onBack = env.onBack, compact = true) {
             TextButton(onClick = { env.navigate("accounts") }) { Text("Add / edit") }
@@ -457,7 +465,10 @@ fun AccountsScreen(env: AppEnv) {
             items(balances, key = { Ledger.instrumentRouteKey(it.first) }) { (a, b) ->
                 val seen = (a["lastSeenBalance"] as? Number)?.toDouble()
                 val seenAt = (a["lastSeenBalanceAt"] as? Number)?.toLong()
-                val off = if (seen != null && seenAt != null) Ledger.round2(seen - Ledger.accountBalance(a, env.data["expenses"].orEmpty(), debit, Ledger.endOfDay(seenAt)).balance) else 0.0
+                val cutoff = seenAt?.let { Ledger.reportCutoff(a, it) }
+                val openingAt = a.lng("openingDateMillis")?.let(Ledger::startOfDay) ?: 0L
+                val off = if (seen != null && cutoff != null && cutoff in openingAt..through)
+                    Ledger.round2(seen - Ledger.accountBalance(a, env.data["expenses"].orEmpty(), debit, cutoff).balance) else 0.0
                 var menu by remember { mutableStateOf(false) }
                 val ctxA = androidx.compose.ui.platform.LocalContext.current
                 // Swipe right: transfer. Swipe left: open (to match the bank or see entries). Long-press: more options.
@@ -494,10 +505,10 @@ fun AccountsScreen(env: AppEnv) {
                         }
                         Text(inr(b.balance), fontWeight = FontWeight.Bold, color = if (b.balance < 0) Red else Color.Unspecified)
                     }
-                    if (kotlin.math.abs(off) >= 1 && seen != null && seenAt != null) Row(Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp, bottom = 12.dp),
+                    if (off != 0.0 && seen != null && seenAt != null) Row(Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("Bank said ${inr(seen)} on ${formatDate(seenAt)}: differs by ${inr(off)}", style = MaterialTheme.typography.labelMedium, color = Amber, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { scope.launch { DueActions.reconcile(env, a, b.balance, b.balance + off, seenAt); com.familyhub.app.core.theme.Haptics.success(ctxA) } }) { Text("Match") }
+                        TextButton(onClick = { scope.launch { reconcileWithFeedback(env, a, seen, seenAt, ctxA) } }) { Text("Match") }
                     }
                     }
                 }
@@ -505,8 +516,8 @@ fun AccountsScreen(env: AppEnv) {
                     DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; env.navigate("acct:" + Ledger.instrumentRouteKey(a)) })
                     DropdownMenuItem(text = { Text("Transfer money") }, onClick = { menu = false; env.navigate("transfer") })
                     DropdownMenuItem(text = { Text("Import statement") }, onClick = { menu = false; env.navigate("statement_import") })
-                    if (kotlin.math.abs(off) >= 1 && seen != null && seenAt != null) DropdownMenuItem(text = { Text("Match bank balance ${inr(seen)}") },
-                        onClick = { menu = false; scope.launch { DueActions.reconcile(env, a, b.balance, b.balance + off, seenAt); com.familyhub.app.core.theme.Haptics.success(ctxA) } })
+                    if (off != 0.0 && seen != null && seenAt != null) DropdownMenuItem(text = { Text("Match bank balance ${inr(seen)}") },
+                        onClick = { menu = false; scope.launch { reconcileWithFeedback(env, a, seen, seenAt, ctxA) } })
                     DropdownMenuItem(text = { Text("Edit accounts") }, onClick = { menu = false; env.navigate("accounts") })
                 }
                 }
@@ -519,13 +530,15 @@ fun AccountsScreen(env: AppEnv) {
 @Composable
 fun AccountDetailScreen(env: AppEnv, accountId: String) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val items = env.data["items"].orEmpty()
     val account = Ledger.instrumentForRoute(items, "account", accountId) ?: run { Text("Account not found"); return }
     val debit = items.filter { it.str("type") == "debit_card" }
     val tx = env.data["expenses"].orEmpty()
-    val b = remember(env.data) { Ledger.accountBalance(account, tx, debit) }
+    val through = Ledger.endOfDay(System.currentTimeMillis())
+    val b = remember(env.data, through) { Ledger.accountBalance(account, tx, debit, through) }
     val (from, to) = remember { monthRange() }
-    val month = remember(env.data) { Ledger.accountBalance(account, tx.filter { ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in from..to }, debit) }
+    val month = remember(env.data) { Ledger.accountBalance(account, tx.filter { ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in from..to }, debit, through) }
     val list = remember(env.data) {
         tx.filter { Ledger.live(it) && (Ledger.touchesAccount(it, account, debit) || Ledger.isTransferDestination(it, account)) }
             .sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }.take(150)
@@ -547,7 +560,7 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
                 TextButton(onClick = {
                     val v = stmt.toDoubleOrNull()
                     reconcile = false
-                    if (v != null) scope.launch { DueActions.reconcile(env, account, b.balance, v) }
+                    if (v != null) scope.launch { reconcileWithFeedback(env, account, v, null, context) }
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { reconcile = false }) { Text("Cancel") } }
@@ -559,21 +572,24 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Balance", style = MaterialTheme.typography.labelMedium)
+                        Text("Calculated balance", style = MaterialTheme.typography.labelMedium)
                         Text(inr(b.balance), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Row { Stat("Opening", inr(b.opening), Modifier.weight(1f)); Stat("In this month", inr(month.moneyIn), Modifier.weight(1f), Green); Stat("Out this month", inr(month.moneyOut), Modifier.weight(1f)) }
                         val seen = (account["lastSeenBalance"] as? Number)?.toDouble()
                         val seenAt = (account["lastSeenBalanceAt"] as? Number)?.toLong()
                         if (seen != null && seenAt != null) {
-                            val off = Ledger.round2(seen - Ledger.accountBalance(account, tx, debit, Ledger.endOfDay(seenAt)).balance)
-                            Text(
-                                "Bank ${account.str("lastSeenBalanceFrom").ifBlank { "alert" }.lowercase()} said ${inr(seen)} on ${formatDate(seenAt)}" +
-                                    if (kotlin.math.abs(off) < 1) " • matches" else " • differs by ${inr(off)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (kotlin.math.abs(off) < 1) Green else Amber
-                            )
-                            if (kotlin.math.abs(off) >= 1) {
-                                TextButton(onClick = { scope.launch { DueActions.reconcile(env, account, b.balance, b.balance + off, seenAt) } }) {
+                            val cutoff = Ledger.reportCutoff(account, seenAt)
+                            val openingAt = account.lng("openingDateMillis")?.let(Ledger::startOfDay) ?: 0L
+                            val off = if (cutoff in openingAt..through) Ledger.round2(seen - Ledger.accountBalance(account, tx, debit, cutoff).balance) else null
+                            val difference = when {
+                                off == null -> ""
+                                off == 0.0 -> " • matches"
+                                else -> " • differs by ${inr(off)}"
+                            }
+                            Text("Bank ${account.str("lastSeenBalanceFrom").ifBlank { "alert" }.lowercase()} reported ${inr(seen)} on ${formatDate(seenAt)}$difference",
+                                style = MaterialTheme.typography.labelMedium)
+                            if (off != null && off != 0.0) {
+                                TextButton(onClick = { scope.launch { reconcileWithFeedback(env, account, seen, seenAt, context) } }) {
                                     Text("Match to ${inr(seen)} (saves a ${inr(off)} adjustment)")
                                 }
                             }
@@ -588,6 +604,18 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
             }
             items(list) { t -> MoneyLine(t, incoming = Ledger.type(t) == "INCOME" || Ledger.isTransferDestination(t, account) || (Ledger.type(t) == "ADJUSTMENT" && Ledger.amount(t) >= 0)) }
         }
+    }
+}
+
+private suspend fun reconcileWithFeedback(env: AppEnv, account: Rec, amount: Double, reportAt: Long?, context: android.content.Context) {
+    try {
+        val saved = DueActions.reconcile(env, account, amount, reportAt)
+        if (saved) com.familyhub.app.core.theme.Haptics.success(context)
+        else android.widget.Toast.makeText(context, "No new adjustment is needed for this balance.", android.widget.Toast.LENGTH_SHORT).show()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(context, e.message ?: "Could not match this balance.", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
@@ -649,30 +677,18 @@ fun CreditCardsScreen(env: AppEnv) {
             items(cards.indices.toList()) { i ->
                 val c = status[i]
                 var payIt by remember { mutableStateOf(false) }
+                val issuerDue = remember(env.data, cards[i]) { DueActions.savedBillForCard(env, cards[i], c, now) }
+                val issuerOpen = issuerDue?.takeUnless { it.status == "PAID" }
                 val ctxC = androidx.compose.ui.platform.LocalContext.current
                 if (payIt) {
                     val card = cards[i]
-                    DueSheet(env, Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))) { payIt = false }
+                    DueSheet(env, issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))) { payIt = false }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardFace(c, cards[i], i) { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }
-                    val bankBill = (cards[i]["bankBillAmount"] as? Number)?.toDouble()
-                    val bankDue = (cards[i]["bankDueMillis"] as? Number)?.toLong()
-                    if (bankBill != null && bankDue != null) Text("Bank bill ${inr(bankBill)}" + ((cards[i]["bankMinDue"] as? Number)?.toDouble()?.let { " (min ${inr(it)})" } ?: "") +
-                        " due ${formatDate(bankDue)}" + if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) " • Sarah AI's bill is ${inr(c.statementAmount)}" else " • matches",
-                        style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(bankBill - c.statementAmount) >= 1) Amber else Green)
-                    // What the bank last reported (from card alerts: "Avl Lmt"), so a wrong outstanding is easy to spot.
-                    val seenAvail = (cards[i]["lastSeenAvailable"] as? Number)?.toDouble()
-                    val lim = c.limit
-                    if (seenAvail != null && lim != null && lim > 0) {
-                        val bankOut = Ledger.round2(lim - seenAvail)
-                        val diff = Ledger.round2(bankOut - c.outstanding)
-                        Text(if (kotlin.math.abs(diff) < 1) "Matches the bank: ${inr(bankOut)} used of ${inr(lim)}"
-                            else "Bank alert says ${inr(bankOut)} used; Sarah AI has ${inr(c.outstanding)}. Import the statement or add missing entries.",
-                            style = MaterialTheme.typography.labelMedium, color = if (kotlin.math.abs(diff) < 1) Green else Amber)
-                    }
+                    CardReports(cards[i], now)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = c.outstanding > 0) { Text("Pay bill") }
+                        FilledTonalButton(onClick = { com.familyhub.app.core.theme.Haptics.tick(ctxC); payIt = true }, enabled = issuerOpen != null || c.outstanding > 0) { Text(if (issuerDue?.status == "PAID") "Record other payment" else "Pay bill") }
                         OutlinedButton(onClick = { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }) { Text("Details") }
                         var more by remember { mutableStateOf(false) }
                         val scopeC = rememberCoroutineScope()
@@ -714,11 +730,27 @@ fun CreditCardsScreen(env: AppEnv) {
 }
 
 @Composable
+private fun CardReports(card: Rec, now: Long) {
+    Ledger.reportedCardBill(card)?.let { bill ->
+        val minimum = bill.minimum?.let { " • Minimum ${inr(it)}" }.orEmpty()
+        val source = bill.source.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        Text("Issuer bill ${inr(bill.amount)} • Due ${formatDate(bill.dueMillis)}$minimum$source",
+            style = MaterialTheme.typography.labelMedium)
+    }
+    Ledger.reportedCardCredit(card, now)?.let { report ->
+        Text("Issuer-reported available credit ${inr(report.available)} • ${formatDate(report.seenAt)}",
+            style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
 fun CardDetailScreen(env: AppEnv, cardId: String) {
     val now = remember { System.currentTimeMillis() }
     val card = Ledger.instrumentForRoute(env.data["items"].orEmpty(), "card", cardId) ?: run { Text("Card not found"); return }
     val tx = env.data["expenses"].orEmpty()
     val c = remember(env.data) { Ledger.cardStatus(card, tx, now) }
+    val issuerDue = remember(env.data, cardId) { DueActions.savedBillForCard(env, card, c, now) }
+    val issuerOpen = issuerDue?.takeUnless { it.status == "PAID" }
     var pay by remember { mutableStateOf(false) }
     val history = c.history.asReversed()
     var selectedStatement by remember(env.uid, env.familyId, cardId) { mutableStateOf<Long?>(null) }
@@ -733,7 +765,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     }
     val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }.toList().sortedByDescending { it.second }
     if (pay) {
-        val d = Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
+        val d = issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }
     }
     Column(Modifier.fillMaxSize()) {
@@ -743,11 +775,17 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row { Stat("Bill amount", inr(c.statementAmount), Modifier.weight(1f)); Stat("Due now", inr(c.amountDue), Modifier.weight(1f), if (c.amountDue > 0) Red else Green); Stat(if (c.minimumIsEstimate) "Est. minimum" else "Recorded minimum", inr(c.minDue), Modifier.weight(1f)) }
+                        Row { Stat("Calculated bill", inr(c.statementAmount), Modifier.weight(1f)); Stat("Calculated due", inr(c.amountDue), Modifier.weight(1f), if (c.amountDue > 0) Red else Green); Stat(if (c.minimumIsEstimate) "Est. minimum" else "Recorded minimum", inr(c.minDue), Modifier.weight(1f)) }
                         Row { Stat("Statement", formatDate(c.lastStatementMillis), Modifier.weight(1f)); Stat("Due date", formatDate(c.dueMillis), Modifier.weight(1f)); Stat("Unbilled", inr(c.unbilled), Modifier.weight(1f)) }
                         Row { Stat("Paid since bill", inr(c.paidSinceStatement), Modifier.weight(1f), Green); Stat("Rewards", (card["rewardPoints"] as? Number)?.toLong()?.toString() ?: "—", Modifier.weight(1f)); Stat("Next statement", formatDate(c.nextStatementMillis), Modifier.weight(1f)) }
+                        CardReports(card, now)
                         if (c.creditBalance > 0) Text("Excess credit ${inr(c.creditBalance)}", style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { pay = true }, enabled = c.outstanding > 0, modifier = Modifier.fillMaxWidth()) { Text("Pay bill (full, minimum or part)") }
+                        issuerOpen?.let {
+                            Text("Issuer bill remaining ${inr(DueActions.payableAmount(env, it))}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Button(onClick = { pay = true }, enabled = issuerOpen != null || c.outstanding > 0, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (issuerDue?.status == "PAID") "Record other payment" else "Pay bill (full, minimum or part)")
+                        }
                     }
                 }
             }
@@ -761,17 +799,21 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Statement history", style = MaterialTheme.typography.titleMedium)
-                        BarChart(
-                            labels = history.map { monthLabel.format(Date(it.statementMillis)) },
-                            values = history.map { it.closing },
-                            selected = selectedIndex,
-                            height = 100.dp,
-                            pointDescription = { i ->
-                                val cycle = history[i]
-                                "${formatDate(cycle.statementMillis)}, closing balance ${inr(cycle.closing)}"
-                            },
-                            onClick = { selectedStatement = history[it].statementMillis }
-                        )
+                        if (history.isEmpty()) {
+                            Text("No statement has closed since the opening balance date.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            BarChart(
+                                labels = history.map { monthLabel.format(Date(it.statementMillis)) },
+                                values = history.map { it.closing },
+                                selected = selectedIndex,
+                                height = 100.dp,
+                                pointDescription = { i ->
+                                    val cycle = history[i]
+                                    "${formatDate(cycle.statementMillis)}, closing balance ${inr(cycle.closing)}"
+                                },
+                                onClick = { selectedStatement = history[it].statementMillis }
+                            )
+                        }
                         selectedCycle?.let { cycle ->
                             Text(formatDate(cycle.statementMillis), fontWeight = FontWeight.SemiBold)
                             Text("Net charges ${inr(cycle.spent)} · Payments ${inr(cycle.paid)}", style = MaterialTheme.typography.bodySmall)
@@ -781,7 +823,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                     }
                 }
             }
-            if (activity.isEmpty()) item { Text("No saved card transactions in this statement.", style = MaterialTheme.typography.bodySmall) }
+            if (selectedCycle != null && activity.isEmpty()) item { Text("No saved card transactions in this statement.", style = MaterialTheme.typography.bodySmall) }
             items(activity) { posting ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -809,7 +851,7 @@ fun LoansScreen(env: AppEnv) {
             if (loans.isEmpty()) item { Text("Add a loan with its amount, interest rate, months and first EMI date to get the full EMI calendar.", style = MaterialTheme.typography.bodySmall) }
             items(status.indices.toList()) { i ->
                 val l = status[i]
-                GlassCard(Modifier.fillMaxWidth(), onClick = { env.navigate("loan:" + loans[i].str("id")) }) {
+                GlassCard(Modifier.fillMaxWidth(), onClick = { env.navigate("loan:" + Ledger.instrumentRouteKey(loans[i])) }) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row { Text(l.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(loans[i].str("loanType"), style = MaterialTheme.typography.labelSmall) }
                         LinearProgressIndicator(progress = { if (l.tenure > 0) l.paidCount.toFloat() / l.tenure else 0f }, modifier = Modifier.fillMaxWidth())
@@ -826,7 +868,8 @@ fun LoansScreen(env: AppEnv) {
 @Composable
 fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val now = remember { System.currentTimeMillis() }
-    val loan = env.data["items"].orEmpty().firstOrNull { it.str("id") == loanId } ?: run { Text("Loan not found"); return }
+    val loan = Ledger.instrumentForRoute(env.data["items"].orEmpty(), "loan", loanId) ?: run { Text("Loan not found"); return }
+    val recordId = loan.str("id")
     val l = remember(env.data) { Ledger.loanStatus(loan, env.data["expenses"].orEmpty(), now) }
     var payFor by remember { mutableStateOf<Ledger.Installment?>(null) }
     var openInst by remember { mutableStateOf<Int?>(null) }
@@ -834,7 +877,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val context = LocalContext.current
     payFor?.let { inst ->
         val st = if (inst.status == "PAID") "PAID" else if (inst.status == "OVERDUE") "OVERDUE" else "UNPAID"
-        val d = Ledger.Due("loan:$loanId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", loanId, null, "Loan & EMI", Ledger.isPersonal(loan))
+        val d = Ledger.Due("loan:$recordId:${inst.no}", "emi", "${l.title} EMI ${inst.no}/${l.tenure}", inst.emi, null, inst.dueMillis, st, null, "items", recordId, null, "Loan & EMI", Ledger.isPersonal(loan))
         DueSheet(env, d) { payFor = null }
     }
     // D08: one EMI: its payment, bank payments that may be it (link, never a second entry), or record a payment.

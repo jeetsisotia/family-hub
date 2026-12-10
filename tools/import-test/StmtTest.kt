@@ -51,6 +51,38 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
     val ar = StatementParser.rows(at, 0, am, true)
     check("axio rows", ar.size == 2 && !ar[0].isCredit && ar[1].isCredit && ar[0].category == "Food", ar)
 
+    check("statement calendar dates stay on the original month",
+        StatementParser.parseDate("31/04/2027") == null && StatementParser.parseDate("2027-02-29") == null &&
+            StatementParser.parseDate("29 February 2028") == Ledger.importedNoon(2028, 2, 29))
+
+    val firstBalanceDay = Ledger.importedNoon(2027, 3, 1)!!
+    val lastBalanceDay = Ledger.importedNoon(2027, 3, 2)!!
+    val firstBalance = StatementRow(1, firstBalanceDay, "Fuel", 300.0, false, -170.05, "", "")
+    val secondBalance = firstBalance.copy(index = 2, dateMillis = lastBalanceDay, balance = -145.05)
+    check("statement balance is signed, date-aware, and requires agreement on the latest imported day",
+        StatementImport.reportedBalance(listOf(firstBalance, secondBalance), lastBalanceDay) == secondBalance &&
+            StatementImport.reportedBalance(listOf(firstBalance, secondBalance, secondBalance.copy(index = 3, balance = 10.0)),
+                lastBalanceDay) == null &&
+            StatementImport.reportedBalance(listOf(firstBalance, secondBalance), firstBalanceDay) == firstBalance)
+
+    val first = firstBalance.copy(refNo = "PAY-NP-0001")
+    val second = first.copy(index = 2, refNo = "PAY-NP-0002")
+    val account = mapOf("id" to "bank-account")
+    val existingKey = StatementImport.rowKey(first, account)
+    val firstKey = StatementImport.importKeys(first, account, emptyList())
+    val secondKey = StatementImport.importKeys(second, account, emptyList())
+    check("same-day purchases with distinct issuer references keep distinct import IDs",
+        StatementImport.rowKey(second, account) == existingKey && firstKey.source != secondKey.source &&
+            firstKey.prior == existingKey && secondKey.prior == existingKey)
+    val correctedLabel = first.copy(description = "Fuel stop", refNo = "  pay-np-0001 ")
+    check("an issuer reference survives changing the statement description",
+        StatementImport.importKeys(correctedLabel, account, emptyList()).source == firstKey.source)
+    val legacy = listOf(mapOf("sourceKey" to existingKey, "refNo" to first.refNo))
+    check("legacy imports retain their identity and do not block a different issuer reference",
+        StatementImport.importKeys(first, account, legacy).source == existingKey &&
+            StatementImport.importKeys(second, account, legacy) == secondKey &&
+            StatementImport.importKeys(first.copy(refNo = "000000"), account, emptyList()).source == existingKey)
+
     // A card statement with signed amounts and "Cr" credits.
     val cc = "Transaction Date;Details;Amount (INR)\n03 Nov 2026;AMAZON PAY;2,199.00\n04-Nov-26;REFUND AMAZON;500.00 Cr\n05 Nov 2026;PAYMENT RECEIVED - THANK YOU;12,601.00 Cr"
     val ct = StatementParser.readCsv(cc)
@@ -100,6 +132,15 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
         StatementImport.balanceUpdates(listOf(alert), listOf(axis)).isEmpty() &&
             StatementImport.balanceUpdates(listOf(alert), listOf(hdfc, hdfc + ("id" to "second"))).isEmpty() &&
             StatementImport.balanceUpdates(listOf(alert.copy(instrument = "credit")), listOf(hdfc)).isEmpty())
+    val posting = mapOf("id" to "first", "type" to "EXPENSE", "amountInr" to 125.0,
+        "dateMillis" to 1_800_000_000_000L, "refNo" to "Bank124567")
+    val masked = (posting - "refNo") + mapOf("id" to "second",
+        "statementReferenceKey" to Ledger.statementReferenceKey(" bank124567 "))
+    check("private statement references still identify the same confirmed posting", Ledger.sameTransaction(posting, masked))
+    check("different issuer references remain separate after the raw data is removed",
+        !Ledger.sameTransaction(posting, masked + ("statementReferenceKey" to Ledger.statementReferenceKey("Bank224567"))))
+    check("legacy import identifiers can be recognized without sharing their narration",
+        StatementImport.publicKey("stmt-with-private-description").matches(Regex("stmt-key-[a-f0-9]{64}")))
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }

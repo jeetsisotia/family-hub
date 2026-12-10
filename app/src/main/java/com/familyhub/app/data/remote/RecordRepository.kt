@@ -11,6 +11,8 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
 import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.Duplicates
+import com.familyhub.app.money.StatementImport
 import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
 import com.google.firebase.firestore.FieldValue
@@ -272,25 +274,54 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Claim an occurrence on its existing subscription document. Keep the import's canonical expense ID. */
     suspend fun importExpense(
-        familyId: String, uid: String, data: Rec, personal: Boolean, items: List<Rec>, expenses: List<Rec>
+        familyId: String, uid: String, data: Rec, personal: Boolean, items: List<Rec>, expenses: List<Rec>,
+        priorStatementKey: String? = null, statementSource: Rec? = null
     ): ImportResult {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to import transactions." }
         val sourceKey = (data["sourceKey"] as? String).orEmpty()
         require(sourceKey.isNotBlank()) { "This import is missing its source identifier." }
-        val digest = MessageDigest.getInstance("SHA-256").digest(sourceKey.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
         val collection = target(familyId, uid, "expenses", personal)
-        val expense = collection.document("android_import_$digest")
+        fun importDocument(key: String): com.google.firebase.firestore.DocumentReference {
+            val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+            return collection.document("android_import_$digest")
+        }
+        val expense = importDocument(sourceKey)
+        val sourceRef = statementSource?.let { userRef(uid).collection("statement_sources")
+            .document((if (personal) "personal" else "family:" + familyId) + ":" + expense.id) }
+        val storedData = if (statementSource == null) data else data - setOf("notes", "refNo") + mapOf(
+            "hasStatementSource" to true, "source" to "statement_native",
+            "sourceKey" to StatementImport.publicKey(sourceKey),
+            "statementReferenceKey" to Ledger.statementReferenceKey(data["refNo"] as? String ?: "")
+        ) + (if (personal) emptyMap() else mapOf(
+            "title" to if (Ledger.type(data) == "INCOME") "Statement credit" else "Statement debit", "merchant" to ""
+        ))
         val scoped = data + (PRIVATE_FLAG to personal)
         val now = System.currentTimeMillis()
         val candidate = Ledger.matchImportedRenewal(scoped, items, now)
         val existing = expenses.filter { Ledger.isPersonal(it) == personal && Ledger.live(it) }
-        if (existing.any { it["sourceKey"] == sourceKey }) return ImportResult.ALREADY_SAVED
+        if (existing.any { it["sourceKey"] == sourceKey ||
+                (statementSource != null && it["sourceKey"] == StatementImport.publicKey(sourceKey)) }) return ImportResult.ALREADY_SAVED
         val refundCandidate = Ledger.renewalRefundPurchase(scoped, existing)
         return firestore.runTransaction { tx ->
             tx.checkFinanceScope(auth, account, familyId, personal)
             if (tx.get(expense).exists()) return@runTransaction ImportResult.ALREADY_SAVED
+            if (priorStatementKey != null && priorStatementKey != sourceKey) {
+                val previous = tx.get(importDocument(priorStatementKey)).data
+                if (previous != null) {
+                    val oldReference = StatementImport.stableReference((previous["refNo"] as? String).orEmpty())
+                    val incomingReference = StatementImport.stableReference((data["refNo"] as? String).orEmpty())
+                    if (oldReference != null && oldReference == incomingReference) return@runTransaction ImportResult.ALREADY_SAVED
+                    if (oldReference == null || incomingReference == null) {
+                        if (incomingReference != null &&
+                            previous["statementReferenceKey"] == Ledger.statementReferenceKey(incomingReference)) {
+                            return@runTransaction ImportResult.ALREADY_SAVED
+                        }
+                        return@runTransaction ImportResult.NEEDS_REVIEW
+                    }
+                }
+            }
             val sub = candidate?.let { target(familyId, uid, "items", personal).document(it.subscriptionId) }
             val savedSub = sub?.let { tx.get(it).data }
             val match = if (sub != null && savedSub != null)
@@ -306,7 +337,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 }
                 check(auth.currentUser === account) { "The signed-in account changed." }
                 tx.update(sub, "renewalClaims", claims + (slot to expense.id))
-                tx.set(expense, clean(data + match.fields()))
+                if (sourceRef != null && statementSource != null) tx.set(sourceRef, clean(statementSource))
+                val renewalTitle = if (sourceRef != null && !personal) mapOf("title" to savedSub["title"]) else emptyMap()
+                tx.set(expense, clean(storedData + match.fields() + renewalTitle))
                 return@runTransaction ImportResult.LINKED
             }
             val purchaseRef = refundCandidate?.let { collection.document(Ledger.id(it)) }
@@ -317,8 +350,195 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 Ledger.refundChange(purchase, scoped + ("id" to expense.id), false) else null
             check(auth.currentUser === account) { "The signed-in account changed." }
             if (purchaseRef != null && patch != null) tx.update(purchaseRef, patch.purchase + ("updatedAt" to now))
-            tx.set(expense, clean(data + patch?.credit.orEmpty()))
+            if (sourceRef != null && statementSource != null) tx.set(sourceRef, clean(statementSource))
+            tx.set(expense, clean(storedData + patch?.credit.orEmpty()))
             ImportResult.SAVED
+        }.await()
+    }
+
+    suspend fun recordAccountAdjustment(
+        familyId: String, uid: String, account: Rec, adjustment: Ledger.AccountAdjustment,
+        targetBalance: Double, reportAt: Long?
+    ): Boolean {
+        val auth = FirebaseAuth.getInstance()
+        val user = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to match this balance." }
+        val personal = Ledger.isPersonal(account)
+        val accountId = Ledger.id(account)
+        val accountRef = target(familyId, uid, "items", personal).document(accountId)
+        val entryRef = target(familyId, uid, "expenses", personal).document(adjustment.documentId)
+        return firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, user, familyId, personal)
+            val current = checkNotNull(tx.get(accountRef).data) { "This account is no longer available." }
+            val previous = tx.get(entryRef)
+            check(Ledger.live(current) && current["type"] == "account" &&
+                current["openingBalance"] == account["openingBalance"] && current["openingDateMillis"] == account["openingDateMillis"]) {
+                "The account's opening balance changed. Reopen the account before matching it."
+            }
+            if (reportAt != null) {
+                val amount = (current["lastSeenBalance"] as? Number)?.toDouble()
+                check((current["lastSeenBalanceAt"] as? Number)?.toLong() == reportAt && amount != null &&
+                    Ledger.paise(amount) == Ledger.paise(targetBalance) &&
+                    Ledger.reportCutoff(current, reportAt) == adjustment.dateMillis) {
+                    "The issuer's reported balance changed. Reopen the account."
+                }
+            }
+            if (previous.exists()) {
+                check(previous.getString("accountId") == accountId && previous.getString("type") == "ADJUSTMENT" &&
+                    previous.getBoolean("isDeleted") != true) { "The previous adjustment is in Recently deleted. Restore it before matching again." }
+                return@runTransaction false
+            }
+            check(auth.currentUser === user) { "The signed-in account changed." }
+            tx.set(entryRef, mapOf(
+                "type" to "ADJUSTMENT", "title" to "Balance matched to statement", "amountInr" to adjustment.amount,
+                "dateMillis" to adjustment.dateMillis, "account" to (current["title"] ?: ""), "accountId" to accountId,
+                "category" to "Adjustment", "isDeleted" to false, "notExpense" to true, "memberUid" to uid,
+                "createdAt" to System.currentTimeMillis(), "matchedBalance" to targetBalance, "matchedReportMillis" to reportAt
+            ))
+            true
+        }.await()
+    }
+
+    suspend fun recordStatementBalance(familyId: String, uid: String, account: Rec, balance: Double, at: Long) {
+        val auth = FirebaseAuth.getInstance()
+        val owner = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record the statement balance." }
+        val personal = Ledger.isPersonal(account)
+        val ref = target(familyId, uid, "items", personal).document(Ledger.id(account))
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, owner, familyId, personal)
+            val saved = checkNotNull(tx.get(ref).data) { "The account is no longer available." }
+            check(Ledger.live(saved) && saved["type"] == "account") { "Choose an active bank account." }
+            val previous = (saved["lastSeenBalanceAt"] as? Number)?.toLong() ?: 0L
+            if (at > previous) {
+                check(auth.currentUser === owner) { "The signed-in account changed." }
+                tx.update(ref, mapOf("lastSeenBalance" to balance, "lastSeenBalanceAt" to at, "lastSeenBalanceFrom" to "Statement"))
+            }
+            Unit
+        }.await()
+    }
+
+    /** Store the reviewed issuer statement on the existing cycle, preserving any payment already recorded. */
+    suspend fun saveIssuerCardBill(
+        familyId: String, uid: String, card: Rec, occurrence: Ledger.CardStatementOccurrence,
+        originalDueAt: Long, receivedAt: Long, source: String, data: Rec
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record this card statement." }
+        val personal = Ledger.isPersonal(card)
+        val cardRef = target(familyId, uid, "items", personal).document(Ledger.id(card))
+        val dueRef = target(familyId, uid, "expenses", personal).document(Ledger.renewalDocumentId(occurrence.key))
+        val amount = Ledger.amount(data)
+        require(amount.isFinite() && amount > 0) { "Enter the issuer's total due." }
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val fresh = checkNotNull(tx.get(cardRef).data) { "This card is no longer available." }
+            check(Ledger.issuerCardOccurrence(fresh + ("id" to cardRef.id), originalDueAt, receivedAt) == occurrence) {
+                "This card's statement cycle changed. Review the statement again."
+            }
+            val prior = tx.get(dueRef).data
+            val lastBill = (fresh["bankBillReceivedAt"] as? Number)?.toLong() ?: 0L
+            val previousReceipt = (prior?.get("issuerStatementReceivedAt") as? Number)?.toLong() ?: 0L
+            check(prior == null || prior["dueKey"] == occurrence.key && prior["cardId"] == cardRef.id) {
+                "A different record already uses this statement cycle."
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (receivedAt > lastBill) tx.update(cardRef, mapOf(
+                "bankBillAmount" to amount, "bankMinDue" to data["minDue"], "bankDueMillis" to originalDueAt,
+                "bankBillReceivedAt" to receivedAt, "bankBillSeenAt" to now, "bankBillFrom" to source
+            ))
+            if (prior?.get("isDeleted") == true || prior?.get("isPaid") == true || receivedAt <= previousReceipt) return@runTransaction
+            val evidence = mapOf(
+                "cardStatementMillis" to occurrence.closedAt, "issuerDueMillis" to originalDueAt,
+                "issuerStatementReceivedAt" to receivedAt, "dueKind" to "card", "notExpense" to true
+            )
+            if (prior == null) tx.set(dueRef, clean(data + evidence + ("dueKey" to occurrence.key)))
+            else tx.update(dueRef, evidence + mapOf(
+                "amountInr" to amount, "minDue" to data["minDue"], "sourceKey" to data["sourceKey"], "updatedAt" to now
+            ))
+            Unit
+        }.await()
+    }
+
+    /** Commit the posting and the recorded bill balance together, sharing the Web due marker. */
+    suspend fun recordSavedCardBillPayment(
+        familyId: String, uid: String, due: Ledger.Due, amount: Double, accountId: String, userName: String,
+        proof: String?, expenses: List<Rec>
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val user = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record this payment." }
+        require(amount.isFinite() && amount > 0 && amount == Ledger.round2(amount)) { "Enter a valid amount in rupees and paise." }
+        val collection = target(familyId, uid, "expenses", due.personal)
+        val billRef = collection.document(due.sourceId)
+        val paymentRef = collection.document()
+        val items = target(familyId, uid, "items", due.personal)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, user, familyId, due.personal)
+            val bill = checkNotNull(tx.get(billRef).data) { "This card bill is no longer available." }
+            val cardId = (bill["cardId"] as? String)?.takeIf { it.isNotBlank() }
+                ?: error("This card bill no longer has a credit card.")
+            val card = checkNotNull(tx.get(items.document(cardId)).data) { "This credit card is no longer available." }
+            val account = if (accountId.isBlank()) null else checkNotNull(tx.get(items.document(accountId)).data) {
+                "This payment account is no longer available."
+            }
+            if (account != null) check(Ledger.live(account) && account["type"] == "account") { "Choose an active payment account." }
+            val balance = Ledger.savedCardBillBalance(bill + (PRIVATE_FLAG to due.personal),
+                card + mapOf("id" to cardId, PRIVATE_FLAG to due.personal), expenses, now)
+            check(balance != null && Ledger.paiseOf(bill) == Ledger.paise(due.amount) && amount <= balance.remaining) {
+                "The bill changed or the amount exceeds the unpaid balance. Reopen the bill."
+            }
+            check(now > balance.statementMillis && now <= balance.originalDueMillis + 20 * Ledger.DAY) {
+                "Use Transfers to record a payment outside this statement's payment window."
+            }
+            check(auth.currentUser === user) { "The signed-in account changed." }
+            val cardTitle = (card["title"] as? String).orEmpty().ifBlank { "Card" }
+            tx.set(paymentRef, mapOf(
+                "type" to "CARD_PAYMENT", "title" to "$cardTitle payment", "amountInr" to amount, "dateMillis" to now,
+                "cardId" to cardId, "card" to cardTitle, "accountId" to accountId, "account" to (account?.get("title") ?: ""),
+                "category" to "Credit card", "isDeleted" to false, "createdAt" to now, "memberUid" to uid, "memberName" to userName,
+                "proofPhoto" to proof
+            ))
+            val paid = Ledger.paise(balance.paid) + Ledger.paise(amount)
+            tx.update(billRef, mapOf(
+                "isPaid" to (paid >= Ledger.paise(due.amount)), "paidOnMillis" to now,
+                "_webPaidAmountInr" to Ledger.rupees(paid), "_webCardStatementMillis" to balance.statementMillis,
+                "snoozedUntilMillis" to null, "updatedAt" to now, "proofPhoto" to (proof ?: bill["proofPhoto"])
+            ))
+            Unit
+        }.await()
+    }
+
+    suspend fun linkRenewal(
+        familyId: String, uid: String, payment: Rec, selection: Ledger.RenewalMatch, expenses: List<Rec>
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to link this renewal." }
+        val personal = Ledger.isPersonal(payment)
+        val collection = target(familyId, uid, "expenses", personal)
+        val paymentRef = collection.document(Ledger.id(payment))
+        val subscriptionRef = target(familyId, uid, "items", personal).document(selection.subscriptionId)
+        val occurrenceRef = collection.document(Ledger.renewalDocumentId(selection.key))
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(paymentRef).data) { "This transaction is no longer available." }
+            val subscription = checkNotNull(tx.get(subscriptionRef).data) { "This subscription is no longer available." }
+            val currentPayment = current + mapOf("id" to paymentRef.id, PRIVATE_FLAG to personal)
+            val currentSubscription = subscription + mapOf("id" to subscriptionRef.id, PRIVATE_FLAG to personal)
+            val claims = renewalClaims(subscription["renewalClaims"])
+            val slot = selection.key.substringAfterLast(':')
+            if (current["importedRenewal"] == true && current["dueKey"] == selection.key && claims[slot] == paymentRef.id) {
+                return@runTransaction
+            }
+            check(current["importedRenewal"] != true && Ledger.paiseOf(currentPayment) == Ledger.paiseOf(payment) &&
+                current["dateMillis"] == payment["dateMillis"]) { "The payment amount, date or link changed. Reopen this transaction." }
+            val match = Ledger.renewalReviewOptions(currentPayment, listOf(currentSubscription), expenses, now)
+                .firstOrNull { it.match == selection }?.match
+            check(match != null && !tx.get(occurrenceRef).exists()) { "This renewal changed or already has a payment." }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(subscriptionRef, "renewalClaims", claims + (slot to paymentRef.id))
+            tx.update(paymentRef, match.fields() + ("updatedAt" to now))
+            Unit
         }.await()
     }
 
@@ -415,6 +635,75 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
+    }
+
+    suspend fun statementSource(uid: String, familyId: String, entry: Rec): String? {
+        val account = FirebaseAuth.getInstance().currentUser ?: return null
+        if (account.uid != uid || Ledger.id(entry).isBlank()) return null
+        val scope = if (Ledger.isPersonal(entry)) "personal" else "family:" + familyId
+        val batch = (entry["statementSourceBatch"] as? String)?.takeIf { it.startsWith("statement_") && '/' !in it }
+        val sourceId = if (batch == null) scope + ":" + Ledger.id(entry) else "batch:" + scope + ":" + batch
+        val source = userRef(uid).collection("statement_sources").document(sourceId).get().await()
+        if (FirebaseAuth.getInstance().currentUser !== account) return null
+        val rows = source.data?.get("rows") as? Map<*, *>
+        val note = if (batch == null) source.data else rows?.get(Ledger.id(entry)) as? Map<*, *>
+        return listOfNotNull(note?.get("narration") as? String,
+            (note?.get("reference") as? String)?.takeIf(String::isNotBlank))
+            .joinToString("\n").ifBlank { null }
+    }
+
+    suspend fun reviewDuplicates(familyId: String, uid: String, keep: Rec, selected: List<Rec>, undo: Boolean = false) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to review duplicates." }
+        val personal = Ledger.isPersonal(keep)
+        val keepId = Ledger.id(keep)
+        val ids = selected.map(Ledger::id)
+        require(keepId.isNotBlank() && ids.size in 1..100 && ids.distinct().size == ids.size &&
+            ids.all { it.isNotBlank() && it != keepId } && selected.all { Ledger.isPersonal(it) == personal }) {
+            "Choose different entries within one space."
+        }
+        val ref = target(familyId, uid, "expenses", personal)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            fun read(id: String): Rec = checkNotNull(tx.get(ref.document(id)).data) { "Transaction not found." } +
+                mapOf("id" to id, PRIVATE_FLAG to personal)
+            val retained = read(keepId)
+            val rows = ids.map(::read)
+            if (undo) require(rows.all { !Ledger.live(it) && it["duplicateOf"] == keepId }) {
+                "One of these entries changed. Check Recently deleted."
+            } else {
+                val groups = Duplicates.find(listOf(retained) + rows)
+                require(groups.any { group -> group.records.map(Ledger::id).toSet() == (ids + keepId).toSet() }) {
+                    "These entries changed or contain an existing payment link. Review them again."
+                }
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            val patch = if (undo) Duplicates.restoreFields(now) else Duplicates.removeFields(retained, now)
+            ids.forEach { tx.update(ref.document(it), patch) }
+        }.await()
+    }
+
+    suspend fun reconcileTransfer(familyId: String, uid: String, entry: Rec, from: Rec, to: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to reconcile this transfer." }
+        val personal = Ledger.isPersonal(entry)
+        Ledger.reconcileTransfer(entry, from, to)
+        val expense = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        val scope = target(familyId, uid, "items", personal)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(expense).data) { "Transfer not found." } + (PRIVATE_FLAG to personal)
+            fun read(candidate: Rec): Rec {
+                val ref = scope.document(Ledger.id(candidate))
+                return checkNotNull(tx.get(ref).data) { "Account not found." } +
+                    mapOf("id" to ref.id, PRIVATE_FLAG to personal)
+            }
+            val patch = Ledger.reconcileTransfer(current, read(from), read(to))
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(expense, patch + ("updatedAt" to now))
+        }.await()
     }
 
     suspend fun applyRefund(familyId: String, uid: String, purchase: Rec, credit: Rec, unlink: Boolean) {
