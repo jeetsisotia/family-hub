@@ -890,6 +890,7 @@ function smartDockState() {
 }
 function renderSmartDock(hasDue) {
   const dock = $("smartDock");
+  if (dock.hidden) return;
   if (!S.user) { dock.replaceChildren(); delete dock.dataset.rendered; return; }
   const { expanded, pinned, dismissed } = smartDockState();
   const family = S.space === "family", now = new Date();

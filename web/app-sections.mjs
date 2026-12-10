@@ -49,7 +49,7 @@ export function smartDockCards(hour, hasDue, family, pinned, dismissed = [], has
     .sort((a, b) => Number(b.id === pinned) - Number(a.id === pinned));
 }
 
-export const HOME_WIDGETS = Object.freeze({ calendar: "Today", home_hub: "Quick access", finance: "Money", assistant: "SARAH" });
+export const HOME_WIDGETS = Object.freeze({ calendar: "Today", home_hub: "Quick access", smart_dock: "Smart Dock", finance: "Money", assistant: "SARAH" });
 
 export function homeLayout(order, hidden) {
   const known = Object.keys(HOME_WIDGETS);

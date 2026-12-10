@@ -126,6 +126,7 @@ private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("f
 internal val HomeWidgets = listOf(
     com.familyhub.app.ui.navigation.SecondaryDestination("calendar", "Today", Icons.Outlined.Today),
     com.familyhub.app.ui.navigation.SecondaryDestination("home_hub", "Quick access", Icons.Outlined.Apps),
+    com.familyhub.app.ui.navigation.SecondaryDestination("smart_dock", "Smart Dock", Icons.Outlined.AutoAwesome),
     com.familyhub.app.ui.navigation.SecondaryDestination("finance", "Money", Icons.Outlined.AccountBalanceWallet),
     com.familyhub.app.ui.navigation.SecondaryDestination("assistant", "SARAH", Icons.Outlined.AutoAwesome)
 )
@@ -158,8 +159,8 @@ fun HomeScreen(env: AppEnv, chatBadge: Int = 0) {
                 items(layout, key = { it }) { widget ->
                     when (widget) {
                         "calendar" -> TodayBlock(env, fam, mine, alerts, accent)
-                        "home_hub" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            QuickBlock(env, fam, accent) { editing = true }
+                        "home_hub" -> QuickBlock(env, fam, accent) { editing = true }
+                        "smart_dock" -> {
                             val now = System.currentTimeMillis()
                             SmartDockWidget(
                                 env, fam, alerts.any { it.route == "reminders" && it.dateMillis in (now - 30 * DAY_MS)..(now + DAY_MS) },

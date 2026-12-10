@@ -239,14 +239,18 @@ try {
   const homeEditor = page.getByRole("dialog", { name: "Arrange Home" });
   await homeEditor.getByRole("button", { name: "Move Money up" }).click();
   await homeEditor.getByRole("checkbox", { name: "Today" }).uncheck();
+  await homeEditor.getByRole("checkbox", { name: "Smart Dock" }).uncheck();
   await homeEditor.getByRole("button", { name: "Save", exact: true }).click();
   assert.equal(await page.locator("#homeToday").isVisible(), false);
+  assert.equal(await page.locator("#smartDock").isVisible(), false);
+  await page.locator("#home-shortcuts .product-launchpad").waitFor({ state: "visible" });
   assert.deepEqual(await page.locator("#homeWidgets > [data-home-widget]").evaluateAll(nodes => nodes.map(node => node.dataset.homeWidget)),
-    ["calendar", "finance", "home_hub", "assistant"]);
+    ["calendar", "home_hub", "finance", "smart_dock", "assistant"]);
   await page.getByRole("button", { name: "Arrange Home" }).click();
   await homeEditor.getByRole("button", { name: "Reset layout" }).click();
   await homeEditor.getByRole("button", { name: "Save", exact: true }).click();
   assert.equal(await page.locator("#homeToday").isVisible(), true);
+  await page.locator("#smartDock").waitFor({ state: "visible" });
   const spendMark = page.locator("#hCats [data-spend-category]").first();
   const spendCategory = await spendMark.getAttribute("data-spend-category");
   await spendMark.click();
