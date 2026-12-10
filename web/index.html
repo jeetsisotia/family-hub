@@ -598,6 +598,15 @@
           <button class="btn" id="btnInstall" disabled>Install</button>
           <button class="btn" type="button" id="btnBackup" title="Everything you can see, as one JSON file">Download a backup of my data</button>
         </div>
+        <div class="card" id="problemCard" data-settings-keywords="problem report crash error bug diagnose">
+          <h3>Problem report</h3>
+          <p class="small muted" id="problemNote" role="status">No problems recorded in this browser.</p>
+          <div class="row wrap">
+            <button class="btn" type="button" id="problemCopy" disabled>Copy report</button>
+            <button class="btn" type="button" id="problemClear" disabled>Clear</button>
+          </div>
+          <p class="small muted">Kept only in this browser. Nothing is sent unless you copy it and share it yourself.</p>
+        </div>
       </section>
     </main>
 
@@ -915,7 +924,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=253"></script>
+  <script type="module" src="app.js?v=254"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>
