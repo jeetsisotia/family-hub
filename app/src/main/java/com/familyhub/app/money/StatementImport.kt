@@ -187,6 +187,7 @@ object StatementImport {
         m["isPaid"] = true
         m["isDeleted"] = false
         m["notes"] = "From statement: " + r.description.take(120)
+        if (isCard) StatementParser.cardStatementKind(r.description, r.isCredit)?.let { m["cardStatementKind"] = it }
         fun linkAccount() { if (target != null && !isCard) { m["accountId"] = target.s("id"); m["account"] = target.s("title") } }
         when {
             isCard && r.isCredit && StatementParser.isCardPayment(r.description) -> {

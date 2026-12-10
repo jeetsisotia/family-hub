@@ -152,10 +152,39 @@ function merchantKey(value) {
   return statementMerchant(value).split(/\s+/).slice(0, 4).join(" ").toLowerCase().slice(0, 40).replace(/[^\p{L}\p{N}]/gu, "");
 }
 
+// Card credits reduce the balance. Only explicit settlements are card payments.
+export function statementPosting(row, instrument) {
+  const incoming = row.type === "INCOME";
+  const refund = incoming && /\brefund\b/i.test(row.title);
+  if (instrument?.type !== "card") {
+    return { type: row.type, category: "Other", paymentMethod: "Bank statement",
+      ...(refund ? { isRefund: true, notExpense: true } : {}) };
+  }
+  const settlement = incoming &&
+    /(credit ?card (bill )?pay|cc ?(bill )?pay|card bill|payment received|thank you for (your )?payment|bbps.*credit card|autopay.*card)/i.test(row.title);
+  const text = row.title.trim();
+  const cardStatementKind = incoming
+    ? (/^cashback(?:$|[ :/-])/i.test(text) ? "cashback" : "")
+    : /^(?:(?:credit )?card fee|annual (?:membership )?fee|joining fee|late (?:payment )?fee|processing fee|forex markup)(?:$|[ :/-])/i.test(text)
+    ? "fee"
+    : /^(?:interest(?: charged)?|finance charges?)(?:$|[ :/-])/i.test(text)
+    ? "interest"
+    : /^(?:GST|IGST|CGST|SGST)(?:$|[ :/-])/i.test(text) ? "tax" : "";
+  return {
+    type: settlement ? "CARD_PAYMENT" : row.type,
+    category: settlement ? "Credit card" : "Other",
+    ...(settlement ? {} : { paymentMethod: "Credit card", cardKind: "credit" }),
+    ...(cardStatementKind && !settlement ? { cardStatementKind } : {}),
+    ...(incoming ? { notExpense: true } : {}),
+    ...(refund && !settlement ? { isRefund: true } : {})
+  };
+}
+
 export function statementPossibleMatch(row, existing) {
   if (row.error || existing.error || row.type !== existing.type || row.minor !== existing.minor) return false;
   const day = dateValue(String(row.day || "")), previousDay = dateValue(String(existing.day || ""));
   if (!day || !previousDay || Math.abs(Date.parse(day + "T00:00:00Z") - Date.parse(previousDay + "T00:00:00Z")) > 86400000) return false;
+  if (row.type === "CARD_PAYMENT" && row.cardId && existing.cardId === row.cardId) return true;
   const reference = String(row.reference || "").trim(), previous = String(existing.reference || "").trim();
   if (row.referenceKey && existing.referenceKey) return row.referenceKey === existing.referenceKey;
   if (reference && previous) return reference === previous;

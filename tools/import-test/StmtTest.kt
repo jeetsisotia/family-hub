@@ -141,6 +141,12 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
         !Ledger.sameTransaction(posting, masked + ("statementReferenceKey" to Ledger.statementReferenceKey("Bank224567"))))
     check("legacy import identifiers can be recognized without sharing their narration",
         StatementImport.publicKey("stmt-with-private-description").matches(Regex("stmt-key-[a-f0-9]{64}")))
+    check("recognise explicit card fee, interest, tax and cashback postings",
+        StatementParser.cardStatementKind("Annual membership fee", false) == "fee" &&
+            StatementParser.cardStatementKind("Interest charged", false) == "interest" &&
+            StatementParser.cardStatementKind("IGST on annual membership fee", false) == "tax" &&
+            StatementParser.cardStatementKind("Cashback", true) == "cashback" &&
+            StatementParser.cardStatementKind("Shop cashback rewards filter", false) == null)
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }

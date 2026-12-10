@@ -812,14 +812,14 @@
   </dialog>
 
   <dialog id="statementDialog" aria-labelledby="statementHeading">
-    <h3 id="statementHeading">Import bank statement</h3>
+    <h3 id="statementHeading">Import statement</h3>
     <p class="small muted">Use an INR CSV with Date, Description, Debit and Credit columns, and an optional Reference. Review each transaction before importing. The file stays on this device.</p>
     <label id="statementDestinationRow" hidden>Import into
       <select id="statementDestination"><option value="personal">Only me</option><option value="family">Family</option></select>
     </label>
     <p id="statementSharing" class="small muted" hidden>Family Finance can see the selected transaction dates, amounts and linked sources. Original narration and references are private to you.</p>
-    <label id="statementAccountRow" hidden>Bank account
-      <select id="statementAccount"><option value="">No linked account</option></select>
+    <label id="statementAccountRow" hidden>Bank account or credit card
+      <select id="statementAccount"><option value="">No linked source</option></select>
     </label>
     <p id="statementAccountNote" class="small muted" hidden>An optional Balance column records the bank's reported balance for the linked account.</p>
     <label>CSV statement<input id="statementFile" type="file" accept=".csv,text/csv"></label>

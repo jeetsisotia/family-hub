@@ -156,6 +156,32 @@ function cardPosting(card, row) {
   const amount = paise(n(row, "amountInr"));
   return amount !== 0 ? { row, at, amount, kind } : null;
 }
+const cardComponentLabels = new Map([
+    ["fee", "Fees"], ["interest", "Interest"], ["tax", "GST"], ["card fees", "Fees"], ["annual fee", "Fees"],
+    ["late fee", "Fees"], ["processing fee", "Fees"], ["finance charges", "Interest"], ["gst", "GST"], ["igst", "GST"],
+    ["cgst", "GST"], ["sgst", "GST"]
+  ]);
+
+export function cardPostingLabel(posting) {
+  if (posting.kind === "Payment") return "Payments";
+  const category = str(posting.row, "category").trim().toLowerCase();
+  const recorded = str(posting.row, "cardStatementKind");
+  if (posting.kind === "Credit") {
+    if (posting.row.isRefund) return "Refunds";
+    return recorded === "cashback" || category === "cashback" ? "Cashback" : "Other credits";
+  }
+  return cardComponentLabels.get(recorded || category) || "Purchases and other charges";
+}
+
+export function cardStatementBreakdown(postings) {
+  const values = new Map();
+  for (const posting of postings) {
+    const label = cardPostingLabel(posting);
+    values.set(label, (values.get(label) || 0) + posting.amount);
+  }
+  return [...values].map(([key, value]) => [key, rupees(value)]);
+}
+
 export function cardCycleActivity(card, expenses, statement) {
   const previous = endOfDay(dayOfMonth(statement, statementDay(card), -1));
   const opening = card.openingDateMillis == null ? 0 : startOfDay(n(card, "openingDateMillis"));

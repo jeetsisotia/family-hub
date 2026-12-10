@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, isPosted, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -642,4 +642,25 @@ test("unposted card payments, charges and refund authorizations never affect rec
   assert.throws(() => refundChange({ ...pending, id: "charged", status: "POSTED", amountInr: 100 }, refund), /confirmed/);
   assert.throws(() => refundChange(pending, { ...refund, status: "POSTED" }), /active expense/);
   assert.equal(new Map(transactionReviewGroups([pending, failed, refund], [], now)).get("Unposted transactions").length, 3);
+});
+
+test("a statement explains its recorded fees, interest, taxes and credits without changing its closing amount", () => {
+  const date = at("2026-11-02");
+  const cardRow = (id, amountInr, extra = {}) => ({
+    id, type: "EXPENSE", cardId: card.id, cardKind: "credit", amountInr, dateMillis: date, ...extra
+  });
+  const rows = [
+    cardRow("purchase", 1000), cardRow("fee", 150, { cardStatementKind: "fee" }),
+    cardRow("interest", 34.25, { category: "Finance charges" }),
+    cardRow("tax", 27, { cardStatementKind: "tax" }),
+    cardRow("cashback", 50, { type: "INCOME", cardStatementKind: "cashback" }),
+    cardRow("refund", 25, { type: "INCOME", isRefund: true }),
+    cardRow("paid", 600, { type: "CARD_PAYMENT" }),
+    cardRow("same-id-in-personal", 700, { _private: true, cardStatementKind: "fee" })
+  ];
+  const status = cardStatus(card, rows, now);
+  assert.equal(status.statementAmount, 536.25);
+  const result = Object.fromEntries(cardStatementBreakdown(cardCycleActivity(card, rows, status.lastStatementMillis)));
+  assert.deepEqual(result, { "Purchases and other charges": 1000, Fees: 150, Interest: 34.25, GST: 27,
+    Cashback: 50, Refunds: 25, Payments: 600 });
 });

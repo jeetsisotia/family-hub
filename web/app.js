@@ -8,7 +8,7 @@ import { describeSyncSources } from "./sync-health.mjs";
 import { buildFitnessPlan } from "./fitness-coach.mjs";
 import { mountIntervalTimer } from "./interval-timer.mjs";
 import { mountGstCalculator } from "./gst-calculator.mjs";
-import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementBalance } from "./statement-csv.mjs";
+import { parseStatementCsv, statementRowsWithIds, statementPossibleMatch, statementPosting, statementBalance } from "./statement-csv.mjs";
 import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKey } from "./session-security.mjs";
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
@@ -2760,16 +2760,22 @@ const statementReady = draft => draft.family ? canEditSection("finance") && [...
   : privateExpensesReady;
 const statementDoc = (draft, collection, id) => draft.family
   ? doc(db, "families", draft.scope.familyId, collection, id) : doc(db, "users", draft.uid, collection, id);
+const statementInstrument = draft => statementData(draft).items.find(row =>
+  row.id === draft.accountId && !row.isDeleted && ["account", "card"].includes(row.type));
 function refreshStatementAccounts() {
   const draft = statementDraft;
   if (!statementCurrent(draft) || draft.saving) return;
-  const accounts = statementData(draft).items.filter(row => row.type === "account" && !row.isDeleted);
+  const accounts = statementData(draft).items.filter(row => ["account", "card"].includes(row.type) && !row.isDeleted);
+  const instrument = statementInstrument(draft);
   const select = $("statementAccount");
   const unavailable = draft.accountId && !accounts.some(row => row.id === draft.accountId);
   $("statementAccountRow").hidden = accounts.length === 0 && !unavailable && !draft.accountUnavailable;
   $("statementAccountNote").hidden = accounts.length === 0;
-  const prompt = unavailable || draft.accountUnavailable ? '<option value="choose" disabled>Choose a bank account</option>' : "";
-  const html = prompt + '<option value="">No linked account</option>' + accounts.map(account =>
+  $("statementAccountNote").textContent = instrument?.type === "card"
+    ? "Card credits and payments reduce the balance. A CSV running balance is separate from the issuer statement amount due."
+    : "An optional Balance column records the bank's reported balance for the linked bank account.";
+  const prompt = unavailable || draft.accountUnavailable ? '<option value="choose" disabled>Choose a bank account or credit card</option>' : "";
+  const html = prompt + '<option value="">No linked source</option>' + accounts.map(account =>
     `<option value="${esc(account.id)}">${esc(account.title)}${account.last4 ? " ••" + esc(account.last4) : ""}</option>`).join("");
   if (select.dataset.accounts === html) return;
   select.innerHTML = html;
@@ -2777,7 +2783,7 @@ function refreshStatementAccounts() {
   if (unavailable) {
     draft.accountUnavailable = true;
     $("statementSave").disabled = true;
-    $("statementStatus").textContent = "The selected account is unavailable. Choose another account or No linked account.";
+    $("statementStatus").textContent = "The selected source is unavailable. Choose another source or No linked source.";
   }
   select.value = draft.accountUnavailable ? "choose" : draft.accountId || "";
 }
@@ -2786,6 +2792,11 @@ $("statementAccount").addEventListener("change", () => {
   if (!statementCurrent(draft) || draft.saving) return;
   draft.accountId = $("statementAccount").value;
   draft.accountUnavailable = false;
+  if (draft.rows.length && !draft.reading) {
+    draft.rows = statementReviewedRows(draft, draft.rows.map(row => ({ ...row, overlaps: [] })));
+    draft.reviewed = statementReady(draft);
+    renderStatementRows(draft);
+  }
   refreshStatementAccounts();
   $("statementStatus").textContent = draft.rows.length ? statementReviewMessage : "";
   statementAvailability();
@@ -2808,19 +2819,22 @@ function clearStatement() {
 }
 
 function statementReviewedRows(draft, rows, preserveSelection = false) {
-  const saved = statementData(draft).expenses;
+  const saved = statementData(draft).expenses, instrument = statementInstrument(draft);
   const savedIds = new Set(saved.map(record => record.id));
   const existing = saved.filter((record) => !record.isDeleted).map((record) => ({
     id: record.id, day: tripInputDate(num(record.dateMillis)), title: record.title || "", merchant: record.merchant || "",
-    type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100),
+    type: isSpend(record) ? "EXPENSE" : T(record), minor: Math.round(num(record.amountInr) * 100), cardId: record.cardId || "",
     reference: record.statementReference || record.refNo || "", referenceKey: record.statementReferenceKey || ""
   }));
   return rows.map((row, index) => {
     if (row.error) return row;
     const alreadySaved = savedIds.has(row.id);
-    const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(row, record)).map((record) => "saved:" + record.id);
+    const posting = { ...row, type: statementPosting(row, instrument).type,
+      cardId: instrument?.type === "card" ? instrument.id : "" };
+    const overlaps = existing.filter((record) => record.id !== row.id && statementPossibleMatch(posting, record)).map((record) => "saved:" + record.id);
     for (const prior of rows.slice(0, index)) {
-      if (statementPossibleMatch(row, prior)) overlaps.push("row:" + prior.id);
+      if (statementPossibleMatch(posting, { ...prior, type: statementPosting(prior, instrument).type,
+        cardId: posting.cardId })) overlaps.push("row:" + prior.id);
     }
     const newOverlap = overlaps.some((id) => !(row.overlaps || []).includes(id));
     return { ...row, alreadySaved, overlaps,
@@ -2832,7 +2846,9 @@ function statementReviewedRows(draft, rows, preserveSelection = false) {
 function renderStatementRows(draft) {
   $("statementRows").innerHTML = draft.rows.map((row, index) => {
     if (row.error) return `<li class="small muted">Row ${row.number} · ${esc(row.error)}</li>`;
-    const title = `${esc(row.title)} · ${row.day} · ${row.type === "EXPENSE" ? "Debit" : "Credit"} ${productCurrency.format(row.minor / 100)}`;
+    const posting = statementPosting(row, statementInstrument(draft));
+    const kind = posting.type === "CARD_PAYMENT" ? "Card payment" : row.type === "EXPENSE" ? "Debit" : "Credit";
+    const title = `${esc(row.title)} · ${row.day} · ${kind} ${productCurrency.format(row.minor / 100)}`;
     if (!draft.reviewed) return `<li class="small muted">${title} · Waiting to check saved transactions</li>`;
     if (row.alreadySaved) return `<li class="small muted">${title} · Already imported</li>`;
     const warning = row.overlaps.length ? " · Possible duplicate — select only if this is a separate transaction" : "";
@@ -2969,12 +2985,12 @@ $("statementSave").addEventListener("click", async () => {
   const privateSpace = !draft.family;
   const items = statementData(draft).items.filter(item => item.type === "subscription");
   const now = Date.now();
-  const accountId = draft.accountId;
+  const accountId = draft.accountId, instrument = statementInstrument(draft);
   const entries = selected.map((row) => ({
     id: row.id, ref: statementDoc(draft, "expenses", row.id),
-    data: { title: row.title, dateMillis: noon(row.day), type: row.type, amountInr: row.minor / 100, category: "Other",
-      refNo: row.reference, statementReferenceKey: row.referenceKey || "", source: "statement_csv", paymentMethod: "Bank statement",
-      ...(row.type === "INCOME" && /\brefund\b/i.test(row.title) ? { isRefund: true, notExpense: true } : {}),
+    data: { title: row.title, dateMillis: noon(row.day), amountInr: row.minor / 100,
+      refNo: row.reference, statementReferenceKey: row.referenceKey || "", source: "statement_csv",
+      ...statementPosting(row, instrument),
       memberUid: draft.uid, memberName: name, createdByUid: draft.uid, createdByName: name,
       createdAt: now, isPaid: true, isDeleted: false, ...(row.merchant ? { merchant: row.merchant } : {}),
       ...(draft.family ? { familyId: draft.scope.familyId } : {}) }
@@ -2991,8 +3007,11 @@ $("statementSave").addEventListener("click", async () => {
       }
       const accountRef = accountId ? statementDoc(draft, "items", accountId) : null;
       const account = accountRef ? (await transaction.get(accountRef)).data() : null;
-      if (accountRef && (!account || account.type !== "account" || account.isDeleted)) throw new Error("The linked account is unavailable.");
-      const accountFields = accountRef ? { accountId, account: account.title || "" } : {};
+      if (accountRef && (!account || account.type !== instrument?.type || account.isDeleted)) {
+        throw new Error("The linked source changed or is unavailable. Review the import again.");
+      }
+      const accountFields = !accountRef ? {} : account.type === "card"
+        ? { cardId: accountId, card: account.title || "" } : { accountId, account: account.title || "" };
       const snapshots = await Promise.all(entries.map(({ ref }) => transaction.get(ref)));
       const subscriptions = new Map();
       for (const proposal of proposals) {
@@ -3068,9 +3087,10 @@ $("statementSave").addEventListener("click", async () => {
       for (const holder of subscriptions.values()) {
         if (holder.changed) transaction.update(holder.ref, { renewalClaims: holder.claims });
       }
-      const reported = accountRef ? statementBalance(imported) : null;
+      const bank = account?.type === "account";
+      const reported = bank ? statementBalance(imported) : null;
       const reportedAt = reported ? noon(reported.day) : 0;
-      result.balanceConflict = !!accountRef && !reported && imported.some(row => Number.isSafeInteger(row.balanceMinor));
+      result.balanceConflict = bank && !reported && imported.some(row => Number.isSafeInteger(row.balanceMinor));
       if (reported && reportedAt > num(account.lastSeenBalanceAt) && reportedAt <= endOfDay(now)) {
         transaction.update(accountRef, { lastSeenBalance: reported.amount, lastSeenBalanceAt: reportedAt, lastSeenBalanceFrom: "Statement" });
       }

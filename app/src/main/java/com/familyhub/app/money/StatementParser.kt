@@ -361,6 +361,21 @@ object StatementParser {
     private val selfRx = Regex("(?i)(self transfer|to self|own account|transfer to .{0,20}(savings|a/c)|sweep|fd booking|rd installment)")
     private val atmRx = Regex("(?i)(\\batm\\b|cash withdrawal|nfs/|cwdr|atw)")
 
+    private val feeLine = Regex("(?i)^(?:(?:credit )?card fee|annual (?:membership )?fee|joining fee|late (?:payment )?fee|processing fee|forex markup)(?:$|[ :/-])")
+    private val interestLine = Regex("(?i)^(?:interest(?: charged)?|finance charges?)(?:$|[ :/-])")
+    private val taxLine = Regex("(?i)^(?:GST|IGST|CGST|SGST)(?:$|[ :/-])")
+    private val cashbackLine = Regex("(?i)^cashback(?:$|[ :/-])")
+
+    fun cardStatementKind(description: String, credit: Boolean): String? {
+        val text = description.trim()
+        return if (credit) "cashback".takeIf { cashbackLine.containsMatchIn(text) } else when {
+            feeLine.containsMatchIn(text) -> "fee"
+            interestLine.containsMatchIn(text) -> "interest"
+            taxLine.containsMatchIn(text) -> "tax"
+            else -> null
+        }
+    }
+
     fun isCardPayment(desc: String) = cardPayRx.containsMatchIn(desc)
     fun isSelfTransfer(desc: String) = selfRx.containsMatchIn(desc)
     fun isAtm(desc: String) = atmRx.containsMatchIn(desc)

@@ -487,6 +487,32 @@ object Ledger {
         return if (amount != 0L) CardPosting(record, at, amount, kind) else null
     }
 
+    fun cardPostingLabel(posting: CardPosting): String = when (posting.kind) {
+        "Payment" -> "Payments"
+        "Credit" -> when {
+            posting.record.b("isRefund") -> "Refunds"
+            posting.record.s("cardStatementKind") == "cashback" || posting.record.s("category").equals("Cashback", true) -> "Cashback"
+            else -> "Other credits"
+        }
+        else -> when (posting.record.s("cardStatementKind").ifBlank {
+            when (posting.record.s("category").trim().lowercase(java.util.Locale.ROOT)) {
+                "card fees", "annual fee", "late fee", "processing fee" -> "fee"
+                "interest", "finance charges" -> "interest"
+                "gst", "igst", "cgst", "sgst" -> "tax"
+                else -> ""
+            }
+        }) {
+            "fee" -> "Fees"
+            "interest" -> "Interest"
+            "tax" -> "GST"
+            else -> "Purchases and other charges"
+        }
+    }
+
+    fun cardStatementBreakdown(activity: List<CardPosting>): Map<String, Double> =
+        activity.groupingBy(::cardPostingLabel).fold(0L) { total, posting -> total + posting.amountPaise }
+            .mapValues { (_, amount) -> rupees(amount) }
+
     fun cardCycleActivity(card: Map<String, Any?>, txns: List<Map<String, Any?>>, statement: Long): List<CardPosting> {
         val previous = endOfDay(dayOfMonth(statement, statementDay(card), -1))
         val opening = card.l("openingDateMillis")?.let(::startOfDay) ?: 0L
