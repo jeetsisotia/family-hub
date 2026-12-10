@@ -26,7 +26,7 @@ begin = '# ---- App Hub smoke fixture:'
 end = '# ---- End App Hub smoke fixture. ----'
 block = script[script.index(begin):script.index(end) + len(end)]
 seen = next(line for line in script.splitlines() if line.startswith('seen()'))
-gate = next(s['run'] for s in steps if s.get('name') == 'Check the emulator results')
+gate = next(s['run'] for s in workflow['jobs']['smoke-gate']['steps'] if s.get('name') == 'Check the emulator results')
 
 ADB = r'''import html, json, os, pathlib, sys, time
 p = pathlib.Path(os.environ['FIXTURE_DIR'])

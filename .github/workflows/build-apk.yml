@@ -196,15 +196,22 @@ jobs:
     needs: build
     if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
-    # The complete suite took 52m33s before bounded App Hub scrolling was added.
-    # Leave room for that navigation and emulator variance without relaxing any assertion.
-    timeout-minutes: 65
+    # The whole suite ran as one 55 minute emulator session. It now runs as parallel shards of the same
+    # script (tools/smoke/shard.py), each about a fifth of it; smoke-gate below applies the original gate
+    # to the combined results. Leave room for emulator variance without relaxing any assertion.
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Check out the APK helper scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          sparse-checkout: tools/family-apk
+          sparse-checkout: |
+            tools/family-apk
+            tools/smoke
 
       - name: Download sealed APKs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -863,8 +870,17 @@ jobs:
           SCRIPT
           chmod +x smoke.sh
 
+      - name: Select this shard of the script
+        run: |
+          python3 tools/smoke/shard.py --check smoke.sh 5
+          python3 tools/smoke/shard.py smoke.sh ${{ matrix.shard }} 5 > shard.sh
+          chmod +x shard.sh
+          bash -n shard.sh
+          echo "Shard ${{ matrix.shard }} of 5: $(wc -l < shard.sh) lines"
+
       - name: Start a local Firestore emulator (test database for the AI category check, no real data)
         run: |
+          grep -q 'ai_recat' shard.sh || { echo "This shard does not use the test database."; exit 0; }
           mkdir -p fsemu && cd fsemu
           echo '{"emulators":{"firestore":{"host":"0.0.0.0","port":8080}}}' > firebase.json
           npm install -g firebase-tools@13.29.1 >/dev/null 2>&1
@@ -881,7 +897,47 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./smoke.sh
+          script: ./shard.sh
+
+      # Each shard must pass its own checks; smoke-gate enforces the combined minimum below.
+      - name: Check this shard's results
+        run: |
+          test -s shots/checks.txt || { echo "::error::Emulator screen checks are missing for shard ${{ matrix.shard }}."; exit 1; }
+          pass=$(grep -c ': PASS' shots/checks.txt || true); fail=$(grep -c ': FAIL' shots/checks.txt || true)
+          echo "Shard ${{ matrix.shard }}: $pass passed, $fail failed"
+          grep ': FAIL' shots/checks.txt || true
+          [ "$fail" -eq 0 ] || { echo "::error::Failed emulator screen checks."; exit 1; }
+
+      - name: Upload screenshots and log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: smoke-test-results-${{ matrix.shard }}
+          path: shots
+          retention-days: 7
+
+      # Screenshots remain available as the smoke-test-results-N artifacts.
+      # Test code must not receive a repository-write token just to publish images.
+
+  # Combines the shards and applies the same minimum-count and zero-failure gate the single run had.
+  smoke-gate:
+    needs: smoke-test
+    if: ${{ always() && !cancelled() && needs.smoke-test.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download every shard's results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: smoke-test-results-*
+          path: parts
+
+      - name: Combine the shard reports
+        run: |
+          mkdir -p shots
+          n=$(ls -d parts/smoke-test-results-*/checks.txt 2>/dev/null | wc -l)
+          [ "$n" -eq 5 ] || { echo "::error::Expected 5 shard reports, found $n."; exit 1; }
+          cat parts/smoke-test-results-*/checks.txt > shots/checks.txt
 
       # Validation and publishing must enforce the same screen checks.
       - name: Check the emulator results
@@ -891,17 +947,6 @@ jobs:
           echo "Emulator checks: $pass passed, $fail failed"
           grep ': FAIL' shots/checks.txt || true
           [ "$pass" -ge 90 ] && [ "$fail" -eq 0 ] || { echo "::error::Missing or failed emulator screen checks."; exit 1; }
-
-      - name: Upload screenshots and log
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: smoke-test-results
-          path: shots
-          retention-days: 7
-
-      # Screenshots remain available as the smoke-test-results artifact.
-      # Test code must not receive a repository-write token just to publish images.
 
   # Routine in-place upgrades use API 34; API 28 remains available by explicit dispatch (AR-03, FR-01):
   # same package and signer, higher versionCode, installed with `adb install -r`, app-private data kept,
@@ -1001,8 +1046,8 @@ jobs:
   # The app's update checker reads the latest release; the person downloads and installs it themselves.
   # The APK is signed with the fixed CI key, so Android accepts it only as an update of the same app.
   publish-release:
-    needs: [smoke-test, upgrade-check]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.upgrade-check.result == 'success' }}
+    needs: [smoke-test, smoke-gate, upgrade-check]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && needs.smoke-test.result == 'success' && needs.smoke-gate.result == 'success' && needs.upgrade-check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
