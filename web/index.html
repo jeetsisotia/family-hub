@@ -225,6 +225,12 @@
           <div class="card stat"><div class="label">Income</div><div class="big" id="mIncome">₹0</div></div>
           <div class="card stat"><div class="label">Entries</div><div class="big" id="mCount">0</div></div>
         </div>
+        <details id="txReview" class="card">
+          <summary>Review transactions</summary>
+          <button id="txReviewUndo" type="button" class="btn" hidden>Undo last duplicate removal</button>
+          <p id="txReviewStatus" class="small muted" aria-live="polite"></p>
+          <div id="txReviewGroups" class="stack"></div>
+        </details>
         <div class="card"><h3>Transactions</h3><ul id="txList" class="list"></ul></div>
         <div class="card"><h3>Accounts and cards</h3><ul id="srcList" class="list"></ul>
           <div class="row wrap"><button class="btn" type="button" data-add="account">+ Bank account</button><button class="btn" type="button" data-add="card">+ Credit card</button>
@@ -627,6 +633,18 @@
       <p id="txOriginalSms" class="small muted" hidden>Imported from bank SMS. Check Original SMS in the transaction on the importing phone for a retained copy.</p>
       <details id="txReconcile" hidden>
         <summary>Link or reconcile</summary>
+        <div id="txDuplicateReview" class="stack" hidden>
+          <label>Possible duplicate to remove <select id="txDuplicateChoice"></select></label>
+          <p class="small muted">The open transaction will be kept. The selected entry moves to Recently deleted.</p>
+          <p id="txDuplicateStatus" class="small muted" aria-live="polite"></p>
+          <button class="btn" type="button" id="txDuplicateApply">Review duplicate removal</button>
+        </div>
+        <div id="txTransferReview" class="stack" hidden>
+          <label>From account <select id="txTransferFrom"></select></label>
+          <label>To account <select id="txTransferTo"></select></label>
+          <p id="txTransferStatus" class="small muted" aria-live="polite"></p>
+          <button class="btn" type="button" id="txTransferApply">Save transfer accounts</button>
+        </div>
         <div id="txRenewalControls" hidden>
           <label for="txRenewalChoice">Subscription and renewal date</label>
           <select id="txRenewalChoice"></select>
@@ -810,7 +828,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=244"></script>
+  <script type="module" src="app.js?v=250"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

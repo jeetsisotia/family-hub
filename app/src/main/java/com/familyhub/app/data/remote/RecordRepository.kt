@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
 import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
 import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
@@ -615,6 +616,60 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
+    }
+
+    suspend fun reviewDuplicates(familyId: String, uid: String, keep: Rec, selected: List<Rec>, undo: Boolean = false) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to review duplicates." }
+        val personal = Ledger.isPersonal(keep)
+        val keepId = Ledger.id(keep)
+        val ids = selected.map(Ledger::id)
+        require(keepId.isNotBlank() && ids.size in 1..100 && ids.distinct().size == ids.size &&
+            ids.all { it.isNotBlank() && it != keepId } && selected.all { Ledger.isPersonal(it) == personal }) {
+            "Choose different entries within one space."
+        }
+        val ref = target(familyId, uid, "expenses", personal)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            fun read(id: String): Rec = checkNotNull(tx.get(ref.document(id)).data) { "Transaction not found." } +
+                mapOf("id" to id, PRIVATE_FLAG to personal)
+            val retained = read(keepId)
+            val rows = ids.map(::read)
+            if (undo) require(rows.all { !Ledger.live(it) && it["duplicateOf"] == keepId }) {
+                "One of these entries changed. Check Recently deleted."
+            } else {
+                val groups = Duplicates.find(listOf(retained) + rows)
+                require(groups.any { group -> group.records.map(Ledger::id).toSet() == (ids + keepId).toSet() }) {
+                    "These entries changed or contain an existing payment link. Review them again."
+                }
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            val patch = if (undo) Duplicates.restoreFields(now) else Duplicates.removeFields(retained, now)
+            ids.forEach { tx.update(ref.document(it), patch) }
+        }.await()
+    }
+
+    suspend fun reconcileTransfer(familyId: String, uid: String, entry: Rec, from: Rec, to: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to reconcile this transfer." }
+        val personal = Ledger.isPersonal(entry)
+        Ledger.reconcileTransfer(entry, from, to)
+        val expense = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        val scope = target(familyId, uid, "items", personal)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(expense).data) { "Transfer not found." } + (PRIVATE_FLAG to personal)
+            fun read(candidate: Rec): Rec {
+                val ref = scope.document(Ledger.id(candidate))
+                return checkNotNull(tx.get(ref).data) { "Account not found." } +
+                    mapOf("id" to ref.id, PRIVATE_FLAG to personal)
+            }
+            val patch = Ledger.reconcileTransfer(current, read(from), read(to))
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.update(expense, patch + ("updatedAt" to now))
+        }.await()
     }
 
     suspend fun applyRefund(familyId: String, uid: String, purchase: Rec, credit: Rec, unlink: Boolean) {

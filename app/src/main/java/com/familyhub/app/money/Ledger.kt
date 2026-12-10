@@ -159,6 +159,23 @@ object Ledger {
         java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
             .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
 
+    /** Fill missing transfer endpoints without changing the transaction or its existing account links. */
+    fun reconcileTransfer(entry: Map<String, Any?>, from: Map<String, Any?>, to: Map<String, Any?>): Map<String, Any?> {
+        require(live(entry) && type(entry) == "TRANSFER" && listOf(from, to).all {
+            live(it) && sameScope(entry, it) && it.s("type") == "account" && id(it).isNotBlank()
+        } && id(from) != id(to)) { "Choose two different accounts in this transaction’s space." }
+        fun matches(key: String, title: String, account: Map<String, Any?>): Boolean {
+            val stored = entry.s(key)
+            return if (stored.isNotBlank()) stored == id(account)
+            else entry.s(title).isBlank() || entry.s(title) == account.s("title")
+        }
+        require(matches("accountId", "account", from) && matches("toAccountId", "toAccount", to)) {
+            "An existing transfer endpoint changed. Reopen the transaction."
+        }
+        return mapOf("accountId" to id(from), "account" to from.s("title"),
+            "toAccountId" to id(to), "toAccount" to to.s("title"))
+    }
+
     data class RenewalMatch(val subscriptionId: String, val key: String, val dueMillis: Long) {
         fun fields(): Map<String, Any?> =
             mapOf("subscriptionId" to subscriptionId, "dueKey" to key, "dueKind" to "subscription", "dueDateMillis" to dueMillis, "importedRenewal" to true)

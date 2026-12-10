@@ -3,6 +3,8 @@ package com.familyhub.app.ui.money
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -14,6 +16,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.money.Accuracy
+import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.Ledger
+import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.ui.home.Space
+import com.familyhub.app.ui.modules.str
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 import kotlinx.coroutines.launch
@@ -21,53 +30,87 @@ import kotlinx.coroutines.launch
 /** Accuracy check: everything that can make balances or card figures wrong, most important first, each with a fix. */
 @Composable
 fun AccuracyScreen(env: AppEnv) {
-    // Worked out away from the screen thread, so long histories don't make scrolling stutter.
-    val issues by produceState<List<Accuracy.Issue>?>(null, env.data) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accuracy.check(env.data["items"].orEmpty(), env.data["expenses"].orEmpty()) }
+    val family = Space.family.value && env.familyId.isNotBlank()
+    key(env.uid, env.familyId, family) { TransactionReview(env, family) }
+}
+
+@Composable
+private fun TransactionReview(env: AppEnv, family: Boolean) {
+    val data = remember(env.data, family) {
+        env.data.mapValues { (_, records) -> records.filter { Ledger.isPersonal(it) != family } }
     }
-    val list = issues.orEmpty()
-    val fixes by produceState(emptyList<Accuracy.Fix>(), env.data) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accuracy.autoFixes(env.data["expenses"].orEmpty(), System.currentTimeMillis(), env.data["items"].orEmpty()) }
+    val transactions = data["expenses"].orEmpty()
+    val instruments = data["items"].orEmpty()
+    val issues by produceState<List<Accuracy.Issue>?>(null, data) {
+        value = withContext(Dispatchers.Default) { Accuracy.check(instruments, transactions) }
+    }
+    val groups by produceState(emptyList<Accuracy.ReviewGroup>(), data) {
+        value = withContext(Dispatchers.Default) { Accuracy.reviewGroups(instruments, transactions) }
+    }
+    val list = issues.orEmpty().filter { it.route !in setOf("transactions_untagged", "transactions_uncategorised") }
+    val fixes by produceState(emptyList<Accuracy.Fix>(), data) {
+        value = withContext(Dispatchers.Default) { Accuracy.linkFixes(instruments, transactions) }
     }
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var confirm by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    var confirm by remember(env.uid, env.familyId, family) { mutableStateOf(false) }
+    var msg by remember(env.uid, env.familyId, family) { mutableStateOf("") }
+    var selectedGroup by remember(env.uid, env.familyId, family) { mutableStateOf("") }
+    var open by remember(env.uid, env.familyId, family) { mutableStateOf<Rec?>(null) }
+    var editing by remember(env.uid, env.familyId, family) { mutableStateOf<Rec?>(null) }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Fix ${fixes.size} entries?") },
-        text = { Text("Opening balances from your bank's figures: ${fixes.count { it.collection == "items" }}. Link to card or account: ${fixes.count { it.why.startsWith("Linked") }}. Duplicate copies (${fixes.count { it.why.startsWith("Duplicate") }}) move to Recently deleted, keeping the most detailed one. Card bill payments " +
-            "(${fixes.count { it.why.startsWith("Card bill") }}) stop counting as spending. You can restore anything from Data, backup & reset → Recently deleted.") },
+        text = { Text("Apply the suggested payment sources and methods to these entries in this space?") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             scope.launch {
                 msg = try {
-                    val (acc, ent) = fixes.partition { it.collection == "items" }
-                    val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", ent.map { it.rec to it.fields }) +
-                        (if (acc.isEmpty()) 0 else env.repo.setFieldsMany(env.familyId, env.uid, "items", acc.map { it.rec to it.fields }))
+                    val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", fixes.map { it.rec to it.fields })
                     com.familyhub.app.core.theme.Haptics.success(ctx); "Fixed $n entries."
                 } catch (e: Exception) { com.familyhub.app.core.theme.Haptics.attention(ctx); "Couldn't fix: ${e.message}" }
             }
         }) { Text("Fix") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Accuracy check", env.onBack)
+        ScreenTopBar("Review transactions", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 GlassCard(strong = true) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (list.isEmpty()) Icons.Outlined.Verified else Icons.Outlined.FactCheck, null,
-                            tint = if (list.isEmpty()) Color(0xFF30D158) else MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                        Icon(if (list.isEmpty() && groups.isEmpty()) Icons.Outlined.Verified else Icons.Outlined.FactCheck, null,
+                            tint = if (list.isEmpty() && groups.isEmpty()) Color(0xFF30D158) else MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(if (issues == null) "Checking…" else if (list.isEmpty()) "Everything matches" else "${list.size} things to fix", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text(if (list.isEmpty()) "Balances, cards and entries look consistent." else "Fix the red ones first: they change your balances.",
+                            Text(if (family) "Family" else "Personal", fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium)
+                            Text(when {
+                                issues == null -> "Checking transactions…"
+                                list.isEmpty() && groups.isEmpty() -> "No issues to review."
+                                else -> "Choose a group or review an account discrepancy."
+                            },
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
             if (fixes.isNotEmpty()) item {
-                Button(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.AutoFixHigh, null); Spacer(Modifier.width(8.dp)); Text("Fix ${fixes.size} automatically") }
+                Button(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.AutoFixHigh, null); Spacer(Modifier.width(8.dp)); Text("Review suggested payment sources (" + fixes.size + ")") }
             }
             if (msg.isNotBlank()) item { Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            items(groups, key = { it.title }) { group ->
+                TextButton(onClick = { selectedGroup = if (selectedGroup == group.title) "" else group.title },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(group.title + " (" + group.entries.size + ")", modifier = Modifier.weight(1f))
+                    Icon(if (selectedGroup == group.title) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                }
+            }
+            val expanded = groups.firstOrNull { it.title == selectedGroup }
+            if (expanded != null) items(expanded.entries, key = { "review:" + it.str("id") }) { entry ->
+                GlassCard(onClick = { open = entry }) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(entry.str("title").ifBlank { "Transaction" }, modifier = Modifier.weight(1f))
+                        Icon(Icons.Outlined.ChevronRight, null)
+                    }
+                }
+            }
             items(list) { i ->
                 GlassCard(onClick = { env.navigate(i.route) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,4 +131,68 @@ fun AccuracyScreen(env: AppEnv) {
             }
         }
     }
+    open?.let { entry ->
+        if (Ledger.type(entry) == "TRANSFER") TransferReviewDialog(env, entry, instruments) { open = null }
+        else TransactionDetails(env, entry, transactions, { open = null }) { editing = it }
+    }
+    editing?.let { entry -> TransactionForm(env, entry, FinanceMonth.Kind.EXPENSE) { editing = null } }
+
+}
+
+@Composable
+private fun TransferReviewDialog(env: AppEnv, entry: Rec, items: List<Rec>, dismiss: () -> Unit) {
+    val accounts = items.filter { Ledger.live(it) && it.str("type") == "account" && Ledger.id(it).isNotBlank() }
+    fun existing(id: String, label: String): Rec? = accounts.singleOrNull {
+        if (entry.str(id).isNotBlank()) Ledger.id(it) == entry.str(id)
+        else entry.str(label).isNotBlank() && it.str("title") == entry.str(label)
+    }
+    val fixedFrom = existing("accountId", "account")
+    val fixedTo = existing("toAccountId", "toAccount")
+    var from by remember(entry) { mutableStateOf(fixedFrom) }
+    var to by remember(entry) { mutableStateOf(fixedTo) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!saving) dismiss() },
+        title = { Text("Reconcile transfer") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(entry.str("title").ifBlank { "Transfer" })
+                Text("From", style = MaterialTheme.typography.labelLarge)
+                accounts.filter { fixedFrom == null || it == fixedFrom }.forEach { account ->
+                    FilterChip(selected = from == account, onClick = { from = account },
+                        label = { Text(account.str("title")) }, enabled = !saving && to != account)
+                }
+                Text("To", style = MaterialTheme.typography.labelLarge)
+                accounts.filter { fixedTo == null || it == fixedTo }.forEach { account ->
+                    FilterChip(selected = to == account, onClick = { to = account },
+                        label = { Text(account.str("title")) }, enabled = !saving && from != account)
+                }
+                if (accounts.size < 2) Text("Add two accounts in this space to match this transfer.")
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !saving && from != null && to != null && from != to, onClick = {
+                val source = from ?: return@TextButton
+                val destination = to ?: return@TextButton
+                saving = true
+                error = ""
+                scope.launch {
+                    try {
+                        env.repo.reconcileTransfer(env.familyId, env.uid, entry, source, destination)
+                        dismiss()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not reconcile this transfer. Try again."
+                    } finally {
+                        saving = false
+                    }
+                }
+            }) { Text("Save accounts") }
+        },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !saving) { Text("Cancel") } }
+    )
 }

@@ -174,6 +174,47 @@ object Accuracy {
         return kind.isEmpty() || kind in setOf("savings", "salary", "current", "joint", "bank", "nre", "nro", "od", "overdraft")
     }
 
+    data class ReviewGroup(val title: String, val entries: List<Map<String, Any?>>)
+
+    /** Suggestions use scoped records and remain read-only until the user opens an entry. */
+    fun reviewGroups(
+        items: List<Map<String, Any?>>,
+        txns: List<Map<String, Any?>>,
+        now: Long = System.currentTimeMillis()
+    ): List<ReviewGroup> {
+        val rows = txns.filter { Ledger.live(it) && it.s("id").isNotBlank() }
+        val pending = setOf("PENDING", "FAILED", "DECLINED", "CANCELLED", "DISPUTED", "REVERSED")
+        val available = rows.filter {
+            (it.l("dateMillis") ?: 0L) in 1..Ledger.endOfDay(now) &&
+                it["isPaid"] != false && it.s("status").trim().uppercase(java.util.Locale.ROOT) !in pending
+        }
+        val claimed = rows.map { Ledger.isPersonal(it) to it.s("dueKey") }.toSet()
+        val instruments = items.groupBy(Ledger::isPersonal)
+        val deleted = instruments.mapValues { Recategorize.deletedCategoryNames(it.value) }
+        return listOf(
+            ReviewGroup("Unmatched refunds", available.filter {
+                Ledger.type(it) == "INCOME" && it["isRefund"] == true && it.s("refundOf").isBlank()
+            }),
+            ReviewGroup("Possible subscription renewals", available.filter { row ->
+                Recategorize.imported(row) && Ledger.matchImportedRenewal(row, items, now)?.let {
+                    (Ledger.isPersonal(row) to it.key) !in claimed
+                } == true
+            }),
+            ReviewGroup("Transfers to reconcile", available.filter {
+                Ledger.type(it) == "TRANSFER" &&
+                    ((it.s("accountId").isBlank() && it.s("account").isBlank()) ||
+                        (it.s("toAccountId").isBlank() && it.s("toAccount").isBlank()))
+            }),
+            ReviewGroup("Needs a category", available.filter {
+                Ledger.isSpend(it) && Recategorize.uncategorised(it, deleted[Ledger.isPersonal(it)].orEmpty())
+            }),
+            ReviewGroup("Needs a payment source", available.filter {
+                Ledger.isSpend(it) && (it["sourceReviewRequired"] == true ||
+                    Recategorize.untagged(it, instruments[Ledger.isPersonal(it)].orEmpty()))
+            })
+        ).filter { it.entries.isNotEmpty() }
+    }
+
     fun check(items: List<Map<String, Any?>>, txns: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()): List<Issue> {
         val out = ArrayList<Issue>()
         val live = items.filter { Ledger.live(it) }

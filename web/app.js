@@ -15,7 +15,7 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
@@ -316,6 +316,9 @@ function startDemo() {
     tx("FASTag recharge", "Transport", 500, 4, { paymentMethod: "FASTag" }), tx("Electricity bill", "Utilities", 3120, 6, { account: "SBI Savings" }),
     { id: "cp", type: "CARD_PAYMENT", title: "HDFC card bill paid", category: "Bills", amountInr: 18400, dateMillis: sampleAt(2), account: "SBI Savings", card: "HDFC Millennia", cardId: "c1", accountId: "a1" },
     { id: "sal", type: "INCOME", title: "Salary", category: "Salary", amountInr: 125000, dateMillis: sampleAt(5), account: "SBI Savings", accountId: "a1", card: "None" },
+    tx("Move to savings", "Transfer", 1500, 2, { type: "TRANSFER", accountId: "a1", account: "SBI Savings" }),
+    tx("Cinema tickets", "Entertainment", 399, 3, { refNo: "CINEMA4425", accountId: "a1", account: "SBI Savings" }),
+    tx("Cinema tickets via bank", "Entertainment", 399, 3, { refNo: "CINEMA4425", accountId: "a1", account: "SBI Savings" }),
     tx("Swiggy refund", "Dining", 140, 1, { type: "INCOME", isRefund: true, notExpense: true, refundOf: "Swiggy2", refundAppliedPaise: 14000 })
   ];
   S.mine.expenses = [tx("Gym", "Health", 1500, 2)];
@@ -325,6 +328,7 @@ function startDemo() {
   S.shared.items = [
     { id: "a1", type: "account", title: "SBI Savings", category: "Savings", bank: "SBI", last4: "3270", openingBalance: 146000, openingDateMillis: monthStart,
       lastSeenBalance: 120000, lastSeenBalanceAt: sampleAt(0), lastSeenBalanceFrom: "Statement" },
+    { id: "a2", type: "account", title: "Emergency savings", category: "Savings", openingBalance: 5000, openingDateMillis: monthStart },
     { id: "c1", type: "card", title: "HDFC Millennia", bank: "HDFC", last4: "9007", statementDay: 20, dueDay: 7, limitInr: 200000, openingOutstanding: 18400, openingDateMillis: cardHistoryStart },
     { id: "c2", type: "card", title: "ICICI Amazon Pay", bank: "ICICI", last4: "8071", statementDay: 15, dueDay: 2, limitInr: 100000, openingOutstanding: 0, openingDateMillis: cardHistoryStart },
     { id: "s1", type: "subscription", title: "Family music plan", category: "Music", status: "Active", amountInr: 299, cycle: "Monthly", renewalMillis: now + 8 * d },
@@ -1210,7 +1214,51 @@ function touches(t, item) {
 }
 function sourceOf(r) { return (r.card && r.card !== "None") ? r.card : (r.account && r.account !== "None") ? r.account : (r.paymentMethod || ""); }
 
+function renderTransactionReview(expenses) {
+  updateDuplicateUndo();
+  const container = $("txReviewGroups");
+  const openGroups = new Set([...container.querySelectorAll("details[open]")].map(group => group.dataset.group));
+  const groups = transactionReviewGroups(expenses, scopedRows("items").filter(inSpace));
+  container.replaceChildren();
+  for (const [title, rows] of groups) {
+    const group = document.createElement("details");
+    group.dataset.group = title;
+    group.open = openGroups.has(title);
+    const heading = document.createElement("summary");
+    heading.textContent = title + " (" + rows.length + ")";
+    group.append(heading);
+    const list = document.createElement("ul");
+    list.className = "list";
+    for (const row of rows) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.dataset.reviewId = row.id;
+      button.dataset.reviewPrivate = String(!!row._private);
+      button.textContent = [row.title || "Transaction", row._private ? "Personal" : "Family",
+        fmtDate(num(row.dateMillis)), inr(row.amountInr)].join(" · ");
+      item.append(button);
+      list.append(item);
+    }
+    group.append(list);
+    container.append(group);
+  }
+  if (!groups.length) container.textContent = "No transactions to review in this space.";
+}
+$("txReview").addEventListener("toggle", () => {
+  if ($("txReview").open) renderTransactionReview(allExpenses());
+});
+$("txReviewGroups").addEventListener("click", event => {
+  const button = event.target.closest("[data-review-id]");
+  if (!button) return;
+  const record = allExpenses().find(row => row.id === button.dataset.reviewId &&
+    String(!!row._private) === button.dataset.reviewPrivate);
+  if (record) openTx(record);
+});
+
 function renderMoney(ex) {
+  if ($("txReview").open) renderTransactionReview(ex);
   const monthSel = $("txMonth");
   const months = [...new Set(ex.map((r) => monthKey(num(r.dateMillis))))].sort().reverse();
   if (!months.includes(monthKey(Date.now()))) months.unshift(monthKey(Date.now()));
@@ -2153,6 +2201,143 @@ $("txRenewalUnlink").addEventListener("click", async () => {
   } finally { button.disabled = false; }
 });
 
+let lastDuplicateReview = null;
+function showDuplicateReview(entry) {
+  const options = entry && (entry._private || DEMO || canEditSection("finance"))
+    ? duplicateReferenceCandidates(entry, allExpenses()) : [];
+  $("txDuplicateReview").hidden = !options.length;
+  $("txDuplicateStatus").textContent = "";
+  $("txDuplicateApply").textContent = "Review duplicate removal";
+  delete $("txDuplicateApply").dataset.armed;
+  $("txDuplicateChoice").replaceChildren(new Option("Choose an entry", ""), ...options.map(option =>
+    new Option([option.title || "Transaction", fmtDate(num(option.dateMillis)), inr(option.amountInr)].join(" · "), option.id)));
+  return options.length > 0;
+}
+$("txDuplicateChoice").addEventListener("change", () => {
+  $("txDuplicateApply").textContent = "Review duplicate removal";
+  delete $("txDuplicateApply").dataset.armed;
+  $("txDuplicateStatus").textContent = "";
+});
+async function changeDuplicate(keep, copy, scope, undo) {
+  const primary = txRef(keep, scope), secondary = txRef(copy, scope);
+  await runTransaction(db, async transaction => {
+    assertMutationScope(scope);
+    if (!keep._private) {
+      if (!canEditSection("finance")) throw new Error("You have view access to Finance.");
+      const profile = await transaction.get(doc(db, "users", scope.session.uid));
+      if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+    }
+    const first = await transaction.get(primary);
+    const second = await transaction.get(secondary);
+    assertMutationScope(scope);
+    if (!first.exists() || !second.exists()) throw new Error("A transaction is missing.");
+    const record = snapshot => ({ ...snapshot.data(), id: snapshot.id, _private: !!keep._private });
+    transaction.update(secondary, duplicateReviewChange(record(first), record(second), Date.now(), undo));
+  });
+}
+$("txDuplicateApply").addEventListener("click", async () => {
+  const keep = editing, button = $("txDuplicateApply"), status = $("txDuplicateStatus");
+  if (!keep) return;
+  const copy = duplicateReferenceCandidates(keep, allExpenses()).find(row => row.id === $("txDuplicateChoice").value);
+  if (!copy) { status.textContent = "Choose the duplicate you want to remove."; return; }
+  if (button.dataset.armed !== copy.id) {
+    button.dataset.armed = copy.id;
+    button.textContent = "Confirm removal";
+    status.textContent = "Keep " + (keep.title || "the current transaction") + " and remove " + (copy.title || "the selected entry") + "?";
+    return;
+  }
+  if (DEMO) { status.textContent = "Demo: nothing is saved."; return; }
+  const scope = captureMutationScope();
+  button.disabled = true;
+  try {
+    await changeDuplicate(keep, copy, scope, false);
+    if (isMutationScopeCurrent(scope) && editing === keep) {
+      lastDuplicateReview = { keep, copy, scope };
+      $("txDialog").close();
+      $("txReviewStatus").textContent = "Duplicate moved to Recently deleted.";
+      updateDuplicateUndo();
+    }
+  } catch (error) {
+    if (editing === keep && isMutationScopeCurrent(scope)) status.textContent = mutationMessage(error);
+  } finally { if (editing === keep) button.disabled = false; }
+});
+function updateDuplicateUndo() {
+  if (lastDuplicateReview && !isMutationScopeCurrent(lastDuplicateReview.scope)) lastDuplicateReview = null;
+  $("txReviewUndo").hidden = !lastDuplicateReview || !inSpace(lastDuplicateReview.copy);
+}
+$("txReviewUndo").addEventListener("click", async () => {
+  const entry = lastDuplicateReview, button = $("txReviewUndo");
+  if (!entry || !inSpace(entry.copy)) return;
+  const { keep, copy, scope } = entry;
+  button.disabled = true;
+  try {
+    await changeDuplicate(keep, copy, scope, true);
+    if (isMutationScopeCurrent(scope)) $("txReviewStatus").textContent = "Duplicate restored.";
+    if (lastDuplicateReview === entry) lastDuplicateReview = null;
+  } catch (error) {
+    if (isMutationScopeCurrent(scope)) $("txReviewStatus").textContent = mutationMessage(error);
+  } finally { button.disabled = false; updateDuplicateUndo(); }
+});
+
+function showTransferReview(record) {
+  const visible = record && T(record) === "TRANSFER" &&
+    (!record.accountId || !record.toAccountId) && (record._private || DEMO || canEditSection("finance"));
+  $("txTransferReview").hidden = !visible;
+  if (!visible) return false;
+  const accounts = itemsOf(["account"]).filter(account => !!account._private === !!record._private);
+  const fill = (id, saved, label) => {
+    const select = $(id);
+    const choices = accounts.filter(account => saved ? account.id === saved : !label || account.title === label);
+    select.replaceChildren(new Option("Choose an account", ""), ...choices.map(account => new Option(account.title, account.id)));
+    if ((saved || label) && choices.length === 1) select.value = choices[0].id;
+  };
+  fill("txTransferFrom", record.accountId, record.account);
+  fill("txTransferTo", record.toAccountId, record.toAccount);
+  $("txTransferStatus").textContent = accounts.length < 2 ? "Add two accounts in this space to match this transfer." : "";
+  $("txTransferApply").disabled = accounts.length < 2;
+  return true;
+}
+$("txTransferApply").addEventListener("click", async () => {
+  const entry = editing, status = $("txTransferStatus"), button = $("txTransferApply");
+  if (!entry || T(entry) !== "TRANSFER") return;
+  const accounts = itemsOf(["account"]).filter(account => !!account._private === !!entry._private);
+  const from = accounts.find(account => account.id === $("txTransferFrom").value);
+  const to = accounts.find(account => account.id === $("txTransferTo").value);
+  const scope = captureMutationScope();
+  button.disabled = true;
+  try {
+    reconcileTransfer(entry, from, to);
+    if (DEMO) { status.textContent = "Demo: nothing is saved"; return; }
+    if (!entry._private && !canEditSection("finance")) throw new Error("You have view access to Finance.");
+    const recordRef = txRef(entry, scope);
+    const itemRef = id => entry._private ? doc(db, "users", scope.session.uid, "items", id) :
+      doc(db, "families", scope.familyId, "items", id);
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!entry._private) {
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const current = await transaction.get(recordRef);
+      const source = await transaction.get(itemRef(from.id));
+      const destination = await transaction.get(itemRef(to.id));
+      assertMutationScope(scope);
+      if (![current, source, destination].every(snapshot => snapshot.exists())) throw new Error("A transaction or account is missing.");
+      const record = snapshot => ({ ...snapshot.data(), id: snapshot.id, _private: !!entry._private });
+      const patch = reconcileTransfer(record(current), record(source), record(destination));
+      transaction.update(recordRef, { ...patch, updatedAt: Date.now() });
+    });
+    if (editing === entry && isMutationScopeCurrent(scope)) {
+      $("txDialog").close();
+      toast("Transfer accounts saved.");
+    }
+  } catch (error) {
+    if (editing === entry && isMutationScopeCurrent(scope)) status.textContent = mutationMessage(error);
+  } finally {
+    if (editing === entry) button.disabled = false;
+  }
+});
+
 let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
@@ -2198,8 +2383,9 @@ function openTx(rec) {
   $("txRenewalStatus").textContent = "";
   previewRenewal();
   controls.hidden = refundEdits.length === 0;
-  reconcile.hidden = controls.hidden && rec?.importedRenewal !== true && !renewalEdits.length;
-  reconcile.open = false;
+  const transferReview = showTransferReview(rec), duplicateReview = showDuplicateReview(rec);
+  reconcile.hidden = controls.hidden && rec?.importedRenewal !== true && !renewalEdits.length && !transferReview && !duplicateReview;
+  reconcile.open = transferReview || duplicateReview;
   $("txRefundStatus").textContent = "";
   $("txRefundChoice").innerHTML = refundEdits.map(({ row, unlink, repair }, index) =>
     `<option value="${index}">${unlink ? "Unlink" : repair ? "Repair total" : "Link"} · ${esc(row.title || "Transaction")} · ${inr(row.amountInr)} · ${esc(fmtDate(row.dateMillis))}</option>`).join("");

@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   DAY, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, reconcileTransfer, duplicateReviewChange, transactionReviewGroups
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
@@ -590,4 +590,43 @@ test("matching an issuer report records one scoped adjustment at the original re
   assert.ok(financePlan(intent, applied).alreadyRecorded);
   assert.throws(() => financePlan({ ...intent, reportedAmount: 930 }, state), /reported balance changed/);
   assert.throws(() => financePlan({ ...intent, difference: 20 }, state), /recorded balance changed/);
+});
+
+test("transaction review preserves scope, excludes pending credits and only flags repeated references", () => {
+  const sample = { type: "EXPENSE", title: "Coffee", category: "Food", amountInr: 109.95, dateMillis: now,
+    isPaid: true, refNo: "ref123", paymentMethod: "Cash" };
+  const refund = { ...sample, id: "refund", type: "INCOME", isRefund: true, refNo: "refund1" };
+  const same = { ...sample, id: "same" };
+  const separate = { ...sample, id: "different", refNo: "ref456" };
+  const groups = new Map(transactionReviewGroups([
+    same, { ...same, id: "cross", _private: true }, separate, { ...same, id: "copy" }, refund,
+    { ...refund, id: "pending", status: "PENDING" }, { ...refund, id: "linked", refundOf: "same" },
+    { ...sample, id: "uncategorized", category: "Other", refNo: "ref999" },
+    { ...sample, id: "chosen", category: "Other", categoryConfirmed: true, refNo: "ref1000" },
+    { ...sample, id: "transfer", type: "TRANSFER", accountId: "a1", refNo: "transfer1" }
+  ], [], now));
+  assert.deepEqual(groups.get("Possible duplicates").map(row => row.id), ["same", "copy"]);
+  assert.deepEqual(groups.get("Unmatched refunds").map(row => row.id), ["refund"]);
+  assert.deepEqual(groups.get("Needs a category").map(row => row.id), ["uncategorized"]);
+  assert.deepEqual(groups.get("Transfers to reconcile").map(row => row.id), ["transfer"]);
+});
+
+test("transfer reconciliation fills missing endpoints and rejects reassignment or cross-space accounts", () => {
+  const move = { type: "TRANSFER", accountId: "a1" };
+  assert.deepEqual(reconcileTransfer(move, account, cash), {
+    accountId: "a1", account: account.title, toAccountId: "a2", toAccount: cash.title
+  });
+  assert.throws(() => reconcileTransfer(move, account, { ...cash, _private: true }), /same|space/);
+  assert.throws(() => reconcileTransfer(move, cash, account), /endpoint changed/);
+});
+
+test("duplicate confirmation preserves original data and scoped undo requires the same retained entry", () => {
+  const keep = { id: "a", refNo: "ref-123", amountInr: 101.25, dateMillis: now };
+  const copy = { ...keep, id: "b", notes: "Original bank memo" };
+  const deleted = { ...copy, ...duplicateReviewChange(keep, copy, now) };
+  assert.equal(deleted.notes, copy.notes);
+  assert.equal(deleted.duplicateOf, keep.id);
+  assert.equal(duplicateReviewChange(keep, deleted, now, true).isDeleted, false);
+  assert.throws(() => duplicateReviewChange(keep, { ...copy, _private: true }, now), /changed/);
+  assert.throws(() => duplicateReviewChange({ ...keep, id: "c" }, deleted, now, true), /changed/);
 });

@@ -298,14 +298,14 @@ fun FinanceDashboard(env: AppEnv) {
                     })
                 }
                 item { MonthBar(offset, { offset = it }, monthTitle(range)) }
-                // Things that make balances wrong, so the figures below can be trusted.
-                if (accIssues > 0) item {
+                // Reconciliation and accounting checks for the selected space.
+                item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("accuracy") }) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.FactCheck, null, tint = Color(0xFFFF9F0A))
                             Spacer(Modifier.width(10.dp))
-                            Text("$accIssues thing${if (accIssues > 1) "s" else ""} may make your balances wrong", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text("Fix", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text("Review transactions", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            if (accIssues > 0) Text(accIssues.toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

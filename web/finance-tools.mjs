@@ -337,6 +337,106 @@ export function renewalReviewOptions(payment, items, expenses, now = Date.now())
     a.title.localeCompare(b.title));
 }
 
+/** Fill missing transfer endpoints while preserving the existing linked accounts. */
+export function reconcileTransfer(entry, from, to) {
+  if (!live(entry) || type(entry) !== "TRANSFER" || ![from, to].every(account =>
+      account?.id && live(account) && sameScope(entry, account) && account.type === "account") || from.id === to.id) {
+    throw new Error("Choose two different accounts in this transaction’s space.");
+  }
+  const matches = (key, label, account) => str(entry, key) ? entry[key] === account.id :
+    !str(entry, label) || entry[label] === account.title;
+  if (!matches("accountId", "account", from) || !matches("toAccountId", "toAccount", to)) {
+    throw new Error("An existing transfer endpoint changed. Reopen the transaction.");
+  }
+  return { accountId: from.id, account: str(from, "title"), toAccountId: to.id, toAccount: str(to, "title") };
+}
+
+function duplicateReferenceKey(row) {
+  const reference = str(row, "refNo").trim().toLowerCase();
+  const amount = n(row, "amountInr");
+  if (!row.id || !live(row) || !paid(row) || row.mergedInto || row.dueKey || hasRefundLink(row) ||
+      row.isRefund === true || reference.length < 4 || amount <= 0 || amount > 1e10 ||
+      n(row, "dateMillis") <= 0 || [...unconfirmedRenewal, "DISPUTED"].includes(str(row, "status").trim().toUpperCase())) return null;
+  return JSON.stringify([Boolean(row._private), type(row), reference, paise(amount)]);
+}
+
+export function duplicateReferenceCandidates(entry, rows) {
+  const key = duplicateReferenceKey(entry);
+  return key ? rows.filter(row => row.id !== entry.id && duplicateReferenceKey(row) === key &&
+    Math.abs(n(row, "dateMillis") - n(entry, "dateMillis")) <= 36 * 60 * 60 * 1000) : [];
+}
+
+export function duplicateReviewChange(keep, copy, now, undo = false) {
+  if (undo ? !live(keep) || live(copy) || copy.duplicateOf !== keep.id || !sameScope(keep, copy) :
+    !duplicateReferenceCandidates(keep, [copy]).length) {
+    throw new Error("These entries changed. Review the original transactions again.");
+  }
+  return { isDeleted: !undo, duplicateOf: undo ? null : keep.id, deletedAt: undo ? null : now, updatedAt: now };
+}
+
+/** Read-only review candidates. Matching keys and instrument lookups always include the record space. */
+export function transactionReviewGroups(expenses, items, now = Date.now()) {
+  const active = expenses.filter(row => row.id && live(row));
+  const closing = endOfDay(now);
+  const candidates = active.filter(row => n(row, "dateMillis") > 0 && n(row, "dateMillis") <= closing &&
+    paid(row) && !unconfirmedRenewal.has(str(row, "status").trim().toUpperCase()) &&
+    str(row, "status").trim().toUpperCase() !== "DISPUTED");
+  const claims = new Set(active.filter(row => row.dueKey).map(row => dueIdentity({ ...row, key: row.dueKey })));
+  const scopedItems = [false, true].map(scope => items.filter(item => Boolean(item._private) === scope));
+  const instruments = scopedItems.map(scope => scope.filter(live));
+  const groups = new Map([
+    ["Possible duplicates", []], ["Unmatched refunds", []], ["Possible subscription renewals", []],
+    ["Transfers to reconcile", []], ["Needs a category", []], ["Needs a payment source", []]
+  ]);
+  const references = new Map();
+  const missing = new Set(["", "none", "null", "undefined", "uncategorised", "uncategorized", "-", "n/a", "na"]);
+  for (const row of candidates) {
+    const kind = type(row);
+    const scope = Boolean(row._private);
+    const sources = instruments[Number(scope)];
+    const imported = Object.hasOwn(row, "refNo") || Object.hasOwn(row, "confidence") ||
+      /^(Added from bank|From statement)/.test(str(row, "notes"));
+    const key = duplicateReferenceKey(row);
+    if (key) {
+      if (!references.has(key)) references.set(key, []);
+      references.get(key).push(row);
+    }
+    if (kind === "INCOME" && row.isRefund === true && !row.refundOf) groups.get("Unmatched refunds").push(row);
+    const renewal = imported && matchImportedRenewal(row, sources, now);
+    if (renewal && !claims.has(dueIdentity({ ...row, key: renewal.dueKey }))) {
+      groups.get("Possible subscription renewals").push(row);
+    }
+    if (kind === "TRANSFER" && ((!row.accountId && !row.account) || (!row.toAccountId && !row.toAccount))) {
+      groups.get("Transfers to reconcile").push(row);
+    }
+    if (row.notExpense === true || !["EXPENSE", "BILL", "EMI"].includes(kind)) continue;
+    const category = normCategory(row.category);
+    const deletedCategory = category !== "other" && scopedItems[Number(scope)].some(item =>
+      item.type === "category" && !live(item) && normCategory(item.title) === category) &&
+      !sources.some(item => item.type === "category" && normCategory(item.title) === category);
+    if (missing.has(category) || deletedCategory || (category === "other" && imported && row.categoryConfirmed !== true)) {
+      groups.get("Needs a category").push(row);
+    }
+    const accounts = sources.filter(item => item.type === "account");
+    const cards = sources.filter(item => item.type === "card");
+    const debit = sources.filter(item => item.type === "debit_card");
+    const nonInstrument = ["cash", "wallet", "fastag"].includes(str(row, "paymentMethod").trim().toLowerCase());
+    if (row.sourceReviewRequired === true || (!nonInstrument && (accounts.length || cards.length) &&
+        !accounts.some(account => touchesAccount(row, account, debit)) && !cards.some(card => touchesCard(row, card)))) {
+      groups.get("Needs a payment source").push(row);
+    }
+  }
+  for (const matches of references.values()) {
+    matches.sort((a, b) => n(a, "dateMillis") - n(b, "dateMillis"));
+    matches.forEach((row, index) => {
+      const previous = matches[index - 1], next = matches[index + 1];
+      if ((previous && row.dateMillis - previous.dateMillis <= 36 * 60 * 60 * 1000) ||
+          (next && next.dateMillis - row.dateMillis <= 36 * 60 * 60 * 1000)) groups.get("Possible duplicates").push(row);
+    });
+  }
+  return [...groups].filter(([, entries]) => entries.length);
+}
+
 export function renewalRefundPurchase(credit, expenses) {
   const reference = str(credit, "refNo").trim().toLowerCase(), date = n(credit, "dateMillis");
   const merchant = renewalMerchant(str(credit, "merchant") || str(credit, "title"));
