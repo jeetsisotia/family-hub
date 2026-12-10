@@ -52,7 +52,7 @@ data class DueLine(
  * alerts, so a card bill appears once. Nothing here changes reminders or notifications.
  */
 fun dueLines(data: Map<String, List<com.familyhub.app.data.remote.Rec>>, alerts: List<AlertItem>, now: Long): List<DueLine> {
-    val money = Ledger.dues(data, now - 60 * Ledger.DAY, now + 10 * Ledger.DAY, now)
+    val money = com.familyhub.app.money.EmiLink.open(Ledger.dues(data, now - 60 * Ledger.DAY, now + 10 * Ledger.DAY, now), data, now)
         .filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }
         .map { d ->
             val what = when (d.kind) { "card" -> "Card bill"; "emi" -> "EMI"; "subscription" -> "Renews"; "policy" -> "Premium"; else -> "Bill" }
