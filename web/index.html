@@ -431,6 +431,7 @@
           <input id="remTitle" placeholder="Remind me to…" required aria-label="Reminder">
           <input id="remDate" type="date" required aria-label="Date">
           <input id="remTime" type="time" value="09:00" aria-label="Time">
+          <select id="remRepeat" aria-label="Repeats"><option>None</option><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Yearly</option></select>
           <label class="check"><input id="remPrivate" type="checkbox" checked> Only me</label>
           <button class="btn primary" type="submit">Add</button>
         </form>
@@ -936,7 +937,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=256"></script>
+  <script type="module" src="app.js?v=257"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

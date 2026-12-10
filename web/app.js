@@ -1609,7 +1609,7 @@ $("remForm").addEventListener("submit", async (e) => {
   const priv = $("remPrivate").checked || !S.familyId;
   const data = {
     type: "reminder", title: $("remTitle").value.trim(), dateMillis: noon($("remDate").value), time: $("remTime").value || "",
-    repeat: "None", done: false, familyId: S.familyId, isDeleted: false,
+    repeat: ["Daily", "Weekly", "Monthly", "Yearly"].includes($("remRepeat").value) ? $("remRepeat").value : "None", done: false, familyId: S.familyId, isDeleted: false,
     createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now(), updatedAt: Date.now()
   };
   if (!data.title) return;

@@ -72,3 +72,9 @@ test("cards escape text and show actions only for working agents", () => {
   assert.ok(cardHtml(agent("jobs"), esc, true).includes('aria-pressed="true"'));
   assert.ok(!cardHtml({ ...agent("loans"), name: "<img src=x>" }, esc).includes("<img"));
 });
+
+test("routines is usable on the web as repeating reminders, honestly labelled Limited", () => {
+  const r = agent("routines");
+  assert.equal(r.status, "Limited"); assert.equal(r.route, "records/reminder"); assert.match(r.note, /Android/);
+});
+
