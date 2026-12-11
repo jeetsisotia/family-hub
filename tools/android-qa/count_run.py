@@ -27,7 +27,7 @@ for j in jobs:
         continue
     api = m.group(2)
     for line in subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{j['id']}/logs"], capture_output=True, text=True).stdout.splitlines():
-        g = re.search(r"::group::EVIDENCE (\S+) \[(\w+)\]", line)
+        g = re.search(r"(?:::group::|##\[group\])EVIDENCE (\S+) \[(\w+)\]", line)
         if g:
             route, status = g.groups()
             variant = "dark" if route.startswith("dark:") else "light"
