@@ -177,19 +177,43 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
 internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    // W2: the sheet closes only once the server has accepted the delete; a refusal is shown with Retry, never swallowed.
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    fun runDelete() {
+        deleting = true; deleteError = null
+        env.scope.launch {
+            try {
+                // Offline, the server cannot answer: Firestore keeps the change and sends it later (the sync notice says so),
+                // so after 8 s the sheet closes as before instead of waiting forever.
+                kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                    env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true)
+                }
+                deleting = false; confirmDelete = false
+                onDismiss()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                deleting = false
+                deleteError = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") +
+                    " Nothing was removed."
+            }
+        }
+    }
     if (confirmDelete) {
         GlassDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this entry?") },
-            text = { Text("It moves to Recently deleted (Settings → Data & backup), where it can be restored.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDismiss()
-                    env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } catch (_: Exception) { } }
-                }) { Text("Delete", color = Red) }
+            onDismissRequest = { if (!deleting) { confirmDelete = false; deleteError = null } },
+            title = { Text(if (deleteError != null) "Delete failed" else "Delete this entry?") },
+            text = {
+                Text(deleteError ?: if (deleting) "Deleting…" else "It moves to Recently deleted (Settings → Data & backup), where it can be restored.",
+                    color = if (deleteError != null) Red else Color.Unspecified)
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            confirmButton = {
+                TextButton(enabled = !deleting, onClick = { runDelete() }) {
+                    Text(if (deleteError != null) "Retry" else "Delete", color = Red)
+                }
+            },
+            dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") } }
         )
     }
     val statusScope = rememberCoroutineScope()

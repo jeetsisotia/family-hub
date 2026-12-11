@@ -10,7 +10,7 @@ Google project or record is reachable; the database is empty at start and discar
 Each scenario returns PASS/FAIL with evidence printed to the job log (labels seen, UI nodes on failure, a thumbnail).
 Results: OUT/e2e-results.jsonl, one line per scenario: {name, area, status, steps, detail}.
 """
-import argparse, base64, json, os, re, subprocess, sys, time, urllib.request, pathlib, xml.etree.ElementTree as ET
+import argparse, base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request, pathlib, xml.etree.ElementTree as ET
 
 PKG = "com.familyhub.app"
 FAMILY = "demo-family"
@@ -91,7 +91,39 @@ class Fail(Exception):
 
 class Ctx:
     def __init__(self, name):
-        self.name, self.steps = name, []
+        self.name, self.steps, self.warnings = name, [], []
+
+    def warn(self, msg):
+        """A finding that is not (yet) a confirmed defect: recorded and reported, never hidden, never a pass."""
+        self.warnings.append(msg); self.step("WARNING: " + msg)
+
+    def wait_stable(self, label, timeout=6):
+        """Wait until the node labelled `label` has the same bounds in two dumps 0.7 s apart (dialog animation finished)."""
+        end, last = time.time() + timeout, None
+        while time.time() < end:
+            n = self.screen().find(label, True)
+            b = n[-1]["b"] if n else None
+            if b and b == last:
+                return b
+            last = b; time.sleep(0.7)
+        return last
+
+    def rest(self, method, path, fields=None, owner=True):
+        """Direct test-database write (owner = emulator admin; owner=False goes through the QA rules)."""
+        body = None
+        if fields is not None:
+            def enc(v):
+                if isinstance(v, bool): return {"booleanValue": v}
+                if isinstance(v, int): return {"integerValue": str(v)}
+                if isinstance(v, float): return {"doubleValue": v}
+                return {"stringValue": str(v)}
+            body = json.dumps({"fields": {k: enc(v) for k, v in fields.items()}}).encode()
+        req = urllib.request.Request(f"{FS}/{path}", data=body, method=method,
+                                     headers={"Content-Type": "application/json", **(OWNER if owner else {})})
+        try:
+            return urllib.request.urlopen(req, timeout=10).status
+        except urllib.error.HTTPError as e:
+            return e.code
 
     def step(self, msg):
         self.steps.append(msg); print(f"  - {msg}", flush=True)
@@ -307,17 +339,59 @@ def finance_edit_delete(c):
     c.launch("finance"); c.expect("₹250"); c.step("edited amount shown after a cold restart")
     # Delete
     c.tap(key, exact=True, wait=2)
-    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); time.sleep(1.2)  # let the dialog finish opening
-    for attempt in (1, 2):
-        c.tap("Delete", exact=True, nth=-1, wait=2.5)  # the dialog's button (last match), not the sheet action
-        if not c.screen().has("Delete this entry?"):
-            break
-        c.step(f"dialog still open after tap {attempt}")
-    else:
-        raise Fail("confirm dialog's Delete button did nothing after two taps (candidate app defect)", c.screen())
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?")
+    b = c.wait_stable("Delete")  # W1: tap only once the dialog has stopped moving
+    t0 = time.time()
+    c.tap("Delete", exact=True, nth=-1, wait=2.5)  # the dialog's button (last match), not the sheet action
+    if c.screen().has("Delete this entry?"):
+        # W1 evidence: one tap on a settled, visible button did nothing. Never retried silently: recorded as a warning.
+        c.warn(f"W1: first tap on the confirm dialog's Delete (bounds {b}, settled, {time.time() - t0:.1f}s) did nothing")
+        c.tap("Delete", exact=True, nth=-1, wait=2.5)
+        if c.screen().has("Delete this entry?"):
+            raise Fail("confirm dialog's Delete button did nothing after two taps", c.screen())
+        c.step("diagnostic second tap worked")
     wait_for(lambda r: not r or all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry still live in the database")
     c.step("delete persisted (removed or marked deleted)")
     c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
+
+
+def finance_delete_refused(c):
+    """W2 regression: when the server refuses a delete, the user sees why and can retry; nothing is removed silently.
+    The QA rules (tools/android-qa/firestore.rules) refuse updates to an entry titled 'QA Locked'."""
+    doc = "families/demo-family/expenses/qa-locked-w2"
+    now = int(time.time() * 1000)
+    st = c.rest("PATCH", doc, {"type": "EXPENSE", "title": "QA Locked", "category": "Other", "amountInr": 77.0, "dateMillis": now,
+                               "paymentMethod": "UPI", "memberName": "Demo User", "memberUid": UID, "isPaid": True, "isDeleted": False,
+                               "familyId": FAMILY, "createdByUid": UID, "createdAt": now, "updatedAt": now})
+    if st != 200:
+        raise Fail(f"harness: could not create the locked entry (HTTP {st})")
+    refused = c.rest("PATCH", doc + "?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False)
+    if refused != 403:
+        raise Fail(f"harness: QA rules not active (an update to the locked entry returned HTTP {refused}, expected 403)")
+    c.step("locked entry created; the test database refuses updates to it (403)")
+    c.launch("finance"); c.expect("QA Locked", wait=8); c.tap("QA Locked", exact=True, wait=2)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
+    c.tap("Delete", exact=True, nth=-1, wait=1)
+    s = c.expect("Delete failed", wait=12)
+    c.expect("Retry"); c.snap("refusal shown")
+    if not s.has("Could not delete"):
+        raise Fail("refusal shown without the reason", s)
+    rows = [d for d in c.db("expenses", "family") if d["_id"] == "qa-locked-w2"]
+    if not rows or rows[0].get("isDeleted") not in (False, "false", None):
+        raise Fail(f"entry changed although the delete was refused: {rows}")
+    c.step("entry untouched in the database")
+    c.rest("PATCH", doc + "?updateMask.fieldPaths=title", {"title": "QA Unlocked"})
+    c.step("server now accepts the change (entry renamed by the test database admin)")
+    c.tap("Retry", exact=True, wait=3)
+    end = time.time() + 10
+    while time.time() < end:
+        rows = [d for d in c.db("expenses", "family") if d["_id"] == "qa-locked-w2"]
+        if rows and rows[0].get("isDeleted") in (True, "true"):
+            break
+        time.sleep(1)
+    else:
+        raise Fail(f"Retry did not delete the entry: {rows}", c.screen())
+    c.expect("Delete failed", present=False); c.step("Retry deleted it and the dialog closed")
 
 
 SCENARIOS = [
@@ -326,6 +400,7 @@ SCENARIOS = [
     ("crud_wishlist", "Life", crud("wishlist", "items", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
     ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money", add_label="Add transaction", ui_list=True)),
     ("finance_edit_delete", "Money", finance_edit_delete),
+    ("finance_delete_refused", "Money", finance_delete_refused),
 ]
 
 
@@ -364,11 +439,15 @@ def main():
         except Exception as e:  # harness errors are failures, never silent passes
             status, detail = "fail", f"harness error: {type(e).__name__}: {e}"
             print(thumb(name))
+        if status == "pass" and c.warnings:
+            status, detail = "warn", "; ".join(c.warnings)
         fails += status == "fail"
         print(f"E2E {name}: {status.upper()} {detail}")
         print("::endgroup::")
         if status == "fail":
             print(f"::error title=E2E {name}::{detail[:300]}")
+        elif status == "warn":
+            print(f"::warning title=E2E {name}::{detail[:300]}")
         results.write(json.dumps({"name": name, "area": area, "status": status, "steps": c.steps, "detail": detail}) + "\n"); results.flush()
     adb("logcat", "-d", "-b", "crash") and (out / "crash-logcat.txt").write_text(adb("logcat", "-d", "-b", "crash")[-20000:])
     sys.exit(0)
