@@ -198,7 +198,14 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
     // Sample messages for the automatic emulator test (the emulator has no bank SMS).
     LaunchedEffect(demoTexts) {
         if (demoTexts != null) {
-            val now = System.currentTimeMillis()
+            // A real SMS keeps one fixed timestamp, and its duplicate key includes it. The sample messages get a stable
+            // one too (today's local midnight + 18:00), so opening this screen twice sees the same messages, as it would
+            // for real ones. Debug sample route only; a real inbox is never read here.
+            val cal = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 18); set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }
+            val now = cal.timeInMillis
             val txns = demoTexts.mapIndexedNotNull { i, t ->
                 com.familyhub.app.money.TxnParser.parse(t, "VM-HDFCBK", now - i * 3_600_000L, "SMS")
             }
