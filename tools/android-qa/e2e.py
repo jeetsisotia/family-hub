@@ -265,8 +265,8 @@ def calendar_targets(c):
 
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
-    ("crud_notes", "Life", crud("notes", "notes", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
-    ("crud_wishlist", "Life", crud("wishlist", "wishlist", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
+    ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
+    ("crud_wishlist", "Life", crud("wishlist", "items", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
     ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money", add_label="Add transaction", ui_list=True)),
 ]
 
