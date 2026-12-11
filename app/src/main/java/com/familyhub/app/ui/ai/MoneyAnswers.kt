@@ -4,6 +4,7 @@ import com.familyhub.app.family.Planner.CatRef
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.askFamily
 import com.familyhub.app.ui.hub.spaceFilter
 import com.familyhub.app.ui.modules.str
 import java.text.NumberFormat
@@ -123,7 +124,7 @@ object MoneyAnswers {
                 emptyList()
             )
         }
-        val mine = Regex("\\b(i|my|me|mine|maine|mera|meri|mere|mujhe)\\b").containsMatchIn(s) && !Regex("\\b(we|our|us|family|humne|hamara|humara|hum|ghar)\\b").containsMatchIn(s)
+        val mine = !env.askFamily(s)
         // The same Personal / Family rule as Finance and Home, so an answer matches the totals on screen.
         val view = env.spaceFilter(!mine)
         val data = env.data.mapValues { (_, l) -> l.filter(view) }
