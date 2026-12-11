@@ -192,8 +192,17 @@ def dump_db():
         print("  [db] raw expenses:", urllib.request.urlopen(urllib.request.Request(f"{base}/families/{FAMILY}/expenses?pageSize=3", headers=OWNER), timeout=10).read().decode()[:300].replace("\n", " "))
     except Exception as e:
         print("  [db] raw expenses:", e)
+    for proj in sorted({_project(), "demo-familyhub"}):
+        for cg in ("items", "expenses", "tasks", "events"):
+            try:
+                body = json.dumps({"structuredQuery": {"from": [{"collectionId": cg, "allDescendants": True}], "limit": 50}}).encode()
+                req = urllib.request.Request(f"http://localhost:8080/v1/projects/{proj}/databases/(default)/documents:runQuery", data=body, headers={"Content-Type": "application/json", **OWNER})
+                docs = [r["document"]["name"].split("/documents/", 1)[1] for r in json.load(urllib.request.urlopen(req, timeout=10)) if "document" in r]
+                print(f"  [db] {proj} any '{cg}': {len(docs)} {sorted({d.rsplit('/', 1)[0] for d in docs})}")
+            except Exception as e:
+                print(f"  [db] {proj} any '{cg}': {e}")
     out = adb("logcat", "-d", "-v", "brief")
-    keep = [ln for ln in out.splitlines() if re.search(r"Firestore|DemoStore|DemoActivity|10\.0\.2\.2|[Cc]leartext|UNAVAILABLE|PERMISSION_DENIED|RecordRepository", ln)]
+    keep = [ln for ln in out.splitlines() if re.search(r"^[VDIWEF]/(Firestore|DemoStore|DemoActivity|RecordRepo\w*|GrpcCallProvider|ManagedChannel\w*)\b|PERMISSION_DENIED|UNAVAILABLE|[Cc]leartext", ln)]
     for ln in keep[-30:]:
         print("  [log]", ln[:220])
 
