@@ -10,7 +10,7 @@ Google project or record is reachable; the database is empty at start and discar
 Each scenario returns PASS/FAIL with evidence printed to the job log (labels seen, UI nodes on failure, a thumbnail).
 Results: OUT/e2e-results.jsonl, one line per scenario: {name, area, status, steps, detail}.
 """
-import argparse, base64, json, re, subprocess, sys, time, urllib.request, pathlib, xml.etree.ElementTree as ET
+import argparse, base64, json, os, re, subprocess, sys, time, urllib.request, pathlib, xml.etree.ElementTree as ET
 
 PKG = "com.familyhub.app"
 FAMILY = "demo-family"
