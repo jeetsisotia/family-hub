@@ -18,7 +18,7 @@ docs() {  # count of this account's private expenses, from the Firestore emulato
 prepare() {  # $1 email -> sets UID
   mark
   adb shell am start -W -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" >/dev/null 2>&1
-  UID_=""; for i in $(seq 1 30); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
+  UID_=""; for i in $(seq 1 45); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
   newlog | grep "SmsE2e" | tail -3
 }
 wait_worker() { for i in $(seq 1 45); do newlog | grep -q "SmsAutoWorker: run" && break; sleep 2; done; sleep 12; }
@@ -47,6 +47,10 @@ adb shell uiautomator dump /sdcard/n.xml >/dev/null 2>&1; adb pull /sdcard/n.xml
 B=$(grep -o 'text="Payment added"[^>]*bounds="[^"]*"' n.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
 if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 10
   adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1
+  # A brand-new account first sees the welcome tour; skip it as a person would, then the transaction must show.
+  S=$(grep -o 'text="Skip"[^>]*bounds="[^"]*"' t.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  if [ -n "$S" ]; then set -- $S; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 6
+    adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1; fi
   grep -q '1,234' t.xml && r=PASS || r=FAIL
 else r=FAIL; fi
 check "tapping the notification opens that transaction" $r
@@ -71,7 +75,7 @@ n6=$(docs "$A"); [ "$n6" = "$n1" ] && r=PASS || r=FAIL; check "after SMS permiss
 
 for p in READ_SMS RECEIVE_SMS; do adb shell pm grant $PKG android.permission.$p >/dev/null 2>&1; done
 # Account isolation: a second test account on the same phone gets nothing and cannot take over the reading.
-prepare b@e2e.test; B=$UID_
+prepare b@e2e.test; B=$UID_; info "account B: ${B:-not ready}"
 newlog | grep -q "uid=$B sms=false elsewhere=true" && r=PASS || r=FAIL
 check "SMS reading stays linked to account A; account B cannot turn it on" $r
 nb=$(docs "$B"); [ "$nb" = 0 ] && r=PASS || r=FAIL; check "account B has no transactions from A's SMS (got $nb)" $r

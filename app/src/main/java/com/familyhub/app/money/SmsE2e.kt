@@ -14,11 +14,13 @@ import kotlinx.coroutines.tasks.await
  */
 object SmsE2e {
     suspend fun prepare(c: Context, email: String): String {
+        Log.i("SmsE2e", "start ${email.substringBefore('@')}")
         val auth = FirebaseAuth.getInstance()
         auth.signOut()
         val user = runCatching { auth.createUserWithEmailAndPassword(email, "e2e-test-only").await().user }.getOrNull()
             ?: auth.signInWithEmailAndPassword(email, "e2e-test-only").await().user
             ?: error("test sign-in failed")
+        Log.i("SmsE2e", "signed in")
         FirebaseFirestore.getInstance().collection("users").document(user.uid)
             .set(mapOf("displayName" to email.substringBefore('@'), "activeFamilyId" to "")).await()
         com.familyhub.app.core.ai.AiSession.start(c, user.uid)
