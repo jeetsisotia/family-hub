@@ -203,7 +203,12 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val saved = ArrayList<ParsedTxn>(); val news = ArrayList<Triple<ParsedTxn, String, Boolean>>()
             for (t in parsed.txns.sortedBy { it.dateMillis }) {
                 val cand = StatementImport.candidate(t)
-                if (existing().any { it["sourceKey"] == t.key || Ledger.sameTransaction(cand, it) }) continue
+                if (existing().any { it["sourceKey"] == t.key }) continue
+                when (AutoSmsLogic.duplicateOutcome(t.key, existing().filter { Ledger.sameTransaction(cand, it) }.map { (it["sourceKey"] as? String).orEmpty() })) {
+                    AutoSmsLogic.Dup.SKIP -> continue
+                    AutoSmsLogic.Dup.REVIEW -> { review++; continue }
+                    AutoSmsLogic.Dup.NEW -> Unit
+                }
                 if (t.confidence == "LOW") { review++; continue }
                 val category = MerchantRules.categoryFor(t.merchant, items) ?: t.category
                 val data = StatementImport.entryFor(t, items, category.ifBlank { "Other" })
