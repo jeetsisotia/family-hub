@@ -17,8 +17,8 @@ on:
       shards:
         description: Parallel emulator shards for full mode (benchmark 6, 8 or 12)
         type: choice
-        options: ["12", "8", "6"]
-        default: "12"
+        options: ["8", "12", "6"]
+        default: "8"
   pull_request:
     branches: [main, integration/sarah-next]
     paths: ["app/**", "build.gradle.kts", "gradle/**", "firebase/firestore.rules", "tools/android-qa/**", ".github/workflows/android-qa.yml"]
@@ -69,7 +69,7 @@ jobs:
           IN_SHARDS: ${{ inputs.shards }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          m="$IN_MODE"; n="${IN_SHARDS:-12}"
+          m="$IN_MODE"; n="${IN_SHARDS:-8}"
           [ "${{ github.event_name }}" = schedule ] && m=full
           if printf '%s' "$MSG" | grep -q '\[qa-full\]'; then m=full; fi
           k=$(printf '%s' "$MSG" | grep -oE '\[qa-shards=(6|8|12)\]' | grep -oE '[0-9]+' | head -1 || true)

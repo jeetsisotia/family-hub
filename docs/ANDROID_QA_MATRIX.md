@@ -125,9 +125,24 @@ physical-device list.
 | Shards | Run | Wall time | Runner minutes | Longest job | Status |
 |---|---|---|---|---|---|
 | 12 | [48779851743](https://github.com/jeetsisotia/family-hub/actions/runs/48779851743) | 71.2 min | 780 | 37.9 min | **contaminated**: PR runs competed for runners; 24 emulator jobs exceed the 20-job concurrency limit |
-| 12 | clean rerun | — | — | — | pending (after the retest) |
-| 8 | clean | — | — | — | pending |
-| 6 | clean | — | — | — | pending |
+| 12 | [48823940255](https://github.com/jeetsisotia/family-hub/actions/runs/48823940255) | 67.0 min | 780 | 36.1 min | complete, 0 FAIL / 1 BLOCKED per combination; up to ~32 min queueing (24 jobs > 20 limit) |
+| 8 | [48838460284](https://github.com/jeetsisotia/family-hub/actions/runs/48838460284) (50-min job ceiling) | 50.7 min | 768 | 50.7 min | **unreliable**: 6 of 16 emulator jobs hit the ceiling, routes NOT TESTED, report correctly INCOMPLETE |
+| 8 | [48854546404](https://github.com/jeetsisotia/family-hub/actions/runs/48854546404) (90-min ceiling) | **57.1 min** | 796 | 49.9 min | complete: 195/195 in all 4 combinations, 0 FAIL, 1 BLOCKED (`assistant_voice`, no microphone), e2e + report success |
+| 6 | [48864861918](https://github.com/jeetsisotia/family-hub/actions/runs/48864861918) (90-min ceiling) | 76.1 min | 781 | 65.3 min | complete: 195/195, 0 FAIL, 1 BLOCKED; slowest |
+
+Equivalent workload each time: 195 routes x light+dark x Android 14+16, plus the e2e scenarios. Runner minutes are
+within 2% of each other (736-796 emulator + overhead), so the choice is by wall time and reliability.
+**Selected: 8 shards** (default for full runs): fastest complete run (57 min), fits the 20-job limit (16 emulator jobs, no
+queueing), 0 timeouts under the 90-min ceiling. 12 shards queue; 6 shards add ~19 min for no saving. The 90-min emulator
+job ceiling stays (8 shards peaked at 49.9 min, right at the old 50-min limit).
+
+### Change-based selection (permanent)
+`scope.py targeted` uses `impact.py`, which derives from the app source which routes a changed file can reach: a screen
+file selects its own routes, a helper selects the screens that use it, new or rewired routes (compared with `main`) are
+always selected, foundation code (theme, data layer, resources, build, QA tooling) selects the smoke set plus one route per
+group, unreachable code selects the smoke set, docs/unit-test-only changes select nothing. e2e scenarios follow the affected
+areas (all for shared code, skipped when none). The plan regenerates `matrix.json` from the source each run, so new roadmap
+routes are tested automatically. Full runs (weekly, `[qa-full]`, release gates) are unchanged and keep the strict gate.
 
 Targeted PR runs use 4 shards. Ordinary pushes skip QA. The PR run on a `[qa-full]` commit is skipped, so the full push
 run is not duplicated. Ordinary pushes cannot cancel a running full run.
