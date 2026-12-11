@@ -506,13 +506,27 @@ private fun changeText(pct: Int, than: String): String = when {
  */
 @Composable
 fun TransactionsScreen(
-    env: AppEnv,
+    envFromRoute: AppEnv,
     preset: String = "",
     initialCategory: String = "",
     initialOffset: Int = 0,
     dashboardFamily: Boolean? = null,
     openId: String = ""
 ) {
+    // Opened from a notification on a cold start, this screen is composed while the records are still loading, and the
+    // route above it was seen (on emulator evidence, e2e runs 48845872803 to 48857394840) not to be recomposed when they
+    // arrive, so env.data stayed empty. The screen therefore follows the records itself. It is the same Firestore
+    // listener the app already holds (shared by the SDK, no extra reads), and only this account's own records.
+    val liveExpenses by key(openId, envFromRoute.uid, envFromRoute.familyId) {
+        remember { if (openId.isBlank() || envFromRoute.uid.isBlank()) kotlinx.coroutines.flow.flowOf<List<Rec>?>(null)
+                   else envFromRoute.repo.observeMerged(envFromRoute.familyId, envFromRoute.uid, "expenses") }
+            .collectAsState(initial = null)
+    }
+    val env = remember(envFromRoute, liveExpenses) {
+        val live = liveExpenses
+        if (live == null || live.size <= envFromRoute.data["expenses"].orEmpty().size) envFromRoute
+        else envFromRoute.copy(data = envFromRoute.data + ("expenses" to live))
+    }
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
     // Opened without a space (Latest > View all, search, shortcuts): follow the space chosen on Home / Finance, never the other one.
     val spaceNow = Space.family.value && env.familyId.isNotBlank()
@@ -544,6 +558,9 @@ fun TransactionsScreen(
             runCatching { env.repo.fetchOneFromServer(env.familyId, env.uid, "expenses", mapOf("id" to openId, com.familyhub.app.data.remote.PRIVATE_FLAG to private)) }.getOrNull()
         }
         if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true }
+    }
+    if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect {
+        android.util.Log.d("TxnOpen", "screen: expenses=${env.data["expenses"]?.size} opened=$opened open=${open != null}")
     }
     if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) LaunchedEffect(env.data["expenses"]?.size, env.uid, env.familyId) {
         android.util.Log.d("TxnOpen", "records=${env.data["expenses"]?.size} uidSet=${env.uid.isNotBlank()} family=${env.familyId.isNotBlank()} found=${target != null}")
