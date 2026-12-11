@@ -108,10 +108,20 @@ class Ctx:
     def tap(self, label, exact=False, wait=1.5, nth=0):
         s = self.screen()
         c = [n for n in s.find(label, exact, True)] or s.find(label, exact)
-        if len(c) <= nth:
+        if not c or len(c) <= nth:
             raise Fail(f"cannot find '{label}' to tap", s)
         x, y = s.center(c[nth]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(wait)
         self.step(f"tapped '{label}'")
+
+    def tap_scrolling(self, label, exact=True, swipes=5, wait=1.5):
+        """Tap `label`, scrolling the sheet or list up until it is on screen."""
+        for _ in range(swipes + 1):
+            s = self.screen()
+            if s.find(label, exact, True) or s.find(label, exact):
+                return self.tap(label, exact, wait)
+            w, h = s.size if hasattr(s, "size") else (1080, 2400)
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.8)), str(w // 2), str(int(h * 0.35)), "400"); time.sleep(0.8)
+        raise Fail(f"cannot find '{label}' even after scrolling", self.screen())
 
     def snap(self, note=""):
         """Print the visible labels so the log shows what each step produced."""
@@ -123,8 +133,9 @@ class Ctx:
     def keyboard_up(self):
         return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 
-    def fill(self, label, value):
-        """Type into the input whose caption (a text node drawn inside the field) starts with `label`."""
+    def fill(self, label, value, clear=False):
+        """Type into the input whose caption (a text node drawn inside the field) starts with `label`.
+        clear=True empties the field first (for edits)."""
         s = self.screen()
         caps = [n for n in s.nodes if n["text"].lower().startswith(label.lower()) and n["cls"] == "TextView"]
         field = None
@@ -136,6 +147,9 @@ class Ctx:
         if field is None:
             raise Fail(f"no input field captioned '{label}'", s)
         x, y = s.center(field); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+        if clear:
+            adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+            adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 40)); time.sleep(0.4)
         adb("shell", "input", "text", value.replace(" ", "%s")); time.sleep(0.6)
         if self.keyboard_up():
             adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.6)
@@ -263,11 +277,49 @@ def calendar_targets(c):
     c.step("tapped a day; screen still alive")
 
 
+def finance_edit_delete(c):
+    """Finance: create -> edit the amount -> delete, each verified in the test database and in the live list
+    (after a cold restart), so a change is only accepted once the server holds it."""
+    key = "QA Taxi"
+    def rows():
+        return [d for d in c.db("expenses") if d.get("title") == key or key in str(d.get("notes", ""))]
+    def wait_for(pred, what):
+        end = time.time() + 10
+        while time.time() < end:
+            r = rows()
+            if pred(r):
+                return r
+            time.sleep(1)
+        dump_db(); raise Fail(f"{what} (database now: {[(d.get('title'), d.get('amountInr'), d.get('isDeleted')) for d in rows()]})", c.screen())
+    c.launch("finance")
+    c.tap("Add transaction", exact=True)
+    c.fill("Amount", "200"); c.fill("Description", key)
+    c.tap("Save", exact=True, wait=3)
+    r = wait_for(lambda r: any(float(d.get("amountInr") or 0) == 200 for d in r), "new entry not saved with ₹200")
+    c.step(f"created: {len(r)} document(s), amountInr=200")
+    # Edit
+    c.launch("finance"); c.expect(key); c.tap(key, exact=True, wait=2)
+    c.tap_scrolling("Edit details"); c.snap("edit form")
+    c.fill("Amount", "250", clear=True)
+    c.tap("Save", exact=True, wait=3)
+    wait_for(lambda r: len(r) == 1 and float(r[0].get("amountInr") or 0) == 250, "edited amount ₹250 not in the database (or the edit made a duplicate)")
+    c.step("edit persisted: amountInr=250, still one document")
+    c.launch("finance"); c.expect("₹250"); c.step("edited amount shown after a cold restart")
+    # Delete
+    c.tap(key, exact=True, wait=2)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?")
+    c.tap("Delete", exact=True, nth=-1, wait=3)  # the dialog's button (last match), not the sheet action
+    wait_for(lambda r: not r or all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry still live in the database")
+    c.step("delete persisted (removed or marked deleted)")
+    c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
     ("crud_wishlist", "Life", crud("wishlist", "items", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
     ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money", add_label="Add transaction", ui_list=True)),
+    ("finance_edit_delete", "Money", finance_edit_delete),
 ]
 
 
