@@ -1,0 +1,95 @@
+package com.familyhub.app.money
+
+import java.util.Locale
+
+/**
+ * Pure rules for background bank-SMS tracking: what kind of payment a message was, when a notification may be shown
+ * and what it may say. No Android types, so they are tested on a plain JVM (tools/autosms-test).
+ */
+object AutoSmsLogic {
+    const val SPEND = "spend"
+    const val CREDIT = "credit"
+    const val SALARY = "salary"
+    const val REFUND = "refund"
+    const val EMI = "emi"
+    const val CARD_BILL = "card_bill"
+    const val TRANSFER = "transfer"
+
+    /** Notification categories the person can switch on or off, in display order. */
+    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL)
+    fun label(kind: String) = when (kind) {
+        SPEND -> "Payments and card spends"
+        CREDIT -> "Money received"
+        SALARY -> "Salary credits"
+        REFUND -> "Refunds and reversals"
+        EMI -> "EMI and loan payments"
+        CARD_BILL -> "Card bill payments"
+        else -> kind
+    }
+
+    private val salary = Regex("""\b(salary|payroll|sal\s*cr|stipend)\b""", RegexOption.IGNORE_CASE)
+    private val refund = Regex("""\b(refund|reversal|reversed|cashback\s+reversal)\b""", RegexOption.IGNORE_CASE)
+    private val emi = Regex("""\b(emi|loan|instal+ment|nach)\b""", RegexOption.IGNORE_CASE)
+
+    fun kindOf(t: ParsedTxn): String {
+        val text = t.merchant + " " + t.category
+        return when {
+            t.isCardPayment -> CARD_BILL
+            t.isTransfer -> TRANSFER
+            t.isCredit && salary.containsMatchIn(text) -> SALARY
+            t.isCredit && (t.isRefund || refund.containsMatchIn(text)) -> REFUND
+            t.isCredit -> CREDIT
+            emi.containsMatchIn(text) -> EMI
+            else -> SPEND
+        }
+    }
+
+    /** Minutes since midnight; the window may wrap past midnight (22:00 to 07:00). Equal ends mean "never quiet". */
+    fun inQuietHours(nowMinute: Int, startMinute: Int, endMinute: Int): Boolean = when {
+        startMinute == endMinute -> false
+        startMinute < endMinute -> nowMinute in startMinute until endMinute
+        else -> nowMinute >= startMinute || nowMinute < endMinute
+    }
+
+    fun rupees(amount: Double): String {
+        val whole = amount.toLong()
+        val paise = Math.round((amount - whole) * 100).toInt()
+        val digits = whole.toString()
+        val grouped = if (digits.length <= 3) digits else {
+            val head = digits.dropLast(3).reversed().chunked(2).joinToString(",").reversed()
+            "$head,${digits.takeLast(3)}"
+        }
+        return "₹" + grouped + if (paise > 0) String.format(Locale.ROOT, ".%02d", paise) else ""
+    }
+
+    /** What the notification says. [full] is the version shown only when the phone is unlocked; the public one hides everything. */
+    data class Text(val publicTitle: String, val publicText: String, val title: String, val text: String)
+
+    fun text(kind: String, amount: Double, merchant: String, last4: String): Text {
+        val m = merchant.trim().take(40)
+        val acct = if (last4.length == 4) " (••$last4)" else ""
+        val a = rupees(amount)
+        val (title, line) = when (kind) {
+            SALARY -> "Salary credited" to "$a credited$acct"
+            REFUND -> "Refund received" to "$a refunded" + (if (m.isNotBlank()) " by $m" else "") + acct
+            CREDIT -> "Money received" to "$a received" + (if (m.isNotBlank()) " from $m" else "") + acct
+            EMI -> "EMI paid" to "$a paid" + (if (m.isNotBlank()) " to $m" else "") + acct
+            CARD_BILL -> "Card bill paid" to "$a paid towards a card bill$acct"
+            else -> "Payment added" to "$a spent" + (if (m.isNotBlank()) " at $m" else "") + acct
+        }
+        return Text("Bank transaction added", "Unlock to see the details.", title, line)
+    }
+
+    fun summary(added: Int, review: Int): String {
+        val parts = ArrayList<String>()
+        if (added > 0) parts.add(if (added == 1) "1 transaction added" else "$added transactions added")
+        if (review > 0) parts.add(if (review == 1) "1 needs review" else "$review need review")
+        return parts.joinToString(", ")
+    }
+
+    /** More than this many new messages at once (first scan, reboot catch-up) collapse into one summary. */
+    const val INDIVIDUAL_LIMIT = 3
+
+    /** A payment this old is history, not news: it is added silently. */
+    fun isFresh(dateMillis: Long, now: Long) = now - dateMillis in -3_600_000L..36L * 3_600_000L
+}
