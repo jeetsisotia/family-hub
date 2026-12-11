@@ -122,6 +122,9 @@ object SmsAuto {
     }
 
     internal fun summaryId() = SUMMARY_ID
+    internal fun cancelNotification(c: Context, id: Int) {
+        try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id) } catch (_: Exception) { }
+    }
 
     /** Removes what an account left behind when it signs out or switches. */
     fun clearNotifications(c: Context) {
@@ -133,6 +136,8 @@ object SmsAuto {
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!BuildConfig.SMS_READER || intent.action != "android.provider.Telephony.SMS_RECEIVED") return
+        // No message content is logged: only that the system woke the receiver (the emulator smoke test looks for this).
+        android.util.Log.i("SmsReceiver", "woke")
         val owner = context.getSharedPreferences("fh_sms", Context.MODE_PRIVATE).getString("owner_v2", null) ?: return
         if (owner.isBlank() || !SmsInbox.allowed(context)) return
         SmsAuto.runSoon(context)
@@ -210,9 +215,22 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             if (!SmsInbox.isCurrent(c, access)) return Result.success()
             SmsInbox.markRead(c, access, now)
             SmsAuto.saveStatus(c, uid, added, review, "")
+            // A card payment clears that card's "bill due" alert; the reminder list itself follows EmiLink.open in the app.
+            news.filter { it.second == AutoSmsLogic.CARD_BILL && it.first.last4.length == 4 }.forEach {
+                SmsAuto.cancelNotification(c, AutoSmsLogic.billNotificationId(it.first.last4))
+            }
             announce(c, uid, news, review)
+            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.UNUSUAL)) news.filter { it.third && it.second == AutoSmsLogic.SPEND }.forEach { (t, _, _) ->
+                val cat = MerchantRules.categoryFor(t.merchant, items) ?: t.category
+                val earlier = history.filter { Ledger.isPersonal(it) && Ledger.isSpend(it) && it["sourceKey"] != t.key &&
+                    (it["category"] as? String) == cat && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in (now - 90L * 86_400_000L) until t.dateMillis }
+                    .map { Ledger.spendAmount(it) }
+                if (AutoSmsLogic.isUnusual(t.amount, earlier)) SmsAuto.notify(c, uid, ("unusual_" + t.key).hashCode(),
+                    AutoSmsLogic.Text("Spending alert", "Unlock to see the details.", "Larger than usual",
+                        AutoSmsLogic.rupees(t.amount) + " on " + cat + " is over 3x your usual"), "txn:" + importId(t.key))
+            }
             bills.filter { SmsAuto.notifyOn(c, uid, AutoSmsLogic.CARD_BILL) }.forEach { a ->
-                SmsAuto.notify(c, uid, ("bill_" + a.key).hashCode(), AutoSmsLogic.Text("Card bill due", "Unlock to see the details.",
+                SmsAuto.notify(c, uid, AutoSmsLogic.billNotificationId(a.last4), AutoSmsLogic.Text("Card bill due", "Unlock to see the details.",
                     "Card bill due", "Statement " + AutoSmsLogic.rupees(a.amount ?: 0.0) + " for ••" + a.last4 + ", added to Due soon"), "due_calendar")
             }
             Result.success()
