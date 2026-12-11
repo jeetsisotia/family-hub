@@ -101,6 +101,7 @@ object SmsAuto {
 
     internal fun notify(c: Context, uid: String, id: Int, text: AutoSmsLogic.Text, route: String) {
         if (!Notifier.canPost(c)) return
+        prefs(c).edit().putString("shown_for", AccountScope.key(uid)).apply()
         ensureChannel(c)
         val now = Calendar.getInstance()
         val (qs, qe) = quiet(c, uid)
@@ -127,8 +128,19 @@ object SmsAuto {
     }
 
     /** Removes what an account left behind when it signs out or switches. */
+    /** Called when an account opens the app: another account's bank notifications are removed, this one's are kept. */
+    fun clearIfOtherAccount(c: Context, uid: String) {
+        val owner = prefs(c).getString("shown_for", null)
+        if (owner != null && owner != AccountScope.key(uid)) clearNotifications(c)
+    }
+
+    /** Every bank-transaction notification on this phone, so nothing of one account stays visible to the next. */
     fun clearNotifications(c: Context) {
-        try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SUMMARY_ID) } catch (_: Exception) { }
+        try {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(SUMMARY_ID)
+            if (Build.VERSION.SDK_INT >= 26) nm.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { nm.cancel(it.tag, it.id) }
+        } catch (_: Exception) { }
     }
 }
 
