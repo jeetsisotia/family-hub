@@ -539,6 +539,37 @@ def chat_send(c):
     c.step("message shown in the thread, box cleared")
 
 
+def offline_recovery(c):
+    """Offline: a Finance entry saved with the database unreachable must not be lost or duplicated. On the next
+    launch with the database reachable it either arrives exactly once, or the app had told the user it was not saved."""
+    key = "QA Offline Tea"
+    c.launch("finance", store="offline")
+    c.tap("Add transaction", exact=True)
+    c.fill("Amount", "99"); c.fill("Description", key)
+    c.tap("Save", exact=True, wait=6)
+    s = c.snap("after offline save")
+    told = any(re.search(r"offline|not saved|could not|waiting|will be sent|no connection|try again", n["text"], re.I) for n in s.nodes)
+    if [d for d in c.db("expenses") if d.get("title") == key]:
+        raise Fail("reached the database while it was unreachable (test setup wrong)")
+    c.step(f"offline: not in the database; user told it is pending/not saved: {told}")
+    c.launch("finance", store="emulator")
+    end = time.time() + 25
+    rows = []
+    while time.time() < end:
+        rows = [d for d in c.db("expenses") if d.get("title") == key]
+        if rows:
+            time.sleep(3); rows = [d for d in c.db("expenses") if d.get("title") == key]; break
+        time.sleep(1)
+    if len(rows) > 1:
+        raise Fail(f"offline entry duplicated on recovery ({len(rows)} copies)", c.screen())
+    if rows:
+        c.step("back online: the entry reached the database exactly once")
+    elif told:
+        c.step("not sent after recovery, and the user had been told it was not saved")
+    else:
+        raise Fail("offline entry silently lost: never reached the database and the user was not told", c.screen())
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -551,6 +582,7 @@ SCENARIOS = [
     ("finance_view_only", "Settings & You", finance_view_only),
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
     ("chat_send", "Family", chat_send),
+    ("offline_recovery", "Money", offline_recovery),
 ]
 
 
