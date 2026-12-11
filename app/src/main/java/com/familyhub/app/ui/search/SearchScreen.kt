@@ -223,7 +223,13 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                     }
                 }
                 hitsAll.isEmpty() -> item {
-                    EmptyState(icon = Icons.Outlined.History, title = "No results for \"$query\"", message = "Try fewer words, another spelling, or an amount like 1200.")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        EmptyState(icon = Icons.Outlined.History, title = "No results for \"$query\"", message = "Try fewer words, another spelling, or an amount like 1200.")
+                        // A question with no match in the app goes to the one SARAH composer, with the words kept.
+                        androidx.compose.material3.FilledTonalButton(onClick = {
+                            com.familyhub.app.ui.platform.AgentRouting.handPrompt(env.uid, query); env.navigate("ai_tab")
+                        }) { Text("Ask SARAH instead") }
+                    }
                 }
                 else -> {
                     if (suggestions.isNotEmpty() && section == null) {
