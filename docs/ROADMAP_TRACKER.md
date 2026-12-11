@@ -26,6 +26,9 @@ The IDs below identify existing work packages, not new competing work items. Cro
 
 Future milestone scopes remain planned/conditional in the blueprint; no separate active backlog before prerequisites. 2.9 owner acceptance gates 3.x. No feature implementation or acceptance status changed by roadmap approval.
 
+## Owner-approved acceptance refinement (2026-12-12)
+The [master blueprint](SARAH_AI_VERSION_ROADMAP.md#owner-approved-premium-feature-and-functional-acceptance-specification--2026-12-12) now consolidates category-specific premium and functional acceptance criteria, guided onboarding/automatic What's New tours (2.5/2.8/2.9), cross-category journeys (A11) and roadmap-first gap review. Browser refinement remains in 2.4/2.5/2.8. These are acceptance details within existing A02/A04–A14 and 48 milestones, not new execution packages, immediate tasks or completion claims. Reconcile source/test evidence when each milestone is active; preserve current development and QA, conditional feasibility and all existing gates. Other observed noncritical gaps already planned are reported with their target milestone, not assigned immediately.
+
 ## Historical tracker (verbatim snapshot retained)
 # SARAH AI roadmap tracker (master specification §K, §M.63)
 
