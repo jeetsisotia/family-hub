@@ -1,6 +1,7 @@
 package com.familyhub.app.data.remote
 
 import android.util.Log
+import com.familyhub.app.BuildConfig
 import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.core.platform.ApprovalExecutionRules
 import com.familyhub.app.core.platform.FamilyReadGate
@@ -104,6 +105,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             // A change only in sync state (not in the data) does not need to redraw the screens.
             if (verified == null && sent && snap != null && snap.documentChanges.isEmpty()) return@addSnapshotListener
             val list = snap?.documents.orEmpty().map { SyncMath.documentRecord(it.id, it.data, private) }
+            if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: ${list.size} (cache=${snap?.metadata?.isFromCache})")  // counts only
             sent = true
             trySend(list)
         }

@@ -62,7 +62,7 @@ if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2
   grep -q '1,234' t.xml && r=PASS || r=FAIL
 else r=FAIL; fi
 check "tapping the notification opens that transaction" $r
-[ "$r" = FAIL ] && adb logcat -d | grep -E "RecordRepository|Firestore|PERMISSION|SmsAutoWorker|MainActivity" | grep -vE " [VD] " | tail -25 | sed 's/^/INFO tapdiag: /'
+[ "$r" = FAIL ] && adb logcat -d | grep -E "RecordRepository|Firestore|PERMISSION|FamilyReadGate" | tail -30 | sed 's/^/INFO tapdiag: /'
 grep -o 'text="[^"]\+"' t.xml 2>/dev/null | sort -u | head -60 | sed 's/^/INFO screen: /'
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
