@@ -448,11 +448,13 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         // The action gateway first: "remove/delete/archive/mark done … reminders" is an action (previewed, confirmed,
         // undoable), never an answer that lists bills.
         if (asked.isNotBlank()) ReminderGateway.handle(asked, env)?.let { g ->
+            AiAudit.recordChat(context, env.uid, "Chat handled on this phone: reminder action", true)
             val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
             persist(conv.copy(messages = mine + UMsg(false, g.reply, local = true, actions = g.actions), updatedAt = System.currentTimeMillis()))
             return
         }
         if (asked.isNotBlank()) com.familyhub.app.ui.platform.AgentRouting.routeFor(env, asked, context)?.let { (route, what) ->
+            AiAudit.recordChat(context, env.uid, "Chat sent to an agent screen ($route)", true)
             val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
             persist(conv.copy(messages = mine + UMsg(false, what, local = true), updatedAt = System.currentTimeMillis()))
             env.navigate(route)
@@ -465,6 +467,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             // exact figures, no Gemini call and no key needed.
             ?: (if (MoneyAnswers.isMoneyQuestion(asked)) MoneyAnswers.answer(asked, env) else null)
         if (localAction != null) {
+            AiAudit.recordChat(context, env.uid, "Chat answered on this phone (Finance, planner or app command)", true)
             val mine = msgs.dropLast(1) + msgs.last().copy(local = true)
             persist(conv.copy(messages = mine + UMsg(false, localAction.reply, local = true, actions = localAction.actions),
                 updatedAt = System.currentTimeMillis()))
@@ -496,6 +499,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             return
         }
         busy = true
+        val startedAt = System.currentTimeMillis()
         val searchNow = web && AiSession.webSearchAllowed
         val requestId = UUID.randomUUID().toString()
         activeRequest = requestId
@@ -526,13 +530,16 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 }
                 // A reply that arrives after Stop is ignored.
                 if (activeRequest != requestId) return@launch
+                AiAudit.recordChat(context, env.uid, "Chat answered by ${r.model}${if (r.searched) " with web search" else ""} in ${(System.currentTimeMillis() - startedAt) / 1000.0}s", true)
                 persist(conv.copy(messages = msgs + UMsg(false, r.text, sources = r.sources.map { ChatSource(it.title, it.url) },
                     searched = r.searched, model = r.model, usedFamilyContext = r.usedFamilyContext), updatedAt = System.currentTimeMillis()))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Stop already showed "Stopped."
             } catch (e: AiException) {
+                AiAudit.recordChat(context, env.uid, "Chat failed after ${(System.currentTimeMillis() - startedAt) / 1000.0}s", false, e.message ?: "AI error")
                 if (activeRequest == requestId) persist(conv.copy(messages = msgs + UMsg(false, e.message ?: "Something went wrong.", error = true)))
             } catch (e: Exception) {
+                AiAudit.recordChat(context, env.uid, "Chat failed after ${(System.currentTimeMillis() - startedAt) / 1000.0}s", false, e::class.java.simpleName)
                 if (activeRequest == requestId) persist(conv.copy(messages = msgs + UMsg(false, "Something went wrong: ${e.message?.take(120)}", error = true)))
             } finally {
                 if (activeRequest == requestId) { busy = false; job = null; activeRequest = ""; partial = "" }
