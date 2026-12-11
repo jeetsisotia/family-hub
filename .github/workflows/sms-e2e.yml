@@ -46,7 +46,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null
           /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
-      - name: Build the SMS test edition (smsE2e: never published)
+      - name: Build the SMS test edition (smsE2e, never published)
         run: gradle :app:assembleSmsE2e --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
       - name: Start local Auth and Firestore emulators (test accounts only)
         run: |
