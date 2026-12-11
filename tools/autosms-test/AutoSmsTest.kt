@@ -38,6 +38,10 @@ fun main() {
     check("renewal matches the one saved subscription", AutoSmsLogic.renewalMatch("Netflix", subs)?.get("title") == "Netflix Premium")
     check("generic or unknown renewal matches none", AutoSmsLogic.renewalMatch("Subscription", subs) == null && AutoSmsLogic.renewalMatch("Hotstar", subs) == null)
     check("two candidates match none", AutoSmsLogic.renewalMatch("Spotify", subs + mapOf("type" to "subscription", "title" to "Spotify Family")) == null)
+    check("no lookalike is new", AutoSmsLogic.duplicateOutcome("sms-a", emptyList()) == AutoSmsLogic.Dup.NEW)
+    check("same SMS again is skipped", AutoSmsLogic.duplicateOutcome("sms-a", listOf("sms-a")) == AutoSmsLogic.Dup.SKIP)
+    check("same payment from email or manual is skipped", AutoSmsLogic.duplicateOutcome("sms-a", listOf("mail-x")) == AutoSmsLogic.Dup.SKIP && AutoSmsLogic.duplicateOutcome("sms-a", listOf("")) == AutoSmsLogic.Dup.SKIP)
+    check("a different identical SMS goes to review, never dropped", AutoSmsLogic.duplicateOutcome("sms-b", listOf("sms-a")) == AutoSmsLogic.Dup.REVIEW)
     println(if (failed == 0) "ALL PASSED (Auto SMS)" else "$failed FAILED")
     if (failed != 0) System.exit(1)
 }
