@@ -32,6 +32,12 @@ sms_timing() {  # $1 label
   echo "INFO android16 SMS timing ($1): receiver ${w:-none}s, worker ${r:-not within 180}s" | tee -a checks.txt
 }
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 6
+# Test-only consent marker so the receiver hands over to the worker (no account is signed in: the worker stops at once).
+adb shell pm grant $PKG android.permission.READ_SMS >/dev/null 2>&1
+printf '%s' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="owner_v2">test</string></map>' > fh_sms.xml
+adb push fh_sms.xml /data/local/tmp/fh_sms.xml >/dev/null 2>&1
+adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/fh_sms.xml shared_prefs/fh_sms.xml'" >/dev/null 2>&1 \
+  || echo "INFO android16: could not set the test consent marker (run-as); worker timing will show 'not within'" | tee -a checks.txt
 adb shell input keyevent KEYCODE_HOME; adb shell am kill $PKG; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 sms_timing "screen off, process killed"
 adb shell dumpsys deviceidle force-idle >/dev/null 2>&1; sleep 2
