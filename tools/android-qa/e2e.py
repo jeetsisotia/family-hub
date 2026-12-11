@@ -192,9 +192,10 @@ def dump_db():
         print("  [db] raw expenses:", urllib.request.urlopen(urllib.request.Request(f"{base}/families/{FAMILY}/expenses?pageSize=3", headers=OWNER), timeout=10).read().decode()[:300].replace("\n", " "))
     except Exception as e:
         print("  [db] raw expenses:", e)
-    out = adb("logcat", "-d", "-s", "DemoStore:*", "DemoActivity:*", "Firestore:*", "FirestoreClient:*", "WatchStream:*", "WriteStream:*")
-    for ln in str(out).splitlines()[-25:]:
-        print("  [log]", ln[:200])
+    out = adb("logcat", "-d", "-v", "brief")
+    keep = [ln for ln in out.splitlines() if re.search(r"Firestore|DemoStore|DemoActivity|10\.0\.2\.2|[Cc]leartext|UNAVAILABLE|PERMISSION_DENIED|RecordRepository", ln)]
+    for ln in keep[-30:]:
+        print("  [log]", ln[:220])
 
 
 def crud(route, collection, fields, key, area, add_label="Add", ui_list=False):
