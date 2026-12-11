@@ -37,8 +37,7 @@ fun AutoSmsSettings(context: Context, uid: String) {
                 ": " + (AutoSmsLogic.summary(st.lastAdded, st.lastReview).ifBlank { "nothing new" }) + "."
             Text(last, style = MaterialTheme.typography.bodySmall)
             if (st.error.isNotBlank()) Text(st.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            if (!SmsAuto.receiveAllowed(context)) Text("Instant capture needs the Receive SMS permission, which wasn't allowed. Checks still run about every 15 minutes.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("New messages are picked up about every 15 minutes, and at once when you open the app.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!SmsAuto.notificationsAllowed(context)) {
                 Text("Notifications are off, so you won't be told about new transactions.", style = MaterialTheme.typography.labelSmall)
                 TextButton(onClick = { open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("Notification settings") }

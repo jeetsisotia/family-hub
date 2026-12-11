@@ -2,13 +2,5 @@
 <!-- Enables the opt-in bank-alert reader on devices with SMS. The app can run on devices without telephony. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_SMS" />
-    <!-- Lets new bank SMS be added while the app is closed. Optional: without it the 15-minute catch-up still runs. -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
-    <application>
-        <receiver android:name="com.familyhub.app.money.SmsReceiver" android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent-filter>
-        </receiver>
-    </application>
 </manifest>

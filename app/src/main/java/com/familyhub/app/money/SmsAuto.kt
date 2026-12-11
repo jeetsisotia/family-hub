@@ -2,9 +2,7 @@ package com.familyhub.app.money
 
 import android.Manifest
 import android.app.NotificationManager
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
@@ -29,8 +27,9 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
- * Axio-like background tracking of bank SMS. New messages wake [SmsReceiver] (or the 15-minute catch-up and the
- * restart catch-up WorkManager keeps across reboots), and [SmsAutoWorker] reads them from this phone's inbox,
+ * Axio-like background tracking of bank SMS. WorkManager checks the inbox about every 15 minutes (kept across
+ * reboots, so missed messages are caught up), and opening the app checks at once. Instant capture would need the
+ * RECEIVE_SMS permission, which the permission audit forbids until the owner approves changing that gate. [SmsAutoWorker] reads them from this phone's inbox,
  * adds the clear ones to the signed-in person's private "Only me" Finance and sends a native notification, all
  * without opening the app. Nothing leaves the phone except the same Firestore write the manual import makes.
  */
@@ -66,7 +65,6 @@ object SmsAuto {
         prefs(c).edit().putLong(k("run", uid), System.currentTimeMillis()).putInt(k("added", uid), added)
             .putInt(k("review", uid), review).putString(k("err", uid), error).apply()
 
-    fun receiveAllowed(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
     fun notificationsAllowed(c: Context) = Notifier.canPost(c)
     fun batteryRestricted(c: Context): Boolean = Build.VERSION.SDK_INT >= 23 &&
         !(c.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(c.packageName)
@@ -126,16 +124,6 @@ object SmsAuto {
     /** Removes what an account left behind when it signs out or switches. */
     fun clearNotifications(c: Context) {
         try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SUMMARY_ID) } catch (_: Exception) { }
-    }
-}
-
-/** Wakes on every incoming SMS but reads none of it: the worker looks at the inbox itself, and only if reading is on. */
-class SmsReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!BuildConfig.SMS_READER || intent.action != "android.provider.Telephony.SMS_RECEIVED") return
-        val owner = context.getSharedPreferences("fh_sms", Context.MODE_PRIVATE).getString("owner_v2", null) ?: return
-        if (owner.isBlank()) return
-        SmsAuto.runSoon(context)
     }
 }
 
