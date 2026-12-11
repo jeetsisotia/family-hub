@@ -1,0 +1,217 @@
+package com.familyhub.app.money
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.familyhub.app.BuildConfig
+import com.familyhub.app.core.ai.AiSession
+import com.familyhub.app.core.security.AccountScope
+import com.familyhub.app.data.remote.RecordRepository
+import com.familyhub.app.work.Notifier
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.tasks.await
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
+
+/**
+ * Axio-like background tracking of bank SMS. New messages wake [SmsReceiver] (or the 15-minute catch-up and the
+ * restart catch-up WorkManager keeps across reboots), and [SmsAutoWorker] reads them from this phone's inbox,
+ * adds the clear ones to the signed-in person's private "Only me" Finance and sends a native notification, all
+ * without opening the app. Nothing leaves the phone except the same Firestore write the manual import makes.
+ */
+object SmsAuto {
+    private const val PERIODIC = "sms_auto_periodic"
+    private const val NOW = "sms_auto_now"
+    const val CHANNEL = "bank_transactions"
+    private const val SUMMARY_ID = 4502
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fh_sms_auto", Context.MODE_PRIVATE)
+    private fun k(name: String, uid: String) = name + ":" + AccountScope.key(uid)
+
+    fun autoAdd(c: Context, uid: String) = prefs(c).getBoolean(k("auto", uid), false)
+    fun setAutoAdd(c: Context, uid: String, on: Boolean) {
+        prefs(c).edit().putBoolean(k("auto", uid), on).apply()
+        if (on) schedule(c) else cancel(c)
+    }
+
+    fun notifyOn(c: Context, uid: String, kind: String) = prefs(c).getBoolean(k("n_$kind", uid), true)
+    fun setNotify(c: Context, uid: String, kind: String, on: Boolean) = prefs(c).edit().putBoolean(k("n_$kind", uid), on).apply()
+    /** Amounts and merchants on the lock screen: off unless the person turns it on. */
+    fun lockScreenDetails(c: Context, uid: String) = prefs(c).getBoolean(k("lock", uid), false)
+    fun setLockScreenDetails(c: Context, uid: String, on: Boolean) = prefs(c).edit().putBoolean(k("lock", uid), on).apply()
+    /** Quiet hours as minutes since midnight; start == end means none. */
+    fun quiet(c: Context, uid: String) = prefs(c).getInt(k("qs", uid), 0) to prefs(c).getInt(k("qe", uid), 0)
+    fun setQuiet(c: Context, uid: String, start: Int, end: Int) = prefs(c).edit().putInt(k("qs", uid), start).putInt(k("qe", uid), end).apply()
+
+    class Status(val lastRun: Long, val lastAdded: Int, val lastReview: Int, val error: String)
+    fun status(c: Context, uid: String) = Status(
+        prefs(c).getLong(k("run", uid), 0L), prefs(c).getInt(k("added", uid), 0),
+        prefs(c).getInt(k("review", uid), 0), prefs(c).getString(k("err", uid), "").orEmpty()
+    )
+    internal fun saveStatus(c: Context, uid: String, added: Int, review: Int, error: String) =
+        prefs(c).edit().putLong(k("run", uid), System.currentTimeMillis()).putInt(k("added", uid), added)
+            .putInt(k("review", uid), review).putString(k("err", uid), error).apply()
+
+    fun receiveAllowed(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    fun notificationsAllowed(c: Context) = Notifier.canPost(c)
+    fun batteryRestricted(c: Context): Boolean = Build.VERSION.SDK_INT >= 23 &&
+        !(c.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(c.packageName)
+
+    fun schedule(c: Context) {
+        if (!BuildConfig.SMS_READER) return
+        WorkManager.getInstance(c.applicationContext).enqueueUniquePeriodicWork(
+            PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SmsAutoWorker>(15, TimeUnit.MINUTES).build()
+        )
+    }
+
+    fun cancel(c: Context) {
+        val wm = WorkManager.getInstance(c.applicationContext)
+        wm.cancelUniqueWork(PERIODIC); wm.cancelUniqueWork(NOW)
+    }
+
+    /** A message just arrived: read the inbox in a few seconds (the system writes it a moment after the broadcast). */
+    fun runSoon(c: Context) {
+        WorkManager.getInstance(c.applicationContext).enqueueUniqueWork(
+            NOW, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<SmsAutoWorker>().setInitialDelay(6, TimeUnit.SECONDS).build()
+        )
+    }
+
+    internal fun ensureChannel(c: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val ch = android.app.NotificationChannel(CHANNEL, "Bank transactions", NotificationManager.IMPORTANCE_DEFAULT)
+        ch.description = "Payments, salary, refunds, EMIs and card bills found in your bank SMS."
+        ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
+    }
+
+    internal fun notify(c: Context, uid: String, id: Int, text: AutoSmsLogic.Text, route: String) {
+        if (!Notifier.canPost(c)) return
+        ensureChannel(c)
+        val now = Calendar.getInstance()
+        val (qs, qe) = quiet(c, uid)
+        val quietNow = AutoSmsLogic.inQuietHours(now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE), qs, qe)
+        val showOnLock = lockScreenDetails(c, uid)
+        val pub = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(text.publicTitle).setContentText(text.publicText).build()
+        val b = NotificationCompat.Builder(c, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(text.title)
+            .setContentText(text.text)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(if (showOnLock) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setSilent(quietNow)
+            .setContentIntent(Notifier.openApp(c, route, id))
+        if (!showOnLock) b.setPublicVersion(pub)
+        try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(id, b.build()) } catch (_: SecurityException) { }
+    }
+
+    internal fun summaryId() = SUMMARY_ID
+
+    /** Removes what an account left behind when it signs out or switches. */
+    fun clearNotifications(c: Context) {
+        try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SUMMARY_ID) } catch (_: Exception) { }
+    }
+}
+
+/** Wakes on every incoming SMS but reads none of it: the worker looks at the inbox itself, and only if reading is on. */
+class SmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!BuildConfig.SMS_READER || intent.action != "android.provider.Telephony.SMS_RECEIVED") return
+        val owner = context.getSharedPreferences("fh_sms", Context.MODE_PRIVATE).getString("owner_v2", null) ?: return
+        if (owner.isBlank()) return
+        SmsAuto.runSoon(context)
+    }
+}
+
+class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val c = applicationContext
+        if (!BuildConfig.SMS_READER) return Result.success()
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
+        if (!SmsAuto.autoAdd(c, uid)) return Result.success()
+        AiSession.start(c, uid)
+        val access = SmsInbox.access(c, uid) ?: return Result.success()
+        return try {
+            val db = FirebaseFirestore.getInstance()
+            val me = db.collection("users").document(uid).get().await()
+            val familyId = me.getString("activeFamilyId").orEmpty()
+            val name = me.getString("displayName") ?: me.getString("name") ?: ""
+            val repo = RecordRepository(db)
+            val now = System.currentTimeMillis()
+            val first = SmsInbox.lastRead(c, access) == 0L
+            val since = if (first) now - 90L * 86_400_000L else SmsInbox.lastRead(c, access) - 60_000L
+            val parsed = SmsText.parseInbox(SmsInbox.read(c, access, since))
+            if (!SmsInbox.isCurrent(c, access)) return Result.success()
+            if (parsed.txns.isEmpty() && parsed.alerts.isEmpty()) {
+                SmsInbox.markRead(c, access, now); SmsAuto.saveStatus(c, uid, 0, 0, ""); return Result.success()
+            }
+            val items = repo.fetchFromServer(familyId, uid, "items").filter { com.familyhub.app.money.Ledger.isPersonal(it) }
+            val history = repo.fetchFromServer(familyId, uid, "expenses").toMutableList()
+            val existing = { history.filter { Ledger.isPersonal(it) && Ledger.live(it) } }
+            var added = 0; var review = parsed.alerts.count { it.kind in setOf("card_due", "bill_due", "subscription", "policy") }
+            val saved = ArrayList<ParsedTxn>(); val news = ArrayList<Triple<ParsedTxn, String, Boolean>>()
+            for (t in parsed.txns.sortedBy { it.dateMillis }) {
+                val cand = StatementImport.candidate(t)
+                if (existing().any { it["sourceKey"] == t.key || Ledger.sameTransaction(cand, it) }) continue
+                if (t.confidence == "LOW") { review++; continue }
+                val category = MerchantRules.categoryFor(t.merchant, items) ?: t.category
+                val data = StatementImport.entryFor(t, items, category.ifBlank { "Other" })
+                data["sourceKey"] = t.key; data["memberUid"] = uid; data["memberName"] = name
+                data["createdAt"] = now; data["addedAutomatically"] = true
+                when (repo.importExpense(familyId, uid, data, true, items, history)) {
+                    RecordRepository.ImportResult.NEEDS_REVIEW -> review++
+                    RecordRepository.ImportResult.ALREADY_SAVED -> Unit
+                    else -> {
+                        added++; saved.add(t); history.add(data + (com.familyhub.app.data.remote.PRIVATE_FLAG to true))
+                        parsed.originals[t.key]?.let { runCatching { SmsOriginals.retain(c, access, familyId, true, t.key, it) } }
+                        news.add(Triple(t, AutoSmsLogic.kindOf(t), AutoSmsLogic.isFresh(t.dateMillis, now)))
+                    }
+                }
+            }
+            for ((rec, fields) in StatementImport.balanceUpdates(saved, items)) {
+                runCatching { repo.setFieldsScoped(familyId, uid, "items", rec, fields) }
+            }
+            if (!SmsInbox.isCurrent(c, access)) return Result.success()
+            SmsInbox.markRead(c, access, now)
+            SmsAuto.saveStatus(c, uid, added, review, "")
+            announce(c, uid, news, review)
+            Result.success()
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            SmsAuto.saveStatus(c, uid, 0, 0, "Couldn't reach your data (${e.code.name.lowercase()}). Will retry.")
+            if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) Result.success() else Result.retry()
+        } catch (e: Exception) {
+            SmsAuto.saveStatus(c, uid, 0, 0, "Couldn't finish (${e.javaClass.simpleName}). Will retry.")
+            Result.retry()
+        }
+    }
+
+    private fun announce(c: Context, uid: String, news: List<Triple<ParsedTxn, String, Boolean>>, review: Int) {
+        val wanted = news.filter { it.third && it.second != AutoSmsLogic.TRANSFER && SmsAuto.notifyOn(c, uid, it.second) }
+        if (wanted.isEmpty() && review == 0) return
+        if (wanted.size in 1..AutoSmsLogic.INDIVIDUAL_LIMIT && review == 0) {
+            wanted.forEach { (t, kind, _) ->
+                SmsAuto.notify(c, uid, ("sms_" + t.key).hashCode(), AutoSmsLogic.text(kind, t.amount, t.merchant, t.last4), "transactions")
+            }
+        } else {
+            val s = AutoSmsLogic.summary(wanted.size, review)
+            SmsAuto.notify(c, uid, SmsAuto.summaryId(), AutoSmsLogic.Text("Bank transactions", "Unlock to see the details.", "Bank transactions", s),
+                if (review > 0) "import" else "transactions")
+        }
+    }
+}

@@ -363,7 +363,8 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             }
         }
     }
-    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val ok = res[Manifest.permission.READ_SMS] == true || SmsInbox.allowed(context)
         val lease = pendingSmsPermission
         pendingSmsPermission = null
         if (!ok) message = "SMS access wasn't allowed."
@@ -536,7 +537,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                 val lease = AiSession.leaseFor(env.uid) ?: return@Switch
                                 if (on && !SmsInbox.allowed(context)) {
                                     pendingSmsPermission = lease
-                                    smsPermission.launch(Manifest.permission.READ_SMS)
+                                    smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
                                 } else if (SmsInbox.setEnabled(context, lease, on)) {
                                     smsOn = on
                                     if (on) scanSms() else {
@@ -549,6 +550,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         if (smsOtherAccount) Text("Bank SMS reading is linked to a different SARAH account on this phone.", style = MaterialTheme.typography.bodySmall)
                         if (com.familyhub.app.BuildConfig.SMS_READER && smsOn && com.familyhub.app.money.SmsInbox.allowed(context)) {
                             TextButton(onClick = { scanSms() }, enabled = !busy) { Text("Read bank SMS now") }
+                            AutoSmsSettings(context, env.uid)
                         }
                         if (com.familyhub.app.BuildConfig.SMS_READER && !com.familyhub.app.money.SmsInbox.allowed(context)) {
                             Text("If Android says the setting is restricted: open App info → ⋮ (top right) → Allow restricted settings, then turn this on again.",

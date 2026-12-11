@@ -1,0 +1,29 @@
+import com.familyhub.app.money.*
+
+var failed = 0
+fun check(name: String, ok: Boolean) { println((if (ok) "PASS " else "FAIL ") + name); if (!ok) failed++ }
+
+fun main() {
+    val now = System.currentTimeMillis()
+    fun sms(body: String, id: Long = body.hashCode().toLong()) = SmsText.InboxSms(id, "VM-HDFCBK", body, now)
+    val spend = SmsText.parseInbox(listOf(sms("Rs.1200.00 debited from A/c XX1234 on 11-12-26 to VPA swiggy@icici UPI Ref 6123456789. Not you? Call 18002586161")))
+    check("UPI debit parsed as one spend", spend.txns.size == 1 && AutoSmsLogic.kindOf(spend.txns[0]) == AutoSmsLogic.SPEND)
+    val sal = SmsText.parseInbox(listOf(sms("Rs.85000.00 credited to A/c XX1234 on 01-12-26 by salary from ACME LTD. Avl Bal Rs.90000.00")))
+    check("salary credit kind", sal.txns.size == 1 && AutoSmsLogic.kindOf(sal.txns[0]) == AutoSmsLogic.SALARY)
+    val ref = SmsText.parseInbox(listOf(sms("Refund of Rs.499.00 credited to A/c XX1234 on 10-12-26 from AMAZON. Avl Bal Rs.9000.00")))
+    check("refund credit kind", ref.txns.size == 1 && AutoSmsLogic.kindOf(ref.txns[0]) == AutoSmsLogic.REFUND)
+    val otp = SmsText.parseInbox(listOf(sms("123456 is your OTP for transaction of Rs.500.00. Do not share.")))
+    check("OTP never parsed", otp.txns.isEmpty() && otp.alerts.isEmpty())
+    val twice = SmsText.parseInbox(listOf(sms("Rs.300.00 debited from A/c XX1234 to VPA a@b UPI Ref 1", 1), sms("Rs.300.00 debited from A/c XX1234 to VPA a@b UPI Ref 1", 2)))
+    check("same SMS twice is one transaction", twice.txns.size == 1)
+
+    check("quiet hours wrap midnight", AutoSmsLogic.inQuietHours(23 * 60, 22 * 60, 7 * 60) && AutoSmsLogic.inQuietHours(3 * 60, 22 * 60, 7 * 60) && !AutoSmsLogic.inQuietHours(12 * 60, 22 * 60, 7 * 60))
+    check("quiet hours same-day window and none", AutoSmsLogic.inQuietHours(10 * 60, 9 * 60, 11 * 60) && !AutoSmsLogic.inQuietHours(12 * 60, 9 * 60, 11 * 60) && !AutoSmsLogic.inQuietHours(5, 0, 0))
+    check("rupees Indian grouping", AutoSmsLogic.rupees(1200.0) == "₹1,200" && AutoSmsLogic.rupees(123456.5) == "₹1,23,456.50" && AutoSmsLogic.rupees(85000.0) == "₹85,000")
+    val t = AutoSmsLogic.text(AutoSmsLogic.SPEND, 1200.0, "Swiggy", "1234")
+    check("lock-screen text hides amount and merchant", !t.publicTitle.contains("1,200") && !t.publicText.contains("Swiggy") && t.text.contains("₹1,200") && t.text.contains("Swiggy"))
+    check("summary wording", AutoSmsLogic.summary(3, 1) == "3 transactions added, 1 needs review" && AutoSmsLogic.summary(1, 0) == "1 transaction added" && AutoSmsLogic.summary(0, 2) == "2 need review")
+    check("old history is silent, fresh is announced", !AutoSmsLogic.isFresh(now - 5 * 86_400_000L, now) && AutoSmsLogic.isFresh(now - 3_600_000L, now))
+    println(if (failed == 0) "ALL PASSED (Auto SMS)" else "$failed FAILED")
+    if (failed != 0) System.exit(1)
+}

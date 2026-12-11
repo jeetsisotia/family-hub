@@ -34,7 +34,10 @@ object SmsInbox {
         if (on) {
             if (!allowed(c)) return false
             edit.putString(OWNER, AccountScope.key(lease.uid)).putString(GRANT, UUID.randomUUID().toString())
+            SmsAuto.setAutoAdd(c, lease.uid, true)
         } else {
+            SmsAuto.setAutoAdd(c, lease.uid, false)
+            SmsAuto.clearNotifications(c)
             edit.remove(OWNER).remove(GRANT)
             SafetyNotify.cancel(c, NOTIFICATION_ID)
         }

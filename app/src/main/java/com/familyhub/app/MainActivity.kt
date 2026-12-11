@@ -330,6 +330,12 @@ class MainActivity : FragmentActivity() {
                     // Nothing is added by itself; tapping opens Import bank alerts with them ready to tick.
                     LaunchedEffect(uid) {
                         if (!com.familyhub.app.BuildConfig.SMS_READER) return@LaunchedEffect
+                        if (com.familyhub.app.money.SmsInbox.access(context, uid) != null && com.familyhub.app.money.SmsAuto.autoAdd(context, uid)) {
+                            // Background tracking is on: the worker adds and announces new bank SMS, so no "ready" nudge.
+                            com.familyhub.app.money.SmsAuto.schedule(context)
+                            com.familyhub.app.money.SmsAuto.runSoon(context)
+                            return@LaunchedEffect
+                        }
                         kotlinx.coroutines.delay(4_000)
                         runCatching {
                             val reader = com.familyhub.app.money.SmsInbox
