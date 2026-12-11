@@ -852,6 +852,8 @@ jobs:
           echo "CHECK sms receiver: a broadcast from another app (adb shell) is refused: $r" | tee -a shots/checks.txt
           # Closed the normal way (Home, then the system reclaims the process). A force-stopped app gets no broadcasts
           # until it is opened again: Android's rule, stated in the app, not tested here.
+          # Android delivers SMS_RECEIVED only to apps holding RECEIVE_SMS: grant it as the in-app switch would.
+          adb shell pm grant $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1
           adb shell input keyevent KEYCODE_HOME; sleep 1; adb shell am kill $PKG; sleep 2
           from=$(adb logcat -d | wc -l)
           adb emu sms send 5551234 "Rs.10.00 debited from A/c XX0001 test" >/dev/null 2>&1; sleep 8
@@ -859,6 +861,11 @@ jobs:
           echo "CHECK sms receiver: a real SMS delivered by the system wakes it with the app in the background and its process killed: $r" | tee -a shots/checks.txt
           if newlog | grep -E "SmsReceiver|SmsAutoWorker" | grep -q "XX0001\|debited"; then r=FAIL; else r=PASS; fi
           echo "CHECK sms receiver: no message text in the log: $r" | tee -a shots/checks.txt
+          adb shell pm revoke $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1; sleep 2
+          from=$(adb logcat -d | wc -l)
+          adb emu sms send 5551234 "Rs.11.00 debited from A/c XX0001 test" >/dev/null 2>&1; sleep 8
+          if newlog | grep -q "SmsReceiver: woke"; then r=FAIL; else r=PASS; fi
+          echo "CHECK sms receiver: after the permission is revoked, SMS no longer wake it: $r" | tee -a shots/checks.txt
 
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
           adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.3
