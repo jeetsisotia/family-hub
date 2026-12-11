@@ -3,6 +3,8 @@
 
     build_matrix.py            write matrix.json (every route the Demo harness can open)
     build_matrix.py --check    fail if matrix.json is missing a route that exists in the source
+    build_matrix.py --refresh  regenerate matrix.json and list routes added/removed since the committed one (never fails:
+                               a new route is tested automatically, nobody has to edit the matrix first)
 
 Routes come from ExtraRouteIds, every ModuleDef route (plus its form: variant) and the
 literal routes DemoActivity handles itself. Only Android sources are read.
@@ -82,6 +84,16 @@ def build():
 
 def main():
     cur = build()
+    if "--refresh" in sys.argv:
+        old = json.loads(OUT.read_text()) if OUT.exists() else {"routes": []}
+        have = {r["route"] for r in old["routes"]}
+        now = {r["route"] for r in cur["routes"]}
+        OUT.write_text(json.dumps(cur, indent=1) + "\n")
+        print(f"QA matrix regenerated from the source: {len(now)} routes; new: {sorted(now - have) or '-'}; removed: {sorted(have - now) or '-'}")
+        other = [r["route"] for r in cur["routes"] if r["group"] == "Other"]
+        if other:
+            print(f"::notice title=QA matrix::routes without a workspace group (tested anyway): {other}")
+        return
     if "--check" in sys.argv:
         old = json.loads(OUT.read_text()) if OUT.exists() else {"routes": []}
         have = {r["route"] for r in old["routes"]}

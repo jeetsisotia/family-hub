@@ -1016,10 +1016,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--only", default="")
+    ap.add_argument("--areas", default="", help="comma-separated areas to run (empty = every scenario); --list honours it, so the gate compares against the same set")
     ap.add_argument("--list", action="store_true", help="print the expected scenarios (name, area, warnable|strict) and exit")
     a = ap.parse_args()
+    areas = set(filter(None, (x.strip() for x in a.areas.split(","))))
     if a.list:
         for name, area, _ in SCENARIOS:
+            if areas and area not in areas:
+                continue
             print(f"{name}\t{area}\t{'warnable' if name in WARNABLE else 'strict'}")
         return
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
@@ -1028,7 +1032,7 @@ def main():
     results = open(out / "e2e-results.jsonl", "w")
     fails = 0
     for name, area, fn in SCENARIOS:
-        if only and name not in only:
+        if (only and name not in only) or (areas and area not in areas):
             continue
         print(f"::group::E2E {name}", flush=True)
         if os.path.exists(MODE_FILE):
