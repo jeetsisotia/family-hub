@@ -854,8 +854,13 @@ jobs:
           mark() { from=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r'); echo "INFO sms log mark: $from"; }
           newlog() { adb logcat -d -T "$from"; }
           mark
-          adb shell am broadcast -a android.provider.Telephony.SMS_RECEIVED -n $PKG/.money.SmsReceiver >/dev/null 2>&1; sleep 3
-          if newlog | grep -q "SmsReceiver: woke"; then r=FAIL; elif newlog | grep -q "Permission Denial.*BROADCAST_SMS"; then r=PASS; else r=FAIL; fi
+          # SMS_RECEIVED is a protected broadcast: Android refuses it from any non-system sender, and says so to the
+          # sender (am's own output), not always in logcat. Require that refusal (or the logcat denial) and no wake.
+          spoof=$(adb shell am broadcast -a android.provider.Telephony.SMS_RECEIVED -n $PKG/.money.SmsReceiver 2>&1 | tr -d '\r'); sleep 3
+          echo "$spoof" | grep -iE "denial|not allowed|security" | head -2 | sed 's/^/INFO sms spoof: /'
+          if newlog | grep -q "SmsReceiver: woke"; then r=FAIL
+          elif echo "$spoof" | grep -qiE "Permission Denial|not allowed to send broadcast" || newlog | grep -q "Permission Denial.*BROADCAST_SMS"; then r=PASS
+          else r=FAIL; fi
           echo "CHECK sms receiver: a broadcast from another app (adb shell) is refused (Permission Denial logged): $r" | tee -a shots/checks.txt
           # Closed the normal way (Home, then the system reclaims the process). A force-stopped app gets no broadcasts
           # until it is opened again: Android's rule, stated in the app, not tested here.
