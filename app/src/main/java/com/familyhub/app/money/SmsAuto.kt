@@ -188,13 +188,27 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val savedKeys = history.mapNotNull { it["sourceKey"] as? String }.toSet()
             val bills = ArrayList<ParsedAlert>()
             val renewals = ArrayList<Pair<ParsedAlert, String>>()
-            for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy") && it.key !in savedKeys }) {
+            val emis = ArrayList<Triple<ParsedAlert, Map<String, Any?>, Long>>()
+            for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy", "emi_due", "emi_overdue") && it.key !in savedKeys }) {
                 val card = if (a.kind == "card_due" && a.hasStatementTotal && a.last4.length == 4 && a.bank.isNotBlank() && a.dueMillis != null)
                     items.filter { Ledger.live(it) && it["type"] == "card" && it["last4"] == a.last4 &&
                         AlertParser.bankName("", (it["bank"] as? String).orEmpty().ifBlank { (it["title"] as? String).orEmpty() }).equals(a.bank, true) }.singleOrNull()
                 else null
                 val total = a.amount?.takeIf { it.isFinite() && it > 0 }
                 val occ = if (card != null && total != null && a.receivedMillis <= now) Ledger.issuerCardOccurrence(card, a.dueMillis!!, a.receivedMillis) else null
+                if (a.kind == "emi_due" || a.kind == "emi_overdue") {
+                    // An EMI notice for exactly one saved loan (same lender, same EMI): notify unless it is already paid.
+                    // The loan's schedule stays the source of truth; nothing is written.
+                    val loan = AutoSmsLogic.loanMatch(a.bank, a.amount, items) { AlertParser.bankName("", it).ifBlank { it } }
+                    val due = a.dueMillis ?: if (a.kind == "emi_overdue") now else null
+                    if (loan != null && due != null) {
+                        val debits = history.filter { Ledger.live(it) && Ledger.type(it) != "INCOME" }
+                            .mapNotNull { r -> (r["dateMillis"] as? Number)?.toLong()?.let { Ledger.amount(r) to it } }
+                        if (!AutoSmsLogic.emiAlreadyPaid(a.amount ?: 0.0, due, debits)) emis.add(Triple(a, loan, due))
+                        continue
+                    }
+                    review++; continue
+                }
                 if (a.kind == "subscription") {
                     // A renewal notice for exactly one saved subscription: tell the person (no record is changed; the
                     // payment itself links when its debit SMS arrives). Anything less certain waits for review.
@@ -255,6 +269,20 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 if (AutoSmsLogic.isUnusual(t.amount, earlier)) SmsAuto.notify(c, uid, ("unusual_" + t.key).hashCode(),
                     AutoSmsLogic.Text("Spending alert", "Unlock to see the details.", "Larger than usual",
                         AutoSmsLogic.rupees(t.amount) + " on " + cat + " is over 3x your usual"), "txn:" + importId(t.key))
+            }
+            // An EMI debit clears that loan's "EMI due" alert.
+            news.filter { it.second == AutoSmsLogic.EMI }.forEach { (t, _, _) ->
+                items.filter { it["type"] == "loan" && ((it["emiAmount"] as? Number)?.toDouble())?.let { e -> kotlin.math.abs(e - t.amount) <= 1.0 } == true }
+                    .forEach { SmsAuto.cancelNotification(c, AutoSmsLogic.emiNotificationId((it["id"] as? String).orEmpty())) }
+            }
+            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.EMI_DUE)) emis.forEach { (a, loan, due) ->
+                val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(due))
+                val name = (loan["title"] as? String).orEmpty().ifBlank { "Loan" }
+                val over = a.kind == "emi_overdue"
+                SmsAuto.notify(c, uid, AutoSmsLogic.emiNotificationId((loan["id"] as? String).orEmpty()),
+                    AutoSmsLogic.Text(if (over) "EMI overdue" else "EMI due", "Unlock to see the details.",
+                        if (over) "$name EMI overdue" else "$name EMI due $day", AutoSmsLogic.rupees(a.amount ?: 0.0) + (if (over) " not paid yet" else " will be debited")),
+                    "loan:" + (loan["id"] as? String).orEmpty())
             }
             if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.RENEWAL)) renewals.forEach { (a, name) ->
                 val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(a.dueMillis ?: now))
