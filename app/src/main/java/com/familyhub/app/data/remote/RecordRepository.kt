@@ -117,7 +117,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val auth = FirebaseAuth.getInstance()
         val active = AtomicBoolean(true)
         val listener = FirebaseAuth.AuthStateListener {
-            if (active.get()) trySend(it.currentUser?.takeIf { user -> user.uid == uid })
+            if (active.get()) {
+                if (BuildConfig.DEBUG) Log.d("RecordRepository", "account state: signedIn=${it.currentUser != null} same=${it.currentUser?.uid == uid} obj=${System.identityHashCode(it.currentUser)}")
+                trySend(it.currentUser?.takeIf { user -> user.uid == uid })
+            }
         }
         auth.addAuthStateListener(listener)
         awaitClose { active.set(false); auth.removeAuthStateListener(listener) }
