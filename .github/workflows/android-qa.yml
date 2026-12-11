@@ -183,9 +183,12 @@ jobs:
       # No secrets: this APK is signed with the runner's throwaway debug key, never the family signing identity,
       # so it is safe to keep as a short-lived artifact. Upgrade/signature checks stay in Build APK.
       - name: Build the latest smsDebug APK from this commit
-        env:
-          FH_BUILD_NUMBER: ${{ github.run_number }}
-        run: gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+        # The build number is the newest release in whats-new.json (this workflow's own run number is far below the
+        # release numbers, which left "What's new" empty on the QA build: false FAIL on version_notes, H3).
+        run: |
+          export FH_BUILD_NUMBER=$(python3 -c "import json;print(max(r.get('build',0) for r in json.load(open('app/src/main/assets/whats-new.json'))['releases']))")
+          echo "QA build number $FH_BUILD_NUMBER"
+          gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: qa-apk

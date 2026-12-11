@@ -168,6 +168,26 @@ class Ctx:
             adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.8)), str(w // 2), str(int(h * 0.35)), "400"); time.sleep(0.8)
         raise Fail(f"cannot find '{label}' even after scrolling", self.screen())
 
+    def find_scrolling(self, pattern, swipes=6):
+        """Scroll the page down until a node's text fully matches the regex `pattern`. Returns (screen, matching nodes);
+        nodes is empty if it never appeared. Lists sort by date, so a just-made entry can sit below the fold."""
+        s = self.screen()
+        for i in range(swipes + 1):
+            hits = [n for n in s.nodes if n["text"] and re.fullmatch(pattern, n["text"])]
+            if hits or i == swipes:
+                return s, hits
+            w, h = s.size if hasattr(s, "size") else (1080, 2400)
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.75)), str(w // 2), str(int(h * 0.4)), "400"); time.sleep(0.8)
+            s = self.screen()
+        return s, []
+
+    def space(self, family):
+        """Finance home: choose Personal or Family (shared) explicitly. The choice is saved on the phone, so a scenario
+        must never inherit it from the previous one."""
+        want = "Family (shared)" if family else "Personal"
+        self.expect(want, wait=10)
+        self.tap(want, exact=True, wait=2)
+
     def snap(self, note=""):
         """Print the visible labels so the log shows what each step produced."""
         s = self.screen()
@@ -368,12 +388,8 @@ def finance_edit_delete(c):
     b = c.wait_stable("Delete")  # W1: tap only once the dialog has stopped moving
     verdict, scr = press_delete(c)
     if verdict == "ignored":
-        # W1 evidence: one tap on a settled, visible button did nothing. The second tap below is a diagnostic only and
-        # the scenario ends as a WARNING, never a clean pass (w1_delete_tap_probe measures the rate).
-        c.warn(f"W1: first tap on the confirm dialog's Delete (bounds {b}, settled) was ignored: dialog unchanged")
-        c.tap("Delete", exact=True, nth=-1, wait=2.5)
-        if c.screen().has("Delete this entry?"):
-            raise Fail("confirm dialog's Delete button did nothing after two taps", c.screen())
+        # W1 regression: the double confirmation is fixed, so one tap on the (single) confirm dialog must act.
+        raise Fail(f"W1 regression: one tap on the confirm dialog's Delete (bounds {b}, settled) did nothing", scr)
     wait_for(lambda r: bool(r) and all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry not soft-deleted in the database")
     c.step("delete persisted (removed or marked deleted)")
     c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
@@ -428,11 +444,14 @@ def sms_import_dedupe(c):
     before = len(all_expenses(c))
     c.launch("import"); time.sleep(3)
     s = c.snap("import found")
-    m = [re.fullmatch(r"Add (\d+) to Finance", n["text"]) for n in s.nodes]
-    m = [x for x in m if x]
-    if not m:
-        raise Fail("no 'Add N to Finance' after parsing the sample bank SMS", s)
-    n = int(m[0].group(1)); c.step(f"parsed {n} transaction(s) from the sample SMS")
+    tab = [nd for nd in s.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+    if not tab:
+        raise Fail("no 'Transactions (N)' section after parsing the sample bank SMS", s)
+    c.tap(tab[0]["text"], exact=True, wait=2)             # the screen opens on Bills & renewals
+    s, hits = c.find_scrolling(r"Add \d+ to Finance")
+    if not hits:
+        raise Fail("no 'Add N to Finance' in the Transactions section after parsing the sample bank SMS", s)
+    n = int(re.findall(r"\d+", hits[0]["text"])[0]); c.step(f"{tab[0]['text']}: parsed {n} transaction(s) from the sample SMS")
     c.tap(f"Add {n} to Finance", exact=True, wait=3)
     end = time.time() + 15
     while time.time() < end and len(all_expenses(c)) < before + n:
@@ -447,6 +466,11 @@ def sms_import_dedupe(c):
     c.step(f"{n} entries saved, amounts ₹450 and ₹2,199 present")
     c.launch("import"); time.sleep(3)
     s = c.snap("import again")
+    tab = [nd for nd in s.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+    if tab:
+        c.step(f"re-import section: {tab[0]['text']}")
+        c.tap(tab[0]["text"], exact=True, wait=2)
+        s, _ = c.find_scrolling(r"Add \d+ to Finance|.*already in Finance.*|Everything found is already.*")
     again = [int(x.group(1)) for x in (re.fullmatch(r"Add (\d+) to Finance", nd["text"]) for nd in s.nodes) if x]
     if again and again[0] > 0:
         raise Fail(f"re-importing the same SMS offers {again[0]} entries again (duplicates)", s)
@@ -462,7 +486,7 @@ def finance_private_isolation(c):
     """Personal vs Family: an 'Only me' entry is stored privately (users/<uid>/expenses), never in the family path,
     and appears only in the Personal view."""
     key = "QA Private Chai"
-    c.launch("finance")
+    c.launch("finance"); c.space(True)
     c.tap("Add transaction", exact=True)
     c.fill("Amount", "60"); c.fill("Description", key)
     c.tap_scrolling("Only me", wait=1)
@@ -482,13 +506,16 @@ def finance_private_isolation(c):
         c.tap("Family (shared)", exact=True, wait=2)
     c.expect(key, present=False); c.step("not visible in Family (shared)")
     c.tap("Personal", exact=True, wait=2)
-    c.expect(key, wait=5); c.step("visible in Personal")
+    s, hits = c.find_scrolling(re.escape(key))
+    if len(hits) != 1:
+        raise Fail(f"'{key}' listed {len(hits)} times in Personal (expected once)", s)
+    c.step("visible in Personal (once)")
 
 
 def finance_view_only(c):
     """Permissions: a member a Family Admin limited to view-only Finance cannot add an entry."""
-    before = len(all_expenses(c))
-    c.launch("limited:finance")
+    before_family = len(c.db("expenses", "family")); before_private = len(c.db("expenses", "private"))
+    c.launch("limited:finance"); c.space(True)              # the Family view: new entries default to Family
     s = c.snap("view-only finance")
     if s.find("Add transaction", True):
         c.tap("Add transaction", exact=True, wait=2)
@@ -496,10 +523,13 @@ def finance_view_only(c):
         if s.has("Save") and not s.has("view-only"):
             c.fill("Amount", "11"); c.fill("Description", "QA Should Not Save")
             c.tap("Save", exact=True, wait=3)
-    time.sleep(2)
-    if [d for d in all_expenses(c) if d.get("title") == "QA Should Not Save"] or len(all_expenses(c)) != before:
-        raise Fail("a view-only member changed Finance", c.screen())
-    c.step("no change reached the database as a view-only member")
+    time.sleep(3)
+    fam = [d for d in c.db("expenses", "family") if d.get("title") == "QA Should Not Save"]
+    if fam or len(c.db("expenses", "family")) != before_family:
+        raise Fail("a view-only member added to FAMILY Finance from the Family view (production rules would refuse it; "
+                   "the app must not offer it)", c.screen())
+    priv = len(c.db("expenses", "private")) - before_private
+    c.step("no change reached Family Finance as a view-only member" + (f"; {priv} Personal entry saved (own space, allowed)" if priv else ""))
 
 
 def w3_row_icon_touch(c):
@@ -595,7 +625,7 @@ def wait_until(fn, seconds, what, c=None):
 
 
 def open_delete_dialog(c, title):
-    c.launch("finance"); c.expect(title, wait=12); c.tap(title, exact=True, wait=2)
+    c.launch("finance"); c.space(True); c.tap_scrolling(title, wait=2)
     c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
 
 
@@ -745,7 +775,9 @@ def delete_rejected_after_restart(c):
     if server_deleted(c, "qa-lock-r"):
         raise Fail("entry deleted on the server although it refused the change")
     c.tap("OK", exact=True, wait=1.5)
-    c.expect("QA Locked Restart", wait=10)
+    s, hits = c.find_scrolling(r"QA Locked Restart")
+    if len(hits) != 1:
+        raise Fail(f"the refused entry is listed {len(hits)} times after the notice (expected once)", s)
     c.step("acknowledged; the entry is back in the list and the server copy is untouched")
     c.launch("finance"); time.sleep(8)
     if c.screen().has("Delete not completed"):
@@ -771,14 +803,14 @@ def w1_delete_tap_probe(c):
     if n_ign == 5:
         raise Fail("W1 confirmed: the Delete button ignored every tap (5/5)")
     if n_ign:
-        c.warn(f"W1 reproduced: {n_ign} of 5 single taps on a settled Delete dialog were ignored (never retried)")
+        raise Fail(f"W1 regression: {n_ign} of 5 single taps on a settled Delete dialog were ignored (never retried)")
 
 
 def offline_recovery(c):
     """Offline add: the specific transaction must end up (a) in the database exactly once after the network returns, even
     across an app restart, or (b) be explicitly reported as not saved. Generic 'offline' wording is not evidence."""
     key = "QA Offline Tea"
-    c.launch("finance"); time.sleep(2)           # loads the live list, then the network drops
+    c.launch("finance"); c.space(True); time.sleep(2)   # Family view (saved choice); loads the live list, then the network drops
     c.net("down")
     c.tap("Add transaction", exact=True)
     c.fill("Amount", "99"); c.fill("Description", key)
@@ -819,12 +851,11 @@ def offline_recovery(c):
         # the visible truth after reconnection AND after another restart (the database alone is not enough)
         shown = []
         for phase in ("after reconnection", "after restart"):
-            c.launch("finance"); c.expect(key, wait=15)
-            s = c.screen()
-            shown = [n for n in s.nodes if n["text"] == key]
+            c.launch("finance"); time.sleep(4)
+            s, shown = c.find_scrolling(re.escape(key))
             if len(shown) != 1:
                 raise Fail(f"'{key}' is listed {len(shown)} times {phase} (expected exactly once)", s)
-            if not any("99" in n["text"] for n in s.nodes):
+            if not any(re.search(r"₹\s?99(\.00)?$", n["text"] or "") for n in s.nodes):
                 raise Fail(f"the amount 99 is not shown for '{key}' {phase}", s)
         c.step(f"recovered: one document (amountInr=99, uid={UID}, scope=family, not deleted) and exactly one visible row with the amount, after reconnection and after a restart")
         return
@@ -928,7 +959,7 @@ def thumb(name):
 
 # Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
 # scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
-WARNABLE = {"finance_edit_delete", "w1_delete_tap_probe", "delete_rejected_after_timeout", "sms_import_dedupe",
+WARNABLE = {"delete_rejected_after_timeout", "sms_import_dedupe",
             "chat_send", "w3_row_icon_touch"}
 
 

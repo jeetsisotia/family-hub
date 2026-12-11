@@ -96,6 +96,10 @@ def _hooks():
 HOOK_ROUTES = _hooks()
 
 
+SPEECH_PKGS = {"com.google.android.googlequicksearchbox", "com.google.android.tts", "com.google.android.voicesearch",
+               "com.android.speech", "com.google.android.as"}
+
+
 def analyse(ns, w, h, dens, route):
     """Design and functional heuristics on the UI hierarchy. Each finding is a candidate defect to confirm on the screenshot."""
     f = []
@@ -104,7 +108,13 @@ def analyse(ns, w, h, dens, route):
     if any("Unknown screen" in t for t in texts):
         f.append(("functional", "route not wired: shows 'Unknown screen'"))
     if re.sub(r"^(dark:|solid:|limited:)+", "", route) not in HOOK_ROUTES and len(texts) + len([n for n in app if n["desc"]]) < 3:
-        f.append(("functional", "screen is nearly empty (fewer than 3 labelled elements)"))
+        speech = [n for n in ns if n["pkg"] in SPEECH_PKGS]
+        if speech:
+            # The screen handed off to the system speech recogniser (another app, e.g. "Didn't catch that"): the emulator
+            # has no microphone input. Not an app verdict; covered by the physical-device checklist.
+            f.append(("blocked", "opened the system speech recogniser (" + speech[0]["pkg"] + "); needs a real microphone"))
+        else:
+            f.append(("functional", "screen is nearly empty (fewer than 3 labelled elements)"))
     mt = int(48 * dens / 160)
     # Controls cut off by the screen edge or a scrolling container only show part of their real area (and slivers
     # under 12dp are clipped chips), so they are judged when scrolled fully into view, never from the clipped bounds.
@@ -259,6 +269,8 @@ def main():
                 rec["status"] = "blocked"
             elif any(k in ("crash", "anr", "functional") for k, _ in rec["findings"]):
                 rec["status"] = "fail"
+            elif any(k == "blocked" for k, _ in rec["findings"]):
+                rec["status"] = "blocked"
             elif rec["findings"]:
                 rec["status"] = "warn"
             (d / "result.json").write_text(json.dumps(rec, indent=1))

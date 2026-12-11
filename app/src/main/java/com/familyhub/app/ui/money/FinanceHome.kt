@@ -380,7 +380,10 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         },
         categoryItems = env.data["items"].orEmpty(),
         byName = env.profile.name,
-        onDelete = { confirmDelete = true },
+        // The sheet already asked "Delete this entry?" (TransactionSheet's own dialog). Asking again with a second, nearly
+        // identical dialog made the first confirmation look ignored (QA W1, e2e run 48786198940: 5/5 taps). Start the delete
+        // at once; the dialog below now only reports its outcome (Deleting…, Waiting to sync, Delete failed + Retry).
+        onDelete = { confirmDelete = true; runDelete() },
         onRemember = { merchant, category ->
             env.scope.launch {
                 try {
