@@ -80,6 +80,13 @@ android {
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "SMS_READER", "true")
         }
+        // CI end-to-end tests only (sms-e2e.yml), never published: the SMS edition plus plain-HTTP access to the local
+        // Firebase Auth emulator on the test computer (10.0.2.2). The published APK is smsDebug and keeps cleartext off.
+        create("smsE2e") {
+            initWith(getByName("smsDebug"))
+            matchingFallbacks += listOf("debug")
+            buildConfigField("boolean", "SMS_READER", "true")
+        }
         release {
             buildConfigField("boolean", "SMS_READER", "false")
             signingConfig = signingConfigs.getByName("release")

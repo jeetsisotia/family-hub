@@ -1,6 +1,8 @@
 package com.familyhub.app
 
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -78,6 +80,21 @@ class DemoActivity : FragmentActivity() {
                 com.google.firebase.firestore.FirebaseFirestore.getInstance()
                     .useEmulator("10.0.2.2", if (store == "emulator") 8080 else 9)
             } catch (e: Exception) { android.util.Log.w("DemoActivity", "useEmulator: ${e.message}") }
+            // The SMS end-to-end test also needs test accounts: the local Auth emulator, never the real sign-in.
+            if (store == "emulator" && intent.getStringExtra("route") == "sms_e2e") {
+                try { com.google.firebase.auth.FirebaseAuth.getInstance().useEmulator("10.0.2.2", 9099) }
+                catch (e: Exception) { android.util.Log.w("DemoActivity", "auth useEmulator: ${e.message}") }
+            }
+        }
+        if (store == "emulator" && intent.getStringExtra("route") == "sms_e2e") {
+            super.onCreate(savedInstanceState)
+            val email = intent.getStringExtra("account") ?: "a@e2e.test"
+            setContent { Text("SMS end-to-end test: $email") }
+            lifecycleScope.launch {
+                try { com.familyhub.app.money.SmsE2e.prepare(this@DemoActivity, email) }
+                catch (e: Exception) { android.util.Log.w("SmsE2e", "prepare failed: ${e.javaClass.simpleName} ${e.message}") }
+            }
+            return
         }
         // Test runs only: "auth=emulator" signs the synthetic demo user into a local Firebase Auth emulator on the test
         // computer (10.0.2.2:9099), so flows that require a signed-in account (bank-alert import) can be checked end to

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- smsE2e: CI end-to-end test build (never published). Same SMS manifest as smsDebug. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Lets new bank SMS be added while the app is closed. Optional: without it the 15-minute catch-up still runs. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- Test build only: allow plain HTTP to the local Firebase emulators. -->
+    <application android:networkSecurityConfig="@xml/e2e_network" tools:ignore="UnusedAttribute">
+        <receiver android:name="com.familyhub.app.money.SmsReceiver" android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>

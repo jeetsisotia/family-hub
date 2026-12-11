@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# End-to-end bank-SMS test on a CI emulator with throwaway accounts in local Firebase emulators (Auth 9099,
+# Firestore 8080 on the host). Real SMS are injected with `adb emu sms send`; results are read back from the
+# Firestore emulator. usage: run.sh app.apk   (writes checks.txt)
+set -u
+APK="$1"; PKG=com.familyhub.app; PROJECT=family-hub-1465f; : > checks.txt
+check() { echo "CHECK sms-e2e: $1: $2" | tee -a checks.txt; }
+info() { echo "INFO sms-e2e: $*" | tee -a checks.txt; }
+adb install -r "$APK" >/dev/null 2>&1 || { check install FAIL; exit 1; }
+for p in READ_SMS RECEIVE_SMS POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p >/dev/null 2>&1; done
+mark() { from=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r'); }
+newlog() { adb logcat -d -T "$from"; }
+docs() {  # count of this account's private expenses, from the Firestore emulator (admin read)
+  curl -s -H "Authorization: Bearer owner" \
+    "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$1/expenses?pageSize=300" |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("documents",[])))' 2>/dev/null || echo -1
+}
+prepare() {  # $1 email -> sets UID
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
+  mark
+  adb shell am start -W -f 0x10008000 -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" 2>&1 | sed 's/^/INFO am: /' | head -6
+  UID_=""; for i in $(seq 1 45); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
+  newlog | grep -E "SmsE2e|ActivityTaskManager: START.*familyhub|FATAL|AndroidRuntime" | tail -8
+}
+wait_worker() { for i in $(seq 1 45); do newlog | grep -q "SmsAutoWorker: run" && break; sleep 2; done; sleep 12; }
+sms() { mark; adb emu sms send "$1" "$2" >/dev/null 2>&1; wait_worker; }
+
+prepare a@e2e.test; A=$UID_
+[ -n "$A" ] && check "test account A signed in on the emulator and SMS reading turned on" PASS || {
+  check "test account A ready" FAIL
+  echo "---- diagnostics"; adb shell pm list packages | grep familyhub; adb shell dumpsys activity activities | grep -i familyhub | head -5
+  adb logcat -d | grep -iE "familyhub|DemoActivity|SmsE2e|AndroidRuntime|FirebaseAuth|E2e" | tail -60; exit 1; }
+adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2   # app in background, screen off
+
+BODY="Rs.1,234.00 debited from A/c XX1234 on 11-12-26 to VPA swiggy@icici UPI Ref 612345678901. Not you? Call 1800"
+sms VM-HDFCBK "$BODY"
+n1=$(docs "$A"); info "after first SMS: $n1 private expense(s)"
+curl -s -H "Authorization: Bearer owner" "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$A/expenses" |
+  python3 -c 'import json,sys
+for d in json.load(sys.stdin).get("documents",[]):
+  f=d["fields"]; print("INFO stored:", d["name"].split("/")[-1][:30], {k:list(v.values())[0] for k,v in f.items() if k in ("type","dateMillis","amountInr","isDeleted","isPaid","memberUid","category","addedAutomatically")})' 2>/dev/null
+[ "$n1" = 1 ] && r=PASS || r=FAIL; check "a bank SMS with the app in the background and screen off becomes one private transaction" $r
+adb shell dumpsys notification --noredact 2>/dev/null | grep -A3 "bank_transactions" | grep -q "Payment added\|Bank transaction" && r=PASS || r=FAIL
+check "a native notification was posted on the bank transactions channel" $r
+adb shell dumpsys notification --noredact 2>/dev/null | grep -B2 -A12 "bank_transactions" | grep -q "VISIBILITY_PRIVATE\|vis=PRIVATE" && r=PASS || r=FAIL
+check "the notification is private on the lock screen" $r
+
+# Tap the notification: the app opens that exact transaction (same process, still on the test emulators).
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2
+adb shell uiautomator dump /sdcard/n.xml >/dev/null 2>&1; adb pull /sdcard/n.xml n.xml >/dev/null 2>&1
+B=$(grep -o 'text="Payment added"[^>]*bounds="[^"]*"' n.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 10
+  adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1
+  # A brand-new account first sees the welcome tour; skip it as a person would, then the transaction must show.
+  S=$(grep -o 'text="Skip"[^>]*bounds="[^"]*"' t.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  if [ -n "$S" ]; then set -- $S; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 6
+    adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1; fi
+  # The app loads the account's records after opening; give it up to 40 s on the emulator.
+  for i in $(seq 1 8); do grep -q '1,234' t.xml && break; sleep 5
+    adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1; done
+  grep -q '1,234' t.xml && r=PASS || r=FAIL
+else r=FAIL; fi
+check "tapping the notification opens that transaction" $r
+grep -o 'text="[^"]\+"' t.xml 2>/dev/null | sort -u | head -60 | sed 's/^/INFO screen: /'
+adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
+
+sms VM-HDFCBK "$BODY"
+n2=$(docs "$A"); [ "$n2" = 1 ] && r=PASS || r=FAIL; check "the same SMS again adds nothing (got $n2)" $r
+sms VM-HDFCBK "123456 is your OTP for a transaction of Rs.500.00 at AMAZON. Do not share it."
+n3=$(docs "$A"); [ "$n3" = 1 ] && r=PASS || r=FAIL; check "an OTP SMS adds nothing (got $n3)" $r
+sms VM-HDFCBK "Txn of Rs.900.00 on card XX1234 at FLIPKART failed. You have not been charged."
+n4=$(docs "$A"); [ "$n4" = 1 ] && r=PASS || r=FAIL; check "a failed payment SMS adds nothing (got $n4)" $r
+
+# Reboot recovery is not run here: test accounts live in emulators that a restarted app process would not use.
+# WorkManager keeps the 15-minute catch-up across reboots (platform behaviour); verified on the owner's phone.
+# Permission revocation (Android stops the app): no reading at all for account A.
+adb shell pm revoke $PKG android.permission.READ_SMS >/dev/null 2>&1
+adb shell pm revoke $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1
+adb emu sms send VM-HDFCBK "Rs.777.00 debited from A/c XX1234 on 11-12-26 to VPA bus@okaxis UPI Ref 612345678903." >/dev/null 2>&1; sleep 25
+n6=$(docs "$A"); [ "$n6" = "$n1" ] && r=PASS || r=FAIL; check "after SMS permission is revoked nothing is read (got $n6)" $r
+
+
+for p in READ_SMS RECEIVE_SMS; do adb shell pm grant $PKG android.permission.$p >/dev/null 2>&1; done
+# Account isolation: a second test account on the same phone gets nothing and cannot take over the reading.
+prepare b@e2e.test; B=$UID_; info "account B: ${B:-not ready}"
+newlog | grep -q "uid=$B sms=false elsewhere=true" && r=PASS || r=FAIL
+check "SMS reading stays linked to account A; account B cannot turn it on" $r
+nb=$(docs "$B"); [ "$nb" = 0 ] && r=PASS || r=FAIL; check "account B has no transactions from A's SMS (got $nb)" $r
+
+adb logcat -d | grep -E "SmsAutoWorker|SmsReceiver|SmsE2e" | grep -qE "debited|swiggy|XX1234" && r=FAIL || r=PASS
+check "no SMS text in the log" $r
+adb logcat -d | grep -E "SmsE2e|SmsAutoWorker|FATAL" | tail -20
+grep -q ': FAIL$' checks.txt && exit 1 || exit 0
