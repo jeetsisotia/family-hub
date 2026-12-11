@@ -308,6 +308,10 @@ class MainActivity : FragmentActivity() {
                             "trips" to live(tripRecs)
                         )
                     }
+                    // Debug builds only: where the on-screen record count stops following the database (counts only).
+                    if (com.familyhub.app.BuildConfig.DEBUG) LaunchedEffect(expenseRecs.size, recordData["expenses"]?.size, uid, activeFamilyId) {
+                        android.util.Log.d("TxnOpen", "main: expenseRecs=${expenseRecs.size} recordData=${recordData["expenses"]?.size} uidSet=${uid.isNotBlank()} family=${activeFamilyId.isNotBlank()}")
+                    }
                     val alerts = remember(recordData, userDoc, members) {
                         (allAlerts(recordData) + profileAlerts(userDoc) + memberAlerts(members, uid)).sortedBy { it.dateMillis }
                     }
