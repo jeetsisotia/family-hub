@@ -5,7 +5,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, writeBatch, serverTimestamp } from 'firebase/firestore';
 
 let env;
 const A = 'famA', B = 'famB';
@@ -130,4 +130,45 @@ test('Family chat and shared notes: an outsider cannot read, post or delete', as
   await assertFails(deleteDoc(doc(as('eve'), `families/${A}/items/n1`)));
   await assertFails(setDoc(doc(as('eve'), `families/${A}/chats/family/messages/m1`), { senderUid: 'eve', senderName: 'E', text: 'hi', at: 1, clientAt: 1 }));
   await assertFails(getDoc(doc(as('eve'), `families/${A}/chats/family`)));
+});
+
+// The app's own send (ChatRepository.send): one batch = message + chat preview merge + the sender's read marker.
+const send = (uid, chatId, text, as_ = uid) => {
+  const db = as(uid), b = writeBatch(db);
+  b.set(doc(db, `families/${A}/chats/${chatId}/messages/m-${text.replace(/\W+/g, '-')}`),
+    { senderUid: as_, senderName: uid, text, at: serverTimestamp(), clientAt: Date.now() });
+  b.set(doc(db, `families/${A}/chats/${chatId}`), { lastText: text, lastSenderUid: uid, lastAt: serverTimestamp() }, { merge: true });
+  b.set(doc(db, `families/${A}/chats/${chatId}/reads/${uid}`), { at: serverTimestamp() });
+  return b.commit();
+};
+
+test('Chat lifecycle (authenticated, production rules): family chat send, delivery, and who may not read or post', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), `families/${A}/chats/family`), { type: 'group', title: 'Family', createdByUid: 'owner', lastAt: 1 });
+  });
+  await assertSucceeds(send('alice', 'family', 'hello'));
+  await assertSucceeds(getDoc(doc(as('bob'), `families/${A}/chats/family/messages/m-hello`)));             // delivered to another member
+  await assertSucceeds(getDocs(collection(as('bob'), `families/${A}/chats/family/messages`)));
+  await assertFails(send('alice', 'family', 'spoof', 'bob'));                                              // cannot send as someone else
+  for (const who of ['eve', 'pending']) {                                                                  // other family, not yet approved
+    await assertFails(getDoc(doc(as(who), `families/${A}/chats/family/messages/m-hello`)));
+    await assertFails(send(who, 'family', 'intruder'));
+  }
+  await assertFails(getDoc(doc(anon(), `families/${A}/chats/family/messages/m-hello`)));
+  await assertFails(updateDoc(doc(as('bob'), `families/${A}/chats/family/messages/m-hello`), { text: 'edited by bob' }));   // only the sender edits
+  await assertSucceeds(updateDoc(doc(as('alice'), `families/${A}/chats/family/messages/m-hello`), { text: 'edited', editedAt: 5 }));
+  await assertFails(deleteDoc(doc(as('alice'), `families/${A}/chats/family/messages/m-hello`)));         // no hard delete; delete-for-everyone is a flag
+});
+
+test('Chat lifecycle: a direct chat is readable and writable only by its two people (admin and Super Admin included)', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), `families/${A}/chats/dm_alice_bob`), { type: 'direct', memberUids: ['alice', 'bob'], createdByUid: 'alice', lastAt: 1 });
+  });
+  await assertSucceeds(send('alice', 'dm_alice_bob', 'private note'));
+  await assertSucceeds(getDoc(doc(as('bob'), `families/${A}/chats/dm_alice_bob/messages/m-private-note`)));
+  for (const who of ['carol', 'admin', 'owner', 'limited', 'eve']) {
+    await assertFails(getDoc(doc(as(who), `families/${A}/chats/dm_alice_bob/messages/m-private-note`)));
+    await assertFails(getDoc(doc(as(who), `families/${A}/chats/dm_alice_bob`)));
+    await assertFails(send(who, 'dm_alice_bob', 'sneak'));
+  }
 });

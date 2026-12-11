@@ -16,18 +16,30 @@ ap.add_argument("--out", default="qa-report")
 ap.add_argument("--mode", default="targeted")
 ap.add_argument("--api", default="34")
 ap.add_argument("--gate", action="store_true")
+ap.add_argument("--shards", default="0", help="shard result files expected (full mode); fewer = incomplete report")
 a = ap.parse_args()
+a.shards = len(json.loads(a.shards)) if a.shards.startswith("[") else int(a.shards)
+KNOWN = {"pass", "warn", "fail", "blocked"}
 
 HERE = pathlib.Path(__file__).parent
 matrix = json.loads((HERE / "matrix.json").read_text())["routes"]
-res = {}
+res, dupes, bad, files = {}, [], [], 0
+known_routes = {m["route"] for m in matrix}
 for d in a.dirs:
     for f in pathlib.Path(d).rglob("results.jsonl"):
+        files += 1
         for line in f.read_text().splitlines():
             try:
                 r = json.loads(line)
-            except ValueError:
+                r["route"], r["status"], r["taps"], r["findings"], r["id"], r["dt"]
+            except (ValueError, KeyError, TypeError):
+                bad.append(f"unreadable/incomplete record in {f}")
                 continue
+            if r["status"] not in KNOWN:
+                bad.append(f"unknown status {r['status']!r} for {r['route']}")
+                continue
+            if r["route"] in res:
+                dupes.append(r["route"])      # same route x variant reported twice
             res[r["route"]] = r
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
 VARIANTS = [("light", ""), ("dark", "dark:")] if a.mode == "full" else [("light", "")]
@@ -84,6 +96,40 @@ if s:
     with open(s, "a") as fh:
         fh.write("\n".join(md[:60]) + ("\n\n…full matrix in the qa-report artifact.\n" if len(md) > 60 else "\n") + "\n" + "\n".join(dm[:80]) + "\n")
 nfail = sum(c["fail"] for c in counts.values())
-if a.gate and nfail:
-    print(f"::error::{nfail} route run(s) failed.")
+# Completeness: a full run must report every mandatory route x variant exactly once, from every shard, with known statuses.
+problems = list(dict.fromkeys(bad))
+problems += [f"duplicate result for {r}" for r in sorted(set(dupes))]
+unknown = sorted(r for r in res if r.split(":", 1)[-1] not in known_routes and r not in known_routes)
+problems += [f"result for route not in matrix: {r}" for r in unknown]
+if a.mode == "full":
+    for name, _ in VARIANTS:
+        miss = [r["route"] for r in rows if r[name] == "untested"]
+        if miss:
+            problems.append(f"{name}: {len(miss)} mandatory route(s) missing: {', '.join(miss[:10])}{' …' if len(miss) > 10 else ''}")
+    if a.shards and files < a.shards:
+        problems.append(f"only {files}/{a.shards} shard result files present")
+nblocked = sum(c["blocked"] for c in counts.values())
+nwarn = sum(c["warn"] for c in counts.values())
+if a.mode != "full":
+    verdict = "TARGETED RUN (not a full-coverage result)"
+elif problems:
+    verdict = "INCOMPLETE — not a full PASS"
+elif nfail:
+    verdict = "FAIL"
+elif nblocked:
+    verdict = f"COMPLETE, {nblocked} BLOCKED route run(s) — not a full PASS"
+elif nwarn:
+    verdict = f"COMPLETE WITH {nwarn} WARNING(s) — no failures; warnings need review"
+else:
+    verdict = "FULL PASS — every route, every variant, no failures or warnings"
+lines = [f"**Verdict (API {a.api}): {verdict}**"] + [f"- ⚠ {p}" for p in problems[:20]]
+if nblocked:
+    lines.append("- Blocked routes: " + ", ".join(sorted({r["route"] for r in rows for n, _ in VARIANTS if r[n] == "blocked"})[:30]))
+print("\n".join(lines))
+if s:
+    with open(s, "a") as fh:
+        fh.write("\n".join(lines) + "\n\n")
+(out / "verdict.txt").write_text("\n".join(lines) + "\n")
+if a.gate and (nfail or (problems and a.mode == "full")):
+    print(f"::error::{nfail} route run(s) failed; {len(problems)} completeness problem(s).")
     raise SystemExit(1)

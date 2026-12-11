@@ -195,21 +195,26 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     fun runDelete() {
         if (deleting || deletePending) return   // one delete at a time: no duplicate retry while one is in flight
         deleting = true; deleteError = null
+        // Remembered on the phone until the server answers, so a refusal that arrives after the app was killed is still reported.
+        val marker = PendingDeletes.Item(env.familyId, env.uid, rec["id"] as? String ?: "", rec[com.familyhub.app.data.remote.PRIVATE_FLAG] == true, rec.str("title"))
+        if (marker.docId.isNotEmpty()) PendingDeletes.add(ctx, marker)
         // runCatching keeps a refusal inside the result: a failed async would otherwise cancel the whole screen scope.
         val write = env.scope.async { runCatching { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } }
         env.scope.launch {
             try {
                 // The write reaches the local cache at once; only the server's answer counts as "deleted".
                 val answered = kotlinx.coroutines.withTimeoutOrNull(8_000) { write.await().getOrThrow(); true }
-                if (answered == true) { deleting = false; confirmDelete = false; onDismiss(); return@launch }
+                if (answered == true) { PendingDeletes.remove(ctx, marker); deleting = false; confirmDelete = false; onDismiss(); return@launch }
                 // No answer yet (offline or slow): keep waiting in the background, tell the user the truth meanwhile.
                 deleting = false; deletePending = true
                 write.await().getOrThrow()
+                PendingDeletes.remove(ctx, marker)
                 deletePending = false
                 if (!sheetGone) { confirmDelete = false; onDismiss() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                PendingDeletes.remove(ctx, marker)   // answered (refused): reported below, nothing left to reconcile
                 refused(e)
             }
         }
@@ -399,6 +404,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
 @Composable
 fun FinanceDashboard(env: AppEnv) {
     val context = LocalContext.current
+    PendingDeleteNotices(env.uid)
     val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }

@@ -721,6 +721,38 @@ def delete_rejected_after_timeout(c):
     c.step("the refused entry is back in the list")
 
 
+def delete_rejected_after_restart(c):
+    """The server's refusal arrives only after the app PROCESS was killed and restarted. The pending delete must be
+    recoverable and the refusal must reach the user as a persistent dialog from the next start (not a toast, not the
+    original screen's coroutine), exactly once, with the entry back and the server untouched."""
+    seed_expense(c, "qa-lock-r", "QA Locked Restart", 33)
+    if c.rest("PATCH", f"families/{FAMILY}/expenses/qa-lock-r?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False) != 403:
+        raise Fail("harness: QA rules not active (expected 403)")
+    open_delete_dialog(c, "QA Locked Restart")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored", s)
+    c.expect("Waiting to sync", wait=14)
+    adb("shell", "am", "force-stop", PKG)               # process killed while the delete is unanswered
+    c.step("process killed while the delete was pending (server answer never delivered)")
+    c.net("forward")
+    c.launch("finance")                                  # restart: Firestore resends, the server refuses, the marker is reconciled
+    s = c.expect("Delete not completed", wait=45)
+    if not s.has("QA Locked Restart") or not s.has("not deleted"):
+        raise Fail("the refusal notice does not say which entry was not deleted", s)
+    c.step("after restart: persistent 'Delete not completed' dialog names the entry")
+    if server_deleted(c, "qa-lock-r"):
+        raise Fail("entry deleted on the server although it refused the change")
+    c.tap("OK", exact=True, wait=1.5)
+    c.expect("QA Locked Restart", wait=10)
+    c.step("acknowledged; the entry is back in the list and the server copy is untouched")
+    c.launch("finance"); time.sleep(8)
+    if c.screen().has("Delete not completed"):
+        raise Fail("the same refusal was announced again on a later start (marker not cleared)", c.screen())
+    c.step("a further restart does not repeat the notice")
+
+
 def w1_delete_tap_probe(c):
     """W1 investigation, no concealment: five fresh dialogs, ONE tap each on a settled dialog, no retries.
     Classifies every tap as accepted or ignored and reports the counts. All ignored = FAIL; some ignored = WARNING."""
@@ -772,11 +804,29 @@ def offline_recovery(c):
     if len(rows) > 1:
         raise Fail(f"duplicated on recovery: {len(rows)} copies of '{key}'", c.screen())
     if len(rows) == 1:
-        s = c.screen()
-        shown = len([n for n in s.nodes if n["text"] == key])
-        if shown > 1:
-            raise Fail(f"'{key}' listed {shown} times after recovery", s)
-        c.step(f"recovered: the entry reached the database exactly once (amountInr={rows[0].get('amountInr')}) and is listed {shown}x")
+        r = rows[0]
+        problems = []
+        try:
+            if abs(float(r.get("amountInr")) - 99.0) > 0.001: problems.append(f"amount {r.get('amountInr')} != 99")
+        except (TypeError, ValueError):
+            problems.append(f"amount unreadable: {r.get('amountInr')!r}")
+        if UID not in (r.get("createdByUid"), r.get("memberUid")): problems.append(f"identity wrong: createdByUid={r.get('createdByUid')} memberUid={r.get('memberUid')}")
+        if r["_scope"] != "family": problems.append(f"storage scope {r['_scope']} (saved from the family form)")
+        if r.get("isDeleted") in (True, "true"): problems.append("saved as deleted")
+        if len([d for d in c.db("expenses") if d["_id"] == r["_id"]]) != 1: problems.append("same document in more than one scope")
+        if problems:
+            raise Fail("recovered entry is wrong: " + "; ".join(problems), c.screen())
+        # the visible truth after reconnection AND after another restart (the database alone is not enough)
+        shown = []
+        for phase in ("after reconnection", "after restart"):
+            c.launch("finance"); c.expect(key, wait=15)
+            s = c.screen()
+            shown = [n for n in s.nodes if n["text"] == key]
+            if len(shown) != 1:
+                raise Fail(f"'{key}' is listed {len(shown)} times {phase} (expected exactly once)", s)
+            if not any("99" in n["text"] for n in s.nodes):
+                raise Fail(f"the amount 99 is not shown for '{key}' {phase}", s)
+        c.step(f"recovered: one document (amountInr=99, uid={UID}, scope=family, not deleted) and exactly one visible row with the amount, after reconnection and after a restart")
         return
     if not_saved:
         c.step(f"never reached the database, and the app had told the user so: {not_saved[0][:80]}")
@@ -861,6 +911,7 @@ SCENARIOS = [
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),
     ("delete_rejected_after_timeout", "Money", delete_rejected_after_timeout),
+    ("delete_rejected_after_restart", "Money", delete_rejected_after_restart),
     ("w1_delete_tap_probe", "Money", w1_delete_tap_probe),
 ]
 
