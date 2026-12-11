@@ -48,6 +48,24 @@ class DemoActivity : FragmentActivity() {
     @Inject lateinit var familyRepository: FamilyRepository
     @Inject lateinit var recordRepository: RecordRepository
 
+    private fun signInTestUser() {
+        try {
+            val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+            auth.useEmulator("10.0.2.2", 9099)
+            if (auth.currentUser?.uid == DemoData.UID) return
+            fun b64(json: String) = android.util.Base64.encodeToString(json.toByteArray(),
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+            val now = System.currentTimeMillis() / 1000
+            val token = b64("""{"alg":"none","typ":"JWT"}""") + "." + b64(
+                """{"aud":"https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",""" +
+                    """"iat":$now,"exp":${now + 3600},"iss":"firebase-auth-emulator@example.com",""" +
+                    """"sub":"firebase-auth-emulator@example.com","uid":"${DemoData.UID}"}"""
+            ) + "."
+            auth.signInWithCustomToken(token)
+                .addOnFailureListener { android.util.Log.w("DemoActivity", "test sign-in: ${it.message}") }
+        } catch (e: Exception) { android.util.Log.w("DemoActivity", "auth emulator: ${e.message}") }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Test runs only (debug builds): "store=emulator" points this screen at a local Firestore emulator on the
         // computer running the test (10.0.2.2), so a change can really be saved, read back and undone without
@@ -60,6 +78,10 @@ class DemoActivity : FragmentActivity() {
                     .useEmulator("10.0.2.2", if (store == "emulator") 8080 else 9)
             } catch (e: Exception) { android.util.Log.w("DemoActivity", "useEmulator: ${e.message}") }
         }
+        // Test runs only: "auth=emulator" signs the synthetic demo user into a local Firebase Auth emulator on the test
+        // computer (10.0.2.2:9099), so flows that require a signed-in account (bank-alert import) can be checked end to
+        // end. The emulator accepts an unsigned token; no real account, key or Google sign-in is involved.
+        if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // The emulator test names each screen by its real route; "dark:" and "solid:" prefixes are allowed.

@@ -442,7 +442,10 @@ def sms_import_dedupe(c):
     """Bank SMS (DemoData.SAMPLE_SMS, made up) -> parsed -> added to Finance with the right amounts; importing the same
     messages again adds nothing (duplicate prevention)."""
     before = len(all_expenses(c))
-    c.launch("import"); time.sleep(3)
+    # Import needs a signed-in account: the synthetic demo user is signed into the local Auth emulator (no real account).
+    if c.rest("PATCH", f"users/{UID}", {"activeFamilyId": FAMILY}) != 200:
+        raise Fail("harness: could not seed the user's active family")
+    c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import found")
     tab = [nd for nd in s.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
     if not tab:
@@ -470,7 +473,7 @@ def sms_import_dedupe(c):
         if want not in amounts:
             raise Fail(f"imported amount ₹{want:g} missing from the database", c.screen())
     c.step(f"{n} entries saved, amounts ₹450 and ₹2,199 present")
-    c.launch("import"); time.sleep(3)
+    c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import again")
     tab = [nd for nd in s.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
     if tab:
@@ -512,8 +515,10 @@ def finance_private_isolation(c):
         c.tap("Family (shared)", exact=True, wait=2)
     c.expect(key, present=False); c.step("not visible in Family (shared)")
     c.tap("Personal", exact=True, wait=2)
-    c.tap_scrolling("View all", wait=3)                  # the dashboard lists only the latest few
-    s, hits = c.find_scrolling(re.escape(key), swipes=12)
+    # The dashboard lists only the latest few; the full list is the Transactions screen, which opens in the view just
+    # saved (Personal).
+    c.launch("transactions"); time.sleep(3)
+    s, hits = c.find_scrolling(re.escape(key), swipes=15)
     if len(hits) != 1:
         raise Fail(f"'{key}' listed {len(hits)} times in Personal (expected once)", s)
     c.step("visible in Personal (once)")
@@ -670,8 +675,15 @@ def delete_ack_delayed(c):
         raise Fail("second delete offered while the first is still unconfirmed (duplicate retry possible)", s)
     if not s.has("Close"):
         raise Fail("pending state has no way to close the dialog", s)
-    wait_until(lambda: server_deleted(c, "qa-del-delay"), 10, "server never received the delete (test setup wrong)", c)
-    c.step("pending: the server already holds the change, the app has not been told yet and does not claim success")
+    end = time.time() + 10
+    while time.time() < end and not server_deleted(c, "qa-del-delay"):
+        time.sleep(1)
+    if server_deleted(c, "qa-del-delay"):
+        c.step("pending: the server already holds the change, the app has not been told yet and does not claim success")
+    else:
+        # Firestore opens its write stream on the first write; if that handshake fell inside the stall, the write is
+        # still queued on the phone. Same requirement for the app (pending, no success claimed); checked the same way.
+        c.step("pending: the write is still queued on the phone (its connection opened during the stall); no success claimed")
     c.net("forward")
     wait_until(lambda: not c.screen().has("Waiting to sync"), 20, "app stayed in 'Waiting to sync' after the answer arrived", c)
     s = c.screen()
@@ -878,6 +890,7 @@ def offline_recovery(c):
 
 
 LIVE_CHAT = ("--es", "live_chat", "1")
+AUTH = ("--es", "auth", "emulator")   # debug-only: sign the synthetic demo user into the Auth emulator
 
 
 def chat_live(c):
