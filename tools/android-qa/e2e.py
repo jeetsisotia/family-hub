@@ -167,14 +167,17 @@ class Ctx:
 # ---------------- scenarios ----------------
 
 def dump_db():
-    """Diagnostic: every collection that exists under the family (names only, no values)."""
-    try:
-        req = urllib.request.Request(f"{FS}/families/{FAMILY}:listCollectionIds", data=b"{}", headers={"Content-Type": "application/json", **OWNER})
-        print("  [db] collections:", urllib.request.urlopen(req, timeout=10).read().decode()[:300])
-        d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/families?pageSize=20", headers=OWNER), timeout=10))
-        print("  [db] families docs:", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
-    except Exception as e:
-        print(f"  [db] diagnostic failed: {e}")
+    """Diagnostic: what the test database holds under each project id (names only), plus the app's own database log lines."""
+    for proj in sorted({_project(), "demo-familyhub", "family-hub-1465f"}):
+        base = f"http://localhost:8080/v1/projects/{proj}/databases/(default)/documents"
+        try:
+            d = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/families?pageSize=20&showMissing=true", headers=OWNER), timeout=10))
+            print(f"  [db] {proj}: families =", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
+        except Exception as e:
+            print(f"  [db] {proj}: {e}")
+    out = adb("logcat", "-d", "-s", "DemoStore:*", "DemoActivity:*", "Firestore:*", "FirestoreClient:*", "WatchStream:*", "WriteStream:*")
+    for ln in str(out).splitlines()[-25:]:
+        print("  [log]", ln[:200])
 
 
 def crud(route, collection, fields, key, area, add_label="Add", ui_list=False):
