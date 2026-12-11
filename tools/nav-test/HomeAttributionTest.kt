@@ -2,6 +2,7 @@ import com.familyhub.app.money.FinanceMonth
 import java.util.Calendar
 import com.familyhub.app.ui.home.SmartDock
 import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.askFamilyFor
 import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.hub.homeViewFilter
 
@@ -69,6 +70,17 @@ fun main() {
     check(!SmartDock.hasDueGoal(listOf(goal + ("_private" to false), goal + ("status" to "Done"), goal + ("dueMillis" to null)), now))
     check(SmartDock.cards(8, false, false, null, emptySet(), hasGoalDue = true).first().id == "goals")
     check(SmartDock.cards(8, false, true, "goals", emptySet(), hasGoalDue = true).none { it.id == "goals" })
+    // Which space an answer uses (planner, money answers, challenges).
+    check(!askFamilyFor("How much did I spend on food", homeFamily = true, hasFamily = true))
+    check(askFamilyFor("What did we spend on groceries", homeFamily = false, hasFamily = true))
+    check(!askFamilyFor("What did we spend on groceries", homeFamily = false, hasFamily = false))
+    check(askFamilyFor("schedule tomorrow", homeFamily = true, hasFamily = true) && !askFamilyFor("schedule tomorrow", homeFamily = false, hasFamily = true))
+    check(!askFamilyFor("schedule tomorrow", homeFamily = true, hasFamily = false))
+    check(!askFamilyFor("mera kharcha is mahine", homeFamily = true, hasFamily = true) && askFamilyFor("ghar ka kharcha", homeFamily = false, hasFamily = true))
+    check(!askFamilyFor("my share of our trip", homeFamily = false, hasFamily = true) && askFamilyFor("my share of our trip", homeFamily = true, hasFamily = true))
+    // Family answers built from homeSpaceFilter(true) never contain a private record, whoever wrote it.
+    val privateMine = mapOf("_private" to true, "memberUid" to "me", "memberName" to "Me")
+    check(!homeSpaceFilter(true, "me", "Me", listOf("Asha"))(privateMine))
     println("ALL PASSED (Home and Finance scope, totals, account switching, and Smart Dock)")
 }
 
