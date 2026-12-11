@@ -145,6 +145,16 @@ object HealthConnectSync {
         return Day(d("m"), d("kcal"), i("ex"), i("sleep"), i("hr"), i("rhr"))
     }
 
+    /** The apps Health Connect counted for a day (it already removes overlap between them), by readable name. */
+    fun sources(ctx: Context, expectedUid: String, key: String = dayKey()): List<String> {
+        val uid = StepTracker.session(ctx)?.uid?.takeIf { it == expectedUid && isConnected(ctx) } ?: return emptyList()
+        val arr = read(ctx, uid, ZoneId.systemDefault(), KEY_DAILY).optJSONObject(key)?.optJSONArray("src") ?: return emptyList()
+        val pm = ctx.packageManager
+        return (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() && it != ctx.packageName }.map { pkg ->
+            try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+        }.distinct()
+    }
+
     /** The latest weight in Health Connect and when it was measured. */
     fun latestWeight(ctx: Context, expectedUid: String): Pair<Double, Long>? {
         val uid = StepTracker.session(ctx)?.uid?.takeIf { it == expectedUid } ?: return null
@@ -216,6 +226,8 @@ object HealthConnectSync {
             group.result[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("m", it.inMeters) }
             group.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
             group.result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.let { o.put("ex", it.toMinutes().toInt()) }
+            group.result.dataOrigins.map { it.packageName }.distinct().sorted().takeIf { it.isNotEmpty() }
+                ?.let { o.put("src", org.json.JSONArray(it)) }
             group.result[HeartRateRecord.BPM_AVG]?.let { o.put("hr", it.toInt()) }
             group.result[RestingHeartRateRecord.BPM_AVG]?.let { o.put("rhr", it.toInt()) }
             if (o.length() > 0) store.put(key, o)

@@ -108,6 +108,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     var hcBusy by remember(env.uid, today, zone) { mutableStateOf(false) }
     var hcMissing by remember(env.uid) { mutableStateOf(false) }
     var hcLastRead by remember(env.uid, zone) { mutableStateOf<Long?>(null) }
+    var hcSources by remember(env.uid, zone) { mutableStateOf<List<String>>(emptyList()) }
     var hcReadFailed by remember(env.uid) { mutableStateOf(false) }
     val hcOtherAccount = HealthConnectSync.isLinkedElsewhere(context)
     suspend fun refreshConnect() {
@@ -122,6 +123,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 hcToday = result
                 hcLinked = linked
                 hcLastRead = HealthConnectSync.lastSuccessfulRead(context, env.uid)
+                hcSources = HealthConnectSync.sources(context, env.uid)
                 hcReadFailed = false
                 hcMissing = missing
                 if (linked) StepService.sync(context)
@@ -315,6 +317,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (hcLinked && hcSources.isNotEmpty()) Text(
+                                "Counted from ${hcSources.joinToString(", ")}. Health Connect removes steps that two apps both recorded.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             hcLastRead?.takeIf { hcLinked }?.let {
                                 Text("Last read ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}",
                                     style = MaterialTheme.typography.labelSmall)
