@@ -847,7 +847,8 @@ jobs:
           # ---- Real-time bank SMS receiver: only the system may wake it ----
           # Never clear the log (the final crash check reads it): look only at lines after this point.
           # Line counts are useless once the ring buffer wraps, so mark the device time and read from there.
-          mark() { from=$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r'); }
+          # adb shell joins its arguments, so the format must be quoted for the device's shell too.
+          mark() { from=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r'); echo "INFO sms log mark: $from"; }
           newlog() { adb logcat -d -T "$from"; }
           mark
           adb shell am broadcast -a android.provider.Telephony.SMS_RECEIVED -n $PKG/.money.SmsReceiver >/dev/null 2>&1; sleep 3
