@@ -466,6 +466,15 @@ def sms_import_dedupe(c):
             adb("shell", "input", "swipe", "540", "700", "540", "1900", "300"); time.sleep(0.5)
         s = c.screen()
         said = [nd["text"] for nd in s.nodes if re.search(r"\d+ added", nd["text"] or "")]
+        log = [l for l in adb("logcat", "-d", "-v", "brief").splitlines()
+               if re.search(r"DemoActivity|FirebaseAuth|Firestore.*(denied|PERMISSION|FAILED|rror)|Transaction", l)][-25:]
+        print("    [logcat] " + "\n    [logcat] ".join(log), flush=True)
+        for proj in (_project(), "demo-familyhub"):
+            try:
+                acc = json.load(urllib.request.urlopen(f"http://127.0.0.1:9099/emulator/v1/projects/{proj}/accounts", timeout=5))
+                print(f"    [auth emulator {proj}] {[u.get('localId') for u in acc.get('userInfo', [])]}", flush=True)
+            except Exception as e:
+                print(f"    [auth emulator {proj}] {e}", flush=True)
         raise Fail(f"expected {n} new entries in the database, found {len(rows) - before}; the app said: {said or 'nothing'}"
                    f"; still offered: {s.has(f'Add {n} to Finance')}", s)
     amounts = {float(d.get("amountInr") or 0) for d in rows}

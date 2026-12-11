@@ -62,7 +62,8 @@ class DemoActivity : FragmentActivity() {
                     """"sub":"firebase-auth-emulator@example.com","uid":"${DemoData.UID}"}"""
             ) + "."
             auth.signInWithCustomToken(token)
-                .addOnFailureListener { android.util.Log.w("DemoActivity", "test sign-in: ${it.message}") }
+                .addOnSuccessListener { android.util.Log.i("DemoActivity", "test sign-in ok: ${it.user?.uid}") }
+                .addOnFailureListener { android.util.Log.w("DemoActivity", "test sign-in failed: ${it.message}") }
         } catch (e: Exception) { android.util.Log.w("DemoActivity", "auth emulator: ${e.message}") }
     }
 
@@ -635,14 +636,26 @@ object DemoStore {
                     start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", r, r, r[PRIVATE_FLAG] == true) }
                 }
                 // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
-                val expenses = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                    .collection("families").document(DemoData.FAMILY).collection("expenses")
-                val listener = expenses.addSnapshotListener { snapshot, _ ->
-                    snapshot?.documents?.map { doc ->
-                        com.familyhub.app.data.remote.SyncMath.documentRecord(doc.id, doc.data, private = false)
-                    }?.takeIf { it.isNotEmpty() }?.let { value = it }
-                }
-                awaitDispose { listener.remove() }
+                // Both scopes, like the real app: Family (families/<id>/expenses) and Personal (users/<uid>/expenses).
+                val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                var family: List<Rec>? = null
+                var personal: List<Rec> = emptyList()
+                fun publish() { family?.let { f -> (f + personal).takeIf { it.isNotEmpty() }?.let { value = it } } }
+                val familyListener = db.collection("families").document(DemoData.FAMILY).collection("expenses")
+                    .addSnapshotListener { snapshot, _ ->
+                        snapshot?.documents?.let { docs ->
+                            family = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = false) }
+                            publish()
+                        }
+                    }
+                val personalListener = db.collection("users").document(DemoData.UID).collection("expenses")
+                    .addSnapshotListener { snapshot, _ ->
+                        snapshot?.documents?.let { docs ->
+                            personal = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = true) }
+                            publish()
+                        }
+                    }
+                awaitDispose { familyListener.remove(); personalListener.remove() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
