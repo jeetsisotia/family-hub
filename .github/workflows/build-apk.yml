@@ -559,6 +559,40 @@ jobs:
           seen 'Reconnecting…' grp_call "group call: a dropped connection shows Reconnecting"
           seen 'Fair connection' grp_call "group call: network quality shown"
           srch calls none calls_grp; seen 'Start a group call' calls_grp "calls: start a group call button"
+          # ---- Call service (10 Dec): the foreground service that keeps a call alive must survive rapid start/stop, no live call, a missing microphone permission and a background transition ----
+          call_stress() {
+            local label="$1" background="$2"
+            local bad0=$(adb logcat -d | grep -c "FATAL EXCEPTION: main\|ForegroundServiceDidNotStart")
+            local done0=$(adb logcat -d | grep -c "CALLSTRESS.*ALL DONE")
+            adb shell am start -W -n $PKG/.DemoActivity --es route call_service_stress >/dev/null 2>&1
+            if [ "$background" = yes ]; then sleep 1; adb shell input keyevent KEYCODE_HOME; fi
+            sleep 14
+            local bad1=$(adb logcat -d | grep -c "FATAL EXCEPTION: main\|ForegroundServiceDidNotStart")
+            local done1=$(adb logcat -d | grep -c "CALLSTRESS.*ALL DONE")
+            if [ "$bad1" = "$bad0" ]; then r=PASS; else r=FAIL; fi; echo "CHECK call service: $label no crash or foreground-start timeout: $r"; echo "CHECK call service: $label no crash or foreground-start timeout: $r" >> shots/checks.txt
+            if [ "$done1" -gt "$done0" ]; then r=PASS; else r=FAIL; fi; echo "CHECK call service: $label ran every pattern to the end: $r"; echo "CHECK call service: $label ran every pattern to the end: $r" >> shots/checks.txt
+            if [ -n "$(adb shell pidof $PKG)" ] || [ "$background" = yes ]; then r=PASS; else r=FAIL; fi; echo "CHECK call service: $label app still running: $r"; echo "CHECK call service: $label app still running: $r" >> shots/checks.txt
+            adb logcat -d | grep -E "CALLSTRESS|CallService|Bringing down service|did not then call" | tail -12
+            adb shell am force-stop $PKG
+          }
+          adb shell pm grant $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1; adb shell pm grant $PKG android.permission.CAMERA >/dev/null 2>&1; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS >/dev/null 2>&1
+          call_stress "microphone allowed" no
+          call_stress "microphone allowed, app sent to background" yes
+          adb shell pm revoke $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1; sleep 2
+          call_stress "microphone denied" no
+          adb shell pm grant $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1
+          # ---- Call keyboard (10 Dec): a call screen opening over a focused chat box must close the keyboard and keep it closed ----
+          adb shell am start -W -n $PKG/.DemoActivity --es route call_keyboard >/dev/null 2>&1; sleep 4
+          kb_before=$(adb shell dumpsys input_method | grep -c "mInputShown=true"); echo "INFO keyboard shown before the call screen: $kb_before"
+          sleep 5; shot demo_call_keyboard; screen_text call_kb
+          seen 'CALL SCREEN' call_kb "call keyboard: the call screen is showing"
+          sleep 3
+          kb_after=$(adb shell dumpsys input_method | grep -c "mInputShown=true")
+          if [ "$kb_after" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK call keyboard: keyboard closed while the call screen is showing: $r"; echo "CHECK call keyboard: keyboard closed while the call screen is showing: $r" >> shots/checks.txt
+          adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -n $PKG/.DemoActivity >/dev/null 2>&1; sleep 3
+          kb_back=$(adb shell dumpsys input_method | grep -c "mInputShown=true")
+          if [ "$kb_back" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK call keyboard: not reopened after background and return: $r"; echo "CHECK call keyboard: not reopened after background and return: $r" >> shots/checks.txt
+          adb shell am force-stop $PKG
           # ---- Savings challenges and the widget privacy setting ----
           srch challenges none chal; seen 'Challenge progress' chal "challenges: progress card"
           seen 'behind plan' chal "challenges: 52-week shows how far behind plan"
@@ -587,7 +621,12 @@ jobs:
           seen 'Record payment' split_all "split: fewest payments with Record payment"
           seen 'Jaipur' split_all "split: filter by trip"
           seen 'gets back' split_all "split: who gets money back"
-          srch form:settle none split_form; seen 'How to split' split_form "split: form has How to split"
+          # The Settle Up form now opens with Who can see this and the member labels, so How to split sits below the fold: scroll the form first.
+          adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "form:settle" --es ask none >/dev/null 2>&1; sleep 8
+          screen_text split_form_top; seen 'Who can see this' split_form_top "split: form says who can see the expense"
+          adb shell input swipe $((SW / 2)) $((SH * 7 / 10)) $((SW / 2)) $((SH * 3 / 10)) 400; sleep 2
+          shot demo_split_form; screen_text split_form; adb shell am force-stop $PKG
+          seen 'How to split' split_form "split: form has How to split"
           srch travel none trip_head; seen 'Starts in 2' trip_head "travel: countdown to the next trip"
           seen '2 of 4' trip_head "travel: packing progress"
           seen 'Going: Asha, Ravi' trip_head "travel: who is going"
@@ -1043,6 +1082,55 @@ jobs:
           path: |
             identity.txt
             upgrade
+
+  # Android 16 (API 36) call checks. Evidence only for now: it does not gate publishing until it has run clean a few times.
+  call-android16:
+    needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - name: Check out the helper scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/family-apk
+            tools/call-test
+      - name: Download sealed APKs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sarah-ai-apk-sealed
+          path: sealed
+      - name: Unseal SMS candidate
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
+          mv apk/app-smsDebug.apk candidate.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Calls on Android 16
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/call-test/android16-calls.sh candidate.apk
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android16-calls
+          retention-days: 7
+          path: checks.txt
 
   # After the emulator run finds no crash, publish the APK as a GitHub Release ("build-<number>").
   # The app's update checker reads the latest release; the person downloads and installs it themselves.

@@ -43,6 +43,7 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
 fun moneyAlerts(data: Map<String, List<Rec>>, now: Long = System.currentTimeMillis()): List<AlertItem> =
     Ledger.dues(data, now - 30 * DAY_MS, now + 30 * DAY_MS, now)
         .filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }
+        .filter { d -> !com.familyhub.app.money.EmiLink.paidByUnlinkedDebit(d, data, now) }
         .filter { d ->
             val days = daysUntil(d.dueMillis, now)
             days <= when (d.kind) { "subscription" -> 7; "card" -> 10; else -> 30 }

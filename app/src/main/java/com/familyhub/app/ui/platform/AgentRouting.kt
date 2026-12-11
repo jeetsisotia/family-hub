@@ -35,6 +35,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.hub.homeSpaceRecords
+import com.familyhub.app.ui.hub.spaceRecords
 import com.familyhub.app.ui.modules.allAlerts
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
@@ -83,7 +84,7 @@ object AgentRouting {
     /** What is coming up, for proactive suggestions. Health alerts (periods, medicines) are left out. */
     fun signals(env: AppEnv, familyView: Boolean? = null): List<TaskSuggester.Signal> {
         val out = ArrayList<TaskSuggester.Signal>()
-        val data = familyView?.let { homeSpaceRecords(env.data, it) } ?: env.data
+        val data = familyView?.let { env.spaceRecords(it) } ?: env.data
         val pl = places(env.copy(data = data))
         data["events"].orEmpty().filter { !it.bool("isDeleted") }.forEach { e ->
             val t = e.lng("startTimeMillis") ?: return@forEach

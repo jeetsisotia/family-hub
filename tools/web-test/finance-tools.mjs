@@ -4,10 +4,25 @@ import test from "node:test";
 import {
   DAY, isPosted, postingStatusChange, accountBalance, cardStatus, loanStatus, emi, dues, dateMillis, dateInput, startOfDay, endOfDay,
   addMonthsKeepingDay, nextOccurrence, financePlan, withFinanceDocuments, generatedDueId, duePaymentInfo,
-  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, subscriptionPayments, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups
+  financeOverview, paise, rupees, touchesAccount, touchesCard, purchaseNetAmount, refundChange, recurringSuggestions, cardCycleActivity, cardStatementBreakdown, matchImportedRenewal, renewalReviewOptions, renewalRefundPurchase, subscriptionPayments, reconcileTransfer, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, instrumentHasHistory
 } from "../../web/finance-tools.mjs";
 
 const at = (value) => dateMillis(value);
+test("source type changes preserve same-space ledger links, including archived and legacy records", () => {
+  const source = { id: "a", title: "Savings", _private: true };
+  assert.equal(instrumentHasHistory(source, [{ accountId: "a", _private: false }]), false);
+  assert.equal(instrumentHasHistory(source, [{ cardId: "b", card: "Savings", _private: true }]), false);
+  assert.equal(instrumentHasHistory(source, [{ toAccountId: "a", isDeleted: true, _private: true }]), true);
+  assert.equal(instrumentHasHistory(source, [{ account: "Savings", _private: true }]), true);
+});
+test("merchant history groups Unicode aliases and counts only posted purchases net of linked refunds", () => {
+  const row = { id: "one", type: "EXPENSE", merchant: "Café नमस्ते", amountInr: 100.01, refundAmount: 1.01 };
+  const alias = { ...row, id: "two", merchant: "CAFE\u0301 नमस्ते@upi", amountInr: 0.11, refundAmount: 0, dateMillis: at("2027-02-05") };
+  const other = { ...row, merchant: "Café नमस्कार" };
+  assert.deepEqual(merchantHistory([row, alias, other, { ...row, status: "PENDING" }, { ...row, type: "CARD_PAYMENT" }])
+    .map(group => [group.key, group.rows.length, group.netPaise]),
+    [["café नमस्ते", 2, 9911], ["café नमस्कार", 1, 9900]]);
+});
 const range = (month) => { const first = at(`${month}-01`), last = new Date(first); last.setMonth(last.getMonth() + 1, 0); return [startOfDay(first), endOfDay(last.getTime())]; };
 const actor = { uid: "alice", name: "Alice" };
 const scope = (row) => ({ id: row.id, private: !!row._private });
@@ -707,4 +722,16 @@ test("subscription history uses recorded renewals and forecast dates keep the or
   assert.equal(purchaseNetAmount(summary.recent[0]), 299);
   assert.equal(dateInput(summary.nextRenewal), "2027-04-30");
   assert.equal(subscriptionPayments({ ...sub, status: "Paused" }, [payment], date).nextRenewal, null);
+});
+
+test("EMI due: a part payment leaves only the rest due instead of marking the instalment paid", () => {
+  const loanRow = { id: "kia", type: "loan", title: "KIA Seltos", principal: 1268000, interestRate: 9.4, tenureMonths: 84, startMillis: at("2024-12-05"), emiAmount: 20660 };
+  const today = at("2026-12-05") + 10 * 3600_000;
+  const part = { id: "p1", type: "EMI", title: "ACH", amountInr: 2000, dateMillis: today, loanId: "kia", installmentNo: 25, isPaid: true, dueKey: "loan:kia:25", isDeleted: false };
+  const list = dues({ items: [loanRow], expenses: [part] }, today - DAY, today + DAY, today);
+  const row = list.find((d) => d.key === "loan:kia:25");
+  assert.ok(row && row.status !== "PAID", "instalment 25 stays open");
+  assert.ok(Math.abs(row.amount - (loanStatus(loanRow, [part], today).schedule[24].emi - 2000)) < 0.01);
+  const full = { ...part, amountInr: loanStatus(loanRow, [], today).schedule[24].emi };
+  assert.equal(dues({ items: [loanRow], expenses: [full] }, today - DAY, today + DAY, today).find((d) => d.key === "loan:kia:25").status, "PAID");
 });

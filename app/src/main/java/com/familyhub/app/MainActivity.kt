@@ -68,7 +68,6 @@ import com.familyhub.app.work.AlarmScheduler
 import com.familyhub.app.health.StepService
 import com.familyhub.app.health.StepTracker
 import com.familyhub.app.core.ai.GeminiClient
-import com.familyhub.app.ui.ai.AiBriefCard
 import com.familyhub.app.data.model.FamilyGroup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -603,6 +602,9 @@ class MainActivity : FragmentActivity() {
                                         uid = uid,
                                         userName = profile.name,
                                         memberNames = memberNames,
+                                        settleMembers = members.filter { it.status == "ACTIVE" }.map { member ->
+                                            com.familyhub.app.money.Split.Party(member.uid, member.name)
+                                        },
                                         monthlyBudget = currentFamily.monthlyBudget,
                                         isOwner = isOwner,
                                         repo = recordRepository,

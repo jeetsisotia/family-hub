@@ -229,8 +229,8 @@ fun CallOverlay(env: AppEnv?) {
     val answer = rememberCallStarter()
     val renderedCallId = ui.callId
     val dark = Color(0xFF111418)
-
-    Box(Modifier.fillMaxSize().background(dark)) {
+    // A chat box that was focused underneath must not keep the keyboard over the call controls.
+    Box(Modifier.fillMaxSize().background(dark).closeKeyboardForCall(renderedCallId to ui.phase)) {
         val remote by CallManager.remoteVideo.collectAsState()
         val engine = CallManager.engine
         val showVideo = ui.video && (ui.phase == CallPhase.ACTIVE || ui.phase == CallPhase.CONNECTING)

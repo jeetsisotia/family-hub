@@ -80,6 +80,16 @@ fun instrumentChecks() {
     check("FASTag toll", tag?.method == "FASTag", tag)
     val accts = com.familyhub.app.money.AlertParser.accounts(listOfNotNull(upi, atm, axis, cc))
     check("kinds from alerts", accts.associate { it.last4 to it.kind } == mapOf("2855" to "account", "9252" to "debit_card", "0316" to "account", "9007" to "card"), accts.map { it.last4 + ":" + it.kind + ":" + it.bank })
+    val parser = com.familyhub.app.money.AlertParser
+    val equalSuffix = parser.accounts(listOf(upi, upi.copy(instrument = "credit"), upi.copy(instrument = "debit"),
+        upi.copy(bank = "Axis Bank"), upi.copy(instrument = "")))
+    check("a shared suffix does not merge different instrument types or issuers",
+        equalSuffix.size == 4 && equalSuffix.map { it.key }.distinct().size == 4)
+    val hdfc = equalSuffix.first { it.kind == "account" && it.bank == "HDFC Bank" }
+    val existing = known[0] + ("_private" to true)
+    check("known instrument suppression uses issuer, type, suffix and Personal scope",
+        parser.hasSavedInstrument(hdfc, listOf(existing)) &&
+            !parser.hasSavedInstrument(hdfc, listOf(known[0], known[1] + ("_private" to true), known[2] + ("_private" to true))))
 }
 
 

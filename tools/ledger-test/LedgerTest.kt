@@ -869,6 +869,25 @@ fun main() {
             summary.recent == listOf(payment) && summary.priceDifference == 20.0 &&
                 summary.nextRenewal == day(2027, 4, 30) && Ledger.spendAmount(payment) == 299.0)
     }
+    run {
+        val source = mapOf("id" to "cash", "title" to "Cash", "_private" to true)
+        check("source type changes preserve only linked same-space records, including archived and legacy rows",
+            !Ledger.instrumentHasHistory(source, listOf(mapOf("accountId" to "cash"))) &&
+                !Ledger.instrumentHasHistory(source, listOf(mapOf("accountId" to "other", "account" to "Cash", "_private" to true))) &&
+                Ledger.instrumentHasHistory(source, listOf(mapOf("toAccountId" to "cash", "isDeleted" to true, "_private" to true))) &&
+                Ledger.instrumentHasHistory(source, listOf(mapOf("account" to "Cash", "_private" to true))))
+    }
+    run {
+        val row = mapOf<String, Any?>("type" to "EXPENSE", "merchant" to "Café नमस्ते", "amountInr" to 100.01, "refundAmount" to 1.01)
+        val alias = row + mapOf("merchant" to "CAFE\u0301 नमस्ते@upi", "amountInr" to 0.11,
+            "refundAmount" to 0.0, "dateMillis" to Ledger.importedNoon(2027, 2, 5))
+        val other = row + ("merchant" to "Café नमस्कार")
+        val matches = Ledger.merchantHistory(listOf(row, alias, other, row + ("status" to "PENDING"),
+            row + ("type" to "CARD_PAYMENT")))
+        check("merchant history groups Unicode and UPI aliases with paise-accurate net totals",
+            matches.map { Triple(it.key, it.count, it.netPaise) } ==
+                listOf(Triple("café नमस्ते", 2, 9911L), Triple("café नमस्कार", 1, 9900L)))
+    }
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -956,5 +975,27 @@ fun emiLinkChecks() {
     check("EMI link: an amount far from the EMI is not suggested", L.suggestions(kia, inst25.copy(status = "DUE"), listOf(coffee)).isEmpty())
     val early = ach + mapOf("id" to "adv", "dateMillis" to inst25.dueMillis - 12 * 86_400_000L)
     check("EMI link: an advance payment up to 20 days early is suggested", L.suggestions(kia, inst25.copy(status = "DUE"), listOf(early)).size == 1)
+    // UAT 10 Dec: a part payment leaves only the rest due; an exact unlinked bank debit stops the reminder.
+    val dueP = Ledger.dues(mapOf("items" to listOf(kiaNoHistory), "expenses" to s1), now - 86_400_000L, now + 86_400_000L, now).first { it.key == "loan:kia:25" }
+    check("EMI due: a part payment leaves only the rest (₹10,660), not the full EMI", near(dueP.amount, 10660.0) && dueP.status != "PAID", dueP)
+    val st0 = Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now)
+    val unlinked = ach + mapOf("dateMillis" to now)
+    check("EMI reminder: the exact bank debit near the due date counts as paid for reminders",
+        L.likelyPaidBy(kia + ("paidInstallments" to 0.0), st0.schedule[24], listOf(unlinked)) != null)
+    check("EMI reminder: a different amount or a shop purchase does not hide the reminder",
+        L.likelyPaidBy(kia + ("paidInstallments" to 0.0), st0.schedule[24], listOf(coffee, ach + mapOf("amountInr" to 2000.0))) == null)
+    val kia0 = kia + ("paidInstallments" to 0.0)
+    fun hides(t: Map<String, Any?>) = L.likelyPaidBy(kia0, st0.schedule[24], listOf(t)) != null
+    check("EMI reminder safety: an insurance debit of the same amount does not hide the EMI", !hides(unlinked + mapOf("title" to "ACH D- LIC premium")))
+    check("EMI reminder safety: a debit from another account that does not name the loan does not hide it",
+        !hides(unlinked + mapOf("account" to "SBI Savings", "title" to "ACH D- Racpc II Gurugram-no")))
+    check("EMI reminder safety: a debit from another account that names the loan does hide it",
+        hides(unlinked + mapOf("account" to "SBI Savings", "title" to "ACH D- KIA Seltos loan")))
+    check("EMI reminder safety: a debit 8 days away does not hide it", !hides(unlinked + mapOf("dateMillis" to now + 8 * 86_400_000L)))
+    check("EMI reminder safety: a refund or reversal of the same amount does not hide it",
+        !hides(unlinked + mapOf("isRefund" to true)) && !hides(unlinked + mapOf("type" to "INCOME")) && !hides(unlinked + mapOf("status" to "FAILED")))
+    check("EMI reminder safety: a debit already linked to another instalment is not reused",
+        !hides(unlinked + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 24.0)))
+    check("EMI reminder safety: a deleted entry does not hide it", !hides(unlinked + mapOf("isDeleted" to true)))
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
 }

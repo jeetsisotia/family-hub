@@ -15,7 +15,8 @@ import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, paise, endOfDay } from "./finance-tools.mjs";
+import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -32,6 +33,7 @@ import * as agentHub from "./agent-hub.mjs";
 import * as taskCentre from "./task-centre.mjs";
 import * as career from "./career-profile.mjs";
 import * as crashLog from "./crash-log.mjs";
+import * as gmail from "./gmail-web.mjs";
 import { quickAnswer } from "./free-data.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
@@ -43,7 +45,7 @@ import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, 
 import { cabLink, mapsLink, hotelLink, CAB_SERVICES } from "./cab-links.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, reauthenticateWithPopup
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc,
@@ -286,6 +288,7 @@ $("btnSignOut").addEventListener("click", async () => {
   accountSession.begin(null);
   lockTaskCentre();
   lockCareerProfile();
+  lockGmail();
   aiRequestController?.abort();
   syncKeyUi();
   try { await signOut(auth); }
@@ -533,6 +536,7 @@ function closeFamilyUi() {
 }
 
 function resetRealtimeSession() {
+  lockGmail();
   aiRequestController?.abort(); aiRequestController = null;
   if (CALL.id) void endCall(true, true);
   else ringTone(false);
@@ -560,6 +564,7 @@ function resetRealtimeSession() {
   $("aiLog").replaceChildren(); $("aiLog").dataset.key = "";
   $("geminiKey").value = "";
   localStorage.removeItem("fh_family");
+  crashLog.clearLog(localStorage); // error text can include what the previous account was viewing
   aiSynced = false;
 }
 
@@ -1608,7 +1613,7 @@ $("remForm").addEventListener("submit", async (e) => {
   const priv = $("remPrivate").checked || !S.familyId;
   const data = {
     type: "reminder", title: $("remTitle").value.trim(), dateMillis: noon($("remDate").value), time: $("remTime").value || "",
-    repeat: "None", done: false, familyId: S.familyId, isDeleted: false,
+    repeat: ["Daily", "Weekly", "Monthly", "Yearly"].includes($("remRepeat").value) ? $("remRepeat").value : "None", done: false, familyId: S.familyId, isDeleted: false,
     createdByUid: S.user.uid, createdByName: S.profile.name || S.user.displayName || "", createdAt: Date.now(), updatedAt: Date.now()
   };
   if (!data.title) return;
@@ -1761,8 +1766,47 @@ function completeMonths(ex, now = Date.now()) {
   return [1, 2, 3].map((k) => [ms(d.getFullYear(), d.getMonth() - k), ms(d.getFullYear(), d.getMonth() - k + 1) - 1])
     .filter(([a]) => first <= a + 7 * DAY && ex.some((r) => num(r.dateMillis) >= a && num(r.dateMillis) < a + 40 * DAY));
 }
+let merchantHistoryScope = "", merchantHistoryLimit = 30;
+function renderMerchantHistory(expenses = allExpenses()) {
+  const month = $("insMerchantMonth"), search = $("insMerchantSearch"), picker = $("insMerchantChoice");
+  const scope = JSON.stringify([S.user?.uid, S.familyId, S.space]);
+  if (merchantHistoryScope !== scope) {
+    merchantHistoryScope = scope;
+    merchantHistoryLimit = 30;
+    search.value = "";
+    picker.value = "";
+  }
+  if (!month.value) month.value = monthKey(Date.now());
+  const query = search.value.trim().toLowerCase();
+  const merchants = merchantHistory(expenses.filter(row => monthKey(num(row.dateMillis)) === month.value))
+    .filter(({ name, key }) => name.toLowerCase().includes(query) || key.includes(query));
+  const selected = merchants.find(group => group.key === picker.value);
+  picker.innerHTML = '<option value="">Choose a merchant</option>' + merchants.map(group =>
+    `<option value="${esc(group.key)}"${selected === group ? " selected" : ""}>${esc(group.name)} · ${group.rows.length} · ${inr(group.netPaise / 100)}</option>`).join("");
+  picker.disabled = merchants.length === 0;
+  $("insMerchantSummary").textContent = selected
+    ? `${selected.rows.length} posted purchase${selected.rows.length === 1 ? "" : "s"} · ${inr(selected.netPaise / 100)} after linked refunds`
+    : merchants.length ? "Choose a merchant to see its transactions." : "No merchants match this month and search.";
+  $("insMerchantRows").innerHTML = (selected?.rows || []).slice(0, merchantHistoryLimit).map(row =>
+    `<li><button type="button" class="btn" data-merchant-entry="${esc(recordKey(row))}">${esc(row.title || selected.name)}</button>
+      <span class="small muted">${esc(fmtDate(num(row.dateMillis)))} · ${inr(spendAmt(row))}</span></li>`).join("");
+  $("insMerchantMore").hidden = merchantHistoryLimit >= (selected?.rows.length || 0);
+}
+for (const [id, event] of [["insMerchantSearch", "input"], ["insMerchantMonth", "change"], ["insMerchantChoice", "change"]]) {
+  $(id).addEventListener(event, () => {
+    merchantHistoryLimit = 30;
+    renderMerchantHistory();
+  });
+}
+$("insMerchantMore").addEventListener("click", () => { merchantHistoryLimit += 30; renderMerchantHistory(); });
+$("insMerchantRows").addEventListener("click", event => {
+  const key = event.target.closest("[data-merchant-entry]")?.dataset.merchantEntry;
+  const entry = key && allExpenses().find(row => recordKey(row) === key);
+  if (entry) openTx(entry);
+});
 function renderInsights() {
   const ex = allExpenses(), now = Date.now(), mk = monthKey(now);
+  renderMerchantHistory(ex);
   const inR = (a, b) => ex.filter((r) => num(r.dateMillis) >= a && num(r.dateMillis) <= b);
   const months = completeMonths(ex, now);
   const totals = months.map(([a, b]) => ({ spent: spentOf(inR(a, b)), income: incomeOf(inR(a, b)), rows: inR(a, b) }));
@@ -3172,9 +3216,11 @@ async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope
 
 // ---------- what a card or account is ----------
 let editingSrc = null;
+let editingSourceScope = null;
 $("srcList").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
   editingSrc = itemsOf(FIN_TYPES).find((r) => r.id === li.dataset.id && String(!!r._private) === li.dataset.priv); if (!editingSrc) return;
+  editingSourceScope = captureMutationScope();
   $("srcHead").textContent = editingSrc.title;
   const same = itemsOf(FIN_TYPES).filter((r) => r !== editingSrc && !!r._private === !!editingSrc._private && r.last4 && r.last4 === editingSrc.last4);
   $("srcInfo").textContent = (editingSrc.bank ? editingSrc.bank + " · " : "") + (editingSrc.last4 ? "ending " + editingSrc.last4 : "") +
@@ -3185,14 +3231,35 @@ $("srcList").addEventListener("click", (e) => {
 $("srcForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
-  const rec = editingSrc, type = $("srcType").value;
+  const rec = editingSrc, type = $("srcType").value, scope = editingSourceScope;
   $("srcDialog").close();
-  if (!rec || type === rec.type) return;
+  if (!rec || !scope || !["account", "card", "debit_card"].includes(type) || type === rec.type || !isMutationScopeCurrent(scope)) return;
   if (DEMO) { toast("Demo: nothing is saved"); return; }
-  const upd = { type, updatedAt: Date.now() };
-  if (type === "account" && !rec.category) upd.category = "Savings";
-  const ref = rec._private ? doc(db, "users", S.user.uid, "items", rec.id) : doc(db, "families", S.familyId, "items", rec.id);
-  try { await updateDoc(ref, upd); toast("Saved as " + $("srcType").selectedOptions[0].text.toLowerCase()); } catch (err) { toast("Could not change: " + err.code); }
+  const label = $("srcType").selectedOptions[0].text.toLowerCase();
+  const ref = rec._private ? doc(db, "users", scope.session.uid, "items", rec.id) : doc(db, "families", scope.familyId, "items", rec.id);
+  try {
+    await runTransaction(db, async transaction => {
+      assertMutationScope(scope);
+      if (!rec._private) {
+        if (!canEditSection("finance")) throw new Error("You have view access to Finance.");
+        const profile = await transaction.get(doc(db, "users", scope.session.uid));
+        if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+      }
+      const current = (await transaction.get(ref)).data();
+      assertMutationScope(scope);
+      if (!current || current.isDeleted || ["type", "title", "bank", "last4"].some(key => rec[key] !== current[key])) {
+        throw new Error("The payment source changed. Reopen it to review its details.");
+      }
+      const history = [...scopedRows("expenses"), ...scopedRows("items")];
+      if (instrumentHasHistory(rec, history)) throw new Error("This source has linked records. Add a separate source to preserve its history.");
+      const patch = { type, updatedAt: Date.now() };
+      if (type === "account" && !current.category) patch.category = "Savings";
+      transaction.update(ref, patch);
+    });
+    if (isMutationScopeCurrent(scope)) toast("Saved as " + label);
+  } catch (error) {
+    if (isMutationScopeCurrent(scope)) toast(mutationMessage(error));
+  }
 });
 
 
@@ -3993,6 +4060,55 @@ $("problemCopy").addEventListener("click", async () => {
 });
 $("problemClear").addEventListener("click", () => { crashLog.clearLog(problemStorage); renderProblems(); });
 renderProblems();
+// Gmail (read-only): the token is kept only in this variable, never stored, and dropped on any account change.
+let gmailToken = "", gmailUid = "", gmailResults = [], gmailController = null;
+function lockGmail() {
+  gmailToken = ""; gmailUid = ""; gmailResults = []; gmailController?.abort(); gmailController = null;
+  if ($("gmailList")) { $("gmailList").innerHTML = ""; $("gmailNote").textContent = "Not connected."; $("gmailSearch").classList.add("hidden"); $("gmailConnect").classList.remove("hidden"); $("gmailDisconnect").classList.add("hidden"); }
+}
+function renderGmail() {
+  $("gmailSearch").classList.toggle("hidden", !gmailToken); $("gmailConnect").classList.toggle("hidden", !!gmailToken); $("gmailDisconnect").classList.toggle("hidden", !gmailToken);
+  $("gmailList").innerHTML = gmailResults.map((m, i) => `<li><div><strong>${esc(m.subject)}</strong><div class="small muted">${esc(m.from)}${m.date ? " · " + esc(new Date(m.date).toLocaleDateString()) : ""}</div><div class="small">${esc(m.snippet)}</div></div><button class="btn" type="button" data-gmail-use="${i}">Put in assistant box</button></li>`).join("");
+}
+$("gmailConnect").addEventListener("click", async () => {
+  if (DEMO || !auth.currentUser) { $("gmailNote").textContent = "Sign in first."; return; }
+  const session = accountSession.capture();
+  const provider = new GoogleAuthProvider(); provider.addScope(gmail.GMAIL_SCOPE);
+  provider.setCustomParameters({ login_hint: auth.currentUser.email || "" });
+  try {
+    const result = await reauthenticateWithPopup(auth.currentUser, provider);
+    const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken || "";
+    if (!accountSession.isCurrent(session)) return;
+    if (!token) { $("gmailNote").textContent = "Google did not grant mail access."; return; }
+    gmailToken = token; gmailUid = session.uid; $("gmailNote").textContent = "Connected for this page only. Closing the tab disconnects.";
+    renderGmail();
+  } catch (e) {
+    $("gmailNote").textContent = e?.code === "auth/user-mismatch" ? "Choose the same Google account you are signed in with." :
+      e?.code === "auth/popup-closed-by-user" ? "Not connected." : "Could not connect Gmail: " + (e?.code || e?.message || "error");
+  }
+});
+$("gmailDisconnect").addEventListener("click", () => lockGmail());
+$("gmailSearch").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!gmailToken || gmailUid !== auth.currentUser?.uid) { lockGmail(); return; }
+  gmailController?.abort(); const controller = gmailController = new AbortController(), uid = gmailUid;
+  $("gmailNote").textContent = "Searching…";
+  try {
+    const found = await gmail.searchMail(gmailToken, $("gmailQuery").value, { signal: controller.signal, fetchImpl: (url, options) => fetch(url, options) });
+    if (controller !== gmailController || uid !== gmailUid) return;
+    gmailResults = found; $("gmailNote").textContent = found.length ? `${found.length} message${found.length === 1 ? "" : "s"}. Nothing is sent to the AI unless you choose one.` : "No messages match.";
+    renderGmail();
+  } catch (err) {
+    if (controller !== gmailController) return;
+    if (err instanceof gmail.GmailAuthError) { lockGmail(); $("gmailNote").textContent = "Gmail access expired. Connect again."; }
+    else $("gmailNote").textContent = "Could not search Gmail right now.";
+  }
+});
+$("gmailList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-gmail-use]"); const m = b && gmailResults[Number(b.dataset.gmailUse)]; if (!m) return;
+  $("aiText").value = `${gmail.messageText(m)}\n\n`; $("aiText").focus();
+  $("gmailNote").textContent = "Added to the assistant box. Review it before you send.";
+});
 const careerStore = career.indexedDbStore();
 function careerForm() {
   const form = $("careerForm");
@@ -5392,6 +5508,10 @@ function endGroupLocal(msg) {
 const SPECS = RECORD_SPECS;
 let recEditing = null;
 const isoDay = (ms) => recordDateInput(num(ms));
+function settlementMembers() {
+  const current = { uid: S.user?.uid, name: S.profile?.name || S.user?.displayName || "" };
+  return [...(S.members || []).filter(member => member.status === "ACTIVE" && member.uid !== current.uid), current];
+}
 function recordDraftValues() {
   if (!recEditing) return {};
   return Object.fromEntries(SPECS[recEditing.type].fields.map(([key, , kind]) => {
@@ -5419,6 +5539,8 @@ function openRecord(type, rec, suggestion = null) {
   const sp = SPECS[type]; if (!sp) return toast("Open this feature from App Hub.");
   const name = S.profile?.name || S.user?.displayName || "";
   const defaults = getRecordDefaults(type, { userName: name });
+  const settle = type === "settle" ? splitParties(settlementMembers()) : [];
+  if (settle.length) defaults.paidBy = settle.find(person => person.uid === S.user?.uid)?.name || name;
   const draft = rec || { ...defaults, ...(suggestion ? recurringRecordDraft(type, suggestion) : {}) };
   recEditing = { type, rec: rec || null, scope: captureMutationScope(), suggestion };
   $("recHead").textContent = (rec ? "Edit " : "Add ") + sp.title.toLowerCase();
@@ -5431,13 +5553,18 @@ function openRecord(type, rec, suggestion = null) {
     const attributes = [meta.min != null ? `min="${meta.min}"` : "", meta.max != null ? `max="${meta.max}"` : "", meta.maxLength != null ? `maxlength="${meta.maxLength}"` : "", meta.pattern ? `pattern="${esc(meta.pattern)}"` : "", meta.inputMode ? `inputmode="${meta.inputMode}"` : "", required ? "required" : ""].join(" ");
     let input;
     if (Array.isArray(kind)) input = `<select data-k="${key}" ${required ? "required" : ""}>${resolveFieldOptions(type, key, { items: choices, currentValue: value }).map(option => `<option ${String(value ?? "") === option ? "selected" : ""} value="${esc(option)}">${esc(option || "—")}</option>`).join("")}</select>`;
+    else if (kind === "member" && type === "settle" && settle.length) {
+      const names = [...new Set([...settle.map(person => person.name), value].filter(Boolean))];
+      input = `<select data-k="${key}" required>${names.map(option => `<option value="${esc(option)}"${option === value ? " selected" : ""}>${esc(option)}</option>`).join("")}</select>`;
+    }
     else if (kind === "member") input = `<input data-k="${key}" list="recMemberNames" value="${esc(value ?? "")}" ${attributes}>`;
     else if (kind === "date") input = `<input data-k="${key}" type="date" value="${recordDateInput(value)}" ${attributes}>`;
     else if (kind === "area") input = `<textarea data-k="${key}" rows="3" ${attributes}>${esc(value ?? "")}</textarea>`;
     else if (kind === "boolean") input = `<input data-k="${key}" type="checkbox" ${value === true ? "checked" : ""}>`;
     else input = `<input data-k="${key}" type="${kind === "number" ? "number" : kind === "time" ? "time" : "text"}" ${kind === "number" ? `step="${meta.step ?? "any"}"` : ""} value="${esc(kind === "time" ? normalizeRecordTime(value) : value ?? "")}" ${attributes}>`;
     return `<label${kind === "area" ? ' class="wide"' : ""}>${esc(label)}${input}</label>`;
-  }).join("") + `<datalist id="recMemberNames">${members.map(member => `<option value="${esc(member)}">`).join("")}</datalist>` + (sp.note ? `<p class="small muted wide editor-note">${esc(sp.note)}</p>` : "");
+  }).join("") + `<datalist id="recMemberNames">${members.map(member => `<option value="${esc(member)}">`).join("")}</datalist>` + (sp.note ? `<p class="small muted wide editor-note">${esc(sp.note)}</p>` : "") +
+    (settle.length ? `<p class="small muted wide">Use these member labels when entering shares. ${settle.map(person => esc(person.name)).join(", ")}${rec && !rec.splitSharesPaise ? " Review the participants before saving this older split." : ""}</p>` : "");
   $("recPrivateRow").classList.toggle("hidden", !S.familyId);
   $("recPrivate").checked = !!selectedPrivate;
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
@@ -5462,7 +5589,13 @@ const recRef = (col, id, priv, scope = captureMutationScope()) => {
   return priv ? doc(db, "users", scope.session.uid, col, id) : doc(db, "families", scope.familyId, col, id);
 };
 function recValues() {
-  return serializeRecordValues(recEditing.type, recordDraftValues(), { existing: recEditing.rec, userName: S.profile?.name || S.user?.displayName || "" });
+  const { type, rec } = recEditing;
+  const values = serializeRecordValues(type, recordDraftValues(), { existing: rec, userName: S.profile?.name || S.user?.displayName || "" });
+  if (type !== "settle" || (rec?.splitSharesPaise && Number(rec.amountInr) === Number(values.amountInr) &&
+    ["paidBy", "splitWith", "splitMode", "splitDetail"].every(key => (rec[key] || "") === (values[key] || "")))) return values;
+  const stable = splitMemberFields(values, settlementMembers());
+  if (!stable) throw new Error("Choose the payer and enter valid shares. Use the full label for members with the same name.");
+  return { ...values, ...stable };
 }
 async function checkTransactionAccess(transaction, scope, sections) {
   assertMutationScope(scope);
@@ -5817,8 +5950,59 @@ async function commitPanelIntent(intent, scope, planner, overlay, collections) {
   });
   assertMutationScope(scope); return result;
 }
+async function recordSplitPayment(payment, group, scope, rows, members) {
+  assertMutationScope(scope);
+  if (DEMO) return toast("Demo: nothing is saved");
+  const openedSpace = S.space;
+  if (!rows.length || !rows.every(row => !!row._private === group.personal) ||
+    !inSpace({ _private: group.personal }) || !canWriteRecord(group.personal, "settle")) {
+    throw new Error("Reopen Settle Up to review the payment.");
+  }
+  const from = splitPartyName(payment.from, members, rows), to = splitPartyName(payment.to, members, rows);
+  if (!confirm(`Record ${from} paying ${to} ${inr(payment.amount)}?`)) return;
+  const id = await splitPaymentIdentity(payment, rows);
+  const ref = recRef("items", id, group.personal, scope);
+  await runTransaction(db, async transaction => {
+    if (openedSpace !== S.space) throw new Error("The space changed. Reopen Settle Up to review the payment.");
+    await checkTransactionAccess(transaction, scope, new Set(group.personal ? [] : [itemSection("settle")]));
+    if (!group.personal) {
+      const profile = await transaction.get(doc(db, "users", scope.session.uid));
+      if (profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+    }
+    const existing = await transaction.get(ref);
+    assertMutationScope(scope);
+    if (existing.exists()) return;
+    const current = await Promise.all(rows.map(async row => {
+      const snapshot = await transaction.get(recRef("items", row.id, group.personal, scope));
+      assertUnchangedRecord("settle", row, snapshot.data());
+      return { ...snapshot.data(), id: row.id, _private: group.personal };
+    }));
+    if (!splitBalance(current, settlementMembers()).payments.some(t => t.from === payment.from && t.to === payment.to && t.amount === payment.amount)) {
+      throw new Error("The split changed. Review the updated balances before recording a payment.");
+    }
+    const fields = { title: `Payment from ${from} to ${to}`, paidBy: from, splitWith: to,
+      splitMode: "Exact amounts", splitDetail: `${to} ${payment.amount}`, amountInr: payment.amount,
+      trip: group.trip, isPayment: true, settled: false, isDeleted: false, type: "settle", familyId: scope.familyId };
+    if (payment.from.startsWith("member:")) {
+      const payer = payment.from.replace(/^member:/, ""), recipient = payment.to.replace(/^member:/, "");
+      fields.paidByUid = payer;
+      fields.splitSharesPaise = { [recipient]: paise(payment.amount) };
+      fields.splitPartyNames = { [payer]: from, [recipient]: to };
+    }
+    assertMutationScope(scope);
+    if (openedSpace !== S.space) throw new Error("The space changed. Reopen Settle Up to review the payment.");
+    transaction.set(ref, { ...fields, ...recordAudit(scope), createdByUid: scope.session.uid,
+      createdByName: S.profile?.name || S.user?.displayName || "", createdAt: Date.now() });
+  });
+  if (isMutationScopeCurrent(scope)) toast("Payment recorded");
+}
 recordsPanel = mountRecordsPanel($("recordsWorkspace"), {
   getState: () => ({ items: allItems() }), getCalendarEvents: allEvents, canWrite: canWriteRecord, onEdit: openRecord,
+  settlementMembers,
+  recordSettlement(payment, group, scope, rows) {
+    const members = settlementMembers();
+    return recordSplitPayment(payment, group, scope, rows, members);
+  },
   captureScope: captureMutationScope, renderRecurring,
   // Meeting notes as a Word document, built on this device (nothing is uploaded). Bound to the account, family,
   // space and read access that rendered the button.

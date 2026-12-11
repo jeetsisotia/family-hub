@@ -69,6 +69,9 @@ private val kindColors = mapOf(
 /** Saves one found item where it belongs: bills to Finance, renewals and policies to their lists, actions as reminders. */
 suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVisible: Boolean, cards: List<Rec>, dues: List<ParsedAlert>) {
     val a = if (e.kind != null && a0.kind in setOf("card", "account", "debit_card")) a0.copy(kind = e.kind) else a0
+    require(!com.familyhub.app.money.AlertParser.hasSavedInstrument(a, env.data["items"].orEmpty())) {
+        "This instrument is already saved in Personal."
+    }
     val now = System.currentTimeMillis()
     val repo = env.repo
     val note = "Found in ${if (a.source == "SMS") "SMS" else "email"}" + (a.minDue?.let { " • minimum due ₹%,.0f".format(it) } ?: "")
@@ -138,7 +141,10 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
         )
         "card" -> {
             // The due day comes from the newest bill reminder for the same card, if one was found.
-            val dueDay = dues.filter { it.kind == "card_due" && it.last4 == a.last4 }.mapNotNull { it.dueMillis }.maxOrNull()
+            val dueDay = dues.filter {
+                it.kind == "card_due" && it.last4 == a.last4 && it.dueMillis != null &&
+                    com.familyhub.app.money.AlertParser.sameIssuer(it.bank, a.bank)
+            }.maxByOrNull { it.receivedMillis }?.dueMillis
                 ?.let { Calendar.getInstance().apply { timeInMillis = it }.get(Calendar.DAY_OF_MONTH).toDouble() }
             repo.saveScoped(
                 env.familyId, env.uid, "items", null,
@@ -150,14 +156,10 @@ suspend fun saveFoundAlert(env: AppEnv, a0: ParsedAlert, e: AlertEdit, familyVis
             )
         }
         "debit_card" -> {
-            // Linked to your only account with the same bank, so its spends lower that account's balance.
-            val acct = env.data["items"].orEmpty().filter { Ledger.live(it) && Ledger.isPersonal(it) && it.str("type") == "account" &&
-                a.bank.isNotBlank() && it.str("bank").lowercase().startsWith(a.bank.substringBefore(' ').lowercase()) }.singleOrNull()
             repo.saveScoped(
                 env.familyId, env.uid, "items", null,
                 mapOf(
                     "type" to "debit_card", "title" to e.title, "bank" to a.bank, "last4" to a.last4,
-                    "account" to (acct?.str("title") ?: ""), "accountId" to (acct?.str("id") ?: ""),
                     "notes" to "Found in bank alerts", "sourceKey" to a.key, "createdAt" to now
                 ),
                 true

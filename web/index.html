@@ -309,6 +309,17 @@
             <p class="small muted">From your transactions only. Emergency fund, debt load and card use need bank balances, loans and card limits: see Financial health in the app.</p></div>
           <div class="card"><h3>Categories: this month vs a usual month</h3><div class="sarah-table-scroll" role="region" tabindex="0" aria-label="Category insights horizontally scrollable table"><table class="dt" id="insCats"></table></div></div>
         </div>
+        <div class="card stack">
+          <h3>Merchants</h3>
+          <div class="row wrap">
+            <label class="small">Month <input type="month" id="insMerchantMonth"></label>
+            <label class="small">Search merchants <input type="search" id="insMerchantSearch"></label>
+            <label class="small">Merchant <select id="insMerchantChoice"></select></label>
+          </div>
+          <p id="insMerchantSummary" class="small muted" aria-live="polite"></p>
+          <ul id="insMerchantRows" class="list"></ul>
+          <button id="insMerchantMore" class="btn" type="button" hidden>Show more transactions</button>
+        </div>
         <div class="grid two">
           <div class="card"><h3>What if I cut spending?</h3>
             <label class="small">Cut by <input id="cutPct" type="range" min="5" max="50" step="5" value="10"> <b id="cutVal">10%</b></label>
@@ -420,6 +431,7 @@
           <input id="remTitle" placeholder="Remind me to…" required aria-label="Reminder">
           <input id="remDate" type="date" required aria-label="Date">
           <input id="remTime" type="time" value="09:00" aria-label="Time">
+          <select id="remRepeat" aria-label="Repeats"><option>None</option><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Yearly</option></select>
           <label class="check"><input id="remPrivate" type="checkbox" checked> Only me</label>
           <button class="btn primary" type="submit">Add</button>
         </form>
@@ -465,6 +477,20 @@
           <div id="agentFavWrap" class="hidden"><h4>Favourites</h4><ul id="agentFav" class="list agent-list"></ul></div>
           <div id="agentRecentWrap" class="hidden"><h4>Recent</h4><ul id="agentRecent" class="list agent-list"></ul></div>
           <ul id="agentList" class="list agent-list" aria-live="polite"></ul>
+        </details>
+        <details class="card" id="gmailCard">
+          <summary><strong>Email (Gmail, read-only)</strong></summary>
+          <p class="small muted">Search your Gmail from here. Access is read-only, lasts only while this page is open and is never saved. A message reaches the AI only if you put it in the assistant box.</p>
+          <div class="row wrap">
+            <button class="btn primary" type="button" id="gmailConnect">Connect Gmail</button>
+            <button class="btn hidden" type="button" id="gmailDisconnect">Disconnect</button>
+          </div>
+          <form id="gmailSearch" class="row wrap hidden" autocomplete="off">
+            <input id="gmailQuery" class="grow" type="search" maxlength="300" placeholder="e.g. from:bank statement" aria-label="Search mail">
+            <button class="btn" type="submit">Search</button>
+          </form>
+          <p id="gmailNote" class="small muted" role="status">Not connected.</p>
+          <ul id="gmailList" class="list"></ul>
         </details>
         <details class="card" id="careerProfile">
           <summary><strong>Career profile</strong> <span class="small muted" id="careerProfileCount"></span></summary>
@@ -925,7 +951,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=255"></script>
+  <script type="module" src="app.js?v=259"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

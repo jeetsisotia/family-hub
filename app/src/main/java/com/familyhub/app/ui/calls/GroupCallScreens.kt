@@ -42,12 +42,15 @@ private val CallBg = Brush.verticalGradient(listOf(Color(0xFF15161B), Color(0xFF
 @Composable
 fun GroupCallOverlay(env: AppEnv?) {
     val ui by GroupCallManager.ui.collectAsState()
-    when (ui.phase) {
-        GroupPhase.IDLE -> Unit
-        GroupPhase.RINGING -> GroupRinging(ui, env?.uid.orEmpty())
-        GroupPhase.IN_CALL -> GroupInCall(ui, env?.uid.orEmpty())
-        GroupPhase.ENDED -> Box(Modifier.fillMaxSize().background(CallBg), contentAlignment = Alignment.Center) {
-            Text(ui.message, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
+    if (ui.phase == GroupPhase.IDLE) return
+    Box(Modifier.fillMaxSize().closeKeyboardForCall(ui.phase)) {
+        when (ui.phase) {
+            GroupPhase.IDLE -> Unit
+            GroupPhase.RINGING -> GroupRinging(ui, env?.uid.orEmpty())
+            GroupPhase.IN_CALL -> GroupInCall(ui, env?.uid.orEmpty())
+            GroupPhase.ENDED -> Box(Modifier.fillMaxSize().background(CallBg), contentAlignment = Alignment.Center) {
+                Text(ui.message, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
+            }
         }
     }
 }

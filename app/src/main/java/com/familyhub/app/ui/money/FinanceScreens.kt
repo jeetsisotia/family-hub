@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.hub.itemsInSpace
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
@@ -44,7 +45,8 @@ import com.familyhub.app.ui.common.PhotoCodec
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.common.plural
-import com.familyhub.app.ui.hub.homeViewFilter
+import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.spaceRecords
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import kotlinx.coroutines.launch
@@ -67,11 +69,13 @@ private fun monthRange(offset: Int = 0): Pair<Long, Long> {
     return from to c.timeInMillis - 1
 }
 
-/** Family View counts shared entries; My View counts the person's own. */
+/**
+ * Family View counts shared entries; Personal counts the "Only me" entries. One rule for Finance, its lists, Home and the
+ * assistant (homeSpaceFilter), so the same space never shows two different totals: Personal used to also include shared
+ * entries the person added, which made the list longer than the Personal dashboard it was opened from.
+ */
 fun viewData(env: AppEnv, familyView: Boolean): Map<String, List<Rec>> {
-    val otherNames = env.members.filter { it.uid != env.uid }.map { it.name }
-    val f = homeViewFilter(familyView, env.uid, env.profile.name, otherNames)
-    return env.data.mapValues { (_, list) -> list.filter(f) }
+    return env.spaceRecords(familyView)
 }
 
 @Composable
@@ -94,7 +98,9 @@ fun FinanceOverview(env: AppEnv) {
     val all = env.data["expenses"].orEmpty()
     val s = remember(data) { Ledger.summary(data, from, to, now, all) }
     val dues = remember(data) {
-        Ledger.dues(mapOf("items" to data["items"].orEmpty(), "expenses" to all), from - 60 * Ledger.DAY, to + 7 * Ledger.DAY, now)
+        mapOf("items" to data["items"].orEmpty(), "expenses" to all).let { m ->
+            com.familyhub.app.money.EmiLink.open(Ledger.dues(m, from - 60 * Ledger.DAY, to + 7 * Ledger.DAY, now), m, now)
+        }
             .filter { it.status != "PAID" && (it.sourceCollection != "expenses" || data["expenses"].orEmpty().any { e -> e.str("id") == it.sourceId }) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -130,7 +136,7 @@ fun FinanceOverview(env: AppEnv) {
 fun HomeDues(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
     val dues = remember(env.data) {
-        Ledger.dues(env.data, now - 60 * Ledger.DAY, now + 10 * Ledger.DAY, now)
+        com.familyhub.app.money.EmiLink.open(Ledger.dues(env.data, now - 60 * Ledger.DAY, now + 10 * Ledger.DAY, now), env.data, now)
             .filter { it.status != "PAID" && (it.snoozedUntil ?: 0L) <= now }
     }
     if (dues.isEmpty()) return
@@ -371,7 +377,7 @@ fun DueCalendarScreen(env: AppEnv) {
     var selectedDay by remember { mutableStateOf<Int?>(null) }
     val (from, to) = remember(offset) { monthRange(offset) }
     val now = remember { System.currentTimeMillis() }
-    val dues = remember(env.data, offset) { Ledger.dues(env.data, from, to, now) }
+    val dues = remember(env.data, offset) { com.familyhub.app.money.EmiLink.open(Ledger.dues(env.data, from, to, now), env.data, now) }
     val cal = remember(offset) { Calendar.getInstance().apply { timeInMillis = from } }
     val daysIn = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val firstDow = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Monday first
@@ -435,11 +441,11 @@ fun DueCalendarScreen(env: AppEnv) {
 @Composable
 fun AccountsScreen(env: AppEnv) {
     val scope = rememberCoroutineScope()
-    val items = env.data["items"].orEmpty()
+    val items = env.itemsInSpace()
     val debit = items.filter { it.str("type") == "debit_card" && Ledger.live(it) }
     val accounts = items.filter { it.str("type") == "account" && Ledger.live(it) }
     val through = Ledger.endOfDay(System.currentTimeMillis())
-    val balances = remember(env.data, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
+    val balances = remember(env.data, accounts, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Accounts", onBack = env.onBack, compact = true) {
             TextButton(onClick = { env.navigate("accounts") }) { Text("Add / edit") }
@@ -665,8 +671,8 @@ private fun CardFace(c: Ledger.CardStatus, card: Rec, index: Int, onClick: () ->
 @Composable
 fun CreditCardsScreen(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
-    val cards = env.data["items"].orEmpty().filter { it.str("type") == "card" && Ledger.live(it) }.sortedBy { it.str("title") }
-    val status = remember(env.data) { cards.map { Ledger.cardStatus(it, env.data["expenses"].orEmpty(), now) } }
+    val cards = env.itemsInSpace().filter { it.str("type") == "card" && Ledger.live(it) }.sortedBy { it.str("title") }
+    val status = remember(env.data, cards) { cards.map { Ledger.cardStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Add / edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -692,33 +698,27 @@ fun CreditCardsScreen(env: AppEnv) {
                         OutlinedButton(onClick = { env.navigate("ccard:" + Ledger.instrumentRouteKey(cards[i])) }) { Text("Details") }
                         var more by remember { mutableStateOf(false) }
                         val scopeC = rememberCoroutineScope()
+                        fun correctType(type: String) {
+                            more = false
+                            val card = cards[i]
+                            val records = env.data["expenses"].orEmpty() + env.data["items"].orEmpty()
+                            if (Ledger.instrumentHasHistory(card, records)) {
+                                android.widget.Toast.makeText(ctxC, "This card has linked records. Add a separate source to preserve its history.", android.widget.Toast.LENGTH_LONG).show()
+                                return
+                            }
+                            scopeC.launch {
+                                try { env.repo.correctInstrumentType(env.familyId, env.uid, card, type) }
+                                catch (e: Exception) {
+                                    android.widget.Toast.makeText(ctxC, e.message ?: "Could not change the payment source.", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
                         Box {
                             OutlinedButton(onClick = { more = true }) { Text("More") }
                             DropdownMenu(more, { more = false }) {
                                 DropdownMenuItem(text = { Text("Import statement") }, onClick = { more = false; env.navigate("statement_import") })
-                                // Saved from a bank message by mistake? Turn it into what it really is (nothing is deleted).
-                                DropdownMenuItem(text = { Text("Not a credit card: it's a debit card") }, onClick = {
-                                    more = false
-                                    val card = cards[i]
-                                    val acct = env.data["items"].orEmpty().filter { Ledger.live(it) && it.str("type") == "account" && card.str("bank").isNotBlank() &&
-                                        it.str("bank").lowercase().startsWith(card.str("bank").substringBefore(' ').lowercase()) }.singleOrNull()
-                                    scopeC.launch {
-                                        env.repo.setFieldsScoped(env.familyId, env.uid, "items", card, mapOf("type" to "debit_card",
-                                            "title" to card.str("title").replace("card", "debit card"), "account" to (acct?.str("title") ?: ""),
-                                            "accountId" to (acct?.str("id") ?: ""), "updatedAt" to System.currentTimeMillis()))
-                                    }
-                                })
-                                DropdownMenuItem(text = { Text("Not a credit card: it's a bank account") }, onClick = {
-                                    more = false
-                                    val card = cards[i]
-                                    val same = env.data["items"].orEmpty().any { Ledger.live(it) && it.str("type") == "account" && it.str("last4") == card.str("last4") }
-                                    scopeC.launch {
-                                        // If that account is already saved, this card copy goes to Recently deleted instead.
-                                        env.repo.setFieldsScoped(env.familyId, env.uid, "items", card,
-                                            if (same) mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis())
-                                            else mapOf("type" to "account", "title" to card.str("title").replace("card", "account"), "category" to "Savings", "updatedAt" to System.currentTimeMillis()))
-                                    }
-                                })
+                                DropdownMenuItem(text = { Text("Correct type to debit card") }, onClick = { correctType("debit_card") })
+                                DropdownMenuItem(text = { Text("Correct type to bank account") }, onClick = { correctType("account") })
                             }
                         }
                     }
@@ -846,8 +846,8 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
 @Composable
 fun LoansScreen(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
-    val loans = env.data["items"].orEmpty().filter { it.str("type") == "loan" && Ledger.live(it) }
-    val status = remember(env.data) { loans.map { Ledger.loanStatus(it, env.data["expenses"].orEmpty(), now) } }
+    val loans = env.itemsInSpace().filter { it.str("type") == "loan" && Ledger.live(it) }
+    val status = remember(env.data, loans) { loans.map { Ledger.loanStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Loans & EMI", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Add / edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

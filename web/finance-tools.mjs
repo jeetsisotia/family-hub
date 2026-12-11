@@ -18,6 +18,15 @@ const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "s
 export const isPosted = row => live(row) && paid(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
+export function instrumentHasHistory(instrument, records) {
+  if (!instrument.id) return true;
+  const title = str(instrument, "title");
+  const links = [["cardId", "card"], ["accountId", "account"], ["toAccountId", "toAccount"]];
+  return records.some(row => sameScope(row, instrument) && links.some(([id, label]) => {
+    const linked = str(row, id);
+    return linked === instrument.id || (!linked && title && title !== "None" && row[label] === title);
+  }));
+}
 export const dueIdentity = (due) => `${due?._private ? "private" : "family"}:${due?.key || ""}`;
 export function paise(value) {
   const result = Math.round(Number(value) * 100);
@@ -300,7 +309,7 @@ export function loanStatus(loan, expenses, now = Date.now()) {
     if (paidHere === undefined && declared > 0 && dueMillis < today + DAY) { declared--; isPaid = true; }
     else if (paidHere === undefined && !isPaid && unnumbered > 0) { unnumbered--; isPaid = true; }
     const status = isPaid ? "PAID" : paidHere > 0 ? "PARTIAL" : dueMillis < today ? "OVERDUE" : dueMillis <= today + 7 * DAY ? "DUE" : "UPCOMING";
-    schedule.push({ no, dueMillis, emi: round2(principalPart + interest), principal: round2(principalPart), interest: round2(interest), balanceAfter: round2(balance), status });
+    schedule.push({ no, dueMillis, emi: round2(principalPart + interest), principal: round2(principalPart), interest: round2(interest), balanceAfter: round2(balance), status, paid: round2((paidHere || 0) / 100) });
   }
   const unpaid = schedule.filter((row) => row.status !== "PAID"), paidCount = tenure - unpaid.length;
   return { id: loan.id, title: loan.title || "Loan", _private: !!loan._private, principal, rate, tenure, emi: round2(payment), paidCount,
@@ -316,6 +325,29 @@ const renewableCycles = new Set(["", "monthly", "quarterly", "yearly", "annual",
 const unconfirmedRenewal = new Set([...unpostedStatuses, "REVERSED"]);
 const renewalMerchant = value => value.toLowerCase().normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u)
   .filter(word => word && !renewalNoise.has(word)).join(" ");
+const merchantLabel = row => str(row, "merchant") || str(row, "title");
+export const merchantHistoryKey = row => renewalMerchant(merchantLabel(row).split("@")[0]);
+
+export function merchantHistory(records) {
+  const groups = new Map();
+  for (const row of records) {
+    if (!isPosted(row) || row.notExpense === true || !["EXPENSE", "BILL", "EMI"].includes(type(row))) continue;
+    const key = merchantHistoryKey(row);
+    if (!key) continue;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, name: "", rows: [], netPaise: 0 };
+      groups.set(key, group);
+    }
+    group.rows.push(row);
+    group.netPaise += Math.round(purchaseNetAmount(row) * 100);
+  }
+  for (const group of groups.values()) {
+    group.rows.sort((a, b) => n(b, "dateMillis") - n(a, "dateMillis"));
+    group.name = merchantLabel(group.rows[0]);
+  }
+  return [...groups.values()].sort((a, b) => b.netPaise - a.netPaise || a.key.localeCompare(b.key));
+}
 const subscriptionDueKey = (sub, due) => `sub:${sub.id}:${monthKey(due)}`;
 
 export function matchImportedRenewal(entry, items, now = Date.now()) {
@@ -559,8 +591,20 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
   const output = [], materialised = new Set(), today = startOfDay(now);
   const status = (isPaid, at) => isPaid ? "PAID" : at < today ? "OVERDUE" : "UNPAID";
   const add = (row) => output.push({ ...row, _private: privateScope });
+  const partPaid = new Map();
+  const partPaidInstalment = (tx) => {
+    const loanId = str(tx, "loanId"), no = number(tx.installmentNo); if (!loanId || no === null) return false;
+    if (!partPaid.has(loanId)) {
+      const loan = items.find((row) => live(row) && row.type === "loan" && row.id === loanId);
+      partPaid.set(loanId, loan ? new Set(loanStatus(loan, expenses, now).schedule.filter((p) => p.status === "PARTIAL").map((p) => p.no)) : new Set());
+    }
+    return partPaid.get(loanId).has(no);
+  };
   for (const tx of expenses) {
-    const kind = type(tx), key = str(tx, "dueKey"); if (key) materialised.add(key);
+    const kind = type(tx), key = str(tx, "dueKey");
+    // A part payment of an EMI does not settle it: the instalment stays in the calendar with the rest to pay.
+    if (kind === "EMI" && live(tx) && !tx.mergedInto && paid(tx) && partPaidInstalment(tx)) continue;
+    if (key) materialised.add(key);
     if (!live(tx) || tx.mergedInto || (!key && !["BILL", "EMI"].includes(kind))) continue;
     const at = number(tx.dueDateMillis) ?? number(tx.dateMillis); if (at === null || at < from || at > to) continue;
     const isPaid = ["BILL", "EMI"].includes(kind) ? paid(tx) : true;
@@ -597,7 +641,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
     for (const part of state.schedule) {
       const key = `loan:${loan.id}:${part.no}`;
       if (part.dueMillis < from || part.dueMillis > to || materialised.has(key)) continue;
-      add({ key, kind: "emi", title: `${state.title} EMI ${part.no}/${state.tenure}`, amount: part.emi, minAmount: null, dueMillis: part.dueMillis,
+      add({ key, kind: "emi", title: `${state.title} EMI ${part.no}/${state.tenure}`, amount: part.status === "PAID" ? part.emi : round2(Math.max(0, part.emi - (part.paid || 0))), minAmount: null, dueMillis: part.dueMillis,
         status: part.status === "PAID" ? "PAID" : part.status === "OVERDUE" || (part.status === "PARTIAL" && part.dueMillis < today) ? "OVERDUE" : "UNPAID", snoozedUntil: null,
         sourceCollection: "items", sourceId: loan.id, paidTxnId: null, category: "Loan & EMI", warning: state.warning });
     }

@@ -44,6 +44,7 @@ import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.home.Space
 import com.familyhub.app.ui.hub.homeSpaceFilter
+import com.familyhub.app.ui.hub.spaceFilter
 import com.familyhub.app.ui.modules.FinanceModule
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.financeCategories
@@ -357,7 +358,7 @@ fun FinanceDashboard(env: AppEnv) {
     var editing by remember { mutableStateOf<Rec?>(null) }
     var open by remember { mutableStateOf<Rec?>(null) }
     val range = FinanceMonth.month(System.currentTimeMillis(), offset)
-    val inSpace = remember(familyView) { homeSpaceFilter(familyView) }
+    val inSpace = remember(familyView, env.uid, env.profile.name, env.members) { env.spaceFilter(familyView) }
     val expenseRecords = env.data["expenses"].orEmpty()
     val itemRecords = env.data["items"].orEmpty()
     val expenses = remember(expenseRecords, inSpace) { expenseRecords.filter(inSpace) }
@@ -466,7 +467,8 @@ fun FinanceDashboard(env: AppEnv) {
                         }
                     }
                 }
-                item { SectionHeader("Latest", "View all") { env.navigate("transactions") } }
+                // Open the list in the space and month shown here (the same route the category rows use), so it holds exactly these entries.
+                item { SectionHeader("Latest", "View all") { env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:") } }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
@@ -511,7 +513,9 @@ fun TransactionsScreen(
     dashboardFamily: Boolean? = null
 ) {
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
-    var familyView by rememberSaveable { mutableStateOf(dashboardFamily == true) }
+    // Opened without a space (Latest > View all, search, shortcuts): follow the space chosen on Home / Finance, never the other one.
+    val spaceNow = Space.family.value && env.familyId.isNotBlank()
+    var familyView by rememberSaveable(env.uid, env.familyId) { mutableStateOf(dashboardFamily ?: spaceNow) }
     var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
     var custom by remember { mutableStateOf<FinanceMonth.Range?>(null) }
     var pickRange by remember { mutableStateOf(false) }
@@ -558,7 +562,7 @@ fun TransactionsScreen(
     val tagged = tagResult?.getOrNull().orEmpty()
     val expenses = remember(env.data, familyView, env.uid, env.profile.name, env.members, dashboardFamily) {
         if (dashboardFamily == null) viewData(env, familyView)["expenses"].orEmpty()
-        else env.data["expenses"].orEmpty().filter(homeSpaceFilter(familyView))
+        else env.data["expenses"].orEmpty().filter(env.spaceFilter(familyView))
     }
     val items = env.data["items"].orEmpty()
     // From an Accuracy check card (D02/D04): open over all time, so the list is exactly what the card counted.

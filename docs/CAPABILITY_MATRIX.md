@@ -22,7 +22,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Personal | Reminders | Available | screen `reminders` | Available | screen `records/reminder` |
 | Personal | Weekly briefing | Available | screen `weekly_brief` | Available | screen `today` |
 | Personal | Habits | Available | screen `habits` | Available | screen `records/habit` |
-| Personal | Routines and automations | Limited | screen `automations` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
+| Personal | Routines and automations | Limited | screen `automations` | Limited | repeating reminders (`records/reminder`, Plan); device automations stay on Android |
 | Finance | Expenses | Available | screen `transactions` | Available | screen `money` |
 | Finance | Categories | Available | screen `categories` | Available | screen `records/category` |
 | Finance | Accuracy check | Available | screen `accuracy` | Available | screen `insights` |
@@ -61,7 +61,7 @@ Cost: everything here runs at ₹0. It uses the device, Firebase Spark, and the 
 | Office | Documents | Available | screen `documents` | Available | screen `docs` |
 | Office | Notes and meetings | Available | screen `notes` | Available | screen `records/meeting_note` |
 | Office | Tools | Available | screen `tools` | Available | screen `tools` |
-| Office | Email | Setup required | screen `connectors` (connect first) | Planned | Not built: Connect it in the Android app's Connected apps; not on the web. |
+| Office | Email | Setup required | screen `connectors` (connect first) | Limited | Assistant page: Gmail read-only, token in memory only; Outlook in the Android app |
 | Research | Research | Available | screen `research` | Limited | assistant prompt |
 | Research | Browser agent | Available | screen `browser` | Planned | Not built: In the SARAH AI Android app; not on the web yet. |
 | Research | Search everything | Available | screen `search` | Available | screen `search` |

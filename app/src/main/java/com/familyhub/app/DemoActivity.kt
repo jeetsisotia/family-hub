@@ -85,6 +85,7 @@ class DemoActivity : FragmentActivity() {
         com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
         com.familyhub.app.ui.home.Space.load(this)
+        if (route0 == "call_service_stress") com.familyhub.app.calling.CallServiceStress.run(this)
         setContent {
             FamilyHubTheme(darkTheme = if (dark) true else com.familyhub.app.core.theme.themeIsDark()) {
                 val scope = rememberCoroutineScope()
@@ -194,6 +195,7 @@ class DemoActivity : FragmentActivity() {
                                 com.familyhub.app.data.model.FamilyMember(uid = "ravi", name = "Ravi", perms = mapOf("health" to "none", "finance" to "view")),
                                 onDismiss = {}, onSave = {}
                             )
+                            route == "call_keyboard" -> com.familyhub.app.ui.calls.CallKeyboardDemo()
                             route == "chat_list" -> com.familyhub.app.ui.chat.ChatListScreen(env) { }
                             route.startsWith("chat:") -> com.familyhub.app.ui.chat.ChatScreen(env, route.removePrefix("chat:"), onBack = {})
                             route == "assistant_new" -> AssistantScreen(env)
@@ -289,6 +291,7 @@ class DemoActivity : FragmentActivity() {
                                 uid = DemoData.UID,
                                 userName = "Demo User",
                                 memberNames = env.memberNames,
+                                settleMembers = env.members.map { com.familyhub.app.money.Split.Party(it.uid, it.name) },
                                 monthlyBudget = env.family.monthlyBudget,
                                 isOwner = true,
                                 repo = recordRepository,
@@ -512,7 +515,8 @@ object DemoData {
         // Shared costs for Settle up: equal, exact and shares, one Jaipur trip.
         fun settleItems(t: Long) = listOf(
             rec("type" to "settle", "title" to "Hotel", "amountInr" to 9000.0, "paidBy" to "Asha", "trip" to "Jaipur",
-                "splitMode" to com.familyhub.app.money.Split.EQUAL, "settled" to false, "createdAt" to t - 2 * d),
+                "splitWith" to "Asha, Ravi, Demo User", "splitMode" to com.familyhub.app.money.Split.EQUAL,
+                "settled" to false, "createdAt" to t - 2 * d),
             rec("type" to "settle", "title" to "Dinner", "amountInr" to 1500.0, "paidBy" to "Ravi", "trip" to "Jaipur",
                 "splitMode" to com.familyhub.app.money.Split.EXACT, "splitDetail" to "Asha 500, Ravi 400, Demo User 600", "settled" to false, "createdAt" to t - d),
             rec("type" to "settle", "title" to "Groceries", "amountInr" to 600.0, "paidBy" to "Demo User",

@@ -17,6 +17,27 @@ import kotlin.math.max
  * Every field that changes is recorded for Undo, so unlinking restores both entries exactly.
  */
 object EmiLink {
+    /** An EMI due whose exact bank debit is already in the ledger but not linked yet: no reminder for it. */
+    fun paidByUnlinkedDebit(d: Ledger.Due, data: Map<String, List<Map<String, Any?>>>, now: Long): Boolean {
+        if (d.kind != "emi" || d.sourceCollection != "items" || !d.key.startsWith("loan:")) return false
+        val no = d.key.substringAfterLast(':').toIntOrNull() ?: return false
+        val loan = data["items"].orEmpty().firstOrNull { Ledger.id(it) == d.sourceId } ?: return false
+        val expenses = data["expenses"].orEmpty()
+        val inst = Ledger.loanStatus(loan, expenses, now).schedule.firstOrNull { it.no == no } ?: return false
+        val debit = likelyPaidBy(loan, inst, expenses) ?: return false
+        // Two loans with the same EMI amount: one debit cannot be told apart, so neither reminder is hidden.
+        val sameScope = data["items"].orEmpty().filter { it["type"] == "loan" && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && Ledger.live(it) }
+        val claimants = sameScope.count { other ->
+            val o = Ledger.loanStatus(other, expenses, now).schedule.firstOrNull { it.status != "PAID" && kotlin.math.abs(it.dueMillis - inst.dueMillis) <= 25L * 86_400_000L }
+            o != null && likelyPaidBy(other, o, expenses)?.let { Ledger.id(it) == Ledger.id(debit) } == true
+        }
+        return claimants <= 1
+    }
+
+    /** The dues still open: one rule for the Home brief, Finance, answers, forecast and reminders. */
+    fun open(dues: List<Ledger.Due>, data: Map<String, List<Map<String, Any?>>>, now: Long): List<Ledger.Due> =
+        dues.filter { !paidByUnlinkedDebit(it, data, now) }
+
     private fun Map<String, Any?>.s(k: String): String = (this[k] as? String).orEmpty()
     private fun Map<String, Any?>.n(k: String): Double? = (this[k] as? Number)?.toDouble()
     private fun Map<String, Any?>.l(k: String): Long? = (this[k] as? Number)?.toLong()
@@ -110,6 +131,23 @@ object EmiLink {
             .sortedWith(compareByDescending<Candidate> { it.score }.thenBy { abs(it.daysFromDue) })
             .take(limit).toList()
     }
+
+    /**
+     * A bank debit that is almost certainly the payment of [inst] although nobody linked it: the exact EMI amount, within
+     * 5 days of the due date, worded like a loan debit. Reminders stop for it (Link payment still offers the match), so
+     * an EMI paid by auto-debit does not keep reminding as due.
+     */
+    fun likelyPaidBy(loan: Map<String, Any?>, inst: Ledger.Installment, txns: List<Map<String, Any?>>): Map<String, Any?>? =
+        suggestions(loan, inst, txns, 3).firstOrNull { c ->
+            // Same amount and a loan-like debit are not enough (an insurance or SIP debit can match): the debit must also
+            // name this loan or its lender, or come from the loan's own account with a loan-like description.
+            c.exactAmount && abs(c.daysFromDue) <= 5 && Ledger.isPosted(c.txn) && c.reasons.contains("Looks like a loan debit") &&
+                !NOT_A_LOAN.containsMatchIn((c.txn.s("title") + " " + c.txn.s("notes") + " " + c.txn.s("merchant")).lowercase()) &&
+                (c.reasons.contains("Mentions the loan") || c.reasons.contains("From the loan's account"))
+        }?.txn
+
+    /** Debits that look like an EMI by amount but are other regular payments. */
+    private val NOT_A_LOAN = Regex("\\b(insurance|premium|sip|mutual fund|lic|subscription|netflix|spotify|rent|credit card|card bill)\\b")
 
     /**
      * The instalment a transaction most likely pays: the unpaid (or part-paid) instalment whose due date is nearest

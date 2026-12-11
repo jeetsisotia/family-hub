@@ -14,6 +14,7 @@ import * as financeTools from "../../web/finance-tools.mjs";
 import * as healthTools from "../../web/health-tools.mjs";
 import * as lifeTools from "../../web/life-tools.mjs";
 import * as statementCsv from "../../web/statement-csv.mjs";
+import * as splitSettlement from "../../web/split-settlement.mjs";
 import * as calendarEvents from "../../web/calendar-events.mjs";
 import { meetingDocument } from "../../web/meeting-docx.mjs";
 import * as shoppingTools from "../../web/shopping-tools.mjs";
@@ -25,6 +26,7 @@ import * as freeData from "../../web/free-data.mjs";
 import * as taskCentreModule from "../../web/task-centre.mjs";
 import * as careerModule from "../../web/career-profile.mjs";
 import * as crashLogModule from "../../web/crash-log.mjs";
+import * as gmailModule from "../../web/gmail-web.mjs";
 import * as taskSummaryModule from "../../web/task-summary.mjs";
 import * as whatsNewModule from "../../web/whats-new.mjs";
 import { announce as pushAnnounce } from "../../web/push.mjs";
@@ -115,7 +117,7 @@ function appHarness(credentialStore = new Map()) {
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
   const context = vm.createContext({
     APP_DIRECTORY, appSearchNames, smartDockCards,
-    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, career: careerModule, crashLog: crashLogModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
+    ...sessionSecurity, ...chatConversations, ...syncState, ...syncHealth, ...dataPortability, ...recordCatalog, ...recordPanels, ...financeTools, ...healthTools, ...lifeTools, ...statementCsv, ...splitSettlement, ...calendarEvents, shopping: shoppingTools, agentHub, whatsNew: whatsNewModule, pushAnnounce, ...aiStream, ...aiProviders, taskCentre: taskCentreModule, career: careerModule, crashLog: crashLogModule, gmail: gmailModule, quickAnswer: freeData.quickAnswer, openTasks: taskSummaryModule.openTasks, gSearched: aiStream.searched, buildTimeline: familyTimeline.buildTimeline, filterTimeline: familyTimeline.filterTimeline, TIMELINE_KINDS: familyTimeline.KINDS, sharedGif, gifLabel, normalizeGifText, gifReactions, buildFitnessPlan, console, URLSearchParams, AbortController, Blob, atob,
     meetingDocument, mountRecordsPanel: (_, adapter) => ({ adapter, render() {}, reset() {}, show() {}, type: "reminder" }),
     mountFinancePanel: () => ({ render() {}, reset() {} }), mountHealthPanel: () => ({ render() {}, reset() {} }),
     mountLocalMedia: () => ({ reset() {} }), mountOutdoorTrack: () => ({ pause() {}, reset() {} }),
@@ -149,6 +151,9 @@ function appHarness(credentialStore = new Map()) {
     initializeApp: () => ({}), getAuth: () => auth, initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     onAuthStateChanged: (_, fn) => { state.authCallback = (user) => { auth.currentUser = user; return fn(user); }; },
     signOut: async () => state.authCallback(null),
+    GoogleAuthProvider: class { constructor() { this.scopes = []; } addScope(x) { this.scopes.push(x); } setCustomParameters(p) { this.params = p; }
+      static credentialFromResult(r) { return r?.credential || null; } },
+    reauthenticateWithPopup: async (u, provider) => state.reauth(u, provider),
     runTransaction: async (_, callback) => {
       if (state.transact) return state.transact(callback);
       const pending = [];
@@ -747,6 +752,64 @@ test("statement CSV handles quotes, exact INR amounts, invalid rows and stable i
 });
 
 const expenseWrites = h => h.writes.filter(write => write.path.includes("expenses"));
+test("recording a confirmed settlement twice writes one payment in the opening private space", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const source = { id: "invoice", _private: true, type: "settle", title: "Lunch", amountInr: 100,
+    paidBy: "Asha", paidByUid: "a", splitSharesPaise: { a: 5000, b: 5000 }, updatedAt: 120 };
+  const members = [{ uid: "a", name: "Asha", status: "ACTIVE" }, { uid: "b", name: "Ravi", status: "ACTIVE" }];
+  h.run(`S.members = ${JSON.stringify(members)}; S.space = "personal";`);
+  h.state.read = async ref => {
+    const id = ref.path.at(-1);
+    const data = id === source.id ? source : h.writes.find(write => write.path.at(-1) === id)?.data;
+    return { exists: () => !!data, data: () => data };
+  };
+  const action = `recordSplitPayment({from:"member:b",to:"member:a",amount:50}, {personal:true,trip:""}, captureMutationScope(), [${JSON.stringify(source)}], settlementMembers())`;
+  await h.run(action);
+  await h.run(action);
+  assert.equal(h.writes.length, 1);
+  assert.deepEqual(h.writes[0].path.slice(0, 3), ["users", "alice", "items"]);
+  assert.equal(h.writes[0].data.isPayment, true);
+  assert.equal(h.writes[0].data.paidByUid, "b");
+  assert.equal(h.writes[0].data.splitSharesPaise.a, 5000);
+});
+test("an instrument type correction keeps linked history and preserves the same unused record", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  const card = { id: "card", _private: true, type: "card", title: "My card", bank: "HDFC", last4: "1234" };
+  h.run(`editingSrc = ${JSON.stringify(card)}; editingSourceScope = captureMutationScope();`);
+  h.node("srcType").value = "account";
+  h.node("srcType").selectedOptions = [{ text: "Bank account" }];
+  h.state.read = async ref => ({ exists: () => ref.path.at(-1) === card.id, data: () => card });
+  h.run(`S.mine.expenses = [{ id: "archived", isDeleted: true, cardId: "card" }]`);
+  const submit = h.node("srcForm").handlers.get("submit");
+  await submit({ preventDefault() {} });
+  assert.equal(h.updates.length, 0);
+  h.run("S.mine.expenses = []");
+  await submit({ preventDefault() {} });
+  assert.equal(h.updates[0].path.join("/"), "users/alice/items/card");
+  assert.equal(h.updates[0].data.type, "account");
+  assert.equal(h.updates[0].data.category, "Savings");
+  assert.equal(h.updates[0].data.isDeleted, undefined);
+  assert.equal(h.updates[0].data.last4, undefined);
+});
+test("merchant history reuses current account scope and keeps only the selected month", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run(`S.mine.expenses = [
+    { id: "private", type: "EXPENSE", merchant: "Private shop", amountInr: 10, dateMillis: noon("2027-01-01") },
+    { id: "another-month", type: "EXPENSE", merchant: "Later shop", amountInr: 11, dateMillis: noon("2027-02-01") }
+  ]; S.shared.expenses = [
+    { id: "family", type: "EXPENSE", merchant: "Family shop", amountInr: 20, dateMillis: noon("2027-01-02") }
+  ]; S.space = "personal";`);
+  h.node("insMerchantMonth").value = "2027-01";
+  h.run("renderMerchantHistory()");
+  assert.match(h.node("insMerchantChoice").innerHTML, /Private shop/);
+  assert.doesNotMatch(h.node("insMerchantChoice").innerHTML, /Family shop|Later shop/);
+  h.run('S.space = "family"; renderMerchantHistory()');
+  assert.match(h.node("insMerchantChoice").innerHTML, /Family shop/);
+  assert.doesNotMatch(h.node("insMerchantChoice").innerHTML, /Private shop/);
+});
 
 test("notes on a Family transaction write only to the signed-in user's scoped notes", async () => {
   const { h } = await familyHarness();
@@ -1591,6 +1654,57 @@ test("task centre: unlocks with the right passphrase, refuses a wrong one, and d
   assert.equal(h.node("taskCentrePass").value, "", "the passphrase is not kept");
   await h.node("btnSignOut").handlers.get("click")();
   assert.equal(h.node("taskCentreList").innerHTML, "");
+});
+
+test("plan reminder box saves only a known repeat value, in the signed-in account", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  const add = async (repeat) => {
+    h.node("remTitle").value = "Pay rent"; h.node("remDate").value = "2026-12-20"; h.node("remTime").value = "09:00";
+    h.node("remRepeat").value = repeat; h.node("remPrivate").checked = true;
+    await h.node("remForm").handlers.get("submit")({ preventDefault() {} }); await tick();
+    return h.writes.at(-1);
+  };
+  const monthly = await add("Monthly");
+  assert.deepEqual([].concat(monthly.path).slice(0, 3), ["users", "alice", "items"]);
+  assert.equal(monthly.data.repeat, "Monthly");
+  assert.equal((await add("Every 2 seconds")).data.repeat, "None");
+});
+
+test("gmail: token only in memory, calls only Gmail, nothing to the AI until chosen, dropped on account change", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  let scopes;
+  h.state.reauth = async (u, provider) => { scopes = provider.scopes; assert.equal(u.uid, "alice"); return { credential: { accessToken: "gm-token" } }; };
+  const urls = [];
+  h.state.fetch = async (url, opt) => { urls.push(url); assert.equal(opt.headers.Authorization, "Bearer gm-token"); assert.equal(opt.credentials, "omit");
+    return new URL(url).pathname.endsWith("/messages") ? { ok: true, status: 200, json: async () => ({ messages: [{ id: "m1" }] }) }
+      : { ok: true, status: 200, json: async () => ({ id: "m1", snippet: "Rent due", payload: { headers: [{ name: "Subject", value: "<b>Rent</b>" }] } }) }; };
+  await h.node("gmailConnect").handlers.get("click")(); await tick();
+  assert.deepEqual(scopes, ["https://www.googleapis.com/auth/gmail.readonly"]);
+  h.node("gmailQuery").value = "rent";
+  await h.node("gmailSearch").handlers.get("submit")({ preventDefault() {} }); await tick();
+  assert.ok(urls.every((u) => new URL(u).host === "gmail.googleapis.com"));
+  assert.ok(h.node("gmailList").innerHTML.includes("&lt;b&gt;Rent"));
+  assert.equal(h.node("aiText").value, "");
+  assert.ok(![...h.storage.values()].some((v) => String(v).includes("gm-token")), "token never stored");
+  await h.state.authCallback(user("bob")); await tick();
+  assert.equal(h.node("gmailList").innerHTML, "");
+  const before = urls.length;
+  await h.node("gmailSearch").handlers.get("submit")({ preventDefault() {} }); await tick();
+  assert.equal(urls.length, before, "bob cannot use alice's Gmail access");
+});
+
+test("the local problem report is cleared on sign-out and when another account signs in", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice")); await tick();
+  h.storage.set("sarah.crashlog.v1", JSON.stringify([{ t: 1, kind: "error", message: "alice's private note", count: 1 }]));
+  await h.node("btnSignOut").handlers.get("click")(); await tick();
+  assert.equal(h.storage.has("sarah.crashlog.v1"), false);
+  await h.state.authCallback(user("alice")); await tick();
+  h.storage.set("sarah.crashlog.v1", JSON.stringify([{ t: 1, kind: "error", message: "alice's private note", count: 1 }]));
+  await h.state.authCallback(user("bob")); await tick();
+  assert.equal(h.storage.has("sarah.crashlog.v1"), false);
 });
 
 test("built-in free connectors answer without any AI key and send only the typed pair, never family data", async () => {
