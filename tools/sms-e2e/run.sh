@@ -59,6 +59,7 @@ check "the notification is private on the lock screen" $r
 
 # Tap the notification: the app opens that exact transaction (same process, still on the test emulators).
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
+adb logcat -c   # the Firestore measurement below covers only the process that the notification tap starts
 adb shell cmd statusbar expand-notifications; sleep 2
 adb shell uiautomator dump /sdcard/n.xml >/dev/null 2>&1; adb pull /sdcard/n.xml n.xml >/dev/null 2>&1
 B=$(grep -o 'text="Payment added"[^>]*bounds="[^"]*"' n.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
@@ -79,6 +80,7 @@ adb logcat -d | grep -q "TxnOpen.*screen: expenses=1" && r=PASS || r=FAIL
 check "the opened Transactions screen follows the records without the fallback" $r
 # Listener/read consumption: how many watch targets the SDK opened for the app's collections while the app opened this record.
 FSLOG=$(adb logcat -d | grep -E "Firestore")
+info "distinct queries executed: $(echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sort -u | wc -l); expenses executions: private=$(echo "$FSLOG" | grep -c 'Query(target=Query(users/[^/]*/expenses order') family=$(echo "$FSLOG" | grep -c 'Query(target=Query(families/[^/]*/expenses order')"
 info "firestore targets allocated: $(echo "$FSLOG" | grep -c 'Allocate target'), released: $(echo "$FSLOG" | grep -c 'Release target'), watch requests sent: $(echo "$FSLOG" | grep -c 'Stream sending')"
 echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sed -E 's/families\/[^\/]+/families\/F/; s/users\/[^\/]+/users\/U/' | sort | uniq -c | sort -rn | head -25 | sed 's/^/INFO firestore-queries (local executions per query): /'
 info "firestore log lines: $(adb logcat -d | grep -c 'Firestore'), sample: $(adb logcat -d | grep 'Firestore' | grep -viE 'FirestoreCallCredentials' | head -3 | cut -c1-160 | tr '\n' '|')"
