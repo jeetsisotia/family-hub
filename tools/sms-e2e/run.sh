@@ -10,6 +10,17 @@ adb install -r "$APK" >/dev/null 2>&1 || { check install FAIL; exit 1; }
 for p in READ_SMS RECEIVE_SMS POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p >/dev/null 2>&1; done
 mark() { from=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r'); }
 newlog() { adb logcat -d -T "$from"; }
+ledger() {  # persisted record ids (sorted) and the financial total of the live EXPENSE records, as "ids|total"
+  curl -s -H "Authorization: Bearer owner" \
+    "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$1/expenses?pageSize=300" |
+    python3 -c 'import json,sys
+d=json.load(sys.stdin).get("documents",[]); ids=[]; tot=0.0
+for x in d:
+  f=x["fields"]; ids.append(x["name"].split("/")[-1])
+  v=lambda k: list(f[k].values())[0] if k in f else None
+  if v("type")=="EXPENSE" and v("isDeleted") in (False,None) and not v("notExpense"): tot+=float(v("amountInr") or 0)
+print(",".join(sorted(ids))+"|%.2f"%tot)' 2>/dev/null || echo "?|?"
+}
 docs() {  # count of this account's private expenses, from the Firestore emulator (admin read)
   curl -s -H "Authorization: Bearer owner" \
     "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$1/expenses?pageSize=300" |
@@ -35,6 +46,7 @@ adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; s
 BODY="Rs.1,234.00 debited from A/c XX1234 on 11-12-26 to VPA swiggy@icici UPI Ref 612345678901. Not you? Call 1800"
 sms VM-HDFCBK "$BODY"
 n1=$(docs "$A"); info "after first SMS: $n1 private expense(s)"
+L1=$(ledger "$A"); info "ledger after first SMS: ids=$(echo "$L1" | cut -d'|' -f1 | tr ',' '\n' | wc -l) total=$(echo "$L1" | cut -d'|' -f2)"
 curl -s -H "Authorization: Bearer owner" "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$A/expenses" |
   python3 -c 'import json,sys
 for d in json.load(sys.stdin).get("documents",[]):
@@ -81,6 +93,8 @@ sms VM-HDFCBK "123456 is your OTP for a transaction of Rs.500.00 at AMAZON. Do n
 n3=$(docs "$A"); [ "$n3" = 1 ] && r=PASS || r=FAIL; check "an OTP SMS adds nothing (got $n3)" $r
 sms VM-HDFCBK "Txn of Rs.900.00 on card XX1234 at FLIPKART failed. You have not been charged."
 n4=$(docs "$A"); [ "$n4" = 1 ] && r=PASS || r=FAIL; check "a failed payment SMS adds nothing (got $n4)" $r
+L4=$(ledger "$A"); [ "$L4" = "$L1" ] && [ "${L1#*|}" = "1234.00" ] && r=PASS || r=FAIL
+check "after the same SMS, an OTP and a failed payment: the same persisted record id and the same total (₹1,234.00); got $L4" $r
 
 DUE=$(adb shell "date -d @\$(( \$(date +%s) + 6*86400 )) +%d-%m-%Y" | tr -d '\r')
 sms AD-AIRTEL "Dear customer, your Airtel postpaid bill of Rs.799.00 is due on $DUE. Pay now to avoid late fees."
