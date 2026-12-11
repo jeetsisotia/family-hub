@@ -534,6 +534,9 @@ fun TransactionsScreen(
     var opened by rememberSaveable(openId) { mutableStateOf(false) }
     val target = if (openId.isBlank() || opened) null else env.data["expenses"].orEmpty().firstOrNull { it["id"] == openId && it["isDeleted"] != true }
     LaunchedEffect(target) { if (target != null) { open = target; opened = true } }
+    if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) LaunchedEffect(env.data["expenses"]?.size, env.uid, env.familyId) {
+        android.util.Log.d("TxnOpen", "records=${env.data["expenses"]?.size} uidSet=${env.uid.isNotBlank()} family=${env.familyId.isNotBlank()} found=${target != null}")
+    }
     var adding by remember { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf(if (preset == "untagged") UNTAGGED else "") }
     var selected by remember { mutableStateOf(setOf<String>()) }
