@@ -18,9 +18,9 @@ docs() {  # count of this account's private expenses, from the Firestore emulato
 prepare() {  # $1 email -> sets UID
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
   mark
-  adb shell am start -W -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" >/dev/null 2>&1
+  adb shell am start -W -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" 2>&1 | sed 's/^/INFO am: /' | head -6
   UID_=""; for i in $(seq 1 45); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
-  newlog | grep "SmsE2e" | tail -3
+  newlog | grep -E "SmsE2e|ActivityTaskManager: START.*familyhub|FATAL|AndroidRuntime" | tail -8
 }
 wait_worker() { for i in $(seq 1 45); do newlog | grep -q "SmsAutoWorker: run" && break; sleep 2; done; sleep 12; }
 sms() { mark; adb emu sms send "$1" "$2" >/dev/null 2>&1; wait_worker; }
@@ -35,6 +35,10 @@ adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; s
 BODY="Rs.1,234.00 debited from A/c XX1234 on 11-12-26 to VPA swiggy@icici UPI Ref 612345678901. Not you? Call 1800"
 sms VM-HDFCBK "$BODY"
 n1=$(docs "$A"); info "after first SMS: $n1 private expense(s)"
+curl -s -H "Authorization: Bearer owner" "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$A/expenses" |
+  python3 -c 'import json,sys
+for d in json.load(sys.stdin).get("documents",[]):
+  f=d["fields"]; print("INFO stored:", d["name"].split("/")[-1][:30], {k:list(v.values())[0] for k,v in f.items() if k in ("type","dateMillis","amountInr","isDeleted","isPaid","memberUid","category","addedAutomatically")})' 2>/dev/null
 [ "$n1" = 1 ] && r=PASS || r=FAIL; check "a bank SMS with the app in the background and screen off becomes one private transaction" $r
 adb shell dumpsys notification --noredact 2>/dev/null | grep -A3 "bank_transactions" | grep -q "Payment added\|Bank transaction" && r=PASS || r=FAIL
 check "a native notification was posted on the bank transactions channel" $r
@@ -55,7 +59,7 @@ if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2
   grep -q '1,234' t.xml && r=PASS || r=FAIL
 else r=FAIL; fi
 check "tapping the notification opens that transaction" $r
-grep -o 'text="[^"]\+"' t.xml 2>/dev/null | sort -u | head -15 | sed 's/^/INFO screen: /'
+grep -o 'text="[^"]\+"' t.xml 2>/dev/null | sort -u | head -60 | sed 's/^/INFO screen: /'
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
 sms VM-HDFCBK "$BODY"
