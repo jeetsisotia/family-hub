@@ -18,7 +18,7 @@ docs() {  # count of this account's private expenses, from the Firestore emulato
 prepare() {  # $1 email -> sets UID
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
   mark
-  adb shell am start -W --activity-clear-task -f 0x10000000 -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" 2>&1 | sed 's/^/INFO am: /' | head -6
+  adb shell am start -W -f 0x10008000 -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" 2>&1 | sed 's/^/INFO am: /' | head -6
   UID_=""; for i in $(seq 1 45); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
   newlog | grep -E "SmsE2e|ActivityTaskManager: START.*familyhub|FATAL|AndroidRuntime" | tail -8
 }
@@ -56,6 +56,9 @@ if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2
   S=$(grep -o 'text="Skip"[^>]*bounds="[^"]*"' t.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
   if [ -n "$S" ]; then set -- $S; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 6
     adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1; fi
+  # The app loads the account's records after opening; give it up to 40 s on the emulator.
+  for i in $(seq 1 8); do grep -q '1,234' t.xml && break; sleep 5
+    adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1; done
   grep -q '1,234' t.xml && r=PASS || r=FAIL
 else r=FAIL; fi
 check "tapping the notification opens that transaction" $r
