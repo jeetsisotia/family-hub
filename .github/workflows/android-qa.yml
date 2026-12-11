@@ -174,7 +174,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r -g apk/app-smsDebug.apk
-            python3 tools/android-qa/crawl.py --routes plan/routes-${{ matrix.shard }}.txt --out qa-results --taps ${{ matrix.taps }} --variants "${{ matrix.dark }}"
+            python3 tools/android-qa/crawl.py --routes plan/routes-${{ matrix.shard }}.txt --out qa-results --taps ${{ matrix.taps }} --variants "${{ matrix.dark }}" --thumbs 40
       - name: Compress screenshots
         if: always()
         run: |

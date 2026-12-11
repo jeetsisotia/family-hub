@@ -76,7 +76,8 @@ def analyse(ns, w, h, dens, route):
     small = [n for n in app if n["clickable"] and n["enabled"] and ((n["b"][2] - n["b"][0]) < mt * 0.75 or (n["b"][3] - n["b"][1]) < mt * 0.75)
              and (n["b"][2] - n["b"][0]) > 0]
     if small:
-        f.append(("design", f"{len(small)} tappable control(s) smaller than 48dp, e.g. {small[0]['text'] or small[0]['desc'] or small[0]['cls']!r}"))
+        det = "; ".join(f"{(n['text'] or n['desc'] or n['cls'].rsplit('.',1)[-1])[:28]!r} {round((n['b'][2]-n['b'][0])*160/dens)}x{round((n['b'][3]-n['b'][1])*160/dens)}dp @{n['b'][0]},{n['b'][1]}" for n in small[:6])
+        f.append(("design", f"{len(small)} tappable control(s) smaller than 48dp: {det}"))
     unlabeled = [n for n in app if n["clickable"] and n["enabled"] and not n["text"] and not n["desc"] and n["cls"].endswith(("ImageView", "ImageButton"))]
     if unlabeled:
         f.append(("accessibility", f"{len(unlabeled)} icon control(s) without a content description"))
@@ -106,6 +107,31 @@ def tap_targets(ns, w, h, limit):
     return out[:limit]
 
 
+THUMBS = [0]
+
+
+def evidence(rec, d, ns, a):
+    """Print structured evidence to the job log (artifact downloads can be blocked; logs and annotations stay readable)."""
+    print(f"::group::EVIDENCE {rec['route']} [{rec['status']}]")
+    print("labels:", " | ".join(rec.get("labels", [])[:40]))
+    for k, m in rec["findings"]:
+        print(f"FINDING {k}: {m}")
+    for t in rec["taps"]:
+        print(f"TAP {t['n']} {t['label']!r} -> {' | '.join(t.get('labels', [])[:8])}{' CRASH' if t['crash'] else ''}{' LEFT_APP' if t.get('left_app') else ''}")
+    if rec["status"] != "pass" and THUMBS[0] < a.thumbs:
+        THUMBS[0] += 1
+        try:
+            subprocess.run(["convert", str(d / "base.png"), "-resize", "320x", "-quality", "45", str(d / "t.jpg")], check=True, timeout=30)
+            import base64
+            print(f"SHOT_{rec['id']}:" + base64.b64encode((d / "t.jpg").read_bytes()).decode())
+        except Exception as e:
+            print("thumbnail failed:", e)
+    print("::endgroup::")
+    for k, m in rec["findings"]:
+        lvl = "error" if k in ("crash", "anr", "functional") else "warning"
+        print(f"::{lvl} title=QA {k} {rec['route']}::{m[:300]}")
+
+
 def launch(pkg, route):
     adb("shell", "am", "force-stop", pkg)
     adb("logcat", "-c")
@@ -120,6 +146,7 @@ def main():
     ap.add_argument("--variants", default="")
     ap.add_argument("--pkg", default="com.familyhub.app")
     ap.add_argument("--wait", type=float, default=4.0)
+    ap.add_argument("--thumbs", type=int, default=40)
     a = ap.parse_args()
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     routes = [l.strip() for l in open(a.routes) if l.strip() and not l.startswith("#")]
@@ -183,6 +210,7 @@ def main():
             elif rec["findings"]:
                 rec["status"] = "warn"
             (d / "result.json").write_text(json.dumps(rec, indent=1))
+            evidence(rec, d, [], a)
             res.write(json.dumps(rec) + "\n"); res.flush()
             print(f"{rec['status'].upper():5} {route} ({rec['dt']}s) {[f[1] for f in rec['findings']][:2]}", flush=True)
     full = adb("logcat", "-d")
