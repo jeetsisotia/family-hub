@@ -82,7 +82,6 @@ FSLOG=$(adb logcat -d | grep -E "Firestore")
 info "firestore targets allocated: $(echo "$FSLOG" | grep -c 'Allocate target'), released: $(echo "$FSLOG" | grep -c 'Release target'), watch requests sent: $(echo "$FSLOG" | grep -c 'Stream sending')"
 echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sed -E 's/families\/[^\/]+/families\/F/; s/users\/[^\/]+/users\/U/' | sort | uniq -c | sort -rn | head -25 | sed 's/^/INFO firestore-queries (local executions per query): /'
 info "firestore log lines: $(adb logcat -d | grep -c 'Firestore'), sample: $(adb logcat -d | grep 'Firestore' | grep -viE 'FirestoreCallCredentials' | head -3 | cut -c1-160 | tr '\n' '|')"
-info "firestore targets added: $(adb logcat -d | grep -iE 'WatchStream|Firestore' | grep -ciE 'addTarget|"targetId"|Listen'), removed: $(adb logcat -d | grep -iE 'WatchStream|Firestore' | grep -ciE 'removeTarget')"
 grep -q '0 entries' t.xml && info "KNOWN ISSUE under investigation: the Transactions list behind it showed 0 entries (records not yet in the list)"
 # Always kept (pass or fail) so an intermittent empty list leaves evidence: counts and states only, no SMS text.
 adb logcat -d | grep -E "RecordRepository|FamilyReadGate|TxnOpen" | tail -40 | sed 's/^/INFO tapdiag: /'
