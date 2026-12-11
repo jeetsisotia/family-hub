@@ -1,0 +1,225 @@
+name: Android QA (cloud emulator)
+
+# Cloud-only functional testing: nothing is installed or run on a developer laptop. Reuses the Build APK emulator
+# setup (KVM + reactivecircus/android-emulator-runner, API 34) and the DemoActivity synthetic-data routes, so no
+# real account, family or message is used. See tools/android-qa/README.md and docs/ANDROID_QA_MATRIX.md.
+#
+#   targeted      pull requests / branch pushes: only the screens a change can affect (+ a 10-screen smoke set)
+#   full          weekly, and on demand before a candidate or milestone: every route, dark theme, Android 14 and 16
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: targeted (changed areas) or full (every screen, dark theme, Android 14 and 16)
+        type: choice
+        options: [targeted, full]
+        default: targeted
+  pull_request:
+    branches: [main, integration/sarah-next]
+    paths: ["app/**", "build.gradle.kts", "gradle/**", "tools/android-qa/**", ".github/workflows/android-qa.yml"]
+  push:
+    branches: ["claude/**"]
+    paths: ["tools/android-qa/**", ".github/workflows/android-qa.yml"]
+  schedule:
+    - cron: "41 2 * * 1"
+
+concurrency:
+  group: android-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      count: ${{ steps.scope.outputs.count }}
+      allowed: ${{ steps.usage.outputs.allowed }}
+      mode: ${{ steps.mode.outputs.mode }}
+      shards: ${{ steps.shards.outputs.shards }}
+      cells: ${{ steps.shards.outputs.cells }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Mode
+        id: mode
+        run: |
+          m="${{ inputs.mode }}"
+          [ "${{ github.event_name }}" = schedule ] && m=full
+          echo "mode=${m:-targeted}" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the QA matrix complete
+        run: python3 tools/android-qa/build_matrix.py --check
+
+      - name: Cost guard (Actions usage)
+        id: usage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/android-qa/usage.py
+
+      - name: Choose the screens to test
+        id: scope
+        run: |
+          if [ "${{ steps.mode.outputs.mode }}" = full ]; then
+            python3 tools/android-qa/scope.py full --shards 6 | tee scope.log
+          else
+            git fetch --no-tags origin main
+            git diff --name-only origin/main...HEAD > changed.txt || git diff --name-only HEAD~1 > changed.txt
+            cat changed.txt
+            python3 tools/android-qa/scope.py targeted changed.txt --shards 4 | tee scope.log
+          fi
+          echo "count=$(grep -o 'count=[0-9]*' scope.log | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          { echo "### Android QA scope"; echo; echo "Mode: ${{ steps.mode.outputs.mode }}"; head -1 scope.log; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the shard x Android-version matrix
+        id: shards
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          d = pathlib.Path("tools/android-qa")
+          files = sorted(d.glob("routes-*.txt"), key=lambda p: int(p.stem.split("-")[1]))
+          live = [i + 1 for i, f in enumerate(files) if f.read_text().strip()]
+          full = "${{ steps.mode.outputs.mode }}" == "full"
+          apis = [34, 36] if full else [34]
+          cells = [{"shard": s, "api": a, "dark": "dark" if full else "", "taps": 6 if full else 4} for a in apis for s in live]
+          o = os.environ["GITHUB_OUTPUT"]
+          open(o, "a").write("shards=" + json.dumps(live) + "\ncells=" + json.dumps(cells) + "\n")
+          print(cells)
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-plan
+          path: tools/android-qa/routes*.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build:
+    needs: plan
+    if: ${{ needs.plan.outputs.count != '0' && needs.plan.outputs.allowed == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK platforms
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_HOME --licenses >/dev/null
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_HOME "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: "8.11.1"
+      # No secrets: this APK is signed with the runner's throwaway debug key, never the family signing identity,
+      # so it is safe to keep as a short-lived artifact. Upgrade/signature checks stay in Build APK.
+      - name: Build the latest smsDebug APK from this commit
+        env:
+          FH_BUILD_NUMBER: ${{ github.run_number }}
+        run: gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-apk
+          path: app/build/outputs/apk/smsDebug/app-smsDebug.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  emulator:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.cells) }}
+    # Android 16 (API 36) is informational on the first runs of an image; Android 14 is the gate.
+    continue-on-error: ${{ matrix.api == 36 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/android-qa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: qa-apk
+          path: apk
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: qa-plan
+          path: plan
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install ImageMagick
+        run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+      - name: Open and exercise every screen on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r -g apk/app-smsDebug.apk
+            python3 tools/android-qa/crawl.py --routes plan/routes-${{ matrix.shard }}.txt --out qa-results --taps ${{ matrix.taps }} --variants "${{ matrix.dark }}"
+      - name: Compress screenshots
+        if: always()
+        run: |
+          [ -d qa-results ] || exit 0
+          find qa-results -name '*.png' -print0 | xargs -0 -P4 -I{} sh -c 'convert "$1" -resize 540x -quality 62 "${1%.png}.jpg" && rm "$1"' _ {} || true
+          du -sh qa-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: qa-results-api${{ matrix.api }}-shard${{ matrix.shard }}
+          path: qa-results
+          retention-days: 14
+          if-no-files-found: warn
+
+  report:
+    needs: [plan, emulator]
+    if: ${{ always() && !cancelled() && needs.emulator.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/android-qa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: qa-results-api34-*
+          path: results34
+      - name: Build the QA matrix and defect list (Android 14 gate)
+        run: python3 tools/android-qa/report.py results34 --out qa-report --mode "${{ needs.plan.outputs.mode }}" --api 34 --gate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: ${{ needs.plan.outputs.mode == 'full' }}
+        with:
+          pattern: qa-results-api36-*
+          path: results36
+        continue-on-error: true
+      - name: Android 16 matrix (informational)
+        if: ${{ needs.plan.outputs.mode == 'full' }}
+        continue-on-error: true
+        run: python3 tools/android-qa/report.py results36 --out qa-report-api36 --mode full --api 36
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: qa-report
+          path: |
+            qa-report
+            qa-report-api36
+          retention-days: 30
