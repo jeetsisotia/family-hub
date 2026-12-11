@@ -147,6 +147,7 @@ class SmsReceiver : BroadcastReceiver() {
 class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val c = applicationContext
+        android.util.Log.i("SmsAutoWorker", "run")  // timing evidence only; never message content
         if (!BuildConfig.SMS_READER) return Result.success()
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
         if (!SmsAuto.autoAdd(c, uid)) return Result.success()
