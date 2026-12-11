@@ -170,6 +170,7 @@ jobs:
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
@@ -186,6 +187,67 @@ jobs:
         with:
           name: qa-results-api${{ matrix.api }}-shard${{ matrix.shard }}
           path: qa-results
+          retention-days: 14
+          if-no-files-found: warn
+
+  # Module end-to-end scenarios (create/edit/delete, persistence, ...) against a local test database. Runs in parallel with
+  # the screen crawl, so it adds no wall-clock time; skipped when nothing in the Android app changed.
+  e2e:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/android-qa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: qa-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install ImageMagick
+        run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+      - name: Start a local Firestore test database (empty, synthetic, discarded with the runner)
+        run: |
+          mkdir -p fsemu && cd fsemu
+          echo '{"emulators":{"firestore":{"host":"0.0.0.0","port":8080}}}' > firebase.json
+          npm install -g firebase-tools@13.29.1 >/dev/null 2>&1
+          nohup firebase emulators:start --only firestore --project demo-familyhub > ../fsemu.log 2>&1 &
+          for i in $(seq 1 60); do curl -s localhost:8080 >/dev/null && break; sleep 2; done
+          curl -s localhost:8080 >/dev/null && echo "Firestore emulator is up" || { echo "Firestore emulator did not start"; tail -30 ../fsemu.log; exit 1; }
+      - name: Run module scenarios on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r -g apk/app-smsDebug.apk
+            python3 tools/android-qa/e2e.py --out e2e-results
+      - name: Gate on scenario results
+        run: |
+          test -s e2e-results/e2e-results.jsonl || { echo "::error::No e2e results"; exit 1; }
+          python3 - <<'PY'
+          import json
+          rows = [json.loads(l) for l in open("e2e-results/e2e-results.jsonl")]
+          bad = [r for r in rows if r["status"] != "pass"]
+          print(f"E2E: {len(rows) - len(bad)} passed, {len(bad)} failed")
+          [print("  FAIL", r["name"], "-", r["detail"][:200]) for r in bad]
+          raise SystemExit(1 if bad else 0)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: qa-e2e-results
+          path: e2e-results
           retention-days: 14
           if-no-files-found: warn
 

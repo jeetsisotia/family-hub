@@ -153,7 +153,24 @@ def crud(module_route, collection, title, new_title, area):
     return run
 
 
+def calendar_targets(c):
+    """Regression: every day cell in the month grid is a tap target at least 48dp tall (was 36dp)."""
+    c.launch("calendar", store="none")
+    s = c.screen()
+    dens = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1])
+    days = [n for n in s.nodes if n["click"] and re.fullmatch(r"\d{1,2}", n["text"] or n["desc"] or "") or (n["click"] and re.match(r"\d{1,2}\b", n["text"]))]
+    if len(days) < 20:
+        raise Fail(f"expected the month grid to expose >=20 tappable days, found {len(days)}", s)
+    small = [(n["text"], round((n["b"][3] - n["b"][1]) * 160 / dens)) for n in days if (n["b"][3] - n["b"][1]) * 160 / dens < 47]
+    if small:
+        raise Fail(f"{len(small)} day cells shorter than 48dp: {small[:5]}", s)
+    c.step(f"{len(days)} day cells, all >= 48dp tall")
+    c.tap(days[10]["text"] or days[10]["desc"], exact=False)
+    c.step("tapped a day; screen still alive")
+
+
 SCENARIOS = [
+    ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "notes", "QA Note Alpha", "QA Note Beta", "Life")),
     ("crud_wishlist", "Life", crud("wishlist", "wishlist", "QA Wish Alpha", "QA Wish Beta", "Life")),
     ("crud_finance", "Money", crud("finance", "expenses", "QA Lunch", "QA Dinner", "Money")),

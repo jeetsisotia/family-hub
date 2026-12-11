@@ -73,8 +73,15 @@ def analyse(ns, w, h, dens, route):
     if len(texts) + len([n for n in app if n["desc"]]) < 3:
         f.append(("functional", "screen is nearly empty (fewer than 3 labelled elements)"))
     mt = int(48 * dens / 160)
-    small = [n for n in app if n["clickable"] and n["enabled"] and ((n["b"][2] - n["b"][0]) < mt * 0.75 or (n["b"][3] - n["b"][1]) < mt * 0.75)
-             and (n["b"][2] - n["b"][0]) > 0]
+    # Controls cut off by the screen edge or a scrolling container only show part of their real area (and slivers
+    # under 12dp are clipped chips), so they are judged when scrolled fully into view, never from the clipped bounds.
+    edge = max(2, int(2 * dens / 160))
+    sliver = int(12 * dens / 160)
+    def fully_visible(n):
+        return n["b"][1] > edge and n["b"][3] < h - edge and n["b"][0] > edge and n["b"][2] < w - edge \
+            and (n["b"][2] - n["b"][0]) >= sliver and (n["b"][3] - n["b"][1]) >= sliver
+    small = [n for n in app if n["clickable"] and n["enabled"] and fully_visible(n)
+             and ((n["b"][2] - n["b"][0]) < mt * 0.75 or (n["b"][3] - n["b"][1]) < mt * 0.75)]
     if small:
         det = "; ".join(f"{(n['text'] or n['desc'] or n['cls'].rsplit('.',1)[-1])[:28]!r} {round((n['b'][2]-n['b'][0])*160/dens)}x{round((n['b'][3]-n['b'][1])*160/dens)}dp @{n['b'][0]},{n['b'][1]}" for n in small[:6])
         f.append(("design", f"{len(small)} tappable control(s) smaller than 48dp: {det}"))
@@ -174,7 +181,11 @@ def main():
                     for i in (1, 2):
                         adb("shell", "input", "swipe", str(w // 2), str(h * 8 // 10), str(w // 2), str(h * 2 // 10), "400")
                         time.sleep(1.2)
-                        shot(d / f"scroll-{i}.png"); dump(d / f"scroll-{i}.xml")
+                        shot(d / f"scroll-{i}.png"); rs = dump(d / f"scroll-{i}.xml")
+                        if rs is not None:
+                            for x in analyse(nodes(rs), w, h, dens, route):
+                                if list(x) not in rec["findings"] and x[0] == "design":
+                                    rec["findings"].append(list(x))
                     adb("shell", "input", "swipe", str(w // 2), str(h * 2 // 10), str(w // 2), str(h * 9 // 10), "300")
                     time.sleep(0.8)
                     root0 = dump(d / "base2.xml")

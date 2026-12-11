@@ -10,8 +10,9 @@ import base64, json, pathlib, re, subprocess, sys
 
 run, out = sys.argv[1], pathlib.Path(sys.argv[2])
 (out / "shots").mkdir(parents=True, exist_ok=True)
-repo = subprocess.run(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], capture_output=True, text=True).stdout.strip()
-jobs = json.loads(subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run}/jobs?per_page=100", "--jq", ".jobs"], capture_output=True, text=True).stdout)
+import os
+repo = os.environ.get("GITHUB_REPOSITORY") or re.search(r"github.com[:/]([^/]+/[^/.]+?)(?:\.git)?$", subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip().split("@")[-1]).group(1)
+jobs = json.loads(subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run}/jobs?per_page=100"], capture_output=True, text=True).stdout)["jobs"]
 ev = open(out / "evidence.txt", "w")
 for j in jobs:
     ev.write(f"\n===== {j['name']} [{j['conclusion']}] =====\n")
