@@ -145,7 +145,8 @@ class Ctx:
         """Documents of a collection in the test database (the persisted truth, independent of the UI)."""
         try:
             d = json.load(urllib.request.urlopen(f"{FS}/families/{FAMILY}/{collection}?pageSize=200", timeout=10))
-        except Exception:
+        except Exception as e:
+            print(f"  [db] read of {collection} failed: {e}")
             return []
         out = []
         for doc in d.get("documents", []):
@@ -155,6 +156,17 @@ class Ctx:
 
 
 # ---------------- scenarios ----------------
+
+def dump_db():
+    """Diagnostic: every collection that exists under the family (names only, no values)."""
+    try:
+        req = urllib.request.Request(f"{FS}/families/{FAMILY}:listCollectionIds", data=b"{}", headers={"Content-Type": "application/json"})
+        print("  [db] collections:", urllib.request.urlopen(req, timeout=10).read().decode()[:300])
+        d = json.load(urllib.request.urlopen(f"{FS}/families?pageSize=20", timeout=10))
+        print("  [db] families docs:", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
+    except Exception as e:
+        print(f"  [db] diagnostic failed: {e}")
+
 
 def crud(route, collection, fields, key, area, add_label="Add", ui_list=False):
     """UI create -> saved to the database -> (Finance only: appears in the live list and survives a cold restart).
@@ -176,6 +188,7 @@ def crud(route, collection, fields, key, area, add_label="Add", ui_list=False):
             rows = [d for d in c.db(collection) if key in json.dumps(d)]
             time.sleep(1)
         if not rows:
+            dump_db()
             raise Fail(f"'{key}' was not saved to the database ({before} -> {len(c.db(collection))} documents)", c.screen())
         c.step(f"record persisted in the test database ({len(c.db(collection))} documents; fields: {sorted(k for k in rows[0] if not k.startswith('_'))[:10]})")
         if ui_list:
