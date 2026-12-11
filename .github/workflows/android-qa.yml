@@ -188,11 +188,15 @@ jobs:
         run: |
           export FH_BUILD_NUMBER=$(python3 -c "import json;print(max(r.get('build',0) for r in json.load(open('app/src/main/assets/whats-new.json'))['releases']))")
           echo "QA build number $FH_BUILD_NUMBER"
-          gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+          # smsE2e (never published, from #249) = smsDebug + plain HTTP only to 10.0.2.2, so the e2e job can reach the
+          # local Auth emulator. The crawl keeps testing smsDebug, the published edition.
+          gradle assembleSmsDebug assembleSmsE2e --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: qa-apk
-          path: app/build/outputs/apk/smsDebug/app-smsDebug.apk
+          path: |
+            app/build/outputs/apk/smsDebug/app-smsDebug.apk
+            app/build/outputs/apk/smsE2e/app-smsE2e.apk
           retention-days: 1
           if-no-files-found: error
 
@@ -238,7 +242,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install -r -g apk/app-smsDebug.apk
+            adb install -r -g apk/smsDebug/app-smsDebug.apk
             python3 tools/android-qa/crawl.py --routes plan/routes-${{ matrix.shard }}.txt --out qa-results --taps ${{ matrix.taps }} --variants "${{ matrix.dark }}" --thumbs 40
       - name: Compress screenshots
         if: always()
@@ -310,7 +314,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install -r -g apk/app-smsDebug.apk
+            adb install -r -g apk/smsE2e/app-smsE2e.apk
             python3 tools/android-qa/e2e.py --out e2e-results
       - name: Gate on scenario results
         if: ${{ !cancelled() }}
