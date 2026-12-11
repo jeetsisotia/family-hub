@@ -122,6 +122,10 @@ class Ctx:
         body = None
         if fields is not None:
             def enc(v):
+                if isinstance(v, dict) and "ts" in v:
+                    return {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["ts"] / 1000))}
+                if isinstance(v, list):
+                    return {"arrayValue": {"values": [enc(x) for x in v]}}
                 if isinstance(v, bool): return {"booleanValue": v}
                 if isinstance(v, int): return {"integerValue": str(v)}
                 if isinstance(v, float): return {"doubleValue": v}
@@ -137,9 +141,9 @@ class Ctx:
     def step(self, msg):
         self.steps.append(msg); print(f"  - {msg}", flush=True)
 
-    def launch(self, route, store="emulator"):
+    def launch(self, route, store="emulator", extra=()):
         adb("shell", "am", "force-stop", PKG); adb("logcat", "-c")
-        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", route, "--es", "store", store, timeout=90)
+        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", route, "--es", "store", store, *extra, timeout=90)
         time.sleep(5)
         self.step(f"opened {route} (store={store})")
 
@@ -205,6 +209,18 @@ class Ctx:
             if time.time() > end:
                 raise Fail(f"expected '{label}' to be {'visible' if present else 'absent'}", s)
             time.sleep(1)
+
+    def db_path(self, path):
+        """Documents under any collection path of the test database."""
+        try:
+            d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}?pageSize=200", headers=OWNER), timeout=10))
+        except Exception as e:
+            print(f"  [db] read of {path} failed: {e}"); return []
+        out = []
+        for doc in d.get("documents", []):
+            f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
+            f["_id"] = doc["name"].rsplit("/", 1)[-1]; out.append(f)
+        return out
 
     def db(self, collection, scope=None):
         """Documents of a collection in the test database (the persisted truth, independent of the UI).
@@ -768,6 +784,66 @@ def offline_recovery(c):
     raise Fail(f"'{key}' was lost: not in the database after the network returned and the app never said it was not saved", c.screen())
 
 
+LIVE_CHAT = ("--es", "live_chat", "1")
+
+
+def chat_live(c):
+    """Chat against the REAL chat code and the test database (not the in-memory demo): a message from another person is
+    delivered and listed; a message I send is stored with my identity, shown once, survives a restart; a new message from
+    someone else appears live; and a direct chat between two OTHER people is never listed for me."""
+    now = int(time.time() * 1000)
+    def put(path, fields): 
+        st = c.rest("PATCH", path, fields)
+        if st != 200: raise Fail(f"harness: seeding {path} failed (HTTP {st})")
+    put(f"families/{FAMILY}/chats/family", {"type": "group", "title": "Family", "createdByUid": "asha", "lastText": "QA hello from Asha",
+                                           "lastSenderUid": "asha", "lastAt": {"ts": now}})
+    put(f"families/{FAMILY}/chats/family/messages/qa-m1", {"senderUid": "asha", "senderName": "Asha", "text": "QA hello from Asha", "at": {"ts": now}, "clientAt": now})
+    put(f"families/{FAMILY}/chats/dm_asha_demo-user", {"type": "direct", "memberUids": ["asha", UID], "createdByUid": "asha",
+                                                       "lastText": "QA dm to me", "lastSenderUid": "asha", "lastAt": {"ts": now}})
+    put(f"families/{FAMILY}/chats/dm_asha_ravi", {"type": "direct", "memberUids": ["asha", "ravi"], "createdByUid": "asha",
+                                                  "lastText": "QA SECRET between Asha and Ravi", "lastSenderUid": "ravi", "lastAt": {"ts": now}})
+    put(f"families/{FAMILY}/chats/dm_asha_ravi/messages/qa-secret", {"senderUid": "ravi", "senderName": "Ravi", "text": "QA SECRET between Asha and Ravi", "at": {"ts": now}, "clientAt": now})
+    c.step("seeded: family chat (1 message from Asha), my chat with Asha, and a chat between Asha and Ravi")
+    # list: who sees which chat
+    c.launch("chat_list", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
+    s = c.snap("chat list")
+    if s.has("QA SECRET"):
+        raise Fail("a direct chat between two other people is listed for me (isolation)", s)
+    if not s.has("QA dm to me"):
+        raise Fail("my own direct chat is missing from my chat list", s)
+    c.step("list shows the family chat and my direct chat; the chat between Asha and Ravi is not listed")
+    # open the family chat: delivered message from another person, then send
+    c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
+    s = c.screen()
+    box = [n for n in s.nodes if n["cls"] == "EditText"]
+    if not box:
+        raise Fail("no message box in the live chat", s)
+    x, y = s.center(box[-1]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+    adb("shell", "input", "text", "QA%slive%sreply"); time.sleep(0.8)
+    c.tap("Send", exact=True, wait=3)
+    def mine():
+        return [d for d in c.db_path(f"families/{FAMILY}/chats/family/messages") if d.get("text") == "QA live reply"]
+    wait_until(lambda: len(mine()) >= 1, 12, "sent message never reached the database", c)
+    rows = mine()
+    if len(rows) != 1 or rows[0].get("senderUid") != UID:
+        raise Fail(f"sent message stored wrongly: {[(r.get('senderUid'), r.get('text')) for r in rows]}", c.screen())
+    c.step("sent message stored once, with my identity")
+    s = c.screen()
+    if len([n for n in s.nodes if n["text"] == "QA live reply"]) != 1:
+        raise Fail("sent message not shown exactly once in the thread", s)
+    chat_doc = [d for d in c.db_path(f"families/{FAMILY}/chats") if d["_id"] == "family"]
+    if not chat_doc or chat_doc[0].get("lastText") != "QA live reply":
+        raise Fail(f"chat summary not updated: {chat_doc}", c.screen())
+    c.step("shown once; the chat's last-message summary is updated")
+    # persistence: cold restart
+    c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA live reply", wait=15); c.expect("QA hello from Asha", wait=5)
+    c.step("both messages still there after a cold restart")
+    # live delivery from another person while the chat is open
+    put(f"families/{FAMILY}/chats/family/messages/qa-m2", {"senderUid": "asha", "senderName": "Asha", "text": "QA live from Asha", "at": {"ts": int(time.time() * 1000)}, "clientAt": int(time.time() * 1000)})
+    c.expect("QA live from Asha", wait=15)
+    c.step("a message sent by someone else while the chat is open appears without reopening")
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -780,6 +856,7 @@ SCENARIOS = [
     ("finance_view_only", "Settings & You", finance_view_only),
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
     ("chat_send", "Family", chat_send),
+    ("chat_live", "Family", chat_live),
     ("offline_recovery", "Money", offline_recovery),
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),

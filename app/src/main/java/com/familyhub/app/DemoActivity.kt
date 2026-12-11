@@ -82,7 +82,10 @@ class DemoActivity : FragmentActivity() {
             com.familyhub.app.core.theme.GlassPrefs.load(this)
             com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value = true
         }
-        com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
+        // QA only (debug builds, opt-in "live_chat=1" with store=emulator): skip the in-memory chats so the chat screens
+        // use the real chat repository against the test database (persistence, delivery, sync, who sees which chat).
+        val liveChat = BuildConfig.DEBUG && intent.getStringExtra("live_chat") == "1" && store == "emulator"
+        if (!liveChat) com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
         com.familyhub.app.ui.home.Space.load(this)
         if (route0 == "call_service_stress") com.familyhub.app.calling.CallServiceStress.run(this)
