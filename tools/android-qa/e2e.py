@@ -307,8 +307,14 @@ def finance_edit_delete(c):
     c.launch("finance"); c.expect("₹250"); c.step("edited amount shown after a cold restart")
     # Delete
     c.tap(key, exact=True, wait=2)
-    c.tap_scrolling("Delete"); c.expect("Delete this entry?")
-    c.tap("Delete", exact=True, nth=-1, wait=3)  # the dialog's button (last match), not the sheet action
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); time.sleep(1.2)  # let the dialog finish opening
+    for attempt in (1, 2):
+        c.tap("Delete", exact=True, nth=-1, wait=2.5)  # the dialog's button (last match), not the sheet action
+        if not c.screen().has("Delete this entry?"):
+            break
+        c.step(f"dialog still open after tap {attempt}")
+    else:
+        raise Fail("confirm dialog's Delete button did nothing after two taps (candidate app defect)", c.screen())
     wait_for(lambda r: not r or all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry still live in the database")
     c.step("delete persisted (removed or marked deleted)")
     c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
