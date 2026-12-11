@@ -33,6 +33,11 @@ fun main() {
     check("unusual needs history", !AutoSmsLogic.isUnusual(9000.0, listOf(500.0, 600.0)))
     check("unusual 3x median", AutoSmsLogic.isUnusual(9000.0, listOf(500.0, 600.0, 700.0, 800.0, 900.0)))
     check("not unusual below 3x or small", !AutoSmsLogic.isUnusual(1500.0, listOf(100.0, 100.0, 100.0, 100.0, 100.0)) && !AutoSmsLogic.isUnusual(2000.0, listOf(800.0, 800.0, 800.0, 800.0, 800.0)))
+    val subs = listOf(mapOf("type" to "subscription", "title" to "Netflix Premium"), mapOf("type" to "subscription", "title" to "Spotify"),
+        mapOf("type" to "subscription", "title" to "Old Netflix", "isDeleted" to true))
+    check("renewal matches the one saved subscription", AutoSmsLogic.renewalMatch("Netflix", subs)?.get("title") == "Netflix Premium")
+    check("generic or unknown renewal matches none", AutoSmsLogic.renewalMatch("Subscription", subs) == null && AutoSmsLogic.renewalMatch("Hotstar", subs) == null)
+    check("two candidates match none", AutoSmsLogic.renewalMatch("Spotify", subs + mapOf("type" to "subscription", "title" to "Spotify Family")) == null)
     println(if (failed == 0) "ALL PASSED (Auto SMS)" else "$failed FAILED")
     if (failed != 0) System.exit(1)
 }

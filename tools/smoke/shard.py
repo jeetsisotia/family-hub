@@ -3,6 +3,7 @@
 
     shard.py smoke.sh INDEX COUNT   write shard INDEX (1-based) of COUNT to stdout
     shard.py --check smoke.sh COUNT verify every shard together covers the script exactly once
+    shard.py --section smoke.sh TEXT  prologue + helpers + only the section(s) whose header contains TEXT + crash check
 
 A shard is: the prologue (helpers, install, sign-in screens, demo()), every function
 definition in the script (so a later section can use a helper defined earlier), the
@@ -123,6 +124,13 @@ def main(argv):
             run += part[len(prologue) + len(funcs):len(part) - len(tail) - 1]
         assert run == body, 'shards do not cover the script exactly once, in order'
         print(f'OK: {len(blocks)} sections into {len(groups)} shards; {len(body)} body lines each run exactly once')
+        return
+    if argv[0] == '--section':
+        prologue, funcs, blocks, tail = parse(open(argv[1]).read())
+        mine = [b for b in blocks if b and b[0].startswith(HEADER) and argv[2] in b[0]]
+        if not mine:
+            raise SystemExit('no section header contains: ' + argv[2])
+        sys.stdout.write('\n'.join(prologue + funcs + [l for b in mine for l in b] + tail) + '\n')
         return
     text, index, count = open(argv[0]).read(), int(argv[1]), int(argv[2])
     sys.stdout.write(shard(text, index, count)[0])
