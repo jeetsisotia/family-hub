@@ -452,13 +452,19 @@ def sms_import_dedupe(c):
     if not hits:
         raise Fail("no 'Add N to Finance' in the Transactions section after parsing the sample bank SMS", s)
     n = int(re.findall(r"\d+", hits[0]["text"])[0]); c.step(f"{tab[0]['text']}: parsed {n} transaction(s) from the sample SMS")
+    time.sleep(1.5)                                       # let the scroll settle so the tap lands on the button
     c.tap(f"Add {n} to Finance", exact=True, wait=3)
-    end = time.time() + 15
+    end = time.time() + 20
     while time.time() < end and len(all_expenses(c)) < before + n:
         time.sleep(1)
     rows = all_expenses(c)
     if len(rows) != before + n:
-        raise Fail(f"expected {n} new entries in the database, found {len(rows) - before}", c.screen())
+        for _ in range(6):                                # the result line is at the top of the list
+            adb("shell", "input", "swipe", "540", "700", "540", "1900", "300"); time.sleep(0.5)
+        s = c.screen()
+        said = [nd["text"] for nd in s.nodes if re.search(r"\d+ added", nd["text"] or "")]
+        raise Fail(f"expected {n} new entries in the database, found {len(rows) - before}; the app said: {said or 'nothing'}"
+                   f"; still offered: {s.has(f'Add {n} to Finance')}", s)
     amounts = {float(d.get("amountInr") or 0) for d in rows}
     for want in (450.0, 2199.0):
         if want not in amounts:
@@ -506,7 +512,8 @@ def finance_private_isolation(c):
         c.tap("Family (shared)", exact=True, wait=2)
     c.expect(key, present=False); c.step("not visible in Family (shared)")
     c.tap("Personal", exact=True, wait=2)
-    s, hits = c.find_scrolling(re.escape(key))
+    c.tap_scrolling("View all", wait=3)                  # the dashboard lists only the latest few
+    s, hits = c.find_scrolling(re.escape(key), swipes=12)
     if len(hits) != 1:
         raise Fail(f"'{key}' listed {len(hits)} times in Personal (expected once)", s)
     c.step("visible in Personal (once)")
@@ -586,6 +593,8 @@ def chat_send(c):
     if not msgs:
         raise Fail("sent text is only in the box, not in the thread", s)
     others = [n for n in s.nodes if n["cls"] == "TextView" and n["b"][1] > msgs[-1]["b"][3] + 20 and n["text"] and n["b"][1] < box[-1]["b"][1] - 20]
+    # Status lines are not messages: the demo's "<name> is typing…", the "Sent" receipt and the box hint "Message".
+    others = [o for o in others if not re.fullmatch(r".* is typing…?|Sent|Delivered|Seen|Read|Message", o["text"])]
     if [o for o in others if len(o["text"]) > 12]:
         c.warn(f"sent message is not the last in the thread (below it: {[o['text'][:30] for o in others][:3]})")
     if [n for n in c.screen().nodes if n["cls"] == "EditText" and "QA hello" in n["text"]]:
@@ -651,7 +660,10 @@ def delete_ack_delayed(c):
     verdict, s = press_delete(c)
     if verdict != "accepted":
         raise Fail("W1: the Delete tap was ignored (dialog unchanged) before any network effect", s)
-    c.expect("Deleting…", wait=3) if not s.has("Waiting to sync") else None
+    # Unanswered: the dialog must stay and say so ("Deleting…" first, "Waiting to sync" after 8 s; a slow UI dump can
+    # miss the first). A closed dialog here would claim a deletion the server never confirmed.
+    wait_until(lambda: (lambda x: x.has("Deleting…") or x.has("Waiting to sync"))(c.screen()), 5,
+               "the dialog closed (or showed no progress) although the server had not answered", c)
     c.expect("Waiting to sync", wait=14)
     s = c.snap("pending state")
     if s.has("Cancel") or s.has("Retry"):

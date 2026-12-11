@@ -949,7 +949,10 @@ fun TransactionForm(
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
     var dateMillis by remember { mutableLongStateOf(existing?.lng("dateMillis") ?: noonToday()) }
-    var onlyMe by remember { mutableStateOf(existing?.let(Ledger::isPersonal) ?: (privateByDefault || env.familyId.isBlank())) }
+    // A member a Family Admin set to view-only Finance may still keep their own (Personal) entries, but must not be
+    // offered a Family save the security rules will refuse (QA e2e finance_view_only, run 48793117234).
+    val familyViewOnly = env.familyId.isNotBlank() && !com.familyhub.app.family.AccessState.now.canEdit("finance")
+    var onlyMe by remember { mutableStateOf(existing?.let(Ledger::isPersonal) ?: (privateByDefault || env.familyId.isBlank() || familyViewOnly)) }
     val personal = onlyMe || env.familyId.isBlank()
     val sameSpace = existing != null && personal == Ledger.isPersonal(existing)
     val sources = remember(items, personal, settlement) {
@@ -1100,7 +1103,11 @@ fun TransactionForm(
                     }
                 }
             }
-            if (env.familyId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onlyMe = !onlyMe }) {
+            if (familyViewOnly && existing == null) Text(
+                "Saved for you only: you can view Family Finance but not add to it.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            else if (env.familyId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onlyMe = !onlyMe }) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Only me")
                     Text("Off: the family can see it.", style = MaterialTheme.typography.bodySmall)
