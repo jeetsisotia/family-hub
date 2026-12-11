@@ -65,7 +65,7 @@ val ExtraRouteIds: Set<String> = setOf(
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
-private val DetailPrefixes = listOf("transactions_category:", "agent_hub:", "acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
+private val DetailPrefixes = listOf("transactions_category:", "txn:", "agent_hub:", "acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
 
 fun isExtraRoute(route: String?): Boolean =
     route != null && (route in ExtraRouteIds || DetailPrefixes.any { route.startsWith(it) })
@@ -82,6 +82,10 @@ fun ExtraRoute(route: String, env: AppEnv) {
                     dashboardFamily = parts.firstOrNull() == "family"
                 )
             }
+            return
+        }
+        route.startsWith("txn:") -> {
+            androidx.compose.runtime.key(route) { com.familyhub.app.ui.money.TransactionsScreen(env, dashboardFamily = false, openId = route.removePrefix("txn:")) }
             return
         }
         route.startsWith("acct:") -> { AccountDetailScreen(env, route.removePrefix("acct:")); return }

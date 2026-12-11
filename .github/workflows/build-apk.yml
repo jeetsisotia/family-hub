@@ -161,9 +161,17 @@ jobs:
           $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
           grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt || echo "none"
           grep -Fq "android.permission.READ_SMS" perms.txt || { echo "CHECK SMS permission declaration: FAIL"; exit 1; }
-          bad=$(grep -oE "android.permission\.(RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
+          bad=$(grep -oE "android.permission\.(RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)" perms.txt | sort -u || true)
           bad2=$(grep -oE "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE" manifest.txt | sort -u || true)
           if [ -n "$bad$bad2" ]; then echo "CHECK sensitive permissions: FAIL ($bad $bad2)"; exit 1; else echo "CHECK SMS and listener permission audit: PASS"; fi
+          # Owner-approved 2026-12-11 (#172): RECEIVE_SMS only for real-time bank-SMS tracking. The one receiver that
+          # handles SMS_RECEIVED must be guarded by BROADCAST_SMS (system-only) and nothing else may listen for it.
+          if grep -Fq "android.permission.RECEIVE_SMS" perms.txt; then
+            n=$(grep -c "android.provider.Telephony.SMS_RECEIVED" manifest.txt || true)
+            [ "$n" = 1 ] || { echo "CHECK SMS receiver count: FAIL ($n)"; exit 1; }
+            grep -A14 "SmsReceiver" manifest.txt | grep -Fq "android.permission.BROADCAST_SMS" || { echo "CHECK SMS receiver guard: FAIL"; exit 1; }
+            echo "CHECK RECEIVE_SMS limited to guarded SmsReceiver: PASS"
+          fi
           echo "== APK"
           sha256sum "$APK"
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"

@@ -510,7 +510,8 @@ fun TransactionsScreen(
     preset: String = "",
     initialCategory: String = "",
     initialOffset: Int = 0,
-    dashboardFamily: Boolean? = null
+    dashboardFamily: Boolean? = null,
+    openId: String = ""
 ) {
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
     // Opened without a space (Latest > View all, search, shortcuts): follow the space chosen on Home / Finance, never the other one.
@@ -529,6 +530,10 @@ fun TransactionsScreen(
     var showBreakdown by rememberSaveable { mutableStateOf(true) }
     var open by remember { mutableStateOf<Rec?>(null) }
     var editing by remember { mutableStateOf<Rec?>(null) }
+    // Opened from a notification: show that exact record once it has synced, only if this account can see it.
+    var opened by rememberSaveable(openId) { mutableStateOf(false) }
+    val target = if (openId.isBlank() || opened) null else env.data["expenses"].orEmpty().firstOrNull { it["id"] == openId && it["isDeleted"] != true }
+    LaunchedEffect(target) { if (target != null) { open = target; opened = true } }
     var adding by remember { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf(if (preset == "untagged") UNTAGGED else "") }
     var selected by remember { mutableStateOf(setOf<String>()) }
