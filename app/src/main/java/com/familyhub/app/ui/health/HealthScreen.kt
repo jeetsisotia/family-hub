@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.health
 
+import com.familyhub.app.ui.hub.spaceFilter
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
 import android.Manifest
@@ -69,7 +70,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val fmt = remember { NumberFormat.getIntegerInstance() }
-    val items = env.data["items"].orEmpty()
+    // My Health shows my own records (Only me plus what I added), never another member's shared ones.
+    val items = remember(env.data["items"], env.uid, env.profile.name, env.members) { env.data["items"].orEmpty().filter(env.spaceFilter(false)) }
     val activity by StepTracker.activity.collectAsState()
     var now by remember(env.uid) { mutableStateOf(System.currentTimeMillis()) }
     var zone by remember(env.uid) { mutableStateOf(java.time.ZoneId.systemDefault()) }
