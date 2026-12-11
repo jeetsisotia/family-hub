@@ -844,6 +844,22 @@ jobs:
           srch capture_inbox none az_cap; seen 'Save to SARAH AI' az_cap "capture inbox: share target explained"
           srch projects none az_proj; seen 'Goals and projects' az_proj "goals and projects module opens"
           srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
+          # ---- Real-time bank SMS receiver: only the system may wake it ----
+          # Never clear the log (the final crash check reads it): look only at lines after this point.
+          from=$(adb logcat -d | wc -l); newlog() { adb logcat -d | tail -n +$((from + 1)); }
+          adb shell am broadcast -a android.provider.Telephony.SMS_RECEIVED -n $PKG/.money.SmsReceiver >/dev/null 2>&1; sleep 3
+          if newlog | grep -q "SmsReceiver: woke"; then r=FAIL; else r=PASS; fi
+          echo "CHECK sms receiver: a broadcast from another app (adb shell) is refused: $r" | tee -a shots/checks.txt
+          # Closed the normal way (Home, then the system reclaims the process). A force-stopped app gets no broadcasts
+          # until it is opened again: Android's rule, stated in the app, not tested here.
+          adb shell input keyevent KEYCODE_HOME; sleep 1; adb shell am kill $PKG; sleep 2
+          from=$(adb logcat -d | wc -l)
+          adb emu sms send 5551234 "Rs.10.00 debited from A/c XX0001 test" >/dev/null 2>&1; sleep 8
+          if newlog | grep -q "SmsReceiver: woke"; then r=PASS; else r=FAIL; fi
+          echo "CHECK sms receiver: a real SMS delivered by the system wakes it with the app in the background and its process killed: $r" | tee -a shots/checks.txt
+          if newlog | grep -E "SmsReceiver|SmsAutoWorker" | grep -q "XX0001\|debited"; then r=FAIL; else r=PASS; fi
+          echo "CHECK sms receiver: no message text in the log: $r" | tee -a shots/checks.txt
+
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
           adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.3
           for r in home finance settle travel memories memory:mem-goa import settings access_sheet update_available chat_list chat:dm_asha_demo-user more family_tab challenges dark:home dark:finance dark:settle dark:memory:mem-goa; do

@@ -14,16 +14,18 @@ object AutoSmsLogic {
     const val EMI = "emi"
     const val CARD_BILL = "card_bill"
     const val TRANSFER = "transfer"
+    const val UNUSUAL = "unusual"
 
     /** Notification categories the person can switch on or off, in display order. */
-    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL)
+    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL, UNUSUAL)
     fun label(kind: String) = when (kind) {
         SPEND -> "Payments and card spends"
         CREDIT -> "Money received"
         SALARY -> "Salary credits"
         REFUND -> "Refunds and reversals"
         EMI -> "EMI and loan payments"
-        CARD_BILL -> "Card bill payments"
+        CARD_BILL -> "Card bills due and paid"
+        UNUSUAL -> "Unusually large spends"
         else -> kind
     }
 
@@ -86,6 +88,22 @@ object AutoSmsLogic {
         if (review > 0) parts.add(if (review == 1) "1 needs review" else "$review need review")
         return parts.joinToString(", ")
     }
+
+    /**
+     * A spend is unusual only with enough history to judge: at least 5 earlier spends in the same category in the last
+     * 90 days, and this one at least 3x their median and at least ₹2,000. Otherwise nothing is claimed.
+     */
+    fun isUnusual(amount: Double, earlierSameCategory: List<Double>): Boolean {
+        if (earlierSameCategory.size < 5 || amount < 2000.0) return false
+        val sorted = earlierSameCategory.sorted()
+        val mid = sorted.size / 2
+        val median = if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2
+        return median > 0 && amount >= 3 * median
+    }
+
+
+    /** The notification id a card bill reminder uses, so a matching card payment can clear it. */
+    fun billNotificationId(last4: String) = ("bill_card_" + last4).hashCode()
 
     /** More than this many new messages at once (first scan, reboot catch-up) collapse into one summary. */
     const val INDIVIDUAL_LIMIT = 3
