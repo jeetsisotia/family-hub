@@ -33,7 +33,7 @@ sms_timing() {  # $1 label
 }
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 6
 # Test-only consent marker so the receiver hands over to the worker (no account is signed in: the worker stops at once).
-adb shell pm grant $PKG android.permission.READ_SMS >/dev/null 2>&1
+adb shell pm grant $PKG android.permission.READ_SMS >/dev/null 2>&1; adb shell pm grant $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1
 printf '%s' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="owner_v2">test</string></map>' > fh_sms.xml
 adb push fh_sms.xml /data/local/tmp/fh_sms.xml >/dev/null 2>&1
 adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/fh_sms.xml shared_prefs/fh_sms.xml'" >/dev/null 2>&1 \
