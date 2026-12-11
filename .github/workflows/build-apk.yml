@@ -845,9 +845,13 @@ jobs:
           srch projects none az_proj; seen 'Goals and projects' az_proj "goals and projects module opens"
           srch knowledge none az_know; seen 'Knowledge Vault' az_know "knowledge vault opens"
           # ---- Real-time bank SMS receiver: only the system may wake it ----
+          # Open the app once first: an app left force-stopped by an earlier section is in Android's "stopped" state and
+          # receives no broadcasts until the person opens it (the same as on a phone).
+          adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 5
           # Never clear the log (the final crash check reads it): look only at lines after this point.
           # Line counts are useless once the ring buffer wraps, so mark the device time and read from there.
-          mark() { from=$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r'); }
+          # adb shell joins its arguments, so the format must be quoted for the device's shell too.
+          mark() { from=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r'); echo "INFO sms log mark: $from"; }
           newlog() { adb logcat -d -T "$from"; }
           mark
           adb shell am broadcast -a android.provider.Telephony.SMS_RECEIVED -n $PKG/.money.SmsReceiver >/dev/null 2>&1; sleep 3
@@ -865,6 +869,7 @@ jobs:
           echo "CHECK sms receiver: a real SMS delivered by the system wakes it with the app in the background and its process killed: $r" | tee -a shots/checks.txt
           if newlog | grep -E "SmsReceiver|SmsAutoWorker" | grep -q "XX0001\|debited"; then r=FAIL; else r=PASS; fi
           echo "CHECK sms receiver: no message text in the log: $r" | tee -a shots/checks.txt
+          adb shell dumpsys package $PKG | grep -E "stopped=|RECEIVE_SMS" | head -4 | sed 's/^/INFO sms state: /' 
           adb shell pm revoke $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1; sleep 2
           mark
           adb emu sms send 5551234 "Rs.11.00 debited from A/c XX0001 test" >/dev/null 2>&1; sleep 15
