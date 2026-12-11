@@ -203,7 +203,9 @@ jobs:
   emulator:
     needs: [plan, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # A ceiling, not extra work. With 8 shards a job needs 44-50 min (6 of 16 hit the old 50-min ceiling and left routes
+    # NOT TESTED, run 48838460284); 6 shards need more. 12 shards finish in ~36 min.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
