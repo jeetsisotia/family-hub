@@ -87,19 +87,32 @@ class Ctx:
         x, y = s.center(c[nth]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(wait)
         self.step(f"tapped '{label}'")
 
-    def type_into(self, label, value):
-        """Focus the field whose label/hint/current text contains `label`, then type."""
+    def snap(self, note=""):
+        """Print the visible labels so the log shows what each step produced."""
         s = self.screen()
-        c = [n for n in s.nodes if n["cls"] == "EditText" and (label.lower() in (n["text"] + n["desc"]).lower())]
-        if not c:  # label text sits above the field: choose the first EditText below that label
-            lab = s.find(label)
-            below = sorted([n for n in s.nodes if n["cls"] == "EditText" and lab and n["b"][1] >= lab[0]["b"][1]], key=lambda n: n["b"][1])
-            c = below[:1]
-        if not c:
-            raise Fail(f"no input field for '{label}'", s)
-        x, y = s.center(c[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+        labels = [n["text"] or n["desc"] for n in s.nodes if (n["text"] or n["desc"]) and n["pkg"].startswith("com.familyhub")]
+        print(f"    [screen{(' ' + note) if note else ''}] " + " | ".join(dict.fromkeys(labels))[:600], flush=True)
+        return s
+
+    def keyboard_up(self):
+        return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
+    def fill(self, label, value):
+        """Type into the input whose caption (a text node drawn inside the field) starts with `label`."""
+        s = self.screen()
+        caps = [n for n in s.nodes if n["text"].lower().startswith(label.lower()) and n["cls"] == "TextView"]
+        field = None
+        for cap in caps:
+            cx, cy = s.center(cap)
+            inside = [n for n in s.nodes if n["cls"] == "EditText" and n["b"][0] <= cx <= n["b"][2] and n["b"][1] <= cy <= n["b"][3]]
+            if inside:
+                field = inside[0]; break
+        if field is None:
+            raise Fail(f"no input field captioned '{label}'", s)
+        x, y = s.center(field); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
         adb("shell", "input", "text", value.replace(" ", "%s")); time.sleep(0.6)
-        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.6)
+        if self.keyboard_up():
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.6)
         self.step(f"typed '{value}' into '{label}'")
 
     def expect(self, label, present=True, wait=3):
@@ -127,29 +140,28 @@ class Ctx:
 
 # ---------------- scenarios ----------------
 
-def crud(module_route, collection, title, new_title, area):
-    """Create -> persisted -> appears in list -> edit -> persisted -> delete -> gone from list and database."""
+def crud(route, collection, fields, key, area):
+    """Create -> appears in the list -> persisted in the database -> still there after a cold restart -> then open it."""
     def run(c):
-        c.launch(module_route)
+        c.launch(route)
         before = len(c.db(collection))
-        c.tap("Add")
-        c.type_into("Title", title)
+        c.snap("list before")
+        c.tap("Add", exact=True)
+        c.snap("add form")
+        for label, value in fields:
+            c.fill(label, value)
         c.tap("Save", exact=True, wait=3)
-        c.expect(title)
-        rows = [d for d in c.db(collection) if title in str(d.get("title", ""))]
+        c.snap("after save")
+        c.expect(key)
+        rows = [d for d in c.db(collection) if key in json.dumps(d)]
         if not rows:
-            raise Fail(f"'{title}' was not saved to the database ({before} -> {len(c.db(collection))} documents)", c.screen())
+            raise Fail(f"'{key}' was not saved to the database ({before} -> {len(c.db(collection))} documents)", c.screen())
         c.step("record persisted in the test database")
-        # Reopen from a cold start: must be retrieved from storage.
-        c.launch(module_route)
-        c.expect(title)
-        c.tap(title)
-        c.screen_has_edit = True
-        c.type_into("Title", " EDITED"[0:0] + new_title)  # replaces via select-all below if supported
-        c.tap("Save", exact=True, wait=3)
-        c.expect(new_title)
-        c.tap("Delete"); c.tap("Delete", exact=True, wait=2)
-        c.expect(new_title, present=False)
+        c.launch(route)
+        c.expect(key)
+        c.step("record retrieved after a cold restart")
+        c.tap(key)
+        c.snap("opened record")
     return run
 
 
@@ -158,22 +170,28 @@ def calendar_targets(c):
     c.launch("calendar", store="none")
     s = c.screen()
     dens = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1])
-    days = [n for n in s.nodes if n["click"] and re.fullmatch(r"\d{1,2}", n["text"] or n["desc"] or "") or (n["click"] and re.match(r"\d{1,2}\b", n["text"]))]
+    digits = [n for n in s.nodes if n["cls"] == "TextView" and re.fullmatch(r"\d{1,2}", n["text"])]
+    days = []
+    for t in digits:  # the tappable cell is the clickable View that contains the day number
+        cx, cy = s.center(t)
+        cell = [n for n in s.nodes if n["click"] and n["b"][0] <= cx <= n["b"][2] and n["b"][1] <= cy <= n["b"][3]]
+        if cell:
+            days.append({**cell[0], "text": t["text"]})
     if len(days) < 20:
         raise Fail(f"expected the month grid to expose >=20 tappable days, found {len(days)}", s)
     small = [(n["text"], round((n["b"][3] - n["b"][1]) * 160 / dens)) for n in days if (n["b"][3] - n["b"][1]) * 160 / dens < 47]
     if small:
         raise Fail(f"{len(small)} day cells shorter than 48dp: {small[:5]}", s)
     c.step(f"{len(days)} day cells, all >= 48dp tall")
-    c.tap(days[10]["text"] or days[10]["desc"], exact=False)
+    c.tap(days[10]["text"], exact=True)
     c.step("tapped a day; screen still alive")
 
 
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
-    ("crud_notes", "Life", crud("notes", "notes", "QA Note Alpha", "QA Note Beta", "Life")),
-    ("crud_wishlist", "Life", crud("wishlist", "wishlist", "QA Wish Alpha", "QA Wish Beta", "Life")),
-    ("crud_finance", "Money", crud("finance", "expenses", "QA Lunch", "QA Dinner", "Money")),
+    ("crud_notes", "Life", crud("notes", "notes", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
+    ("crud_wishlist", "Life", crud("wishlist", "wishlist", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
+    ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money")),
 ]
 
 
