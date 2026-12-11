@@ -442,6 +442,7 @@ def sms_import_dedupe(c):
     """Bank SMS (DemoData.SAMPLE_SMS, made up) -> parsed -> added to Finance with the right amounts; importing the same
     messages again adds nothing (duplicate prevention)."""
     before = len(all_expenses(c))
+    total_before = round(sum(float(d.get("amountInr") or 0) for d in all_expenses(c)), 2)
     # Import needs a signed-in account: the synthetic demo user is signed into the local Auth emulator (no real account).
     if c.rest("PATCH", f"users/{UID}", {"activeFamilyId": FAMILY}) != 200:
         raise Fail("harness: could not seed the user's active family")
@@ -481,7 +482,13 @@ def sms_import_dedupe(c):
     for want in (450.0, 2199.0):
         if want not in amounts:
             raise Fail(f"imported amount ₹{want:g} missing from the database", c.screen())
-    c.step(f"{n} entries saved, amounts ₹450 and ₹2,199 present")
+    total_after_first = round(sum(float(d.get("amountInr") or 0) for d in all_expenses(c)), 2)
+    new_keys = [d.get("sourceKey") for d in rows if d.get("sourceKey")]   # only imported entries carry a source key
+    if len(new_keys) != n or len(set(new_keys)) != n:
+        raise Fail(f"the {n} different messages must be {n} different transactions (distinct source keys): got {len(set(new_keys))} distinct of {len(new_keys)}")
+    if abs(total_after_first - total_before - 4609.0) > 0.01:
+        raise Fail(f"imported amounts add up to {total_after_first - total_before:g}, the sample messages total 4609")
+    c.step(f"{n} entries saved with {n} distinct source keys, amounts ₹450 and ₹2,199 present, total ₹4,609")
     c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import again")
     def offered():
@@ -512,7 +519,10 @@ def sms_import_dedupe(c):
     keys = [d.get("sourceKey") for d in all_expenses(c) if d.get("sourceKey")]
     if len(keys) != len(set(keys)):
         raise Fail("two documents share one source key after re-import", c.screen())
-    c.step(f"re-import added nothing: {n} entries, each source key once (duplicates prevented)")
+    total_end = round(sum(float(d.get("amountInr") or 0) for d in all_expenses(c)), 2)
+    if abs(total_end - total_after_first) > 0.01:
+        raise Fail(f"financial total changed after re-import: {total_after_first:g} -> {total_end:g}")
+    c.step(f"re-import added nothing: {n} entries, each source key once, total unchanged (duplicates prevented)")
 
 
 def finance_private_isolation(c):
