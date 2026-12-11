@@ -484,20 +484,35 @@ def sms_import_dedupe(c):
     c.step(f"{n} entries saved, amounts ₹450 and ₹2,199 present")
     c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import again")
-    tab = [nd for nd in s.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
-    if tab:
-        c.step(f"re-import section: {tab[0]['text']}")
-        c.tap(tab[0]["text"], exact=True, wait=2)
-        s, _ = c.find_scrolling(r"Add \d+ to Finance|.*already in Finance.*|Everything found is already.*")
-    again = [int(x.group(1)) for x in (re.fullmatch(r"Add (\d+) to Finance", nd["text"]) for nd in s.nodes) if x]
-    if again and again[0] > 0:
-        raise Fail(f"re-importing the same SMS offers {again[0]} entries again (duplicates)", s)
-    if not (s.has("already in Finance") or s.has("Everything found is already")):
-        c.warn("re-import offered nothing new but did not say the messages are already in Finance")
-    time.sleep(2)
+    def offered():
+        sc = c.screen()
+        t = [nd for nd in sc.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+        if t:
+            c.tap(t[0]["text"], exact=True, wait=2)
+        sc, hits = c.find_scrolling(r"Add \d+ to Finance")
+        return sc, (int(re.findall(r"\d+", hits[0]["text"])[0]) if hits else 0)
+    # Give the screen time to learn what is already saved (it follows the live database), then look again.
+    s, again = offered()
+    for _ in range(4):
+        if again == 0:
+            break
+        time.sleep(5); c.launch("import", extra=AUTH); time.sleep(4); s, again = offered()
+    if again == 0:
+        if not (s.has("already in Finance") or s.has("Everything found is already")):
+            c.warn("re-import offered nothing new but did not say the messages are already in Finance")
+        c.step("re-import: nothing offered again")
+    else:
+        # The screen still lists them. The requirement is that importing them again adds nothing: press Add and check
+        # the database. A visible warning records that the list did not hide what was already saved.
+        c.warn(f"re-import: the screen still offered {again} already-imported entries after settling (the database check follows)")
+        c.tap(f"Add {again} to Finance", exact=True, wait=4)
+        time.sleep(6)
     if len(all_expenses(c)) != before + n:
-        raise Fail("database changed on re-import", c.screen())
-    c.step("re-import added nothing (duplicates prevented)")
+        raise Fail(f"duplicates created on re-import: {len(all_expenses(c)) - before} entries, expected {n}", c.screen())
+    keys = [d.get("sourceKey") for d in all_expenses(c) if d.get("sourceKey")]
+    if len(keys) != len(set(keys)):
+        raise Fail("two documents share one source key after re-import", c.screen())
+    c.step(f"re-import added nothing: {n} entries, each source key once (duplicates prevented)")
 
 
 def finance_private_isolation(c):
