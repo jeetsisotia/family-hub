@@ -1,0 +1,109 @@
+name: Smoke one section
+
+# Re-runs one emulator smoke section against the sealed APK an earlier build-apk run produced, so a new or changed
+# check is validated in ~10 minutes without rebuilding or re-running the whole suite. It never publishes and is not
+# a release gate: releases still run the full build-apk.yml suite. The script is taken from build-apk.yml at this
+# ref, so the section tested here is exactly the one the release will run.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: build-apk.yml run id whose sealed APK to test
+        required: true
+      section:
+        description: Text contained in the "# ---- " header of the section to run
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: smoke-one-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-one:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the helper scripts and the release workflow
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/family-apk
+            tools/smoke
+            .github/workflows/build-apk.yml
+
+      - name: Download the sealed APK from that run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sarah-ai-apk-sealed
+          path: sealed
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Unseal APK
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install ImageMagick
+        run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+
+      - name: Write the release smoke script and select the section
+        env:
+          SECTION: ${{ inputs.section }}
+        run: |
+          python3 - <<'PY'
+          import yaml
+          wf = yaml.safe_load(open('.github/workflows/build-apk.yml'))
+          step = next(s for s in wf['jobs']['smoke-test']['steps'] if s.get('name') == 'Write test script')
+          open('write-smoke.sh', 'w').write(step['run'])
+          PY
+          bash write-smoke.sh
+          python3 tools/smoke/shard.py --section smoke.sh "$SECTION" > shard.sh
+          chmod +x shard.sh
+          bash -n shard.sh
+          echo "Section '$SECTION': $(wc -l < shard.sh) lines"
+
+      - name: Start a local Firestore emulator if the section needs it
+        run: |
+          grep -q 'ai_recat\|store emulator' shard.sh || { echo "This section does not use the test database."; exit 0; }
+          mkdir -p fsemu && cd fsemu
+          echo '{"emulators":{"firestore":{"host":"0.0.0.0","port":8080}}}' > firebase.json
+          npm install -g firebase-tools@13.29.1 >/dev/null 2>&1
+          nohup firebase emulators:start --only firestore --project demo-familyhub > ../fsemu.log 2>&1 &
+          for i in $(seq 1 60); do curl -s localhost:8080 >/dev/null && break; sleep 2; done
+
+      - name: Run the section on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./shard.sh
+
+      - name: Check the section's results
+        run: |
+          test -s shots/checks.txt || { echo "::error::No checks ran."; exit 1; }
+          grep -E ': (PASS|FAIL)$|^INFO' shots/checks.txt || true
+          fail=$(grep -c ': FAIL' shots/checks.txt || true)
+          [ "$fail" -eq 0 ] || { echo "::error::Failed checks."; exit 1; }
+
+      - name: Upload screenshots and log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: smoke-one-results
+          path: shots
+          retention-days: 3
