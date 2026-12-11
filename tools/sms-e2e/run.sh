@@ -18,7 +18,7 @@ docs() {  # count of this account's private expenses, from the Firestore emulato
 prepare() {  # $1 email -> sets UID
   mark
   adb shell am start -W -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" >/dev/null 2>&1
-  UID_=""; for i in $(seq 1 30); do UID_=$(newlog | grep -o "SmsE2e: ready uid=[A-Za-z0-9]*" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
+  UID_=""; for i in $(seq 1 30); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
   newlog | grep "SmsE2e" | tail -3
 }
 wait_worker() { for i in $(seq 1 45); do newlog | grep -q "SmsAutoWorker: run" && break; sleep 2; done; sleep 12; }
@@ -39,6 +39,19 @@ adb shell dumpsys notification --noredact 2>/dev/null | grep -A3 "bank_transacti
 check "a native notification was posted on the bank transactions channel" $r
 adb shell dumpsys notification --noredact 2>/dev/null | grep -B2 -A12 "bank_transactions" | grep -q "VISIBILITY_PRIVATE\|vis=PRIVATE" && r=PASS || r=FAIL
 check "the notification is private on the lock screen" $r
+
+# Tap the notification: the app opens that exact transaction (same process, still on the test emulators).
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2
+adb shell uiautomator dump /sdcard/n.xml >/dev/null 2>&1; adb pull /sdcard/n.xml n.xml >/dev/null 2>&1
+B=$(grep -o 'text="Payment added"[^>]*bounds="[^"]*"' n.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 10
+  adb shell uiautomator dump /sdcard/t.xml >/dev/null 2>&1; adb pull /sdcard/t.xml t.xml >/dev/null 2>&1
+  grep -q '1,234' t.xml && r=PASS || r=FAIL
+else r=FAIL; fi
+check "tapping the notification opens that transaction" $r
+grep -o 'text="[^"]\+"' t.xml 2>/dev/null | sort -u | head -15 | sed 's/^/INFO screen: /'
+adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
 sms VM-HDFCBK "$BODY"
 n2=$(docs "$A"); [ "$n2" = 1 ] && r=PASS || r=FAIL; check "the same SMS again adds nothing (got $n2)" $r
