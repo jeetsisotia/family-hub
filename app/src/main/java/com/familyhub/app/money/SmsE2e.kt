@@ -13,7 +13,7 @@ import kotlinx.coroutines.tasks.await
  * uid. Nothing touches a real account or the real database.
  */
 object SmsE2e {
-    suspend fun prepare(c: Context, email: String): String {
+    suspend fun prepare(c: Context, email: String, families: com.familyhub.app.data.remote.FamilyRepository): String {
         Log.i("SmsE2e", "start ${email.substringBefore('@')}")
         val auth = FirebaseAuth.getInstance()
         auth.signOut()
@@ -21,8 +21,15 @@ object SmsE2e {
             ?: auth.signInWithEmailAndPassword(email, "e2e-test-only").await().user
             ?: error("test sign-in failed")
         Log.i("SmsE2e", "signed in")
+        val name = email.substringBefore('@')
         FirebaseFirestore.getInstance().collection("users").document(user.uid)
-            .set(mapOf("displayName" to email.substringBefore('@'), "activeFamilyId" to "")).await()
+            .set(mapOf("displayName" to name, "name" to name, "email" to email), com.google.firebase.firestore.SetOptions.merge()).await()
+        // A family of one, as a real person has after setup, so the app opens normally (not on "Set up your family").
+        val doc = FirebaseFirestore.getInstance().collection("users").document(user.uid).get().await()
+        if (doc.getString("activeFamilyId").isNullOrBlank()) {
+            families.createFamilyGroup(com.familyhub.app.data.model.UserProfile(uid = user.uid, name = name, email = email), "E2E $name").getOrThrow()
+        }
+        Log.i("SmsE2e", "family ready")
         com.familyhub.app.core.ai.AiSession.start(c, user.uid)
         val lease = com.familyhub.app.core.ai.AiSession.leaseFor(user.uid) ?: error("no session")
         val linked = SmsInbox.setEnabled(c, lease, true)

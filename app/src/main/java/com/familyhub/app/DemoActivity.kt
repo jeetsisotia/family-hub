@@ -72,7 +72,7 @@ class DemoActivity : FragmentActivity() {
             val email = intent.getStringExtra("account") ?: "a@e2e.test"
             setContent { Text("SMS end-to-end test: $email") }
             lifecycleScope.launch {
-                try { com.familyhub.app.money.SmsE2e.prepare(this@DemoActivity, email) }
+                try { com.familyhub.app.money.SmsE2e.prepare(this@DemoActivity, email, familyRepository) }
                 catch (e: Exception) { android.util.Log.w("SmsE2e", "prepare failed: ${e.javaClass.simpleName} ${e.message}") }
             }
             return

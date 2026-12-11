@@ -16,6 +16,7 @@ docs() {  # count of this account's private expenses, from the Firestore emulato
     python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("documents",[])))' 2>/dev/null || echo -1
 }
 prepare() {  # $1 email -> sets UID
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
   mark
   adb shell am start -W -n $PKG/.DemoActivity --es route sms_e2e --es store emulator --es account "$1" >/dev/null 2>&1
   UID_=""; for i in $(seq 1 45); do UID_=$(newlog | grep -oE "SmsE2e *: ready uid=[A-Za-z0-9]+" | tail -1 | sed 's/.*uid=//'); [ -n "$UID_" ] && break; sleep 2; done
