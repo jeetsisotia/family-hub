@@ -14,7 +14,16 @@ import argparse, base64, json, re, subprocess, sys, time, urllib.request, pathli
 
 PKG = "com.familyhub.app"
 FAMILY = "demo-family"
-FS = "http://localhost:8080/v1/projects/demo-familyhub/databases/(default)/documents"
+def _project():
+    """The emulator keeps data per project id: use the one the debug app was built with."""
+    try:
+        return json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "app", "google-services.json")))["project_info"]["project_id"]
+    except Exception:
+        return "demo-familyhub"
+
+
+FS = f"http://localhost:8080/v1/projects/{_project()}/databases/(default)/documents"
+OWNER = {"Authorization": "Bearer owner"}  # the emulator's admin bypass (test database only)
 
 
 def adb(*a, timeout=60, binary=False):
@@ -144,7 +153,7 @@ class Ctx:
     def db(self, collection):
         """Documents of a collection in the test database (the persisted truth, independent of the UI)."""
         try:
-            d = json.load(urllib.request.urlopen(f"{FS}/families/{FAMILY}/{collection}?pageSize=200", timeout=10))
+            d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/families/{FAMILY}/{collection}?pageSize=200", headers=OWNER), timeout=10))
         except Exception as e:
             print(f"  [db] read of {collection} failed: {e}")
             return []
@@ -160,9 +169,9 @@ class Ctx:
 def dump_db():
     """Diagnostic: every collection that exists under the family (names only, no values)."""
     try:
-        req = urllib.request.Request(f"{FS}/families/{FAMILY}:listCollectionIds", data=b"{}", headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(f"{FS}/families/{FAMILY}:listCollectionIds", data=b"{}", headers={"Content-Type": "application/json", **OWNER})
         print("  [db] collections:", urllib.request.urlopen(req, timeout=10).read().decode()[:300])
-        d = json.load(urllib.request.urlopen(f"{FS}/families?pageSize=20", timeout=10))
+        d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/families?pageSize=20", headers=OWNER), timeout=10))
         print("  [db] families docs:", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
     except Exception as e:
         print(f"  [db] diagnostic failed: {e}")
