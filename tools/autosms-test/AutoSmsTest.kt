@@ -42,6 +42,19 @@ fun main() {
     check("same SMS again is skipped", AutoSmsLogic.duplicateOutcome("sms-a", listOf("sms-a")) == AutoSmsLogic.Dup.SKIP)
     check("same payment from email or manual is skipped", AutoSmsLogic.duplicateOutcome("sms-a", listOf("mail-x")) == AutoSmsLogic.Dup.SKIP && AutoSmsLogic.duplicateOutcome("sms-a", listOf("")) == AutoSmsLogic.Dup.SKIP)
     check("a different identical SMS goes to review, never dropped", AutoSmsLogic.duplicateOutcome("sms-b", listOf("sms-a")) == AutoSmsLogic.Dup.REVIEW)
+    val due = SmsText.parseInbox(listOf(sms("Dear Customer, EMI of Rs.25,000 for your loan a/c XX9876 is due on 05-01-2027. Please maintain sufficient balance.")))
+    check("EMI due SMS is an alert, not a transaction", due.txns.isEmpty() && due.alerts.any { it.kind == "emi_due" && it.amount == 25000.0 && it.last4 == "9876" })
+    val bounce = SmsText.parseInbox(listOf(sms("Your EMI of Rs.25000 for loan a/c XX9876 has bounced. Pay immediately to avoid charges.")))
+    check("bounced EMI is overdue", bounce.alerts.any { it.kind == "emi_overdue" })
+    val loans = listOf(mapOf("id" to "L1", "type" to "loan", "title" to "Kia Seltos", "lender" to "HDFC Bank", "emiAmount" to 25000.0),
+        mapOf("id" to "L2", "type" to "loan", "title" to "Home", "lender" to "SBI", "emiAmount" to 40000.0))
+    val bankOf = { s: String -> AlertParser.bankName("", s).ifBlank { s } }
+    check("EMI notice matches the one loan by lender and amount", AutoSmsLogic.loanMatch(AlertParser.bankName("", "HDFC Bank"), 25000.0, loans, bankOf)?.get("id") == "L1")
+    check("EMI notice with another amount matches none", AutoSmsLogic.loanMatch(AlertParser.bankName("", "HDFC Bank"), 26000.0, loans, bankOf) == null)
+    val dueAt = 1_800_000_000_000L
+    check("EMI already paid before the due date", AutoSmsLogic.emiAlreadyPaid(25000.0, dueAt, listOf(25000.0 to dueAt - 2 * 86_400_000L)))
+    check("last month's EMI does not count", !AutoSmsLogic.emiAlreadyPaid(25000.0, dueAt, listOf(25000.0 to dueAt - 31 * 86_400_000L)))
+    check("EMI debit is still a transaction", SmsText.parseInbox(listOf(sms("Rs.25000.00 debited from A/c XX1234 towards EMI for loan a/c XX9876"))).txns.size == 1)
     println(if (failed == 0) "ALL PASSED (Auto SMS)" else "$failed FAILED")
     if (failed != 0) System.exit(1)
 }

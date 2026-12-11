@@ -162,6 +162,22 @@ object AlertParser {
             )
         }
 
+        // Loan EMI due, scheduled, overdue or bounced (not a payment: those are transactions).
+        if (Regex("""\b(emi|loan|instal+ment)\b""").containsMatchIn(lower) && !isCard &&
+            Regex("""\b(is due|due (?:on|date|by)|will be (?:debited|presented)|is scheduled|presented on|overdue|bounced?|dishono(?:u)?red|unpaid|not (?:been )?paid)""").containsMatchIn(lower) &&
+            !Regex("""\b(has been (?:paid|debited|received)|successfully (?:paid|debited)|thank you for (?:your )?payment)""").containsMatchIn(lower)
+        ) {
+            val overdue = Regex("""\b(overdue|bounced?|dishono(?:u)?red|unpaid|not (?:been )?paid)""").containsMatchIn(lower)
+            val loanNo = Regex("""(?i)loan\s*(?:a/?c|account|no\.?)?\s*(?:no\.?)?\s*[:\-]?\s*[xX*]*(\d{3,6})\b""").find(t)?.groupValues?.get(1)?.takeLast(4).orEmpty()
+            return ParsedAlert(
+                key = "${source.lowercase(Locale.ROOT)}-emi-$keyBase", kind = if (overdue) "emi_overdue" else "emi_due", source = source, sender = sender,
+                title = listOf(bank.ifBlank { "Loan" }, "EMI", if (loanNo.isNotBlank()) "••$loanNo" else "").filter { it.isNotBlank() }.joinToString(" "),
+                amount = amountAfter(t, Regex("""(?i)emi(?: amount)?(?: of)?|instal+ment(?: amount)?(?: of)?""")) ?: firstAmount(t),
+                dueMillis = dateAfter(t, dueLabel, received) ?: dateAfter(t, renewLabel, received), last4 = loanNo.ifBlank { last4 }, bank = bank,
+                category = "EMI", receivedMillis = received
+            )
+        }
+
         // Insurance premium due or policy expiry.
         val insurer = insurers.firstOrNull { lower.contains(it) }
         if ((Regex("""\b(policy|premium|insurance)\b""").containsMatchIn(lower) || insurer != null) &&
