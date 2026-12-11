@@ -1,0 +1,81 @@
+name: SMS end-to-end
+
+# Background bank-SMS tracking end to end, with throwaway accounts in local Firebase emulators (Auth + Firestore):
+# real emulator SMS in, private transactions, duplicate/OTP/failed handling, notification privacy, permission
+# revocation and account isolation checked from the database. Builds its own SMS-edition debug APK; never publishes,
+# never touches a real account. Not a release gate yet (it becomes one once it has run reliably).
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/src/main/java/com/familyhub/app/money/Sms*.kt"
+      - "app/src/main/java/com/familyhub/app/money/AutoSmsLogic.kt"
+      - "app/src/main/java/com/familyhub/app/money/TxnParser.kt"
+      - "app/src/main/java/com/familyhub/app/money/AlertParser.kt"
+      - "app/src/smsDebug/**"
+      - "app/src/smsE2e/**"
+      - "tools/sms-e2e/**"
+      - ".github/workflows/sms-e2e.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sms-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sms-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Configure preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+      - name: Build the SMS test edition (smsE2e, never published)
+        run: gradle :app:assembleSmsE2e --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+      - name: Start local Auth and Firestore emulators (test accounts only)
+        run: |
+          mkdir -p fsemu && cd fsemu
+          echo '{"emulators":{"auth":{"host":"0.0.0.0","port":9099},"firestore":{"host":"0.0.0.0","port":8080}}}' > firebase.json
+          npm install -g firebase-tools@13.29.1 >/dev/null 2>&1
+          nohup firebase emulators:start --only auth,firestore --project family-hub-1465f > ../fsemu.log 2>&1 &
+          for i in $(seq 1 60); do curl -s localhost:8080 >/dev/null && curl -s localhost:9099 >/dev/null && break; sleep 2; done
+          curl -s localhost:9099 >/dev/null && echo "Emulators are up" || { tail -30 ../fsemu.log; exit 1; }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the end-to-end SMS test
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/sms-e2e/run.sh app/build/outputs/apk/smsE2e/app-smsE2e.apk
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sms-e2e
+          path: |
+            checks.txt
+            fsemu.log
+          retention-days: 7
