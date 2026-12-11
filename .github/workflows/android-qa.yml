@@ -14,6 +14,11 @@ on:
         type: choice
         options: [targeted, full]
         default: targeted
+      shards:
+        description: Parallel emulator shards for full mode (benchmark 6, 8 or 12)
+        type: choice
+        options: ["12", "8", "6"]
+        default: "12"
   pull_request:
     branches: [main, integration/sarah-next]
     paths: ["app/**", "build.gradle.kts", "gradle/**", "tools/android-qa/**", ".github/workflows/android-qa.yml"]
@@ -24,8 +29,8 @@ on:
     - cron: "41 2 * * 1"
 
 concurrency:
-  group: android-qa-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-qa-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -67,7 +72,7 @@ jobs:
         id: scope
         run: |
           if [ "${{ steps.mode.outputs.mode }}" = full ]; then
-            python3 tools/android-qa/scope.py full --shards 12 | tee scope.log
+            python3 tools/android-qa/scope.py full --shards ${{ inputs.shards || 12 }} | tee scope.log
           else
             git fetch --no-tags origin main
             git diff --name-only origin/main...HEAD > changed.txt || git diff --name-only HEAD~1 > changed.txt
