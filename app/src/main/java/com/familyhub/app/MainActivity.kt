@@ -604,7 +604,9 @@ class MainActivity : FragmentActivity() {
                                     onOpen = navigate
                                 )
                             } else if (isExtraRoute(route) && route != null) {
-                                ExtraRoute(route = route, env = envFor(currentFamily))
+                                ExtraRoute(route = route, env = envFor(currentFamily).also {
+                                    if (com.familyhub.app.BuildConfig.DEBUG && route.startsWith("txn:")) android.util.Log.d("TxnOpen", "call site: data=${it.data["expenses"]?.size} stateId=${System.identityHashCode(recordDataState)} tab=$shownTab")
+                                })
                             } else if (moduleDef != null) {
                                 val financeOverview: @Composable () -> Unit = { com.familyhub.app.ui.money.FinanceOverview(envFor(currentFamily)) }
                                 key(moduleDef.route) {
