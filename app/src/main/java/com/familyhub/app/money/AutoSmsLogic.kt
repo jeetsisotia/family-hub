@@ -15,9 +15,10 @@ object AutoSmsLogic {
     const val CARD_BILL = "card_bill"
     const val TRANSFER = "transfer"
     const val UNUSUAL = "unusual"
+    const val RENEWAL = "renewal"
 
     /** Notification categories the person can switch on or off, in display order. */
-    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL, UNUSUAL)
+    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL, RENEWAL, UNUSUAL)
     fun label(kind: String) = when (kind) {
         SPEND -> "Payments and card spends"
         CREDIT -> "Money received"
@@ -26,6 +27,7 @@ object AutoSmsLogic {
         EMI -> "EMI and loan payments"
         CARD_BILL -> "Card bills due and paid"
         UNUSUAL -> "Unusually large spends"
+        RENEWAL -> "Subscription renewals"
         else -> kind
     }
 
@@ -101,6 +103,20 @@ object AutoSmsLogic {
         return median > 0 && amount >= 3 * median
     }
 
+
+    private fun norm(t: String) = t.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    /**
+     * The one saved, live subscription a renewal notice is about: its name must contain the notice's service name (or
+     * the reverse) and exactly one subscription may match. A generic "Subscription" notice, or two candidates, match none.
+     */
+    fun renewalMatch(noticeTitle: String, subscriptions: List<Map<String, Any?>>): Map<String, Any?>? {
+        val n = norm(noticeTitle)
+        if (n.length < 3 || n == "subscription") return null
+        return subscriptions.filter {
+            it["type"] == "subscription" && it["isDeleted"] != true && norm((it["title"] as? String).orEmpty()).let { t -> t.isNotBlank() && (t.contains(n) || n.contains(t)) }
+        }.singleOrNull()
+    }
 
     /** The notification id a card bill reminder uses, so a matching card payment can clear it. */
     fun billNotificationId(last4: String) = ("bill_card_" + last4).hashCode()
