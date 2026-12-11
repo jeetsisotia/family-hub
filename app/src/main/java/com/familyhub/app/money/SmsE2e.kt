@@ -13,7 +13,7 @@ import kotlinx.coroutines.tasks.await
  * uid. Nothing touches a real account or the real database.
  */
 object SmsE2e {
-    suspend fun prepare(c: Context, email: String, families: com.familyhub.app.data.remote.FamilyRepository): String {
+    suspend fun prepare(c: Context, email: String): String {
         Log.i("SmsE2e", "start ${email.substringBefore('@')}")
         val auth = FirebaseAuth.getInstance()
         auth.signOut()
@@ -27,7 +27,17 @@ object SmsE2e {
         // A family of one, as a real person has after setup, so the app opens normally (not on "Set up your family").
         val doc = FirebaseFirestore.getInstance().collection("users").document(user.uid).get().await()
         if (doc.getString("activeFamilyId").isNullOrBlank()) {
-            families.createFamilyGroup(com.familyhub.app.data.model.UserProfile(uid = user.uid, name = name, email = email), "E2E $name").getOrThrow()
+            // The same documents FamilyRepository.createFamilyGroup writes (its call-session guard needs the main app).
+            val db = FirebaseFirestore.getInstance()
+            val fid = db.collection("families").document().id
+            val code = "FH-" + java.util.UUID.randomUUID().toString().take(6).uppercase()
+            db.runBatch { b ->
+                b.set(db.collection("families").document(fid), com.familyhub.app.data.model.FamilyGroup(id = fid, name = "E2E $name", ownerUid = user.uid, inviteCode = code))
+                b.set(db.collection("families").document(fid).collection("members").document(user.uid), com.familyhub.app.data.model.FamilyMember(
+                    uid = user.uid, familyId = fid, name = name, email = email, relation = "Owner", role = com.familyhub.app.data.model.FamilyRole.OWNER,
+                    status = "ACTIVE", canEditFinance = true, canViewPrivateDocs = true, canViewHealth = true))
+                b.set(db.collection("users").document(user.uid), mapOf("activeFamilyId" to fid, "familyIds" to listOf(fid)), com.google.firebase.firestore.SetOptions.merge())
+            }.await()
         }
         Log.i("SmsE2e", "family ready")
         com.familyhub.app.core.ai.AiSession.start(c, user.uid)
