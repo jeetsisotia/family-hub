@@ -17,9 +17,10 @@ object AutoSmsLogic {
     const val UNUSUAL = "unusual"
     const val RENEWAL = "renewal"
     const val EMI_DUE = "emi_due"
+    const val BILL_DUE = "bill_due"
 
     /** Notification categories the person can switch on or off, in display order. */
-    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, EMI_DUE, CARD_BILL, RENEWAL, UNUSUAL)
+    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, EMI_DUE, CARD_BILL, BILL_DUE, RENEWAL, UNUSUAL)
     fun label(kind: String) = when (kind) {
         SPEND -> "Payments and card spends"
         CREDIT -> "Money received"
@@ -30,6 +31,7 @@ object AutoSmsLogic {
         UNUSUAL -> "Unusually large spends"
         RENEWAL -> "Subscription renewals"
         EMI_DUE -> "EMI due and overdue"
+        BILL_DUE -> "Phone, power and other bills due"
         else -> kind
     }
 
@@ -152,6 +154,20 @@ object AutoSmsLogic {
         debits.any { (a, at) -> kotlin.math.abs(a - amount) <= 1.0 && at in (dueMillis - 25L * 86_400_000L)..(dueMillis + 5L * 86_400_000L) }
 
     fun emiNotificationId(loanId: String) = ("emi_due_" + loanId).hashCode()
+
+    /**
+     * A utility/phone/broadband bill notice is saved by itself only when it names the biller (not just "bill"), has an
+     * amount and a due date that has not passed, and no unpaid bill with the same name is already due within 3 days.
+     */
+    fun billDueAccept(title: String, amount: Double?, dueMillis: Long?, now: Long, existing: List<Map<String, Any?>>): Boolean {
+        if (amount == null || amount <= 0 || dueMillis == null || dueMillis < now - 86_400_000L) return false
+        val t = norm(title)
+        if (t.isBlank() || t == "bill" || t.split(' ').size < 2) return false
+        return existing.none {
+            it["type"] == "BILL" && it["isDeleted"] != true && it["isPaid"] != true && norm((it["title"] as? String).orEmpty()) == t &&
+                ((it["dueDateMillis"] as? Number)?.toLong() ?: 0L).let { d -> kotlin.math.abs(d - dueMillis) <= 3L * 86_400_000L }
+        }
+    }
 
     /** The notification id a card bill reminder uses, so a matching card payment can clear it. */
     fun billNotificationId(last4: String) = ("bill_card_" + last4).hashCode()

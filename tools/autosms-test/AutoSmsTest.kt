@@ -55,6 +55,12 @@ fun main() {
     check("EMI already paid before the due date", AutoSmsLogic.emiAlreadyPaid(25000.0, dueAt, listOf(25000.0 to dueAt - 2 * 86_400_000L)))
     check("last month's EMI does not count", !AutoSmsLogic.emiAlreadyPaid(25000.0, dueAt, listOf(25000.0 to dueAt - 31 * 86_400_000L)))
     check("EMI debit is still a transaction", SmsText.parseInbox(listOf(sms("Rs.25000.00 debited from A/c XX1234 towards EMI for loan a/c XX9876"))).txns.size == 1)
+    val nowT = 1_800_000_000_000L; val dueT = nowT + 5 * 86_400_000L
+    check("named bill with amount and future due is saved", AutoSmsLogic.billDueAccept("Airtel Postpaid bill", 799.0, dueT, nowT, emptyList()))
+    check("generic, past or amountless bill goes to review", !AutoSmsLogic.billDueAccept("bill", 799.0, dueT, nowT, emptyList()) &&
+        !AutoSmsLogic.billDueAccept("Airtel Postpaid bill", 799.0, nowT - 3 * 86_400_000L, nowT, emptyList()) && !AutoSmsLogic.billDueAccept("Airtel Postpaid bill", null, dueT, nowT, emptyList()))
+    check("same unpaid bill already due nearby is not added twice", !AutoSmsLogic.billDueAccept("Airtel Postpaid bill", 799.0, dueT, nowT,
+        listOf(mapOf("type" to "BILL", "title" to "Airtel postpaid bill", "isPaid" to false, "dueDateMillis" to dueT + 86_400_000L))))
     println(if (failed == 0) "ALL PASSED (Auto SMS)" else "$failed FAILED")
     if (failed != 0) System.exit(1)
 }

@@ -590,6 +590,20 @@ fun TransactionsScreen(
     var opened by rememberSaveable(openId) { mutableStateOf(false) }
     val target = if (openId.isBlank() || opened) null else env.data["expenses"].orEmpty().firstOrNull { it["id"] == openId && it["isDeleted"] != true }
     LaunchedEffect(target) { if (target != null) { open = target; opened = true } }
+    // If the record has not reached the on-screen list yet, read just that record (this account's own "Only me"
+    // first, then the family's) so the notification still opens it. Nothing outside this account's access is read.
+    LaunchedEffect(openId) {
+        if (openId.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(4_000)
+        if (opened) return@LaunchedEffect
+        val rec = listOf(true, false).firstNotNullOfOrNull { private ->
+            runCatching { env.repo.fetchOneFromServer(env.familyId, env.uid, "expenses", mapOf("id" to openId, com.familyhub.app.data.remote.PRIVATE_FLAG to private)) }.getOrNull()
+        }
+        if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true }
+    }
+    if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) LaunchedEffect(env.data["expenses"]?.size, env.uid, env.familyId) {
+        android.util.Log.d("TxnOpen", "records=${env.data["expenses"]?.size} uidSet=${env.uid.isNotBlank()} family=${env.familyId.isNotBlank()} found=${target != null}")
+    }
     var adding by remember { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf(if (preset == "untagged") UNTAGGED else "") }
     var selected by remember { mutableStateOf(setOf<String>()) }
