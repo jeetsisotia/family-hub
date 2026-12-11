@@ -72,13 +72,19 @@ n3=$(docs "$A"); [ "$n3" = 1 ] && r=PASS || r=FAIL; check "an OTP SMS adds nothi
 sms VM-HDFCBK "Txn of Rs.900.00 on card XX1234 at FLIPKART failed. You have not been charged."
 n4=$(docs "$A"); [ "$n4" = 1 ] && r=PASS || r=FAIL; check "a failed payment SMS adds nothing (got $n4)" $r
 
+DUE=$(adb shell "date -d @\$(( \$(date +%s) + 6*86400 )) +%d-%m-%Y" | tr -d '\r')
+sms AD-AIRTEL "Dear customer, your Airtel postpaid bill of Rs.799.00 is due on $DUE. Pay now to avoid late fees."
+n7=$(docs "$A"); [ "$n7" = 2 ] && r=PASS || r=FAIL; check "a named bill-due SMS adds one unpaid private bill (got $n7 records)" $r
+sms AD-AIRTEL "Reminder: your Airtel postpaid bill of Rs.799.00 is due on $DUE."
+n8=$(docs "$A"); [ "$n8" = 2 ] && r=PASS || r=FAIL; check "a second reminder for the same bill adds nothing (got $n8)" $r
+
 # Reboot recovery is not run here: test accounts live in emulators that a restarted app process would not use.
 # WorkManager keeps the 15-minute catch-up across reboots (platform behaviour); verified on the owner's phone.
 # Permission revocation (Android stops the app): no reading at all for account A.
 adb shell pm revoke $PKG android.permission.READ_SMS >/dev/null 2>&1
 adb shell pm revoke $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1
 adb emu sms send VM-HDFCBK "Rs.777.00 debited from A/c XX1234 on 11-12-26 to VPA bus@okaxis UPI Ref 612345678903." >/dev/null 2>&1; sleep 25
-n6=$(docs "$A"); [ "$n6" = "$n1" ] && r=PASS || r=FAIL; check "after SMS permission is revoked nothing is read (got $n6)" $r
+n6=$(docs "$A"); [ "$n6" = "$n8" ] && r=PASS || r=FAIL; check "after SMS permission is revoked nothing is read (got $n6)" $r
 
 
 for p in READ_SMS RECEIVE_SMS; do adb shell pm grant $PKG android.permission.$p >/dev/null 2>&1; done
