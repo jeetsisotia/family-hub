@@ -11,6 +11,7 @@ import com.familyhub.app.money.BudgetPlan
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.RecurringFinder
 import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.hub.scopedFor
 import com.familyhub.app.ui.money.inr
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,8 +26,10 @@ object PlannerAnswers {
     private val time = SimpleDateFormat("h:mm a", Locale.getDefault())
     private const val DAY = 86_400_000L
 
-    fun handle(text: String, env: AppEnv, now: Long = System.currentTimeMillis()): AppCommands.Result? {
+    fun handle(text: String, envAll: AppEnv, now: Long = System.currentTimeMillis()): AppCommands.Result? {
+        // Scope-specific answers use one space (see askFamily); nothing private reaches a Family answer.
         val ask = Planner.classify(text) ?: return null
+        val env = envAll.scopedFor(text)
         return when (ask) {
             Planner.Ask.SCHEDULE -> schedule(text, env, now)
             Planner.Ask.BILLS -> AppCommands.Result(bills(env, now, 30), emptyList())

@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.family
 
+import com.familyhub.app.ui.hub.spaceFilter
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,12 +25,15 @@ private fun rupees(v: Double) = "₹" + String.format(Locale("en", "IN"), "%,.0f
 fun ChallengesOverview(env: AppEnv) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val list = remember(env.data) { env.data["items"].orEmpty().filter { it["type"] == "challenge" && it["isDeleted"] != true } }
+    // Challenges and their no-spend days follow the Personal / Family space chosen on Home.
+    val familyView = com.familyhub.app.ui.home.Space.family.value && env.familyId.isNotBlank()
+    val inSpace = remember(env.data, familyView, env.uid) { env.spaceFilter(familyView) }
+    val list = remember(env.data, familyView) { env.data["items"].orEmpty().filter(inSpace).filter { it["type"] == "challenge" && it["isDeleted"] != true } }
     if (list.isEmpty()) return
     val now = System.currentTimeMillis()
     // Days with spending, from Finance (for "No-spend days").
-    val spendDays = remember(env.data) {
-        env.data["expenses"].orEmpty().filter { Ledger.isSpend(it) && it["isDeleted"] != true }
+    val spendDays = remember(env.data, familyView) {
+        env.data["expenses"].orEmpty().filter(inSpace).filter { Ledger.isSpend(it) && it["isDeleted"] != true }
             .mapNotNull { (it["dateMillis"] as? Number)?.toLong()?.let(Challenges::startOfDay) }.toSet()
     }
     var busy by remember { mutableStateOf("") }
