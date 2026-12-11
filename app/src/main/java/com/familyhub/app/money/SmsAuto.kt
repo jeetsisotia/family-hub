@@ -164,7 +164,27 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val items = repo.fetchFromServer(familyId, uid, "items").filter { com.familyhub.app.money.Ledger.isPersonal(it) }
             val history = repo.fetchFromServer(familyId, uid, "expenses").toMutableList()
             val existing = { history.filter { Ledger.isPersonal(it) && Ledger.live(it) } }
-            var added = 0; var review = parsed.alerts.count { it.kind in setOf("card_due", "bill_due", "subscription", "policy") }
+            var added = 0; var review = 0
+            // Card statements: added by themselves only when the bank, the full last 4 digits and the statement total
+            // identify exactly one saved private card. Everything else (bills, renewals, policies, unsure cards) waits for review.
+            val savedKeys = history.mapNotNull { it["sourceKey"] as? String }.toSet()
+            val bills = ArrayList<ParsedAlert>()
+            for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy") && it.key !in savedKeys }) {
+                val card = if (a.kind == "card_due" && a.hasStatementTotal && a.last4.length == 4 && a.bank.isNotBlank() && a.dueMillis != null)
+                    items.filter { Ledger.live(it) && it["type"] == "card" && it["last4"] == a.last4 &&
+                        AlertParser.bankName("", (it["bank"] as? String).orEmpty().ifBlank { (it["title"] as? String).orEmpty() }).equals(a.bank, true) }.singleOrNull()
+                else null
+                val total = a.amount?.takeIf { it.isFinite() && it > 0 }
+                val occ = if (card != null && total != null && a.receivedMillis <= now) Ledger.issuerCardOccurrence(card, a.dueMillis!!, a.receivedMillis) else null
+                if (card == null || occ == null || total == null) { review++; continue }
+                val data = mapOf("type" to "BILL", "title" to ((card["title"] as? String).orEmpty() + " bill"), "amountInr" to total,
+                    "category" to "Credit card", "dateMillis" to a.dueMillis, "dueDateMillis" to a.dueMillis, "isPaid" to false,
+                    "isDeleted" to false, "paymentMethod" to "", "notExpense" to true, "card" to card["title"], "cardId" to card["id"],
+                    "notes" to "Found in SMS", "sourceKey" to a.key, "memberUid" to uid, "memberName" to name, "createdAt" to now,
+                    "minDue" to a.minDue?.takeIf { it in 0.0..total }, "addedAutomatically" to true)
+                runCatching { repo.saveIssuerCardBill(familyId, uid, card, occ, a.dueMillis, a.receivedMillis, "SMS", data) }
+                    .onSuccess { bills.add(a) }.onFailure { review++ }
+            }
             val saved = ArrayList<ParsedTxn>(); val news = ArrayList<Triple<ParsedTxn, String, Boolean>>()
             for (t in parsed.txns.sortedBy { it.dateMillis }) {
                 val cand = StatementImport.candidate(t)
@@ -191,6 +211,10 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             SmsInbox.markRead(c, access, now)
             SmsAuto.saveStatus(c, uid, added, review, "")
             announce(c, uid, news, review)
+            bills.filter { SmsAuto.notifyOn(c, uid, AutoSmsLogic.CARD_BILL) }.forEach { a ->
+                SmsAuto.notify(c, uid, ("bill_" + a.key).hashCode(), AutoSmsLogic.Text("Card bill due", "Unlock to see the details.",
+                    "Card bill due", "Statement " + AutoSmsLogic.rupees(a.amount ?: 0.0) + " for ••" + a.last4 + ", added to Due soon"), "due_calendar")
+            }
             Result.success()
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             SmsAuto.saveStatus(c, uid, 0, 0, "Couldn't reach your data (${e.code.name.lowercase()}). Will retry.")
