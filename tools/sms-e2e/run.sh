@@ -62,6 +62,9 @@ if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2
   grep -q '1,234' t.xml && r=PASS || r=FAIL
 else r=FAIL; fi
 check "tapping the notification opens that transaction" $r
+# Without the 4 s fallback: the screen itself must receive the record (it follows the records while it opens).
+adb logcat -d | grep -q "TxnOpen.*screen: expenses=1" && r=PASS || r=FAIL
+check "the opened Transactions screen follows the records without the fallback" $r
 grep -q '0 entries' t.xml && info "KNOWN ISSUE under investigation: the Transactions list behind it showed 0 entries (records not yet in the list)"
 # Always kept (pass or fail) so an intermittent empty list leaves evidence: counts and states only, no SMS text.
 adb logcat -d | grep -E "RecordRepository|FamilyReadGate|TxnOpen" | tail -40 | sed 's/^/INFO tapdiag: /'
