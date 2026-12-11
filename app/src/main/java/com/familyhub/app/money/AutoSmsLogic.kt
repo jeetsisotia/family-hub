@@ -15,9 +15,11 @@ object AutoSmsLogic {
     const val CARD_BILL = "card_bill"
     const val TRANSFER = "transfer"
     const val UNUSUAL = "unusual"
+    const val RENEWAL = "renewal"
+    const val EMI_DUE = "emi_due"
 
     /** Notification categories the person can switch on or off, in display order. */
-    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL, UNUSUAL)
+    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, EMI_DUE, CARD_BILL, RENEWAL, UNUSUAL)
     fun label(kind: String) = when (kind) {
         SPEND -> "Payments and card spends"
         CREDIT -> "Money received"
@@ -26,6 +28,8 @@ object AutoSmsLogic {
         EMI -> "EMI and loan payments"
         CARD_BILL -> "Card bills due and paid"
         UNUSUAL -> "Unusually large spends"
+        RENEWAL -> "Subscription renewals"
+        EMI_DUE -> "EMI due and overdue"
         else -> kind
     }
 
@@ -101,6 +105,53 @@ object AutoSmsLogic {
         return median > 0 && amount >= 3 * median
     }
 
+
+    private fun norm(t: String) = t.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    /**
+     * The one saved, live subscription a renewal notice is about: its name must contain the notice's service name (or
+     * the reverse) and exactly one subscription may match. A generic "Subscription" notice, or two candidates, match none.
+     */
+    fun renewalMatch(noticeTitle: String, subscriptions: List<Map<String, Any?>>): Map<String, Any?>? {
+        val n = norm(noticeTitle)
+        if (n.length < 3 || n == "subscription") return null
+        return subscriptions.filter {
+            it["type"] == "subscription" && it["isDeleted"] != true && norm((it["title"] as? String).orEmpty()).let { t -> t.isNotBlank() && (t.contains(n) || n.contains(t)) }
+        }.singleOrNull()
+    }
+
+    enum class Dup { NEW, SKIP, REVIEW }
+
+    /**
+     * A new SMS against records that look like the same payment ([matchKeys] = their source keys). A record from email,
+     * a statement or typed in is the same payment seen elsewhere: skip. Another, different bank SMS may be a second
+     * genuine identical purchase (two coffees), so it is never dropped silently: it goes to review.
+     */
+    fun duplicateOutcome(key: String, matchKeys: List<String>): Dup = when {
+        matchKeys.isEmpty() -> Dup.NEW
+        matchKeys.any { it == key } -> Dup.SKIP
+        matchKeys.all { it.startsWith("sms-") } -> Dup.REVIEW
+        else -> Dup.SKIP
+    }
+
+    /**
+     * The one saved, live loan an EMI notice is about: same lender (bank name) and an EMI within ₹1 of the notice's
+     * amount. Exactly one must match; otherwise the notice waits for review.
+     */
+    fun loanMatch(bank: String, amount: Double?, loans: List<Map<String, Any?>>, bankOf: (String) -> String): Map<String, Any?>? {
+        if (bank.isBlank() || amount == null || amount <= 0) return null
+        return loans.filter {
+            it["type"] == "loan" && it["isDeleted"] != true &&
+                bankOf((it["lender"] as? String).orEmpty().ifBlank { (it["title"] as? String).orEmpty() }).equals(bank, ignoreCase = true) &&
+                ((it["emiAmount"] as? Number)?.toDouble())?.let { e -> kotlin.math.abs(e - amount) <= 1.0 } == true
+        }.singleOrNull()
+    }
+
+    /** An EMI of [amount] is already paid when a matching debit falls in the 25 days before its due date (or after). */
+    fun emiAlreadyPaid(amount: Double, dueMillis: Long, debits: List<Pair<Double, Long>>): Boolean =
+        debits.any { (a, at) -> kotlin.math.abs(a - amount) <= 1.0 && at in (dueMillis - 25L * 86_400_000L)..(dueMillis + 5L * 86_400_000L) }
+
+    fun emiNotificationId(loanId: String) = ("emi_due_" + loanId).hashCode()
 
     /** The notification id a card bill reminder uses, so a matching card payment can clear it. */
     fun billNotificationId(last4: String) = ("bill_card_" + last4).hashCode()

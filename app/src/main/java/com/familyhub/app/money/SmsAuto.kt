@@ -101,6 +101,7 @@ object SmsAuto {
 
     internal fun notify(c: Context, uid: String, id: Int, text: AutoSmsLogic.Text, route: String) {
         if (!Notifier.canPost(c)) return
+        prefs(c).edit().putString("shown_for", AccountScope.key(uid)).apply()
         ensureChannel(c)
         val now = Calendar.getInstance()
         val (qs, qe) = quiet(c, uid)
@@ -127,8 +128,19 @@ object SmsAuto {
     }
 
     /** Removes what an account left behind when it signs out or switches. */
+    /** Called when an account opens the app: another account's bank notifications are removed, this one's are kept. */
+    fun clearIfOtherAccount(c: Context, uid: String) {
+        val owner = prefs(c).getString("shown_for", null)
+        if (owner != null && owner != AccountScope.key(uid)) clearNotifications(c)
+    }
+
+    /** Every bank-transaction notification on this phone, so nothing of one account stays visible to the next. */
     fun clearNotifications(c: Context) {
-        try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SUMMARY_ID) } catch (_: Exception) { }
+        try {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(SUMMARY_ID)
+            if (Build.VERSION.SDK_INT >= 26) nm.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { nm.cancel(it.tag, it.id) }
+        } catch (_: Exception) { }
     }
 }
 
@@ -175,13 +187,36 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             // identify exactly one saved private card. Everything else (bills, renewals, policies, unsure cards) waits for review.
             val savedKeys = history.mapNotNull { it["sourceKey"] as? String }.toSet()
             val bills = ArrayList<ParsedAlert>()
-            for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy") && it.key !in savedKeys }) {
+            val renewals = ArrayList<Pair<ParsedAlert, String>>()
+            val emis = ArrayList<Triple<ParsedAlert, Map<String, Any?>, Long>>()
+            for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy", "emi_due", "emi_overdue") && it.key !in savedKeys }) {
                 val card = if (a.kind == "card_due" && a.hasStatementTotal && a.last4.length == 4 && a.bank.isNotBlank() && a.dueMillis != null)
                     items.filter { Ledger.live(it) && it["type"] == "card" && it["last4"] == a.last4 &&
                         AlertParser.bankName("", (it["bank"] as? String).orEmpty().ifBlank { (it["title"] as? String).orEmpty() }).equals(a.bank, true) }.singleOrNull()
                 else null
                 val total = a.amount?.takeIf { it.isFinite() && it > 0 }
                 val occ = if (card != null && total != null && a.receivedMillis <= now) Ledger.issuerCardOccurrence(card, a.dueMillis!!, a.receivedMillis) else null
+                if (a.kind == "emi_due" || a.kind == "emi_overdue") {
+                    // An EMI notice for exactly one saved loan (same lender, same EMI): notify unless it is already paid.
+                    // The loan's schedule stays the source of truth; nothing is written.
+                    val loan = AutoSmsLogic.loanMatch(a.bank, a.amount, items) { AlertParser.bankName("", it).ifBlank { it } }
+                    val due = a.dueMillis ?: if (a.kind == "emi_overdue") now else null
+                    if (loan != null && due != null) {
+                        val debits = history.filter { Ledger.live(it) && Ledger.type(it) != "INCOME" }
+                            .mapNotNull { r -> (r["dateMillis"] as? Number)?.toLong()?.let { Ledger.amount(r) to it } }
+                        if (!AutoSmsLogic.emiAlreadyPaid(a.amount ?: 0.0, due, debits)) emis.add(Triple(a, loan, due))
+                        continue
+                    }
+                    review++; continue
+                }
+                if (a.kind == "subscription") {
+                    // A renewal notice for exactly one saved subscription: tell the person (no record is changed; the
+                    // payment itself links when its debit SMS arrives). Anything less certain waits for review.
+                    val sub = AutoSmsLogic.renewalMatch(a.title, items)
+                    val due = a.dueMillis
+                    if (sub != null && due != null && due >= now - 86_400_000L) { renewals.add(a to (sub["title"] as? String).orEmpty()); continue }
+                    review++; continue
+                }
                 if (card == null || occ == null || total == null) { review++; continue }
                 val data = mapOf("type" to "BILL", "title" to ((card["title"] as? String).orEmpty() + " bill"), "amountInr" to total,
                     "category" to "Credit card", "dateMillis" to a.dueMillis, "dueDateMillis" to a.dueMillis, "isPaid" to false,
@@ -194,7 +229,12 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val saved = ArrayList<ParsedTxn>(); val news = ArrayList<Triple<ParsedTxn, String, Boolean>>()
             for (t in parsed.txns.sortedBy { it.dateMillis }) {
                 val cand = StatementImport.candidate(t)
-                if (existing().any { it["sourceKey"] == t.key || Ledger.sameTransaction(cand, it) }) continue
+                if (existing().any { it["sourceKey"] == t.key }) continue
+                when (AutoSmsLogic.duplicateOutcome(t.key, existing().filter { Ledger.sameTransaction(cand, it) }.map { (it["sourceKey"] as? String).orEmpty() })) {
+                    AutoSmsLogic.Dup.SKIP -> continue
+                    AutoSmsLogic.Dup.REVIEW -> { review++; continue }
+                    AutoSmsLogic.Dup.NEW -> Unit
+                }
                 if (t.confidence == "LOW") { review++; continue }
                 val category = MerchantRules.categoryFor(t.merchant, items) ?: t.category
                 val data = StatementImport.entryFor(t, items, category.ifBlank { "Other" })
@@ -229,6 +269,25 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 if (AutoSmsLogic.isUnusual(t.amount, earlier)) SmsAuto.notify(c, uid, ("unusual_" + t.key).hashCode(),
                     AutoSmsLogic.Text("Spending alert", "Unlock to see the details.", "Larger than usual",
                         AutoSmsLogic.rupees(t.amount) + " on " + cat + " is over 3x your usual"), "txn:" + importId(t.key))
+            }
+            // An EMI debit clears that loan's "EMI due" alert.
+            news.filter { it.second == AutoSmsLogic.EMI }.forEach { (t, _, _) ->
+                items.filter { it["type"] == "loan" && ((it["emiAmount"] as? Number)?.toDouble())?.let { e -> kotlin.math.abs(e - t.amount) <= 1.0 } == true }
+                    .forEach { SmsAuto.cancelNotification(c, AutoSmsLogic.emiNotificationId((it["id"] as? String).orEmpty())) }
+            }
+            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.EMI_DUE)) emis.forEach { (a, loan, due) ->
+                val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(due))
+                val name = (loan["title"] as? String).orEmpty().ifBlank { "Loan" }
+                val over = a.kind == "emi_overdue"
+                SmsAuto.notify(c, uid, AutoSmsLogic.emiNotificationId((loan["id"] as? String).orEmpty()),
+                    AutoSmsLogic.Text(if (over) "EMI overdue" else "EMI due", "Unlock to see the details.",
+                        if (over) "$name EMI overdue" else "$name EMI due $day", AutoSmsLogic.rupees(a.amount ?: 0.0) + (if (over) " not paid yet" else " will be debited")),
+                    "loan:" + (loan["id"] as? String).orEmpty())
+            }
+            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.RENEWAL)) renewals.forEach { (a, name) ->
+                val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(a.dueMillis ?: now))
+                SmsAuto.notify(c, uid, ("renew_" + a.key).hashCode(), AutoSmsLogic.Text("Subscription renewal", "Unlock to see the details.",
+                    "$name renews $day", (a.amount?.let { AutoSmsLogic.rupees(it) + " expected" } ?: "Renewal notice from your bank or the service")), "subscriptions")
             }
             bills.filter { SmsAuto.notifyOn(c, uid, AutoSmsLogic.CARD_BILL) }.forEach { a ->
                 SmsAuto.notify(c, uid, AutoSmsLogic.billNotificationId(a.last4), AutoSmsLogic.Text("Card bill due", "Unlock to see the details.",

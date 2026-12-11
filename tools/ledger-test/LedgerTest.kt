@@ -212,6 +212,21 @@ fun main() {
     check("cross-space links and duplicate credit across purchases are rejected",
         runCatching { Ledger.refundChange(purchase, firstCredit + ("_private" to true), false) }.isFailure &&
             runCatching { Ledger.refundChange(purchase + ("id" to "other"), linkedCredit, false) }.isFailure)
+    // Cross-month refund: purchase on 25 Nov, refund credited on 3 Dec.
+    val xNov = at(2026, 11, 25); val xDec = at(2026, 12, 3)
+    val novFrom = at(2026, 11, 1); val novTo = Ledger.endOfDay(at(2026, 11, 30)); val decFrom = at(2026, 12, 1); val decTo = Ledger.endOfDay(at(2026, 12, 31))
+    val buy = mapOf("id" to "x-buy", "type" to "EXPENSE", "amountInr" to 1000.0, "dateMillis" to xNov, "category" to "Shopping", "isPaid" to true)
+    val back = mapOf("id" to "x-back", "type" to "INCOME", "amountInr" to 400.0, "dateMillis" to xDec, "isRefund" to true, "isPaid" to true)
+    val link = checkNotNull(Ledger.refundChange(buy, back, false))
+    val linked = listOf(buy + link.purchase, back + link.credit)
+    check("cross-month linked refund: purchase month shows net spend once",
+        Ledger.totals(linked, novFrom, novTo).spent == Ledger.paise(600.0) && Ledger.totals(linked, novFrom, novTo).byCategory.single().second == Ledger.paise(600.0))
+    check("cross-month linked refund: refund month gets no income and no second reduction",
+        Ledger.totals(linked, decFrom, decTo).income == 0L && Ledger.totals(linked, decFrom, decTo).spent == 0L && Ledger.totals(linked, decFrom, decTo).refunds == 0L)
+    val unlinked = listOf(buy, back)
+    check("cross-month unlinked refund: counted as a refund (not income) in the month it arrived, purchase month unchanged",
+        Ledger.totals(unlinked, novFrom, novTo).spent == Ledger.paise(1000.0) && Ledger.totals(unlinked, decFrom, decTo).refunds == Ledger.paise(400.0) &&
+            Ledger.totals(unlinked, decFrom, decTo).income == 0L)
     check("a pending refund cannot be linked",
         runCatching { Ledger.refundChange(purchase, firstCredit + ("status" to "pending"), false) }.isFailure)
     check("an extra paisa is rejected",

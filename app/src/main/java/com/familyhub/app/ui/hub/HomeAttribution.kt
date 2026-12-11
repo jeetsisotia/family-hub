@@ -55,3 +55,21 @@ fun homeSpaceRecords(
     val inSpace = homeSpaceFilter(familyView, uid, name, otherMemberNames)
     return records.mapValues { (_, rows) -> rows.filter(inSpace) }
 }
+
+private val ASK_MINE = Regex("\\b(i|my|me|mine|maine|mera|meri|mere|mujhe)\\b")
+private val ASK_FAMILY = Regex("\\b(we|our|us|family|humne|hamara|humara|hum|ghar)\\b")
+
+/**
+ * Whether a request is about Family (true) or Personal (false): "my…" is Personal, "our…/family" is Family (only
+ * when the person has a family), and mixed or neither follows the space chosen on Home. Never a combined view.
+ */
+fun askFamilyFor(text: String, homeFamily: Boolean, hasFamily: Boolean): Boolean {
+    val s = text.lowercase()
+    val mine = ASK_MINE.containsMatchIn(s)
+    val fam = ASK_FAMILY.containsMatchIn(s)
+    return when {
+        mine && !fam -> false
+        fam && !mine -> hasFamily
+        else -> homeFamily && hasFamily
+    }
+}
