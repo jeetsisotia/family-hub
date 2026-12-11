@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.hub.itemsInSpace
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
@@ -440,11 +441,11 @@ fun DueCalendarScreen(env: AppEnv) {
 @Composable
 fun AccountsScreen(env: AppEnv) {
     val scope = rememberCoroutineScope()
-    val items = env.data["items"].orEmpty()
+    val items = env.itemsInSpace()
     val debit = items.filter { it.str("type") == "debit_card" && Ledger.live(it) }
     val accounts = items.filter { it.str("type") == "account" && Ledger.live(it) }
     val through = Ledger.endOfDay(System.currentTimeMillis())
-    val balances = remember(env.data, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
+    val balances = remember(env.data, accounts, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Accounts", onBack = env.onBack, compact = true) {
             TextButton(onClick = { env.navigate("accounts") }) { Text("Add / edit") }
@@ -670,8 +671,8 @@ private fun CardFace(c: Ledger.CardStatus, card: Rec, index: Int, onClick: () ->
 @Composable
 fun CreditCardsScreen(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
-    val cards = env.data["items"].orEmpty().filter { it.str("type") == "card" && Ledger.live(it) }.sortedBy { it.str("title") }
-    val status = remember(env.data) { cards.map { Ledger.cardStatus(it, env.data["expenses"].orEmpty(), now) } }
+    val cards = env.itemsInSpace().filter { it.str("type") == "card" && Ledger.live(it) }.sortedBy { it.str("title") }
+    val status = remember(env.data, cards) { cards.map { Ledger.cardStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Add / edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -845,8 +846,8 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
 @Composable
 fun LoansScreen(env: AppEnv) {
     val now = remember { System.currentTimeMillis() }
-    val loans = env.data["items"].orEmpty().filter { it.str("type") == "loan" && Ledger.live(it) }
-    val status = remember(env.data) { loans.map { Ledger.loanStatus(it, env.data["expenses"].orEmpty(), now) } }
+    val loans = env.itemsInSpace().filter { it.str("type") == "loan" && Ledger.live(it) }
+    val status = remember(env.data, loans) { loans.map { Ledger.loanStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Loans & EMI", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Add / edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
