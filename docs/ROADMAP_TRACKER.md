@@ -1,3 +1,32 @@
+# SARAH AI roadmap tracker — owner-approved baseline 2026-12-12
+
+Product scope and 48 milestone definitions: [SARAH_AI_VERSION_ROADMAP.md](SARAH_AI_VERSION_ROADMAP.md). Sole active execution authority: [#172](https://github.com/jeetsisotia/family-hub/issues/172); #118 coordination; #68 release evidence. Android first, zero additional cost, existing security/release gates, approved design previews. Do not restart current implementation/QA. This tracker indexes existing requirements; do not create duplicate tasks or mark historical features complete without evidence.
+
+## Consolidated execution index
+The IDs below identify existing work packages, not new competing work items. Cross-reference unique historical requirements in the master specification and #172 as each milestone becomes active. Baseline statuses reflect documented evidence, not exhaustive latest-source verification.
+
+| ID | Target | Reuse/improve scope | Priority | Status at baseline | Evidence / next acceptance |
+|---|---|---|---|---|---|
+| A01 | 2.1 | Baseline inventory | P0 | Checked in #172 | Integration ledger; preserve unique work |
+| A02 | 2.1/continuous | Records, scope, sync, correctness, performance, recovery | P0 | In progress | Exact-head tests, listener/cache audit, SMS/notification correctness |
+| A03 | All | Cost/security/release infrastructure | P0 | Infrastructure checked; gates ongoing | Cost manifest, rules, CI, signed upgrade, rollback; do not certify completed |
+| A04 | 2.1/2.5/3.x | Shared design and premium transformation | P1 | Partial / planned | Actual previews, accessibility, all-route visual acceptance |
+| A05 | 2.5 | Navigation, Home, Smart Inbox, Quick Add | P1 | Partial / planned | Canonical routes, Back, Chat/SOS, no dead ends |
+| A06 | 2.4/4.x | One assistant, agents, memory, capture, verified actions | P1 | Partial | Capability matrix, scope/cost/approval/action evidence |
+| A07 | 2.1/2.2 | Finance ledger, SMS, reconciliation | P0/P1 | In progress | Build 343 published; dedupe, notification navigation and OnePlus acceptance not certified |
+| A08 | 2.3 | Health, fitness, connected sources | P1 | Partial | Source conflict in historical docs; reconcile source and device evidence |
+| A09 | 2.6–2.7 | Communication, family, life, privacy | P1 | Partial | Calls, permissions, shared records, scheduling |
+| A10 | 2.7–2.8/5.x | Travel, career, utilities, creative | P1/P2 | Partial | Supported flows, real integration evidence |
+| A11 | Continuous/2.9/3.4 | Integration and QA | P0 gate | In progress | Existing QA matrix; emulator and physical evidence separate |
+| A12 | 2.4/2.8/4.x | Companion, agents, automation, connectors | P1/P2 | Partial | Reuse existing task/approval engine; verify actual execution |
+| A13 | 2.5/2.8/5.x/9.x | Office/builders/widgets | P2 | Partial/planned | Reuse existing tools and contracts |
+| A14 | Feasible Android/7.x | Advanced media/device/external integration | Conditional | Planned/limited | Hardware/provider/cost/permission feasibility |
+| LIVE-01 | 2.1/2.5.7/3.3/7.x | Shared activity lifecycle, native/in-app Island | P1 | Planned; reuse existing session/notification code | Android 16 and OnePlus physical, fallback, privacy, cleanup |
+| UI-01..09 | 2.5 | Premium design workstreams within A04/A05/A11 | P1 | Planned/partial | See blueprint 2.5.0–2.5.9; not independent release tasks |
+
+Future milestone scopes remain planned/conditional in the blueprint; no separate active backlog before prerequisites. 2.9 owner acceptance gates 3.x. No feature implementation or acceptance status changed by roadmap approval.
+
+## Historical tracker (verbatim snapshot retained)
 # SARAH AI roadmap tracker (master specification §K, §M.63)
 
 Reconciled 5 Dec 2026 against `main`, roadmap v9 (#89, #67), coordination issue #118 and open PRs.
