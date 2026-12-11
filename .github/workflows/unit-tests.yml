@@ -32,6 +32,7 @@ jobs:
           python3 tools/workflow-test/smoke_shards.py
           python3 tools/workflow-test/smoke_gate_negative.py
           python3 tools/workflow-test/pr_build_scope.py
+          python3 tools/merge/gate_test.py
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
       - name: Validate the cost inventory
