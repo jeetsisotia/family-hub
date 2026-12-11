@@ -30,25 +30,42 @@ for d in a.dirs:
                 continue
             res[r["route"]] = r
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+VARIANTS = [("light", ""), ("dark", "dark:")] if a.mode == "full" else [("light", "")]
 rows, defects = [], []
+counts = {name: collections.Counter() for name, _ in VARIANTS}
 for m in matrix:
-    r = res.get(m["route"])
-    if r is None:
-        rows.append({**m, "status": "untested", "findings": [], "taps": 0}); continue
-    rows.append({**m, "status": r["status"], "findings": r["findings"], "taps": len(r["taps"]), "seconds": r["dt"],
-                 "evidence": f"{r['id']}/base.jpg"})
-    for kind, msg in r["findings"]:
-        defects.append({"route": m["route"], "group": m["group"], "kind": kind, "message": msg, "evidence": f"{r['id']}/base.jpg"})
-extra = [r for rt, r in res.items() if rt not in {m["route"] for m in matrix} and not rt.split(":")[0] in ("dark", "solid")]
+    row = {**m, "taps": 0, "findings": []}
+    for name, prefix in VARIANTS:
+        r = res.get(prefix + m["route"])
+        if r is None:
+            row[name] = "untested"
+        else:
+            row[name] = r["status"]
+            if name == "light":
+                row.update({"taps": len(r["taps"]), "seconds": r["dt"], "evidence": f"{r['id']}/base.jpg"})
+            row["findings"] += [(name, k, msg) for k, msg in r["findings"]]
+            for kind, msg in r["findings"]:
+                defects.append({"route": m["route"], "group": m["group"], "kind": kind, "message": msg, "variant": name,
+                                "evidence": f"{r['id']}/base.jpg"})
+        counts[name][row[name]] += 1
+    order = ["fail", "blocked", "warn", "untested", "pass"]   # worst status of the route's variants
+    row["status"] = min((row[n] for n, _ in VARIANTS), key=order.index)
+    rows.append(row)
 count = collections.Counter(r["status"] for r in rows)
-(out / "qa-matrix.json").write_text(json.dumps({"mode": a.mode, "api": a.api, "summary": count, "rows": rows}, indent=1))
+(out / "qa-matrix.json").write_text(json.dumps({"mode": a.mode, "api": a.api, "summary": count,
+                                                "by_variant": {k: dict(v) for k, v in counts.items()}, "rows": rows}, indent=1))
 icon = {"pass": "✅", "warn": "⚠️", "fail": "❌", "blocked": "⛔", "untested": "·"}
-md = [f"# Android QA matrix — {a.mode}, API {a.api}", "",
-      f"Pass {count['pass']} · Warn {count['warn']} · Fail {count['fail']} · Blocked {count['blocked']} · Not run {count['untested']} (of {len(rows)} routes)", "",
-      "| Workspace | Route | Status | Taps | Findings |", "|---|---|---|---|---|"]
+head = []
+for name, _ in VARIANTS:
+    c = counts[name]; ran = len(rows) - c["untested"]
+    head.append(f"**{name.capitalize()}**: covered {ran}/{len(rows)} · PASS {c['pass']} · FAIL {c['fail']} · WARNING {c['warn']} · "
+                f"BLOCKED {c['blocked']} · NOT TESTED {c['untested']}")
+md = [f"# Android QA matrix — {a.mode}, API {a.api}", "", *[h + "  " for h in head], "",
+      "| Workspace | Route | " + " | ".join(n.capitalize() for n, _ in VARIANTS) + " | Taps | Findings |",
+      "|---|---|" + "---|" * len(VARIANTS) + "---|---|"]
 for r in sorted(rows, key=lambda x: (x["group"], x["route"])):
-    f = "; ".join(m for _, m in r["findings"])[:140]
-    md.append(f"| {r['group']} | `{r['route']}` | {icon[r['status']]} {r['status']} | {r['taps']} | {f} |")
+    f = "; ".join(f"{v}: {m}" for v, _, m in r["findings"])[:140]
+    md.append(f"| {r['group']} | `{r['route']}` | " + " | ".join(f"{icon[r[n]]} {r[n]}" for n, _ in VARIANTS) + f" | {r['taps']} | {f} |")
 (out / "qa-matrix.md").write_text("\n".join(md) + "\n")
 dm = ["# Candidate defects", "", "Each item is a detector finding. Confirm it on the screenshot before fixing; record the confirmed ones in docs/ANDROID_QA_MATRIX.md.", ""]
 by = collections.defaultdict(list)
@@ -61,11 +78,12 @@ for (kind, msg), ds in sorted(by.items(), key=lambda kv: (kv[0][0] not in ("cras
 if not defects:
     dm.append("None detected.")
 (out / "defects.md").write_text("\n".join(dm) + "\n")
-print("\n".join(md[:4]))
+print("\n".join(md[:5]))
 s = os.environ.get("GITHUB_STEP_SUMMARY")
 if s:
     with open(s, "a") as fh:
         fh.write("\n".join(md[:60]) + ("\n\n…full matrix in the qa-report artifact.\n" if len(md) > 60 else "\n") + "\n" + "\n".join(dm[:80]) + "\n")
-if a.gate and count["fail"]:
-    print(f"::error::{count['fail']} route(s) failed.")
+nfail = sum(c["fail"] for c in counts.values())
+if a.gate and nfail:
+    print(f"::error::{nfail} route run(s) failed.")
     raise SystemExit(1)
