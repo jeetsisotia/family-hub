@@ -66,8 +66,9 @@ check "tapping the notification opens that transaction" $r
 adb logcat -d | grep -q "TxnOpen.*screen: expenses=1" && r=PASS || r=FAIL
 check "the opened Transactions screen follows the records without the fallback" $r
 # Listener/read consumption: how many watch targets the SDK opened for the app's collections while the app opened this record.
-adb logcat -d -s Firestore | grep -iE "addTarget|removeTarget" | sed 's/^/INFO firestore-target: /' | cut -c1-230 | tail -40
-info "firestore targets added: $(adb logcat -d -s Firestore | grep -ciE 'addTarget'), removed: $(adb logcat -d -s Firestore | grep -ciE 'removeTarget')"
+adb logcat -d | grep -E 'Firestore|WatchStream|Listen' | grep -iE "addTarget|removeTarget" | sed 's/^/INFO firestore-target: /' | cut -c1-230 | tail -40
+info "firestore log lines: $(adb logcat -d | grep -c 'Firestore'), sample: $(adb logcat -d | grep 'Firestore' | grep -viE 'FirestoreCallCredentials' | head -3 | cut -c1-160 | tr '\n' '|')"
+info "firestore targets added: $(adb logcat -d | grep -iE 'WatchStream|Firestore' | grep -ciE 'addTarget|"targetId"|Listen'), removed: $(adb logcat -d | grep -iE 'WatchStream|Firestore' | grep -ciE 'removeTarget')"
 grep -q '0 entries' t.xml && info "KNOWN ISSUE under investigation: the Transactions list behind it showed 0 entries (records not yet in the list)"
 # Always kept (pass or fail) so an intermittent empty list leaves evidence: counts and states only, no SMS text.
 adb logcat -d | grep -E "RecordRepository|FamilyReadGate|TxnOpen" | tail -40 | sed 's/^/INFO tapdiag: /'
