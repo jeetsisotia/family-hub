@@ -77,6 +77,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val reg = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
             if (!active.get()) return@addSnapshotListener
             if (owner != null && FirebaseAuth.getInstance().currentUser !== owner) {
+                if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: session changed (same uid=${FirebaseAuth.getInstance().currentUser?.uid == owner.uid}), showing nothing")
                 verified?.failure()
                 trySend(emptyList())
                 return@addSnapshotListener
