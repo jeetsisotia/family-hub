@@ -16,22 +16,12 @@ fun com.familyhub.app.ui.AppEnv.itemsInSpace(): List<Map<String, Any?>> {
     }
 }
 
-private val ASK_MINE = Regex("\\b(i|my|me|mine|maine|mera|meri|mere|mujhe)\\b")
-private val ASK_FAMILY = Regex("\\b(we|our|us|family|humne|hamara|humara|hum|ghar)\\b")
-
 /**
  * Which space a request is about: "my…" means Personal, "our…/family" means Family, and otherwise the space chosen
  * on Home. Answers are limited to that space; there is no silent combined view (private records never reach Family).
  */
 fun com.familyhub.app.ui.AppEnv.askFamily(text: String): Boolean {
-    val s = text.lowercase()
-    val mine = ASK_MINE.containsMatchIn(s)
-    val fam = ASK_FAMILY.containsMatchIn(s)
-    return when {
-        mine && !fam -> false
-        fam && !mine -> familyId.isNotBlank()
-        else -> com.familyhub.app.ui.home.Space.family.value && familyId.isNotBlank()
-    }
+    return askFamilyFor(text, com.familyhub.app.ui.home.Space.family.value, familyId.isNotBlank())
 }
 
 /** This environment with every record list reduced to the space the request is about. */
