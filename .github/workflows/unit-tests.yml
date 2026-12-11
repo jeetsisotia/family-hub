@@ -34,6 +34,8 @@ jobs:
           python3 tools/workflow-test/pr_build_scope.py
           python3 tools/merge/gate_test.py
           python3 tools/workflow-test/yaml_valid.py
+          python3 tools/listener-audit/check.py --self-test
+          python3 tools/listener-audit/check.py
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
       - name: Validate the cost inventory
