@@ -478,6 +478,44 @@ def finance_view_only(c):
     c.step("no change reached the database as a view-only member")
 
 
+def w3_row_icon_touch(c):
+    """W3 measurement: the module row Delete icon is declared 36 dp. Measure its *effective* touch area on the device:
+    tap its centre, then points 4 dp and 6 dp outside its drawn edge (inside the 48 dp minimum). Records evidence;
+    a confirmed undersized target is a WARNING here until the UI is fixed, then this becomes a regression check."""
+    c.launch("reminders", store="none")
+    s = c.screen()
+    dens = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]); dp = dens / 160
+    icons = [n for n in s.nodes if n["desc"] == "Delete"]
+    if not icons:
+        raise Fail("no row Delete icon on the Reminders list", s)
+    n = icons[0]; (x1, y1, x2, y2) = n["b"]
+    wd, hd = (x2 - x1) / dp, (y2 - y1) / dp
+    c.step(f"Delete icon drawn {wd:.0f} x {hd:.0f} dp at {n['b']} (density {dens})")
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    def probe(x, y, name):
+        adb("shell", "input", "tap", str(int(x)), str(int(y))); time.sleep(1.5)
+        sc = c.screen()
+        hit = "delete" if sc.has("Delete this entry?") else ("other" if not sc.find("Delete", True) or sc.has("Save") else "nothing")
+        c.step(f"tap {name}: {hit}")
+        if hit != "nothing":
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+            if not c.screen().find("Delete", True):
+                c.launch("reminders", store="none")
+        return hit
+    if probe(cx, cy, "centre") != "delete":
+        raise Fail("tapping the centre of the Delete icon did not ask to delete", c.screen())
+    res = {}
+    for off in (4, 6):
+        res[f"{off}dp above"] = probe(cx, y1 - off * dp, f"{off} dp above the drawn edge")
+        res[f"{off}dp left"] = probe(x1 - off * dp, cy, f"{off} dp left of the drawn edge")
+    misses = [k for k, v in res.items() if v != "delete"]
+    if min(wd, hd) < 44 and misses:
+        c.warn(f"W3 confirmed: Delete icon drawn {wd:.0f}x{hd:.0f} dp and taps {', '.join(misses)} (inside the 48 dp minimum) "
+               f"do not reach it ({res})")
+    else:
+        c.step(f"effective touch area covers the probes ({res})")
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -488,6 +526,7 @@ SCENARIOS = [
     ("sms_import_dedupe", "Money", sms_import_dedupe),
     ("finance_private_isolation", "Money", finance_private_isolation),
     ("finance_view_only", "Settings & You", finance_view_only),
+    ("w3_row_icon_touch", "Life", w3_row_icon_touch),
 ]
 
 
