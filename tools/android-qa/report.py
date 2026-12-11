@@ -42,9 +42,9 @@ for m in matrix:
 extra = [r for rt, r in res.items() if rt not in {m["route"] for m in matrix} and not rt.split(":")[0] in ("dark", "solid")]
 count = collections.Counter(r["status"] for r in rows)
 (out / "qa-matrix.json").write_text(json.dumps({"mode": a.mode, "api": a.api, "summary": count, "rows": rows}, indent=1))
-icon = {"pass": "✅", "warn": "⚠️", "fail": "❌", "untested": "·"}
+icon = {"pass": "✅", "warn": "⚠️", "fail": "❌", "blocked": "⛔", "untested": "·"}
 md = [f"# Android QA matrix — {a.mode}, API {a.api}", "",
-      f"Pass {count['pass']} · Warn {count['warn']} · Fail {count['fail']} · Not run {count['untested']} (of {len(rows)} routes)", "",
+      f"Pass {count['pass']} · Warn {count['warn']} · Fail {count['fail']} · Blocked {count['blocked']} · Not run {count['untested']} (of {len(rows)} routes)", "",
       "| Workspace | Route | Status | Taps | Findings |", "|---|---|---|---|---|"]
 for r in sorted(rows, key=lambda x: (x["group"], x["route"])):
     f = "; ".join(m for _, m in r["findings"])[:140]

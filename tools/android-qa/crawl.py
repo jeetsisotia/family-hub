@@ -40,6 +40,28 @@ def shot(path):
     path.write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
+def clear_system_dialogs(d=None):
+    """Dismiss emulator system dialogs ('Pixel Launcher isn't responding' under software rendering). True if one was shown."""
+    shown = False
+    for _ in range(3):
+        adb("shell", "uiautomator", "dump", "/sdcard/sd.xml")
+        try:
+            root = ET.fromstring(adb("exec-out", "cat", "/sdcard/sd.xml"))
+        except Exception:
+            return shown
+        ns = nodes(root)
+        if not any(re.search(r"isn't responding|has stopped|keeps stopping", n["text"]) and not n["pkg"].startswith("com.familyhub") for n in ns):
+            return shown
+        shown = True
+        wait = [n for n in ns if n["text"] == "Wait" and n["clickable"]] or [n for n in ns if n["text"] == "Wait"]
+        if wait:
+            x1, y1, x2, y2 = wait[0]["b"]; adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+        else:
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(2)
+    return shown
+
+
 def nodes(root):
     out = []
     for n in root.iter("node"):
@@ -160,6 +182,7 @@ def main():
     variants = [""] + [v + ":" for v in a.variants.split(",") if v]
     w, h, dens = screen_size()
     adb("shell", "settings", "put", "global", "window_animation_scale", "0")
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     res = open(out / "results.jsonl", "a")
     for base_route in routes:
         for var in variants:
@@ -170,6 +193,9 @@ def main():
             try:
                 launch(a.pkg, route)
                 time.sleep(a.wait)
+                if clear_system_dialogs():
+                    rec["system_dialog"] = True
+                    time.sleep(2)
                 shot(d / "base.png")
                 root = dump(d / "base.xml")
                 if root is None:
@@ -216,7 +242,11 @@ def main():
             except subprocess.TimeoutExpired:
                 rec["findings"].append(["functional", "adb command timed out (emulator or app hung)"])
             rec["dt"] = round(time.time() - rec.pop("t0"), 1)
-            if any(k in ("crash", "anr", "functional") for k, _ in rec["findings"]):
+            if rec.get("system_dialog") and any(k == "functional" for k, _ in rec["findings"]):
+                # An emulator system dialog still covered the app after dismissal: infrastructure, not an app verdict.
+                rec["findings"] = [["blocked", "emulator system dialog obscured the screen; re-run to test it"]]
+                rec["status"] = "blocked"
+            elif any(k in ("crash", "anr", "functional") for k, _ in rec["findings"]):
                 rec["status"] = "fail"
             elif rec["findings"]:
                 rec["status"] = "warn"

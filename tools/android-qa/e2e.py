@@ -22,8 +22,24 @@ def adb(*a, timeout=60, binary=False):
     return r.stdout if binary else r.stdout.decode("utf-8", "replace")
 
 
+def clear_system_dialogs():
+    """Dismiss 'isn't responding' system dialogs so they cannot hide the app under test."""
+    for _ in range(2):
+        t = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+        if re.search(r"isn't responding|has stopped|keeps stopping", t):
+            m = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
+            if m:
+                x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+            else:
+                adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(2)
+        else:
+            return
+
+
 class Screen:
     def __init__(self):
+        clear_system_dialogs()
         for _ in range(3):
             adb("shell", "uiautomator", "dump", "/sdcard/e2e.xml")
             try:
@@ -210,6 +226,7 @@ def main():
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--only", default="")
     a = ap.parse_args()
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     only = set(filter(None, a.only.split(",")))
     results = open(out / "e2e-results.jsonl", "a")
