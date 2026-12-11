@@ -545,6 +545,9 @@ fun TransactionsScreen(
         }
         if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true }
     }
+    if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect {
+        android.util.Log.d("TxnOpen", "screen: expenses=${env.data["expenses"]?.size} opened=$opened open=${open != null}")
+    }
     if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) LaunchedEffect(env.data["expenses"]?.size, env.uid, env.familyId) {
         android.util.Log.d("TxnOpen", "records=${env.data["expenses"]?.size} uidSet=${env.uid.isNotBlank()} family=${env.familyId.isNotBlank()} found=${target != null}")
     }
