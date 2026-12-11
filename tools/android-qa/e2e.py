@@ -516,6 +516,29 @@ def w3_row_icon_touch(c):
         c.step(f"effective touch area covers the probes ({res})")
 
 
+def chat_send(c):
+    """Chat: typing a message and pressing Send shows it in the thread, last, and empties the box.
+    Demo chats are in memory (no account), so persistence and delivery to another phone are owner-device checks."""
+    c.launch("chat:dm_asha_demo-user", store="none"); time.sleep(2)
+    s = c.screen()
+    box = [n for n in s.nodes if n["cls"] == "EditText"]
+    if not box:
+        raise Fail("no message box in the chat", s)
+    x, y = s.center(box[-1]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+    adb("shell", "input", "text", "QA%shello%sfrom%sthe%semulator"); time.sleep(0.8)
+    c.tap("Send", exact=True, wait=2)
+    s = c.expect("QA hello from the emulator", wait=5)
+    msgs = [n for n in s.nodes if n["text"] == "QA hello from the emulator" and n["cls"] == "TextView"]
+    if not msgs:
+        raise Fail("sent text is only in the box, not in the thread", s)
+    others = [n for n in s.nodes if n["cls"] == "TextView" and n["b"][1] > msgs[-1]["b"][3] + 20 and n["text"] and n["b"][1] < box[-1]["b"][1] - 20]
+    if [o for o in others if len(o["text"]) > 12]:
+        c.warn(f"sent message is not the last in the thread (below it: {[o['text'][:30] for o in others][:3]})")
+    if [n for n in c.screen().nodes if n["cls"] == "EditText" and "QA hello" in n["text"]]:
+        raise Fail("message box was not cleared after sending", c.screen())
+    c.step("message shown in the thread, box cleared")
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -527,6 +550,7 @@ SCENARIOS = [
     ("finance_private_isolation", "Money", finance_private_isolation),
     ("finance_view_only", "Settings & You", finance_view_only),
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
+    ("chat_send", "Family", chat_send),
 ]
 
 
