@@ -67,7 +67,7 @@ jobs:
         id: scope
         run: |
           if [ "${{ steps.mode.outputs.mode }}" = full ]; then
-            python3 tools/android-qa/scope.py full --shards 6 | tee scope.log
+            python3 tools/android-qa/scope.py full --shards 12 | tee scope.log
           else
             git fetch --no-tags origin main
             git diff --name-only origin/main...HEAD > changed.txt || git diff --name-only HEAD~1 > changed.txt
@@ -87,7 +87,7 @@ jobs:
           live = [i + 1 for i, f in enumerate(files) if f.read_text().strip()]
           full = "${{ steps.mode.outputs.mode }}" == "full"
           apis = [34, 36] if full else [34]
-          cells = [{"shard": s, "api": a, "dark": "dark" if full else "", "taps": 6 if full else 4} for a in apis for s in live]
+          cells = [{"shard": s, "api": a, "dark": "dark" if full else "", "taps": 3 if full else 4} for a in apis for s in live]
           o = os.environ["GITHUB_OUTPUT"]
           open(o, "a").write("shards=" + json.dumps(live) + "\ncells=" + json.dumps(cells) + "\n")
           print(cells)

@@ -40,7 +40,7 @@ Confirmed defects are listed here with run link, screenshot, fix commit and re-t
 
 | # | Run | Screen | Defect | Status |
 |---|---|---|---|---|
-| — | — | — | None confirmed yet; first cloud run pending. | — |
+| — | run 48745816417 (targeted, 20 screens, API 34) | — | 13 pass, 7 warn, 0 crash/ANR/unwired. Warn = unlabeled small tap targets (Home 'Edit', Calendar 27 controls, Finance, Assistant, Health, Activity, Agent hub); candidate design defects, not yet confirmed on screenshots. | Open |
 
 ## Physical-device acceptance (only these need the owner)
 Google sign-in and real family data, real SMS ingestion/background notifications and reboot catch-up on OnePlus (Android 16),

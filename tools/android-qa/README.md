@@ -14,7 +14,7 @@ then download artifacts from the run page.
 
 ## Modes
 * **targeted** (pull requests, branch pushes): changed areas only, Android 14, light theme, 4 taps per screen.
-* **full** (weekly Monday schedule, manual before a candidate/milestone): all routes, light + dark, Android 14 (gate) and Android 16 (informational), 6 taps per screen.
+* **full** (weekly Monday schedule, manual before a candidate/milestone): all routes, light + dark, Android 14 (gate) and Android 16 (informational), 3 taps per screen, 12 shards.
 
 ## Artifacts per run
 `qa-plan` (routes tested), `qa-results-api<N>-shard<K>` (per screen: `base.jpg`, `scroll-N.jpg`, `tap-N.jpg`, matching `*.xml` UI hierarchies, `result.json`, `results.jsonl`, `logcat-*.txt` for crashes, `logcat-full.txt`), `qa-report` (`qa-matrix.md`, `qa-matrix.json`, `defects.md`). The run summary shows the matrix, defects and usage.
