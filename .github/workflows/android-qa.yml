@@ -29,7 +29,9 @@ on:
     - cron: "41 2 * * 1"
 
 concurrency:
-  group: android-qa-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+  # Ordinary pushes skip QA (the pull-request run covers them) and get their own group, so they never cancel a
+  # running full ("[qa-full]") push run.
+  group: android-qa-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[qa-full]') && 'nofull') || '' }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 permissions:
