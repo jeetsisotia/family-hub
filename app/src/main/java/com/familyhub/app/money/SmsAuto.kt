@@ -201,12 +201,16 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         }
     }
 
+    /** The same document id importExpense gives an imported record, so the notification opens exactly it. */
+    private fun importId(key: String) = "android_import_" + java.security.MessageDigest.getInstance("SHA-256")
+        .digest(key.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+
     private fun announce(c: Context, uid: String, news: List<Triple<ParsedTxn, String, Boolean>>, review: Int) {
         val wanted = news.filter { it.third && it.second != AutoSmsLogic.TRANSFER && SmsAuto.notifyOn(c, uid, it.second) }
         if (wanted.isEmpty() && review == 0) return
         if (wanted.size in 1..AutoSmsLogic.INDIVIDUAL_LIMIT && review == 0) {
             wanted.forEach { (t, kind, _) ->
-                SmsAuto.notify(c, uid, ("sms_" + t.key).hashCode(), AutoSmsLogic.text(kind, t.amount, t.merchant, t.last4), "transactions")
+                SmsAuto.notify(c, uid, ("sms_" + t.key).hashCode(), AutoSmsLogic.text(kind, t.amount, t.merchant, t.last4), "txn:" + importId(t.key))
             }
         } else {
             val s = AutoSmsLogic.summary(wanted.size, review)
