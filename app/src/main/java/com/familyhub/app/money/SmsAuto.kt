@@ -182,7 +182,7 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     "isDeleted" to false, "paymentMethod" to "", "notExpense" to true, "card" to card["title"], "cardId" to card["id"],
                     "notes" to "Found in SMS", "sourceKey" to a.key, "memberUid" to uid, "memberName" to name, "createdAt" to now,
                     "minDue" to a.minDue?.takeIf { it in 0.0..total }, "addedAutomatically" to true)
-                runCatching { repo.saveIssuerCardBill(familyId, uid, card, occ, a.dueMillis, a.receivedMillis, "SMS", data) }
+                runCatching { repo.saveIssuerCardBill(familyId, uid, card, occ, a.dueMillis!!, a.receivedMillis, "SMS", data) }
                     .onSuccess { bills.add(a) }.onFailure { review++ }
             }
             val saved = ArrayList<ParsedTxn>(); val news = ArrayList<Triple<ParsedTxn, String, Boolean>>()
