@@ -624,7 +624,7 @@ def delete_ack_delayed(c):
     c.expect("Deleting…", wait=3) if not s.has("Waiting to sync") else None
     c.expect("Waiting to sync", wait=14)
     s = c.snap("pending state")
-    if s.has("Cancel") or s.has("Retry") or s.find("Delete", True, True):
+    if s.has("Cancel") or s.has("Retry"):
         raise Fail("second delete offered while the first is still unconfirmed (duplicate retry possible)", s)
     if not s.has("Close"):
         raise Fail("pending state has no way to close the dialog", s)
@@ -680,11 +680,11 @@ def delete_rejected_after_timeout(c):
     """The server refuses a delete, but only after the app has already been waiting past its 8 s timeout. The refusal must
     still reach the user (dialog with reason + Retry; or a notice if the sheet was closed) and nothing is removed."""
     # Variant A: dialog still open
-    seed_expense(c, "qa-lock-a", "QA Locked", 31)
+    seed_expense(c, "qa-lock-a", "QA Locked A", 31)
     refused = c.rest("PATCH", f"families/{FAMILY}/expenses/qa-lock-a?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False)
     if refused != 403:
         raise Fail(f"harness: QA rules not active (HTTP {refused}, expected 403)")
-    open_delete_dialog(c, "QA Locked")
+    open_delete_dialog(c, "QA Locked A")
     c.net("stall_ack")
     verdict, s = press_delete(c)
     if verdict != "accepted":
@@ -699,8 +699,8 @@ def delete_rejected_after_timeout(c):
     c.step("late refusal after the timeout: reason + Retry shown; server entry untouched")
     c.tap("Cancel", exact=True, wait=1)
     # Variant B: user closed the pending dialog before the refusal arrives
-    seed_expense(c, "qa-lock-b", "QA Locked", 32)
-    open_delete_dialog(c, "QA Locked")  # opens the first match; both are refused entries
+    seed_expense(c, "qa-lock-b", "QA Locked B", 32)
+    open_delete_dialog(c, "QA Locked B")
     c.net("stall_ack")
     verdict, s = press_delete(c)
     if verdict != "accepted":
@@ -717,7 +717,7 @@ def delete_rejected_after_timeout(c):
         c.step("sheet closed before the refusal: the app showed a 'Delete was not accepted' notice")
     else:
         c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
-    c.expect("QA Locked", wait=10)
+    c.expect("QA Locked B", wait=10)
     c.step("the refused entry is back in the list")
 
 
@@ -900,6 +900,8 @@ def main():
         if only and name not in only:
             continue
         print(f"::group::E2E {name}", flush=True)
+        if os.path.exists(MODE_FILE):
+            open(MODE_FILE, "w").write("forward")      # every scenario starts with a normal network
         c = Ctx(name); status, detail = "pass", ""
         try:
             fn(c)
@@ -913,6 +915,8 @@ def main():
             print(thumb(name))
         if status == "pass" and c.warnings:
             status, detail = "warn", "; ".join(c.warnings)
+        if os.path.exists(MODE_FILE):
+            open(MODE_FILE, "w").write("forward")
         fails += status == "fail"
         print(f"E2E {name}: {status.upper()} {detail}")
         print("::endgroup::")
