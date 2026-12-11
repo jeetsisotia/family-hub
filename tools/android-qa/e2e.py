@@ -394,6 +394,90 @@ def finance_delete_refused(c):
     c.expect("Delete failed", present=False); c.step("Retry deleted it and the dialog closed")
 
 
+def all_expenses(c):
+    return c.db("expenses")
+
+
+def sms_import_dedupe(c):
+    """Bank SMS (DemoData.SAMPLE_SMS, made up) -> parsed -> added to Finance with the right amounts; importing the same
+    messages again adds nothing (duplicate prevention)."""
+    before = len(all_expenses(c))
+    c.launch("import"); time.sleep(3)
+    s = c.snap("import found")
+    m = [re.fullmatch(r"Add (\d+) to Finance", n["text"]) for n in s.nodes]
+    m = [x for x in m if x]
+    if not m:
+        raise Fail("no 'Add N to Finance' after parsing the sample bank SMS", s)
+    n = int(m[0].group(1)); c.step(f"parsed {n} transaction(s) from the sample SMS")
+    c.tap(f"Add {n} to Finance", exact=True, wait=3)
+    end = time.time() + 15
+    while time.time() < end and len(all_expenses(c)) < before + n:
+        time.sleep(1)
+    rows = all_expenses(c)
+    if len(rows) != before + n:
+        raise Fail(f"expected {n} new entries in the database, found {len(rows) - before}", c.screen())
+    amounts = {float(d.get("amountInr") or 0) for d in rows}
+    for want in (450.0, 2199.0):
+        if want not in amounts:
+            raise Fail(f"imported amount ₹{want:g} missing from the database", c.screen())
+    c.step(f"{n} entries saved, amounts ₹450 and ₹2,199 present")
+    c.launch("import"); time.sleep(3)
+    s = c.snap("import again")
+    again = [int(x.group(1)) for x in (re.fullmatch(r"Add (\d+) to Finance", nd["text"]) for nd in s.nodes) if x]
+    if again and again[0] > 0:
+        raise Fail(f"re-importing the same SMS offers {again[0]} entries again (duplicates)", s)
+    if not (s.has("already in Finance") or s.has("Everything found is already")):
+        c.warn("re-import offered nothing new but did not say the messages are already in Finance")
+    time.sleep(2)
+    if len(all_expenses(c)) != before + n:
+        raise Fail("database changed on re-import", c.screen())
+    c.step("re-import added nothing (duplicates prevented)")
+
+
+def finance_private_isolation(c):
+    """Personal vs Family: an 'Only me' entry is stored privately (users/<uid>/expenses), never in the family path,
+    and appears only in the Personal view."""
+    key = "QA Private Chai"
+    c.launch("finance")
+    c.tap("Add transaction", exact=True)
+    c.fill("Amount", "60"); c.fill("Description", key)
+    c.tap_scrolling("Only me", wait=1)
+    c.tap("Save", exact=True, wait=3)
+    end = time.time() + 10
+    while time.time() < end and not [d for d in c.db("expenses") if d.get("title") == key]:
+        time.sleep(1)
+    rows = [d for d in c.db("expenses") if d.get("title") == key]
+    if not rows:
+        raise Fail("private entry not saved", c.screen())
+    scopes = sorted({d["_scope"] for d in rows})
+    if scopes != ["private"]:
+        raise Fail(f"'Only me' entry stored in {scopes}, expected only the private path")
+    c.step("stored only under users/demo-user/expenses")
+    c.launch("finance")
+    if c.screen().has("Family (shared)"):
+        c.tap("Family (shared)", exact=True, wait=2)
+    c.expect(key, present=False); c.step("not visible in Family (shared)")
+    c.tap("Personal", exact=True, wait=2)
+    c.expect(key, wait=5); c.step("visible in Personal")
+
+
+def finance_view_only(c):
+    """Permissions: a member a Family Admin limited to view-only Finance cannot add an entry."""
+    before = len(all_expenses(c))
+    c.launch("limited:finance")
+    s = c.snap("view-only finance")
+    if s.find("Add transaction", True):
+        c.tap("Add transaction", exact=True, wait=2)
+        s = c.snap("after tapping add")
+        if s.has("Save") and not s.has("view-only"):
+            c.fill("Amount", "11"); c.fill("Description", "QA Should Not Save")
+            c.tap("Save", exact=True, wait=3)
+    time.sleep(2)
+    if [d for d in all_expenses(c) if d.get("title") == "QA Should Not Save"] or len(all_expenses(c)) != before:
+        raise Fail("a view-only member changed Finance", c.screen())
+    c.step("no change reached the database as a view-only member")
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -401,6 +485,9 @@ SCENARIOS = [
     ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money", add_label="Add transaction", ui_list=True)),
     ("finance_edit_delete", "Money", finance_edit_delete),
     ("finance_delete_refused", "Money", finance_delete_refused),
+    ("sms_import_dedupe", "Money", sms_import_dedupe),
+    ("finance_private_isolation", "Money", finance_private_isolation),
+    ("finance_view_only", "Settings & You", finance_view_only),
 ]
 
 
