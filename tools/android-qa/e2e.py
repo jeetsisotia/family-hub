@@ -23,7 +23,9 @@ def _project():
         sys.exit(f"e2e: cannot read the app's project id from app/google-services.json ({e}); the test database could not be checked")
 
 
-FS = f"http://localhost:8080/v1/projects/{_project()}/databases/(default)/documents"
+DB_PORT = os.environ.get("E2E_DB_PORT", "8080")   # direct to the database; the app reaches it through the QA network proxy on 8080
+FS = f"http://localhost:{DB_PORT}/v1/projects/{_project()}/databases/(default)/documents"
+MODE_FILE = os.environ.get("QA_PROXY_MODE_FILE", "/tmp/qa-proxy-mode")
 OWNER = {"Authorization": "Bearer owner"}  # the emulator's admin bypass (test database only)
 
 
@@ -92,6 +94,13 @@ class Fail(Exception):
 class Ctx:
     def __init__(self, name):
         self.name, self.steps, self.warnings = name, [], []
+
+    def net(self, mode):
+        """Put the app's network in a known state through the QA proxy: forward | stall_ack | down."""
+        if not os.path.exists(MODE_FILE):
+            raise Fail(f"harness: QA network proxy is not running (no {MODE_FILE})")
+        open(MODE_FILE, "w").write(mode); time.sleep(0.6)
+        self.step(f"network: {mode}")
 
     def warn(self, msg):
         """A finding that is not (yet) a confirmed defect: recorded and reported, never hidden, never a pass."""
@@ -221,7 +230,7 @@ class Ctx:
 def dump_db():
     """Diagnostic: what the test database holds under each project id (names only), plus the app's own database log lines."""
     for proj in sorted({_project(), "demo-familyhub", "family-hub-1465f"}):
-        base = f"http://localhost:8080/v1/projects/{proj}/databases/(default)/documents"
+        base = f"http://localhost:{DB_PORT}/v1/projects/{proj}/databases/(default)/documents"
         try:
             d = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/families?pageSize=20&showMissing=true", headers=OWNER), timeout=10))
             print(f"  [db] {proj}: families =", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
@@ -242,7 +251,7 @@ def dump_db():
         for cg in ("items", "expenses", "tasks", "events"):
             try:
                 body = json.dumps({"structuredQuery": {"from": [{"collectionId": cg, "allDescendants": True}], "limit": 50}}).encode()
-                req = urllib.request.Request(f"http://localhost:8080/v1/projects/{proj}/databases/(default)/documents:runQuery", data=body, headers={"Content-Type": "application/json", **OWNER})
+                req = urllib.request.Request(f"http://localhost:{DB_PORT}/v1/projects/{proj}/databases/(default)/documents:runQuery", data=body, headers={"Content-Type": "application/json", **OWNER})
                 docs = [r["document"]["name"].split("/documents/", 1)[1] for r in json.load(urllib.request.urlopen(req, timeout=10)) if "document" in r]
                 print(f"  [db] {proj} any '{cg}': {len(docs)} {sorted({d.rsplit('/', 1)[0] for d in docs})}")
             except Exception as e:
@@ -341,16 +350,15 @@ def finance_edit_delete(c):
     c.tap(key, exact=True, wait=2)
     c.tap_scrolling("Delete"); c.expect("Delete this entry?")
     b = c.wait_stable("Delete")  # W1: tap only once the dialog has stopped moving
-    t0 = time.time()
-    c.tap("Delete", exact=True, nth=-1, wait=2.5)  # the dialog's button (last match), not the sheet action
-    if c.screen().has("Delete this entry?"):
-        # W1 evidence: one tap on a settled, visible button did nothing. Never retried silently: recorded as a warning.
-        c.warn(f"W1: first tap on the confirm dialog's Delete (bounds {b}, settled, {time.time() - t0:.1f}s) did nothing")
+    verdict, scr = press_delete(c)
+    if verdict == "ignored":
+        # W1 evidence: one tap on a settled, visible button did nothing. The second tap below is a diagnostic only and
+        # the scenario ends as a WARNING, never a clean pass (w1_delete_tap_probe measures the rate).
+        c.warn(f"W1: first tap on the confirm dialog's Delete (bounds {b}, settled) was ignored: dialog unchanged")
         c.tap("Delete", exact=True, nth=-1, wait=2.5)
         if c.screen().has("Delete this entry?"):
             raise Fail("confirm dialog's Delete button did nothing after two taps", c.screen())
-        c.step("diagnostic second tap worked")
-    wait_for(lambda r: not r or all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry still live in the database")
+    wait_for(lambda r: bool(r) and all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry not soft-deleted in the database")
     c.step("delete persisted (removed or marked deleted)")
     c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
 
@@ -539,35 +547,225 @@ def chat_send(c):
     c.step("message shown in the thread, box cleared")
 
 
+# ---- Finance delete: shared helpers -------------------------------------------------------------------------
+
+def seed_expense(c, doc_id, title, amount=55.0):
+    now = int(time.time() * 1000)
+    st = c.rest("PATCH", f"families/{FAMILY}/expenses/{doc_id}",
+                {"type": "EXPENSE", "title": title, "category": "Other", "amountInr": float(amount), "dateMillis": now,
+                 "paymentMethod": "UPI", "memberName": "Demo User", "memberUid": UID, "isPaid": True, "isDeleted": False,
+                 "familyId": FAMILY, "createdByUid": UID, "createdAt": now, "updatedAt": now})
+    if st != 200:
+        raise Fail(f"harness: could not seed '{title}' (HTTP {st})")
+
+
+def doc_state(c, doc_id):
+    rows = [d for d in c.db("expenses", "family") if d["_id"] == doc_id]
+    return rows[0] if rows else None
+
+
+def server_deleted(c, doc_id):
+    d = doc_state(c, doc_id)
+    return bool(d) and d.get("isDeleted") in (True, "true")
+
+
+def wait_until(fn, seconds, what, c=None):
+    end = time.time() + seconds
+    while time.time() < end:
+        if fn():
+            return
+        time.sleep(1)
+    raise Fail(what, c.screen() if c else None)
+
+
+def open_delete_dialog(c, title):
+    c.launch("finance"); c.expect(title, wait=12); c.tap(title, exact=True, wait=2)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
+
+
+def press_delete(c):
+    """One tap on the dialog's Delete, then classify what the app did (never retried here):
+    'accepted' = the app reacted (Deleting…, Waiting to sync, Delete failed, or the sheet closed);
+    'ignored'  = the dialog is exactly as before (the tap did nothing)."""
+    c.tap("Delete", exact=True, nth=-1, wait=1.2)
+    s = c.screen()
+    if s.has("Deleting…") or s.has("Waiting to sync") or s.has("Delete failed") or not s.has("Delete this entry?"):
+        return "accepted", s
+    return "ignored", s
+
+
+# ---- Finance delete: network states (delayed acknowledgement, offline, rejection after the 8 s timeout) --------
+
+def delete_ack_delayed(c):
+    """The server receives the delete but its answer is held back. The app must say 'Waiting to sync' (not 'deleted'),
+    offer no second Delete, and finish cleanly (one document, soft-deleted) once the answer arrives."""
+    seed_expense(c, "qa-del-delay", "QA Delay Entry")
+    open_delete_dialog(c, "QA Delay Entry")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored (dialog unchanged) before any network effect", s)
+    c.expect("Deleting…", wait=3) if not s.has("Waiting to sync") else None
+    c.expect("Waiting to sync", wait=14)
+    s = c.snap("pending state")
+    if s.has("Cancel") or s.has("Retry") or s.find("Delete", True, True):
+        raise Fail("second delete offered while the first is still unconfirmed (duplicate retry possible)", s)
+    if not s.has("Close"):
+        raise Fail("pending state has no way to close the dialog", s)
+    wait_until(lambda: server_deleted(c, "qa-del-delay"), 10, "server never received the delete (test setup wrong)", c)
+    c.step("pending: the server already holds the change, the app has not been told yet and does not claim success")
+    c.net("forward")
+    wait_until(lambda: not c.screen().has("Waiting to sync"), 20, "app stayed in 'Waiting to sync' after the answer arrived", c)
+    s = c.screen()
+    if s.has("Delete failed"):
+        raise Fail("a delete the server accepted was reported as failed", s)
+    c.step("answer arrived: pending state cleared without an error")
+    c.launch("finance"); time.sleep(2)
+    if c.screen().has("QA Delay Entry"):
+        raise Fail("deleted entry still listed after a cold restart", c.screen())
+    n = len([d for d in c.db("expenses", "family") if d.get("title") == "QA Delay Entry"])
+    if n != 1:
+        raise Fail(f"expected exactly one document for the entry, found {n}")
+    c.step("gone from the list after a restart; exactly one document, soft-deleted")
+
+
+def delete_offline_recovery(c):
+    """Delete while offline: pending (never 'deleted'), nothing reaches the server, survives an app restart, and completes
+    exactly once when the network returns."""
+    seed_expense(c, "qa-del-off", "QA Offline Delete")
+    open_delete_dialog(c, "QA Offline Delete")
+    c.net("down")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored while offline", s)
+    c.expect("Waiting to sync", wait=15)
+    if server_deleted(c, "qa-del-off"):
+        raise Fail("server shows the entry deleted although the phone was offline (test setup wrong)")
+    c.step("offline: app says 'Waiting to sync'; the server still holds the entry as live")
+    c.launch("finance")                       # app restart while still offline (pending change must survive)
+    time.sleep(3)
+    if server_deleted(c, "qa-del-off"):
+        raise Fail("server deleted the entry although the network is down")
+    c.step("restarted offline; server unchanged")
+    c.net("forward")
+    c.launch("finance")                       # restart so the app reconnects at once
+    wait_until(lambda: server_deleted(c, "qa-del-off"), 40,
+               "the pending delete never reached the server after the network returned (change lost)", c)
+    rows = [d for d in c.db("expenses", "family") if d.get("title") == "QA Offline Delete"]
+    if len(rows) != 1:
+        raise Fail(f"expected one document, found {len(rows)} (duplicate or lost)")
+    time.sleep(2)
+    if c.screen().has("QA Offline Delete"):
+        raise Fail("entry still listed after the delete completed", c.screen())
+    c.step("after reconnect the delete reached the server exactly once and the entry is gone")
+
+
+def delete_rejected_after_timeout(c):
+    """The server refuses a delete, but only after the app has already been waiting past its 8 s timeout. The refusal must
+    still reach the user (dialog with reason + Retry; or a notice if the sheet was closed) and nothing is removed."""
+    # Variant A: dialog still open
+    seed_expense(c, "qa-lock-a", "QA Locked", 31)
+    refused = c.rest("PATCH", f"families/{FAMILY}/expenses/qa-lock-a?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False)
+    if refused != 403:
+        raise Fail(f"harness: QA rules not active (HTTP {refused}, expected 403)")
+    open_delete_dialog(c, "QA Locked")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored", s)
+    c.expect("Waiting to sync", wait=14)
+    c.net("forward")
+    s = c.expect("Delete failed", wait=20)
+    if not s.has("Could not delete") or not s.has("Retry"):
+        raise Fail("late refusal shown without the reason or without Retry", s)
+    if server_deleted(c, "qa-lock-a"):
+        raise Fail("entry deleted although the server refused it")
+    c.step("late refusal after the timeout: reason + Retry shown; server entry untouched")
+    c.tap("Cancel", exact=True, wait=1)
+    # Variant B: user closed the pending dialog before the refusal arrives
+    seed_expense(c, "qa-lock-b", "QA Locked", 32)
+    open_delete_dialog(c, "QA Locked")  # opens the first match; both are refused entries
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored (variant B)", s)
+    c.expect("Waiting to sync", wait=14)
+    c.tap("Close", exact=True, wait=1.5)
+    c.net("forward")
+    end = time.time() + 20; seen = False
+    while time.time() < end:
+        if c.screen().has("Delete was not accepted"):
+            seen = True; break
+        time.sleep(1)
+    if seen:
+        c.step("sheet closed before the refusal: the app showed a 'Delete was not accepted' notice")
+    else:
+        c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
+    c.expect("QA Locked", wait=10)
+    c.step("the refused entry is back in the list")
+
+
+def w1_delete_tap_probe(c):
+    """W1 investigation, no concealment: five fresh dialogs, ONE tap each on a settled dialog, no retries.
+    Classifies every tap as accepted or ignored and reports the counts. All ignored = FAIL; some ignored = WARNING."""
+    results = []
+    for i in range(5):
+        seed_expense(c, f"qa-w1-{i}", f"QA W1 Probe {i}")
+        open_delete_dialog(c, f"QA W1 Probe {i}")
+        b = c.wait_stable("Delete")
+        verdict, s = press_delete(c)
+        results.append(verdict)
+        c.step(f"probe {i + 1}/5: {verdict} (Delete button bounds {b})")
+        if verdict == "ignored":
+            print("    [ignored tap, screen] " + " | ".join(n["text"] for n in s.nodes if n["text"])[:300], flush=True)
+    n_ign = results.count("ignored")
+    c.step(f"W1 result: {5 - n_ign} accepted, {n_ign} ignored of 5")
+    if n_ign == 5:
+        raise Fail("W1 confirmed: the Delete button ignored every tap (5/5)")
+    if n_ign:
+        c.warn(f"W1 reproduced: {n_ign} of 5 single taps on a settled Delete dialog were ignored (never retried)")
+
+
 def offline_recovery(c):
-    """Offline: a Finance entry saved with the database unreachable must not be lost or duplicated. On the next
-    launch with the database reachable it either arrives exactly once, or the app had told the user it was not saved."""
+    """Offline add: the specific transaction must end up (a) in the database exactly once after the network returns, even
+    across an app restart, or (b) be explicitly reported as not saved. Generic 'offline' wording is not evidence."""
     key = "QA Offline Tea"
-    c.launch("finance", store="offline")
+    c.launch("finance"); time.sleep(2)           # loads the live list, then the network drops
+    c.net("down")
     c.tap("Add transaction", exact=True)
     c.fill("Amount", "99"); c.fill("Description", key)
-    c.tap("Save", exact=True, wait=6)
+    c.tap("Save", exact=True, wait=4)
     s = c.snap("after offline save")
-    told = any(re.search(r"offline|not saved|could not|waiting|will be sent|no connection|try again", n["text"], re.I) for n in s.nodes)
+    not_saved = [n["text"] for n in s.nodes if re.search(r"not saved|could not save|couldn.t save|failed to save|save failed", n["text"], re.I)]
     if [d for d in c.db("expenses") if d.get("title") == key]:
-        raise Fail("reached the database while it was unreachable (test setup wrong)")
-    c.step(f"offline: not in the database; user told it is pending/not saved: {told}")
-    c.launch("finance", store="emulator")
-    end = time.time() + 25
-    rows = []
+        raise Fail("the entry reached the server while the network was down (test setup wrong)")
+    c.step(f"offline save: not on the server; explicit not-saved message: {not_saved or 'none'}; entry visible in the list: {s.has(key)}")
+    c.launch("finance")                           # app restart while still offline
+    time.sleep(3)
+    c.step("restarted while offline")
+    c.net("forward")
+    c.launch("finance")
+    end = time.time() + 45; rows = []
     while time.time() < end:
         rows = [d for d in c.db("expenses") if d.get("title") == key]
         if rows:
-            time.sleep(3); rows = [d for d in c.db("expenses") if d.get("title") == key]; break
+            break
         time.sleep(1)
+    time.sleep(4)
+    rows = [d for d in c.db("expenses") if d.get("title") == key]
     if len(rows) > 1:
-        raise Fail(f"offline entry duplicated on recovery ({len(rows)} copies)", c.screen())
-    if rows:
-        c.step("back online: the entry reached the database exactly once")
-    elif told:
-        c.step("not sent after recovery, and the user had been told it was not saved")
-    else:
-        raise Fail("offline entry silently lost: never reached the database and the user was not told", c.screen())
+        raise Fail(f"duplicated on recovery: {len(rows)} copies of '{key}'", c.screen())
+    if len(rows) == 1:
+        s = c.screen()
+        shown = len([n for n in s.nodes if n["text"] == key])
+        if shown > 1:
+            raise Fail(f"'{key}' listed {shown} times after recovery", s)
+        c.step(f"recovered: the entry reached the database exactly once (amountInr={rows[0].get('amountInr')}) and is listed {shown}x")
+        return
+    if not_saved:
+        c.step(f"never reached the database, and the app had told the user so: {not_saved[0][:80]}")
+        return
+    raise Fail(f"'{key}' was lost: not in the database after the network returned and the app never said it was not saved", c.screen())
 
 
 SCENARIOS = [
@@ -583,6 +781,10 @@ SCENARIOS = [
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
     ("chat_send", "Family", chat_send),
     ("offline_recovery", "Money", offline_recovery),
+    ("delete_ack_delayed", "Money", delete_ack_delayed),
+    ("delete_offline_recovery", "Money", delete_offline_recovery),
+    ("delete_rejected_after_timeout", "Money", delete_rejected_after_timeout),
+    ("w1_delete_tap_probe", "Money", w1_delete_tap_probe),
 ]
 
 
@@ -596,15 +798,26 @@ def thumb(name):
         return f"(no thumbnail: {e})"
 
 
+# Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
+# scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
+WARNABLE = {"finance_edit_delete", "w1_delete_tap_probe", "delete_rejected_after_timeout", "sms_import_dedupe",
+            "chat_send", "w3_row_icon_touch"}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--only", default="")
+    ap.add_argument("--list", action="store_true", help="print the expected scenarios (name, area, warnable|strict) and exit")
     a = ap.parse_args()
+    if a.list:
+        for name, area, _ in SCENARIOS:
+            print(f"{name}\t{area}\t{'warnable' if name in WARNABLE else 'strict'}")
+        return
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     only = set(filter(None, a.only.split(",")))
-    results = open(out / "e2e-results.jsonl", "a")
+    results = open(out / "e2e-results.jsonl", "w")
     fails = 0
     for name, area, fn in SCENARIOS:
         if only and name not in only:

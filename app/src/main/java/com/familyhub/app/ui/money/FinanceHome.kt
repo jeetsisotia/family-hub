@@ -53,6 +53,7 @@ import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.noonToday
 import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.str
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -177,43 +178,65 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
 internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    // W2: the sheet closes only once the server has accepted the delete; a refusal is shown with Retry, never swallowed.
+    // Three outcomes are never confused (W2): ACCEPTED (the server confirmed: the sheet closes), PENDING (the change is
+    // saved on this phone but the server has not answered yet: said so, no success claimed, no second delete offered),
+    // and REFUSED (the server said no: reason shown with Retry, or a notice if the sheet was already closed).
     var deleting by remember { mutableStateOf(false) }
+    var deletePending by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    var sheetGone by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sheetGone = true } }
+    fun refused(e: Exception) {
+        val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
+        deleting = false; deletePending = false
+        if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
+        else deleteError = msg
+    }
     fun runDelete() {
+        if (deleting || deletePending) return   // one delete at a time: no duplicate retry while one is in flight
         deleting = true; deleteError = null
+        // runCatching keeps a refusal inside the result: a failed async would otherwise cancel the whole screen scope.
+        val write = env.scope.async { runCatching { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } }
         env.scope.launch {
             try {
-                // Offline, the server cannot answer: Firestore keeps the change and sends it later (the sync notice says so),
-                // so after 8 s the sheet closes as before instead of waiting forever.
-                kotlinx.coroutines.withTimeoutOrNull(8_000) {
-                    env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true)
-                }
-                deleting = false; confirmDelete = false
-                onDismiss()
+                // The write reaches the local cache at once; only the server's answer counts as "deleted".
+                val answered = kotlinx.coroutines.withTimeoutOrNull(8_000) { write.await().getOrThrow(); true }
+                if (answered == true) { deleting = false; confirmDelete = false; onDismiss(); return@launch }
+                // No answer yet (offline or slow): keep waiting in the background, tell the user the truth meanwhile.
+                deleting = false; deletePending = true
+                write.await().getOrThrow()
+                deletePending = false
+                if (!sheetGone) { confirmDelete = false; onDismiss() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                deleting = false
-                deleteError = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") +
-                    " Nothing was removed."
+                refused(e)
             }
         }
     }
     if (confirmDelete) {
         GlassDialog(
             onDismissRequest = { if (!deleting) { confirmDelete = false; deleteError = null } },
-            title = { Text(if (deleteError != null) "Delete failed" else "Delete this entry?") },
+            title = { Text(when { deleteError != null -> "Delete failed"; deleting -> "Deleting…"; deletePending -> "Waiting to sync"; else -> "Delete this entry?" }) },
             text = {
-                Text(deleteError ?: if (deleting) "Deleting…" else "It moves to Recently deleted (Settings → Data & backup), where it can be restored.",
-                    color = if (deleteError != null) Red else Color.Unspecified)
+                Text(
+                    when {
+                        deleteError != null -> deleteError!!
+                        deleting -> "Deleting…"
+                        deletePending -> "The delete is saved on this phone but the server has not confirmed it yet (you may be offline). " +
+                            "It finishes when you are back online. If the server refuses it, the entry comes back and you are told."
+                        else -> "It moves to Recently deleted (Settings → Data & backup), where it can be restored."
+                    },
+                    color = if (deleteError != null) Red else Color.Unspecified
+                )
             },
             confirmButton = {
-                TextButton(enabled = !deleting, onClick = { runDelete() }) {
-                    Text(if (deleteError != null) "Retry" else "Delete", color = Red)
-                }
+                if (deletePending) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
+                else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text(if (deleteError != null) "Retry" else "Delete", color = Red) }
             },
-            dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") } }
+            dismissButton = {
+                if (!deletePending) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
+            }
         )
     }
     val statusScope = rememberCoroutineScope()
