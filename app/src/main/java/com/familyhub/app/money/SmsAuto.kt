@@ -175,6 +175,7 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             // identify exactly one saved private card. Everything else (bills, renewals, policies, unsure cards) waits for review.
             val savedKeys = history.mapNotNull { it["sourceKey"] as? String }.toSet()
             val bills = ArrayList<ParsedAlert>()
+            val renewals = ArrayList<Pair<ParsedAlert, String>>()
             for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy") && it.key !in savedKeys }) {
                 val card = if (a.kind == "card_due" && a.hasStatementTotal && a.last4.length == 4 && a.bank.isNotBlank() && a.dueMillis != null)
                     items.filter { Ledger.live(it) && it["type"] == "card" && it["last4"] == a.last4 &&
@@ -182,6 +183,14 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 else null
                 val total = a.amount?.takeIf { it.isFinite() && it > 0 }
                 val occ = if (card != null && total != null && a.receivedMillis <= now) Ledger.issuerCardOccurrence(card, a.dueMillis!!, a.receivedMillis) else null
+                if (a.kind == "subscription") {
+                    // A renewal notice for exactly one saved subscription: tell the person (no record is changed; the
+                    // payment itself links when its debit SMS arrives). Anything less certain waits for review.
+                    val sub = AutoSmsLogic.renewalMatch(a.title, items)
+                    val due = a.dueMillis
+                    if (sub != null && due != null && due >= now - 86_400_000L) { renewals.add(a to (sub["title"] as? String).orEmpty()); continue }
+                    review++; continue
+                }
                 if (card == null || occ == null || total == null) { review++; continue }
                 val data = mapOf("type" to "BILL", "title" to ((card["title"] as? String).orEmpty() + " bill"), "amountInr" to total,
                     "category" to "Credit card", "dateMillis" to a.dueMillis, "dueDateMillis" to a.dueMillis, "isPaid" to false,
@@ -229,6 +238,11 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 if (AutoSmsLogic.isUnusual(t.amount, earlier)) SmsAuto.notify(c, uid, ("unusual_" + t.key).hashCode(),
                     AutoSmsLogic.Text("Spending alert", "Unlock to see the details.", "Larger than usual",
                         AutoSmsLogic.rupees(t.amount) + " on " + cat + " is over 3x your usual"), "txn:" + importId(t.key))
+            }
+            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.RENEWAL)) renewals.forEach { (a, name) ->
+                val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(a.dueMillis ?: now))
+                SmsAuto.notify(c, uid, ("renew_" + a.key).hashCode(), AutoSmsLogic.Text("Subscription renewal", "Unlock to see the details.",
+                    "$name renews $day", (a.amount?.let { AutoSmsLogic.rupees(it) + " expected" } ?: "Renewal notice from your bank or the service")), "subscriptions")
             }
             bills.filter { SmsAuto.notifyOn(c, uid, AutoSmsLogic.CARD_BILL) }.forEach { a ->
                 SmsAuto.notify(c, uid, AutoSmsLogic.billNotificationId(a.last4), AutoSmsLogic.Text("Card bill due", "Unlock to see the details.",
