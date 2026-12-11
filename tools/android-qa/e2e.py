@@ -19,8 +19,8 @@ def _project():
     """The emulator keeps data per project id: use the one the debug app was built with."""
     try:
         return json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "app", "google-services.json")))["project_info"]["project_id"]
-    except Exception:
-        return "demo-familyhub"
+    except Exception as e:
+        sys.exit(f"e2e: cannot read the app's project id from app/google-services.json ({e}); the test database could not be checked")
 
 
 FS = f"http://localhost:8080/v1/projects/{_project()}/databases/(default)/documents"
