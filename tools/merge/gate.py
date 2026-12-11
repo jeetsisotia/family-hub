@@ -6,7 +6,13 @@ Exit 0 = merge allowed, 1 = refused (reason printed). Used by tools/merge/waitme
 """
 import json, sys
 
-REQUIRED = ("android-compile", "assemble-debug", "tests", "rules")
+REQUIRED = ("assemble-debug", "tests", "rules")
+# android-compile runs only for changes to these paths (see android-compile.yml); then it is required too.
+ANDROID_PATHS = ("app/", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", ".github/workflows/android-compile.yml")
+
+def required_for(changed_files):
+    android = any(f.startswith(ANDROID_PATHS) or f in ANDROID_PATHS for f in changed_files)
+    return REQUIRED + (("android-compile",) if android else ())
 OK = {"success", "skipped", "neutral"}
 
 def decide(runs, required=REQUIRED):
@@ -28,6 +34,9 @@ def decide(runs, required=REQUIRED):
     return (not problems), problems
 
 if __name__ == "__main__":
-    ok, problems = decide(json.load(sys.stdin).get("check_runs", []))
+    # argv[1]: file listing the PR's changed paths, one per line (missing file = assume Android changed).
+    try: changed = open(sys.argv[1]).read().split()
+    except (IndexError, OSError): changed = ["app/"]
+    ok, problems = decide(json.load(sys.stdin).get("check_runs", []), required_for(changed))
     print("MERGE ALLOWED" if ok else "NOT MERGED: " + ", ".join(problems))
     sys.exit(0 if ok else 1)
