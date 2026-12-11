@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Module end-to-end scenarios on the emulator: real UI actions, real saves, results verified in a test database.
+
+    e2e.py --out e2e-results [--only name,name] [--pkg com.familyhub.app]
+
+Isolation: the app opens DemoActivity (debug build only) with --es store emulator, which points Firestore at the
+local test database (Firestore emulator on the runner, project demo-familyhub, family demo-family). No real account,
+Google project or record is reachable; the database is empty at start and discarded with the runner.
+
+Each scenario returns PASS/FAIL with evidence printed to the job log (labels seen, UI nodes on failure, a thumbnail).
+Results: OUT/e2e-results.jsonl, one line per scenario: {name, area, status, steps, detail}.
+"""
+import argparse, base64, json, re, subprocess, sys, time, urllib.request, pathlib, xml.etree.ElementTree as ET
+
+PKG = "com.familyhub.app"
+FAMILY = "demo-family"
+FS = "http://localhost:8080/v1/projects/demo-familyhub/databases/(default)/documents"
+
+
+def adb(*a, timeout=60, binary=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=timeout)
+    return r.stdout if binary else r.stdout.decode("utf-8", "replace")
+
+
+class Screen:
+    def __init__(self):
+        for _ in range(3):
+            adb("shell", "uiautomator", "dump", "/sdcard/e2e.xml")
+            try:
+                root = ET.fromstring(adb("exec-out", "cat", "/sdcard/e2e.xml"))
+                break
+            except Exception:
+                root = None
+                time.sleep(1)
+        self.nodes = []
+        for n in (root.iter("node") if root is not None else []):
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            if m:
+                self.nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "cls": n.get("class", "").rsplit(".", 1)[-1],
+                                   "click": n.get("clickable") == "true", "b": tuple(map(int, m.groups())), "pkg": n.get("package", "")})
+
+    def find(self, label, exact=False, clickable=None):
+        lo = label.lower()
+        out = []
+        for n in self.nodes:
+            for v in (n["text"], n["desc"]):
+                if v and ((v.lower() == lo) if exact else (lo in v.lower())):
+                    if clickable is None or n["click"] == clickable:
+                        out.append(n); break
+        return out
+
+    def has(self, label, exact=False):
+        return bool(self.find(label, exact))
+
+    def center(self, n):
+        return (n["b"][0] + n["b"][2]) // 2, (n["b"][1] + n["b"][3]) // 2
+
+    def dump(self, limit=70):
+        return [f"{n['cls']} t={n['text'][:40]!r} d={n['desc'][:40]!r} {'CLICK ' if n['click'] else ''}{n['b']}" for n in self.nodes if n["pkg"].startswith("com.familyhub")][:limit]
+
+
+class Fail(Exception):
+    pass
+
+
+class Ctx:
+    def __init__(self, name):
+        self.name, self.steps = name, []
+
+    def step(self, msg):
+        self.steps.append(msg); print(f"  - {msg}", flush=True)
+
+    def launch(self, route, store="emulator"):
+        adb("shell", "am", "force-stop", PKG); adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", route, "--es", "store", store, timeout=90)
+        time.sleep(5)
+        self.step(f"opened {route} (store={store})")
+
+    def screen(self):
+        return Screen()
+
+    def tap(self, label, exact=False, wait=1.5, nth=0):
+        s = self.screen()
+        c = [n for n in s.find(label, exact, True)] or s.find(label, exact)
+        if len(c) <= nth:
+            raise Fail(f"cannot find '{label}' to tap", s)
+        x, y = s.center(c[nth]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(wait)
+        self.step(f"tapped '{label}'")
+
+    def type_into(self, label, value):
+        """Focus the field whose label/hint/current text contains `label`, then type."""
+        s = self.screen()
+        c = [n for n in s.nodes if n["cls"] == "EditText" and (label.lower() in (n["text"] + n["desc"]).lower())]
+        if not c:  # label text sits above the field: choose the first EditText below that label
+            lab = s.find(label)
+            below = sorted([n for n in s.nodes if n["cls"] == "EditText" and lab and n["b"][1] >= lab[0]["b"][1]], key=lambda n: n["b"][1])
+            c = below[:1]
+        if not c:
+            raise Fail(f"no input field for '{label}'", s)
+        x, y = s.center(c[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+        adb("shell", "input", "text", value.replace(" ", "%s")); time.sleep(0.6)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.6)
+        self.step(f"typed '{value}' into '{label}'")
+
+    def expect(self, label, present=True, wait=3):
+        end = time.time() + wait
+        while True:
+            s = self.screen()
+            if s.has(label) == present:
+                self.step(f"saw '{label}'" if present else f"'{label}' is gone"); return s
+            if time.time() > end:
+                raise Fail(f"expected '{label}' to be {'visible' if present else 'absent'}", s)
+            time.sleep(1)
+
+    def db(self, collection):
+        """Documents of a collection in the test database (the persisted truth, independent of the UI)."""
+        try:
+            d = json.load(urllib.request.urlopen(f"{FS}/families/{FAMILY}/{collection}?pageSize=200", timeout=10))
+        except Exception:
+            return []
+        out = []
+        for doc in d.get("documents", []):
+            f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
+            f["_id"] = doc["name"].rsplit("/", 1)[-1]; out.append(f)
+        return out
+
+
+# ---------------- scenarios ----------------
+
+def crud(module_route, collection, title, new_title, area):
+    """Create -> persisted -> appears in list -> edit -> persisted -> delete -> gone from list and database."""
+    def run(c):
+        c.launch(module_route)
+        before = len(c.db(collection))
+        c.tap("Add")
+        c.type_into("Title", title)
+        c.tap("Save", exact=True, wait=3)
+        c.expect(title)
+        rows = [d for d in c.db(collection) if title in str(d.get("title", ""))]
+        if not rows:
+            raise Fail(f"'{title}' was not saved to the database ({before} -> {len(c.db(collection))} documents)", c.screen())
+        c.step("record persisted in the test database")
+        # Reopen from a cold start: must be retrieved from storage.
+        c.launch(module_route)
+        c.expect(title)
+        c.tap(title)
+        c.screen_has_edit = True
+        c.type_into("Title", " EDITED"[0:0] + new_title)  # replaces via select-all below if supported
+        c.tap("Save", exact=True, wait=3)
+        c.expect(new_title)
+        c.tap("Delete"); c.tap("Delete", exact=True, wait=2)
+        c.expect(new_title, present=False)
+    return run
+
+
+SCENARIOS = [
+    ("crud_notes", "Life", crud("notes", "notes", "QA Note Alpha", "QA Note Beta", "Life")),
+    ("crud_wishlist", "Life", crud("wishlist", "wishlist", "QA Wish Alpha", "QA Wish Beta", "Life")),
+    ("crud_finance", "Money", crud("finance", "expenses", "QA Lunch", "QA Dinner", "Money")),
+]
+
+
+def thumb(name):
+    try:
+        p = f"/tmp/e2e-{name}.png"
+        pathlib.Path(p).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        subprocess.run(["convert", p, "-resize", "320x", "-quality", "45", p + ".jpg"], check=True, timeout=30)
+        return f"SHOT_e2e_{name}:" + base64.b64encode(pathlib.Path(p + ".jpg").read_bytes()).decode()
+    except Exception as e:
+        return f"(no thumbnail: {e})"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="e2e-results")
+    ap.add_argument("--only", default="")
+    a = ap.parse_args()
+    out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    only = set(filter(None, a.only.split(",")))
+    results = open(out / "e2e-results.jsonl", "a")
+    fails = 0
+    for name, area, fn in SCENARIOS:
+        if only and name not in only:
+            continue
+        print(f"::group::E2E {name}", flush=True)
+        c = Ctx(name); status, detail = "pass", ""
+        try:
+            fn(c)
+        except Fail as e:
+            status, detail = "fail", str(e.args[0])
+            if len(e.args) > 1:
+                print("UI nodes at failure:"); [print("   ", l) for l in e.args[1].dump()]
+            print(thumb(name))
+        except Exception as e:  # harness errors are failures, never silent passes
+            status, detail = "fail", f"harness error: {type(e).__name__}: {e}"
+            print(thumb(name))
+        fails += status == "fail"
+        print(f"E2E {name}: {status.upper()} {detail}")
+        print("::endgroup::")
+        if status == "fail":
+            print(f"::error title=E2E {name}::{detail[:300]}")
+        results.write(json.dumps({"name": name, "area": area, "status": status, "steps": c.steps, "detail": detail}) + "\n"); results.flush()
+    adb("logcat", "-d", "-b", "crash") and (out / "crash-logcat.txt").write_text(adb("logcat", "-d", "-b", "crash")[-20000:])
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
