@@ -16,9 +16,10 @@ object AutoSmsLogic {
     const val TRANSFER = "transfer"
     const val UNUSUAL = "unusual"
     const val RENEWAL = "renewal"
+    const val EMI_DUE = "emi_due"
 
     /** Notification categories the person can switch on or off, in display order. */
-    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, CARD_BILL, RENEWAL, UNUSUAL)
+    val KINDS = listOf(SPEND, CREDIT, SALARY, REFUND, EMI, EMI_DUE, CARD_BILL, RENEWAL, UNUSUAL)
     fun label(kind: String) = when (kind) {
         SPEND -> "Payments and card spends"
         CREDIT -> "Money received"
@@ -28,6 +29,7 @@ object AutoSmsLogic {
         CARD_BILL -> "Card bills due and paid"
         UNUSUAL -> "Unusually large spends"
         RENEWAL -> "Subscription renewals"
+        EMI_DUE -> "EMI due and overdue"
         else -> kind
     }
 
@@ -131,6 +133,25 @@ object AutoSmsLogic {
         matchKeys.all { it.startsWith("sms-") } -> Dup.REVIEW
         else -> Dup.SKIP
     }
+
+    /**
+     * The one saved, live loan an EMI notice is about: same lender (bank name) and an EMI within ₹1 of the notice's
+     * amount. Exactly one must match; otherwise the notice waits for review.
+     */
+    fun loanMatch(bank: String, amount: Double?, loans: List<Map<String, Any?>>, bankOf: (String) -> String): Map<String, Any?>? {
+        if (bank.isBlank() || amount == null || amount <= 0) return null
+        return loans.filter {
+            it["type"] == "loan" && it["isDeleted"] != true &&
+                bankOf((it["lender"] as? String).orEmpty().ifBlank { (it["title"] as? String).orEmpty() }).equals(bank, ignoreCase = true) &&
+                ((it["emiAmount"] as? Number)?.toDouble())?.let { e -> kotlin.math.abs(e - amount) <= 1.0 } == true
+        }.singleOrNull()
+    }
+
+    /** An EMI of [amount] is already paid when a matching debit falls in the 25 days before its due date (or after). */
+    fun emiAlreadyPaid(amount: Double, dueMillis: Long, debits: List<Pair<Double, Long>>): Boolean =
+        debits.any { (a, at) -> kotlin.math.abs(a - amount) <= 1.0 && at in (dueMillis - 25L * 86_400_000L)..(dueMillis + 5L * 86_400_000L) }
+
+    fun emiNotificationId(loanId: String) = ("emi_due_" + loanId).hashCode()
 
     /** The notification id a card bill reminder uses, so a matching card payment can clear it. */
     fun billNotificationId(last4: String) = ("bill_card_" + last4).hashCode()
