@@ -44,6 +44,19 @@ object AiAudit {
         } catch (_: Exception) { }
     }
 
+    /** One line per chat request: where it was handled and how it ended. Never the message text. */
+    fun recordChat(ctx: Context, uid: String, what: String, ok: Boolean, error: String = "") {
+        val owner = AccountScope.key(uid) ?: return
+        try {
+            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val arr = JSONArray(p.getString("log_$owner", "[]"))
+            arr.put(JSONObject().put("at", System.currentTimeMillis()).put("what", what.take(120)).put("ok", ok).put("error", error.take(120)))
+            val keep = JSONArray()
+            for (i in maxOf(0, arr.length() - KEEP) until arr.length()) keep.put(arr.get(i))
+            p.edit().putString("log_$owner", keep.toString()).apply()
+        } catch (_: Exception) { }
+    }
+
     fun list(ctx: Context, uid: String): List<Entry> {
         val owner = AccountScope.key(uid) ?: return emptyList()
         return runCatching {
@@ -95,8 +108,8 @@ fun AiActivityList(uid: String) {
     val log = remember(uid) { AiAudit.list(ctx, uid) }
     val fmt = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     Column(Modifier.fillMaxWidth()) {
-        Text("Recent AI actions", style = MaterialTheme.typography.titleSmall)
-        Text("Kept on this phone only. An action shows as done only after the save succeeded.",
+        Text("Recent AI actions and chat requests", style = MaterialTheme.typography.titleSmall)
+        Text("Kept on this phone only; chat lines never store what you typed. An action shows as done only after the save succeeded.",
             style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(6.dp))
         if (log.isEmpty()) Text("None yet.", style = MaterialTheme.typography.bodySmall)
