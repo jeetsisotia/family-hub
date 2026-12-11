@@ -181,6 +181,17 @@ def dump_db():
             print(f"  [db] {proj}: families =", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
         except Exception as e:
             print(f"  [db] {proj}: {e}")
+    base = FS
+    for doc in (f"families/{FAMILY}", f"users/{UID}"):
+        try:
+            req = urllib.request.Request(f"{base}/{doc}:listCollectionIds", data=b"{}", headers={"Content-Type": "application/json", **OWNER})
+            print(f"  [db] collections under {doc}:", " ".join(urllib.request.urlopen(req, timeout=10).read().decode().split()))
+        except Exception as e:
+            print(f"  [db] collections under {doc}: {e}")
+    try:
+        print("  [db] raw expenses:", urllib.request.urlopen(urllib.request.Request(f"{base}/families/{FAMILY}/expenses?pageSize=3", headers=OWNER), timeout=10).read().decode()[:300].replace("\n", " "))
+    except Exception as e:
+        print("  [db] raw expenses:", e)
     out = adb("logcat", "-d", "-s", "DemoStore:*", "DemoActivity:*", "Firestore:*", "FirestoreClient:*", "WatchStream:*", "WriteStream:*")
     for ln in str(out).splitlines()[-25:]:
         print("  [log]", ln[:200])
