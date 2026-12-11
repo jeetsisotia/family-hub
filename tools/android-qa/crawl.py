@@ -85,6 +85,17 @@ def crashes(pkg):
     return found, log
 
 
+def _hooks():
+    try:
+        m = json.loads((pathlib.Path(__file__).parent / "matrix.json").read_text())
+        return {r["route"] for r in m["routes"] if r.get("kind") == "hook"}
+    except Exception:
+        return set()
+
+
+HOOK_ROUTES = _hooks()
+
+
 def analyse(ns, w, h, dens, route):
     """Design and functional heuristics on the UI hierarchy. Each finding is a candidate defect to confirm on the screenshot."""
     f = []
@@ -92,7 +103,7 @@ def analyse(ns, w, h, dens, route):
     texts = [n["text"] for n in app if n["text"]]
     if any("Unknown screen" in t for t in texts):
         f.append(("functional", "route not wired: shows 'Unknown screen'"))
-    if len(texts) + len([n for n in app if n["desc"]]) < 3:
+    if re.sub(r"^(dark:|solid:|limited:)+", "", route) not in HOOK_ROUTES and len(texts) + len([n for n in app if n["desc"]]) < 3:
         f.append(("functional", "screen is nearly empty (fewer than 3 labelled elements)"))
     mt = int(48 * dens / 160)
     # Controls cut off by the screen edge or a scrolling container only show part of their real area (and slivers

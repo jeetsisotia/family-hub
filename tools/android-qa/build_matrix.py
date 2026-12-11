@@ -62,15 +62,21 @@ def source_routes():
         if r not in ("brandbar", "call_service_stress"):
             routes.setdefault(r, "DemoActivity.kt")
     # Pure test hooks, not user screens.
-    for skip in ("sync_offline", "sync_saved", "group_ringing", "group_call", "call_keyboard"):
+    for skip in HOOKS:
         routes.setdefault(skip, "DemoActivity.kt")
     return routes
+
+
+# Pure test hooks (minimal screens that exist to drive one check), not user screens: crash/ANR/wiring are still
+# checked, but not "nearly empty".
+HOOKS = ("sync_offline", "sync_saved", "group_ringing", "group_call", "call_keyboard")
 
 
 def build():
     items = []
     for route, src in sorted(source_routes().items()):
-        items.append({"id": route.replace(":", "_"), "route": route, "group": group_of(route), "source": src})
+        items.append({"id": route.replace(":", "_"), "route": route, "group": group_of(route), "source": src,
+                      "kind": "hook" if route in HOOKS else "screen"})
     return {"generated_from": "app sources", "count": len(items), "routes": items}
 
 
