@@ -312,6 +312,10 @@ class MainActivity : FragmentActivity() {
                     if (com.familyhub.app.BuildConfig.DEBUG) LaunchedEffect(expenseRecs.size, recordData["expenses"]?.size, uid, activeFamilyId) {
                         android.util.Log.d("TxnOpen", "main: expenseRecs=${expenseRecs.size} recordData=${recordData["expenses"]?.size} uidSet=${uid.isNotBlank()} family=${activeFamilyId.isNotBlank()}")
                     }
+                    // Screens inside AnimatedContent keep the lambda they were first composed with. If the records arrive while a
+                    // screen is still fading in (a notification opening the app cold), that screen would keep the old, empty map.
+                    // Reading the data through State inside the screen makes it follow the records whenever they change.
+                    val recordDataState = androidx.compose.runtime.rememberUpdatedState(recordData)
                     val alerts = remember(recordData, userDoc, members) {
                         (allAlerts(recordData) + profileAlerts(userDoc) + memberAlerts(members, uid)).sortedBy { it.dateMillis }
                     }
@@ -503,7 +507,7 @@ class MainActivity : FragmentActivity() {
                         memberNames = memberNames,
                         isOwner = isOwner,
                         isAdmin = isAdmin,
-                        data = recordData,
+                        data = recordDataState.value,
                         repo = recordRepository,
                         familyRepository = familyRepository,
                         scope = scope,
