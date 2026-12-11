@@ -54,10 +54,21 @@ jobs:
 
       - name: Mode
         id: mode
+        env:
+          # A branch push can ask for a full run (before this workflow is on main, dispatch is not offered):
+          # "[qa-full]" in the commit message, optionally "[qa-shards=6|8|12]" for the shard benchmark.
+          MSG: ${{ github.event_name == 'push' && github.event.head_commit.message || '' }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_SHARDS: ${{ inputs.shards }}
         run: |
-          m="${{ inputs.mode }}"
+          m="$IN_MODE"; n="${IN_SHARDS:-12}"
           [ "${{ github.event_name }}" = schedule ] && m=full
+          if printf '%s' "$MSG" | grep -q '\[qa-full\]'; then m=full; fi
+          k=$(printf '%s' "$MSG" | grep -oE '\[qa-shards=(6|8|12)\]' | grep -oE '[0-9]+' | head -1 || true)
+          [ -n "$k" ] && n="$k"
           echo "mode=${m:-targeted}" >> "$GITHUB_OUTPUT"
+          echo "shards=$n" >> "$GITHUB_OUTPUT"
+          echo "QA mode ${m:-targeted}, full-run shards $n"
 
       - name: Keep the QA matrix complete
         run: python3 tools/android-qa/build_matrix.py --check
@@ -72,7 +83,7 @@ jobs:
         id: scope
         run: |
           if [ "${{ steps.mode.outputs.mode }}" = full ]; then
-            python3 tools/android-qa/scope.py full --shards ${{ inputs.shards || 12 }} | tee scope.log
+            python3 tools/android-qa/scope.py full --shards ${{ steps.mode.outputs.shards }} | tee scope.log
           else
             git fetch --no-tags origin main
             git diff --name-only origin/main...HEAD > changed.txt || git diff --name-only HEAD~1 > changed.txt

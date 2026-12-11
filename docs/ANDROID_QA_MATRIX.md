@@ -69,8 +69,8 @@ added without appearing here). The per-route table of the latest run is the `qa-
 ## Functional acceptance
 | Capability | Emulator e2e (this workflow) | JVM suites (`unit-tests.yml`) | Release smoke (`build-apk.yml`) | Physical device |
 |---|---|---|---|---|
-| Create / save / retrieve records | **FAIL (harness)**: notes, wishlist, finance saves; finance row shows in the list but the read-back from the test database is still being fixed | sync-test | ai_recat saves + reads back from the test database | owner |
-| Edit / delete records | NOT TESTED (next) | sync-test, perms-test | — | owner |
+| Create / save / retrieve records | **PASS** (run 48776530494): notes → `families/demo-family/items`, wishlist → `users/demo-user/items` (Personal), finance → `expenses`, read back from the test database; finance also in the list after a cold restart | sync-test | ai_recat saves + reads back from the test database | owner |
+| Edit / delete records | **PASS** Finance (run 48776530494): ₹200 → edit ₹250 (one document, shown after restart) → delete (soft-deleted, gone after restart). **WARNING W1**: first tap on the confirm dialog's Delete was ignored, second worked. Other modules: NOT TESTED | sync-test, perms-test | — | owner |
 | Financial calculations, reconciliation | NOT TESTED on emulator | ledger-test (268 checks), split-test: PASS | Finance rows | — |
 | Automatic SMS processing, notifications | NOT TESTED on emulator (release owner covers) | import-test, autosms-test: PASS | SMS receiver: refusal, no message text in log, real SMS wakes app: PASS (Build 339) | **owner: OnePlus Android 16, real bank SMS, reboot catch-up** |
 | Personal / Family permissions, account isolation | NOT TESTED on emulator | perms-test, security-test: PASS; Firestore rules tests: PASS | — | owner (second account) |
@@ -113,7 +113,11 @@ Revisit only with explicit owner approval and a hard-capped no-billing project.
 |---|---|---|---|---|---|---|
 | D1 | run 48745816417 | Calendar month grid | **Confirmed**: day was a 36 dp circle (~33 dp as drawn), below the 44 dp minimum | UI hierarchy bounds + screenshot | whole 48 dp cell is the tap target (`Phase2Screens.kt` MonthGrid, PR #240) | e2e `calendar_tap_targets` PASS |
 | — | run 48745816417 | Home "Edit", Agent hub star, 4 others | Not defects: nodes partly off-screen measured as small; real IconButtons are 48 dp | screenshots + bounds | detector made viewport-aware | no longer flagged |
-| H1 | e2e runs 11 Dec | test harness | e2e read the wrong database path / project; saves not yet verified | job logs | in progress | — |
+| H1 | e2e runs 11 Dec | test harness | e2e read the wrong project (sparse checkout lacked `google-services.json`) and only the Family path; notes/wishlist live in `items` | job logs | harness fixed (PR #240) | e2e PASS, run 48776530494 |
+| H2 | run 48770715374 | `call_keyboard` | "nearly empty" FAIL: route is a test hook (deliberate black placeholder) | screenshot | hooks marked `kind: hook` in `matrix.json` | crawl PASS |
+| W1 | run 48776530494 | Finance → entry → Delete → confirm | First tap on the dialog's **Delete** (after 1.2 s) did nothing; second tap deleted. Not yet confirmed as a defect (could be emulator input timing) | e2e step log | watch; confirm on more runs / owner device | WARNING |
+| W2 | code review 11 Dec | Finance entry delete (`FinanceHome.kt` TransactionDetails) | A failed delete is swallowed silently (`catch (_: Exception) { }`): the user is not told. Reported to the release owner (app code outside WP-QA) | source | — | WARNING |
+| W3 | code review 11 Dec | Module rows (`ModuleScreen.kt`) | Row Delete/Call icons are `IconButton` sized 36 dp (~33 dp as drawn). Candidate tap-target defect; confirm on screenshot before any change | source | — | WARNING |
 
 ## Physical-device acceptance (only these need the owner)
 Google sign-in and real family data; real SMS ingestion, background notifications and reboot catch-up on OnePlus (Android 16);
