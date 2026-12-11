@@ -537,7 +537,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                                 val lease = AiSession.leaseFor(env.uid) ?: return@Switch
                                 if (on && !SmsInbox.allowed(context)) {
                                     pendingSmsPermission = lease
-                                    smsPermission.launch(arrayOf(Manifest.permission.READ_SMS))
+                                    smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
                                 } else if (SmsInbox.setEnabled(context, lease, on)) {
                                     smsOn = on
                                     if (on) scanSms() else {
