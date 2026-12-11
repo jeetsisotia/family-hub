@@ -1,6 +1,7 @@
 package com.familyhub.app.data.remote
 
 import android.util.Log
+import com.familyhub.app.BuildConfig
 import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.core.platform.ApprovalExecutionRules
 import com.familyhub.app.core.platform.FamilyReadGate
@@ -76,6 +77,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val reg = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
             if (!active.get()) return@addSnapshotListener
             if (owner != null && FirebaseAuth.getInstance().currentUser !== owner) {
+                if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: session changed (same uid=${FirebaseAuth.getInstance().currentUser?.uid == owner.uid}), showing nothing")
                 verified?.failure()
                 trySend(emptyList())
                 return@addSnapshotListener
@@ -104,6 +106,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             // A change only in sync state (not in the data) does not need to redraw the screens.
             if (verified == null && sent && snap != null && snap.documentChanges.isEmpty()) return@addSnapshotListener
             val list = snap?.documents.orEmpty().map { SyncMath.documentRecord(it.id, it.data, private) }
+            if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: ${list.size} (cache=${snap?.metadata?.isFromCache})")  // counts only
             sent = true
             trySend(list)
         }
@@ -114,7 +117,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val auth = FirebaseAuth.getInstance()
         val active = AtomicBoolean(true)
         val listener = FirebaseAuth.AuthStateListener {
-            if (active.get()) trySend(it.currentUser?.takeIf { user -> user.uid == uid })
+            if (active.get()) {
+                if (BuildConfig.DEBUG) Log.d("RecordRepository", "account state: signedIn=${it.currentUser != null} same=${it.currentUser?.uid == uid} obj=${System.identityHashCode(it.currentUser)}")
+                trySend(it.currentUser?.takeIf { user -> user.uid == uid })
+            }
         }
         auth.addAuthStateListener(listener)
         awaitClose { active.set(false); auth.removeAuthStateListener(listener) }

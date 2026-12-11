@@ -189,6 +189,7 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val bills = ArrayList<ParsedAlert>()
             val renewals = ArrayList<Pair<ParsedAlert, String>>()
             val emis = ArrayList<Triple<ParsedAlert, Map<String, Any?>, Long>>()
+            val billsDue = ArrayList<ParsedAlert>()
             for (a in parsed.alerts.filter { it.kind in setOf("card_due", "bill_due", "subscription", "policy", "emi_due", "emi_overdue") && it.key !in savedKeys }) {
                 val card = if (a.kind == "card_due" && a.hasStatementTotal && a.last4.length == 4 && a.bank.isNotBlank() && a.dueMillis != null)
                     items.filter { Ledger.live(it) && it["type"] == "card" && it["last4"] == a.last4 &&
@@ -196,6 +197,20 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 else null
                 val total = a.amount?.takeIf { it.isFinite() && it > 0 }
                 val occ = if (card != null && total != null && a.receivedMillis <= now) Ledger.issuerCardOccurrence(card, a.dueMillis!!, a.receivedMillis) else null
+                if (a.kind == "bill_due") {
+                    // A named biller with amount and due date becomes an unpaid private bill in Due soon; else review.
+                    if (AutoSmsLogic.billDueAccept(a.title, a.amount, a.dueMillis, now, history)) {
+                        val due = a.dueMillis!!
+                        val data = mapOf("type" to "BILL", "title" to a.title, "amountInr" to a.amount, "category" to a.category.ifBlank { "Utilities" },
+                            "dateMillis" to due, "dueDateMillis" to due, "isPaid" to false, "isDeleted" to false, "paymentMethod" to "",
+                            "notes" to "Found in SMS", "sourceKey" to a.key, "memberUid" to uid, "memberName" to name, "createdAt" to now,
+                            "addedAutomatically" to true)
+                        runCatching { repo.saveScoped(familyId, uid, "expenses", null, data, true) }
+                            .onSuccess { history.add(data + (com.familyhub.app.data.remote.PRIVATE_FLAG to true)); billsDue.add(a) }
+                            .onFailure { review++ }
+                    } else review++
+                    continue
+                }
                 if (a.kind == "emi_due" || a.kind == "emi_overdue") {
                     // An EMI notice for exactly one saved loan (same lender, same EMI): notify unless it is already paid.
                     // The loan's schedule stays the source of truth; nothing is written.
@@ -283,6 +298,11 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     AutoSmsLogic.Text(if (over) "EMI overdue" else "EMI due", "Unlock to see the details.",
                         if (over) "$name EMI overdue" else "$name EMI due $day", AutoSmsLogic.rupees(a.amount ?: 0.0) + (if (over) " not paid yet" else " will be debited")),
                     "loan:" + (loan["id"] as? String).orEmpty())
+            }
+            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.BILL_DUE)) billsDue.forEach { a ->
+                val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(a.dueMillis ?: now))
+                SmsAuto.notify(c, uid, ("billdue_" + a.key).hashCode(), AutoSmsLogic.Text("Bill due", "Unlock to see the details.",
+                    "${a.title} due $day", AutoSmsLogic.rupees(a.amount ?: 0.0) + ", added to Due soon"), "due_calendar")
             }
             if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.RENEWAL)) renewals.forEach { (a, name) ->
                 val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(a.dueMillis ?: now))
