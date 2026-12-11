@@ -118,6 +118,20 @@ object AutoSmsLogic {
         }.singleOrNull()
     }
 
+    enum class Dup { NEW, SKIP, REVIEW }
+
+    /**
+     * A new SMS against records that look like the same payment ([matchKeys] = their source keys). A record from email,
+     * a statement or typed in is the same payment seen elsewhere: skip. Another, different bank SMS may be a second
+     * genuine identical purchase (two coffees), so it is never dropped silently: it goes to review.
+     */
+    fun duplicateOutcome(key: String, matchKeys: List<String>): Dup = when {
+        matchKeys.isEmpty() -> Dup.NEW
+        matchKeys.any { it == key } -> Dup.SKIP
+        matchKeys.all { it.startsWith("sms-") } -> Dup.REVIEW
+        else -> Dup.SKIP
+    }
+
     /** The notification id a card bill reminder uses, so a matching card payment can clear it. */
     fun billNotificationId(last4: String) = ("bill_card_" + last4).hashCode()
 
