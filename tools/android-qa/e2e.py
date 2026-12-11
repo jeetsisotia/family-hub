@@ -14,6 +14,7 @@ import argparse, base64, json, os, re, subprocess, sys, time, urllib.request, pa
 
 PKG = "com.familyhub.app"
 FAMILY = "demo-family"
+UID = "demo-user"
 def _project():
     """The emulator keeps data per project id: use the one the debug app was built with."""
     try:
@@ -150,17 +151,22 @@ class Ctx:
                 raise Fail(f"expected '{label}' to be {'visible' if present else 'absent'}", s)
             time.sleep(1)
 
-    def db(self, collection):
-        """Documents of a collection in the test database (the persisted truth, independent of the UI)."""
-        try:
-            d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/families/{FAMILY}/{collection}?pageSize=200", headers=OWNER), timeout=10))
-        except Exception as e:
-            print(f"  [db] read of {collection} failed: {e}")
-            return []
+    def db(self, collection, scope=None):
+        """Documents of a collection in the test database (the persisted truth, independent of the UI).
+        Each document carries _scope: 'family' (families/<id>/<c>) or 'private' (users/<uid>/<c>, the Personal space)."""
+        paths = {"family": f"families/{FAMILY}/{collection}", "private": f"users/{UID}/{collection}"}
         out = []
-        for doc in d.get("documents", []):
-            f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
-            f["_id"] = doc["name"].rsplit("/", 1)[-1]; out.append(f)
+        for sc, path in paths.items():
+            if scope and sc != scope:
+                continue
+            try:
+                d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}?pageSize=200", headers=OWNER), timeout=10))
+            except Exception as e:
+                print(f"  [db] read of {path} failed: {e}")
+                continue
+            for doc in d.get("documents", []):
+                f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
+                f["_id"] = doc["name"].rsplit("/", 1)[-1]; f["_scope"] = sc; out.append(f)
         return out
 
 
@@ -202,7 +208,7 @@ def crud(route, collection, fields, key, area, add_label="Add", ui_list=False):
         if not rows:
             dump_db()
             raise Fail(f"'{key}' was not saved to the database ({before} -> {len(c.db(collection))} documents)", c.screen())
-        c.step(f"record persisted in the test database ({len(c.db(collection))} documents; fields: {sorted(k for k in rows[0] if not k.startswith('_'))[:10]})")
+        c.step(f"record persisted in the test database, scope={rows[0]['_scope']} ({len(c.db(collection))} documents; fields: {sorted(k for k in rows[0] if not k.startswith('_'))[:10]})")
         if ui_list:
             c.expect(key)
             c.launch(route)
