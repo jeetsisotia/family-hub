@@ -25,7 +25,10 @@ wait_worker() { for i in $(seq 1 45); do newlog | grep -q "SmsAutoWorker: run" &
 sms() { mark; adb emu sms send "$1" "$2" >/dev/null 2>&1; wait_worker; }
 
 prepare a@e2e.test; A=$UID_
-[ -n "$A" ] && check "test account A signed in on the emulator and SMS reading turned on" PASS || { check "test account A ready" FAIL; exit 1; }
+[ -n "$A" ] && check "test account A signed in on the emulator and SMS reading turned on" PASS || {
+  check "test account A ready" FAIL
+  echo "---- diagnostics"; adb shell pm list packages | grep familyhub; adb shell dumpsys activity activities | grep -i familyhub | head -5
+  adb logcat -d | grep -iE "familyhub|DemoActivity|SmsE2e|AndroidRuntime|FirebaseAuth|E2e" | tail -60; exit 1; }
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2   # app in background, screen off
 
 BODY="Rs.1,234.00 debited from A/c XX1234 on 11-12-26 to VPA swiggy@icici UPI Ref 612345678901. Not you? Call 1800"
