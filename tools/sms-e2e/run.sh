@@ -81,6 +81,11 @@ check "the opened Transactions screen follows the records without the fallback" 
 # Listener/read consumption: how many watch targets the SDK opened for the app's collections while the app opened this record.
 FSLOG=$(adb logcat -d | grep -E "Firestore")
 info "distinct queries executed: $(echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sort -u | wc -l); expenses executions: private=$(echo "$FSLOG" | grep -c 'Query(target=Query(users/[^/]*/expenses order') family=$(echo "$FSLOG" | grep -c 'Query(target=Query(families/[^/]*/expenses order')"
+adb logcat -d | grep -m1 "TxnOpen.*route: env.expenses=" | grep -q "env.expenses=1" && r=PASS || r=FAIL
+check "the notification route first composes with the records already loaded" $r
+PE=$(echo "$FSLOG" | grep -c 'Query(target=Query(users/[^/]*/expenses order'); FE=$(echo "$FSLOG" | grep -c 'Query(target=Query(families/[^/]*/expenses order')
+[ "$PE" -le 1 ] && [ "$FE" -le 1 ] && r=PASS || r=FAIL
+check "each record listener starts once on a cold start (private expenses=$PE, family expenses=$FE)" $r
 info "firestore targets allocated: $(echo "$FSLOG" | grep -c 'Allocate target'), released: $(echo "$FSLOG" | grep -c 'Release target'), watch requests sent: $(echo "$FSLOG" | grep -c 'Stream sending')"
 echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sed -E 's/families\/[^\/]+/families\/F/; s/users\/[^\/]+/users\/U/' | sort | uniq -c | sort -rn | head -25 | sed 's/^/INFO firestore-queries (local executions per query): /'
 info "firestore log lines: $(adb logcat -d | grep -c 'Firestore'), sample: $(adb logcat -d | grep 'Firestore' | grep -viE 'FirestoreCallCredentials' | head -3 | cut -c1-160 | tr '\n' '|')"
