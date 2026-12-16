@@ -171,18 +171,24 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     private fun observeRecords(familyId: String, collection: String, owner: FirebaseUser): Flow<List<Rec>> {
         if (familyId.isBlank()) return flowOf(emptyList())
         fun read(query: Query, tag: String) = listen(query, false, tag, owner, keepVerifiedCache = true)
-        return AccessState.flow.switchRecordScope { access ->
+        // Restart only when what is read changes. The access record is replaced when permissions arrive even for an
+        // administrator, and a restart then re-reads the same collection for nothing (seen twice per cold start).
+        val scopes = AccessState.flow.map<AccessState.Access, Pair<List<List<String>>?, Boolean>> { access ->
             when {
-                !access.restricted -> read(col(familyId, collection), collection)
-                !Permissions.canLoadCollection(access.perms, collection, access.admin) -> flowOf(emptyList())
-                collection != "items" -> read(col(familyId, collection), collection)
-                else -> {
-                    val parts = Permissions.chunks(Permissions.visibleItemTypes(access.perms, access.admin))
-                    if (parts.isEmpty()) flowOf(emptyList())
-                    else combine(parts.mapIndexed { i, types ->
-                        read(col(familyId, collection).whereIn(FieldPath.of("type"), types), "$collection by kind $i")
-                    }) { lists -> lists.flatMap { it } }
-                }
+                !access.restricted -> null to false
+                !Permissions.canLoadCollection(access.perms, collection, access.admin) -> null to true
+                collection != "items" -> null to false
+                else -> Permissions.chunks(Permissions.visibleItemTypes(access.perms, access.admin)) to false
+            }
+        }.distinctUntilChanged()
+        return scopes.switchRecordScope { (parts, none) ->
+            when {
+                none -> flowOf(emptyList())
+                parts == null -> read(col(familyId, collection), collection)
+                parts.isEmpty() -> flowOf(emptyList())
+                else -> combine(parts.mapIndexed { i, types ->
+                    read(col(familyId, collection).whereIn(FieldPath.of("type"), types), "$collection by kind $i")
+                }) { lists -> lists.flatMap { it } }
             }
         }
     }

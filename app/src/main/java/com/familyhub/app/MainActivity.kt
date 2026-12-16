@@ -242,6 +242,12 @@ class MainActivity : FragmentActivity() {
                     )
 
                     val activeFamilyId = profile.activeFamilyId
+                    // Until the saved profile arrives, activeFamilyId is still blank. Starting the record listeners then makes
+                    // every one of them start twice (blank family, then the real one). Wait for the profile, but never longer
+                    // than 2 s, so an offline start with no saved profile still shows this person's own records.
+                    var profileWaiting by remember(uid) { mutableStateOf(true) }
+                    LaunchedEffect(uid) { kotlinx.coroutines.delay(2000); profileWaiting = false }
+                    val recordsReady = storedProfile != null || !profileWaiting
                     val backStack = remember(uid, activeFamilyId) { mutableStateListOf<Pair<PrimaryTab, String?>>() }
                     fun openDestination(tab: PrimaryTab, route: String? = null) {
                         val current = selectedTab to subRoute
@@ -280,18 +286,23 @@ class MainActivity : FragmentActivity() {
 
                     // Raw records power the reminders and the Documents summary on the dashboard.
                     // Family records plus my own "Only me" records.
-                    val itemsRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "items") }
-                    val eventsRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "events") }
-                    val expensesRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "expenses") }
-                    val tasksRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "tasks") }
-                    val tripsRaw = remember(activeFamilyId, uid) { recordRepository.observeMerged(activeFamilyId, uid, "trips") }
+                    val itemsRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "items") else kotlinx.coroutines.flow.flowOf(emptyList()) }
+                    val eventsRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "events") else kotlinx.coroutines.flow.flowOf(emptyList()) }
+                    val expensesRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "expenses") else kotlinx.coroutines.flow.flowOf(emptyList()) }
+                    val tasksRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "tasks") else kotlinx.coroutines.flow.flowOf(emptyList()) }
+                    val tripsRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "trips") else kotlinx.coroutines.flow.flowOf(emptyList()) }
                     val userDocFlow = remember(uid) { recordRepository.observeUserDoc(uid) }
                     val userDoc by userDocFlow.collectAsState(initial = emptyMap<String, Any?>())
-                    val itemRecs by key(activeFamilyId) { itemsRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val eventRecs by key(activeFamilyId) { eventsRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val expenseRecs by key(activeFamilyId) { expensesRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val taskRecs by key(activeFamilyId) { tasksRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val tripRecs by key(activeFamilyId) { tripsRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val itemRecsLoaded by key(activeFamilyId, recordsReady) { itemsRaw.collectAsState(initial = null as List<Rec>?) }
+                    val itemRecs = itemRecsLoaded ?: emptyList()
+                    val eventRecsLoaded by key(activeFamilyId, recordsReady) { eventsRaw.collectAsState(initial = null as List<Rec>?) }
+                    val eventRecs = eventRecsLoaded ?: emptyList()
+                    val expenseRecsLoaded by key(activeFamilyId, recordsReady) { expensesRaw.collectAsState(initial = null as List<Rec>?) }
+                    val expenseRecs = expenseRecsLoaded ?: emptyList()
+                    val taskRecsLoaded by key(activeFamilyId, recordsReady) { tasksRaw.collectAsState(initial = null as List<Rec>?) }
+                    val taskRecs = taskRecsLoaded ?: emptyList()
+                    val tripRecsLoaded by key(activeFamilyId, recordsReady) { tripsRaw.collectAsState(initial = null as List<Rec>?) }
+                    val tripRecs = tripRecsLoaded ?: emptyList()
 
                     val statusFlow = remember(activeFamilyId, uid) { recordRepository.observeMyStatus(activeFamilyId, uid) }
                     val myStatus by key(activeFamilyId) { statusFlow.collectAsState(initial = "LOADING") }
@@ -485,9 +496,14 @@ class MainActivity : FragmentActivity() {
                     }
 
                     val pending by pendingRoute
-                    LaunchedEffect(pending) {
+                    // A screen opened by a notification while the records are still loading was seen (emulator, four runs) not to be
+                    // recomposed when they arrive. So the route waits until every record list has delivered once, at most 3 s.
+                    val recordsLoaded = recordsReady && itemRecsLoaded != null && eventRecsLoaded != null &&
+                        expenseRecsLoaded != null && taskRecsLoaded != null && tripRecsLoaded != null
+                    LaunchedEffect(pending, recordsLoaded) {
                         val r = pending
                         if (r != null) {
+                            if (!recordsLoaded) { kotlinx.coroutines.delay(3000) }
                             pendingRoute.value = null
                             navigate(r)
                         }
