@@ -21,6 +21,9 @@ class FamilyHubApplication : Application() {
             .setLocalCacheSettings(com.google.firebase.firestore.PersistentCacheSettings.newBuilder().build())
             .build()
         FirebaseFirestore.getInstance().firestoreSettings = settings
+        // Test edition only (never published): the SDK's own log shows every watch target it opens, which the SMS end-to-end
+        // run counts to measure listener and read consumption. Synthetic data only.
+        if (BuildConfig.BUILD_TYPE == "smsE2e") FirebaseFirestore.setLoggingEnabled(true)
         // Online or offline, for the sync notice (changes made offline are kept and sent later by Firestore).
         com.familyhub.app.data.remote.SyncStatus.watch(this)
     }
