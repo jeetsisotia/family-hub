@@ -293,11 +293,16 @@ class MainActivity : FragmentActivity() {
                     val tripsRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "trips") else kotlinx.coroutines.flow.flowOf(emptyList()) }
                     val userDocFlow = remember(uid) { recordRepository.observeUserDoc(uid) }
                     val userDoc by userDocFlow.collectAsState(initial = emptyMap<String, Any?>())
-                    val itemRecs by key(activeFamilyId) { itemsRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val eventRecs by key(activeFamilyId) { eventsRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val expenseRecs by key(activeFamilyId) { expensesRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val taskRecs by key(activeFamilyId) { tasksRaw.collectAsState(initial = emptyList<Rec>()) }
-                    val tripRecs by key(activeFamilyId) { tripsRaw.collectAsState(initial = emptyList<Rec>()) }
+                    val itemRecsLoaded by key(activeFamilyId, recordsReady) { itemsRaw.collectAsState(initial = null as List<Rec>?) }
+                    val itemRecs = itemRecsLoaded ?: emptyList()
+                    val eventRecsLoaded by key(activeFamilyId, recordsReady) { eventsRaw.collectAsState(initial = null as List<Rec>?) }
+                    val eventRecs = eventRecsLoaded ?: emptyList()
+                    val expenseRecsLoaded by key(activeFamilyId, recordsReady) { expensesRaw.collectAsState(initial = null as List<Rec>?) }
+                    val expenseRecs = expenseRecsLoaded ?: emptyList()
+                    val taskRecsLoaded by key(activeFamilyId, recordsReady) { tasksRaw.collectAsState(initial = null as List<Rec>?) }
+                    val taskRecs = taskRecsLoaded ?: emptyList()
+                    val tripRecsLoaded by key(activeFamilyId, recordsReady) { tripsRaw.collectAsState(initial = null as List<Rec>?) }
+                    val tripRecs = tripRecsLoaded ?: emptyList()
 
                     val statusFlow = remember(activeFamilyId, uid) { recordRepository.observeMyStatus(activeFamilyId, uid) }
                     val myStatus by key(activeFamilyId) { statusFlow.collectAsState(initial = "LOADING") }
@@ -491,9 +496,14 @@ class MainActivity : FragmentActivity() {
                     }
 
                     val pending by pendingRoute
-                    LaunchedEffect(pending) {
+                    // A screen opened by a notification while the records are still loading was seen (emulator, four runs) not to be
+                    // recomposed when they arrive. So the route waits until every record list has delivered once, at most 3 s.
+                    val recordsLoaded = recordsReady && itemRecsLoaded != null && eventRecsLoaded != null &&
+                        expenseRecsLoaded != null && taskRecsLoaded != null && tripRecsLoaded != null
+                    LaunchedEffect(pending, recordsLoaded) {
                         val r = pending
                         if (r != null) {
+                            if (!recordsLoaded) { kotlinx.coroutines.delay(3000) }
                             pendingRoute.value = null
                             navigate(r)
                         }
