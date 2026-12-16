@@ -431,10 +431,11 @@ jobs:
           pattern: qa-results-api36-*
           path: results36
         continue-on-error: true
-      - name: Android 16 matrix (informational)
+      # Android 16 is a gate like Android 14 in full runs: a missing shard, missing route, duplicate, unknown status or
+      # failure fails the run (before, a shard lost on Android 16 left the run green).
+      - name: Android 16 matrix (strict gate)
         if: ${{ needs.plan.outputs.mode == 'full' }}
-        continue-on-error: true
-        run: python3 tools/android-qa/report.py results36 --out qa-report-api36 --mode full --api 36 --shards '${{ needs.plan.outputs.shards }}'
+        run: python3 tools/android-qa/report.py results36 --out qa-report-api36 --mode full --api 36 --gate --shards '${{ needs.plan.outputs.shards }}'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
