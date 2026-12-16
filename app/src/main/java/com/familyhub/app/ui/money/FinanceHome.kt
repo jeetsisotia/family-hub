@@ -580,8 +580,8 @@ fun TransactionsScreen(
     }
     val env = remember(envFromRoute, liveExpenses) {
         val live = liveExpenses
-        if (live == null || live.size <= envFromRoute.data["expenses"].orEmpty().size) envFromRoute
-        else envFromRoute.copy(data = envFromRoute.data + ("expenses" to live))
+        if (live == null) envFromRoute
+        else envFromRoute.copy(data = envFromRoute.data + ("expenses" to LiveRecords.effective(envFromRoute.data["expenses"].orEmpty(), live)))
     }
     var kind by rememberSaveable { mutableStateOf(FinanceMonth.Kind.EXPENSE) }
     // Opened without a space (Latest > View all, search, shortcuts): follow the space chosen on Home / Finance, never the other one.
