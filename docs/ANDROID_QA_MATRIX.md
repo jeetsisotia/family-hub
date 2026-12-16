@@ -136,13 +136,24 @@ within 2% of each other (736-796 emulator + overhead), so the choice is by wall 
 queueing), 0 timeouts under the 90-min ceiling. 12 shards queue; 6 shards add ~19 min for no saving. The 90-min emulator
 job ceiling stays (8 shards peaked at 49.9 min, right at the old 50-min limit).
 
+### SMS duplicate-prevention evidence (emulator, synthetic data)
+`sms_import_dedupe` reads the persisted documents (not the screen): importing the 6 sample bank messages must create exactly
+6 new documents with distinct source keys and distinct ids (`android_import_<hash of source key>`), amounts summing to
+33,413 (450 + 2,199 + 25,000 credit + 3,804 card payment + 120 + 1,840; the importer's "₹4,609 spent" headline counts only the
+spending), and a second import must leave the set of stored documents and that total unchanged. Real dedupe is the
+key-derived document id: identical messages collide on one id, different messages cannot. The demo fixture now uses a
+stable timestamp, so identical messages produce identical keys (before, every launch minted a new minute and re-import
+looked like a duplicate-creation bug). Run history: 23cc33d2 failed my own first version of the check (counted other
+scenarios' keyed documents), 881b648f failed the expected total (headline vs sum of 6); both were harness assertions,
+fixed without weakening the checks (stricter now: documents scoped by id, id format, per-type totals).
+
 ### Change-based selection (permanent)
 `scope.py targeted` uses `impact.py`, which derives from the app source which routes a changed file can reach: a screen
 file selects its own routes, a helper selects the screens that use it, new or rewired routes (compared with `main`) are
 always selected, foundation code (theme, data layer, resources, build, QA tooling) selects the smoke set plus one route per
 group, unreachable code selects the smoke set, docs/unit-test-only changes select nothing. e2e scenarios follow the affected
 areas (all for shared code, skipped when none). The plan regenerates `matrix.json` from the source each run, so new roadmap
-routes are tested automatically. Full runs (weekly, `[qa-full]`, release gates) are unchanged and keep the strict gate.
+routes are tested automatically. `selftest.py` (plan job) guards the rules: an identical route table selects nothing, a rewired or new route is always selected, no base widens, screen files stay narrow, foundation files widen, e2e areas follow. First real targeted run (23cc33d2, QA-tooling change = shared): 40 of 195 routes, 4 shards, Android 14 light, e2e all. Full runs (weekly, `[qa-full]`, release gates) are unchanged and keep the strict gate.
 
 Targeted PR runs use 4 shards. Ordinary pushes skip QA. The PR run on a `[qa-full]` commit is skipped, so the full push
 run is not duplicated. Ordinary pushes cannot cancel a running full run.

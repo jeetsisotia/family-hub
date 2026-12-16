@@ -490,10 +490,15 @@ def sms_import_dedupe(c):
     if not all(d["_id"].startswith("android_import_") for d in new):
         raise Fail(f"imported documents must carry the source-key based id: {[d['_id'] for d in new]}")
     total_new = round(sum(float(d.get("amountInr") or 0) for d in new), 2)
-    if abs(total_new - 4609.0) > 0.01:
-        raise Fail(f"imported amounts add up to {total_new:g}, the sample messages total 4609")
+    # The 6 importable sample messages: 450 + 2,199 + 25,000 (credit) + 3,804 (card payment) + 120 + 1,840 = 33,413 in all.
+    # The importer's "₹4,609 spent" headline counts only the spending (450 + 2,199 + 120 + 1,840).
+    if abs(total_new - 33413.0) > 0.01:
+        raise Fail(f"imported amounts add up to {total_new:g}, the 6 sample messages total 33413")
+    by_type = {}
+    for d in new:
+        by_type[d.get("type")] = round(by_type.get(d.get("type"), 0) + float(d.get("amountInr") or 0), 2)
     ids_after_first = {d["_id"] for d in all_expenses(c)}
-    c.step(f"{n} entries saved as {n} documents with distinct source keys and ids (android_import_*), amounts ₹450 and ₹2,199 present, total ₹4,609")
+    c.step(f"{n} entries saved as {n} documents with distinct source keys and ids (android_import_*), amounts ₹450 and ₹2,199 present, total ₹33,413 ({by_type})")
     c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import again")
     def offered():
