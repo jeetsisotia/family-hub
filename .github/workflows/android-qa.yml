@@ -88,6 +88,9 @@ jobs:
       - name: Regenerate the QA matrix from the source
         run: python3 tools/android-qa/build_matrix.py --refresh | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Self-test the change-based selection (new and rewired routes, widening rules)
+        run: python3 tools/android-qa/selftest.py | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Cost guard (Actions usage)
         id: usage
         env:
