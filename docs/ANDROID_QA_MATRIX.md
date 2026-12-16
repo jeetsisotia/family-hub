@@ -136,6 +136,27 @@ within 2% of each other (736-796 emulator + overhead), so the choice is by wall 
 queueing), 0 timeouts under the 90-min ceiling. 12 shards queue; 6 shards add ~19 min for no saving. The 90-min emulator
 job ceiling stays (8 shards peaked at 49.9 min, right at the old 50-min limit).
 
+### Final full regression on the PR head (emulator verification, not physical device)
+Run [49903140386](https://github.com/jeetsisotia/family-hub/actions/runs/49903140386), commit d7521a9a (merged with `main`, incl. A02 live records #258), 8 shards, dispatched once with nothing else running.
+
+| Android | Appearance | Covered | PASS | FAIL | WARNING | BLOCKED | NOT TESTED |
+|---|---|---|---|---|---|---|---|
+| 14 | light | 195/195 | 163 | 0 | 31 | 1 | 0 |
+| 14 | dark | 195/195 | 165 | 0 | 29 | 1 | 0 |
+| 16 | light | 195/195 | 163 | 0 | 31 | 1 | 0 |
+| 16 | dark | 195/195 | 162 | 0 | 32 | 1 | 0 |
+
+e2e: 18 scenarios, 16 pass, 2 recorded warnings (`sms_import_dedupe` wording, `delete_rejected_after_timeout` toast not in UI tree), 0 fail.
+Blocked: `assistant_voice` (Google speech recogniser needs a microphone: physical device). Warnings are the tap-target (<48 dp)
+heuristic candidates, unconfirmed (see Open items). Runner minutes 758 (first attempt 711 + one re-run of one shard),
+longest job 57.4 min.
+
+**Runner infrastructure flake (not a product result):** twice (PR run 49885781506 shard 4; this run, shard 7 / Android 16 dark)
+a job died at "Install Android emulator: Premature EOF" before any test ran. The strict gate reported Android 16 as INCOMPLETE
+(24 routes NOT TESTED) while the run stayed green, and a targeted run with a missing shard also passed. Fixed: targeted runs now
+fail on a missing shard or planned route without a result (d7521a9a); Android 16 is a strict gate in full runs (d5712b0f); the
+emulator package is pre-installed with 3 bounded attempts (4a6bf2e8). The lost shard was re-run once (one job), giving the complete result above.
+
 ### SMS duplicate-prevention evidence (emulator, synthetic data)
 `sms_import_dedupe` reads the persisted documents (not the screen): importing the 6 sample bank messages must create exactly
 6 new documents with distinct source keys and distinct ids (`android_import_<hash of source key>`), amounts summing to
