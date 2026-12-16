@@ -247,6 +247,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Install ImageMagick
         run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+      # The emulator package download sometimes dies with "Premature EOF" (runner network), which killed a whole shard
+      # before any test ran (twice). Fetch it ourselves, at most 3 attempts; the emulator action then finds it installed.
+      - name: Pre-install the Android emulator package (bounded retry)
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          for i in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install emulator --channel=0 >/dev/null 2>&1 && { echo "emulator package ready (attempt $i)"; exit 0; }
+            echo "emulator package download failed (attempt $i)"; sleep 10
+          done
+          echo "::warning::emulator package pre-install failed 3 times; the emulator action will try once more"
       - name: Open and exercise every screen on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -306,6 +316,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Install ImageMagick
         run: sudo apt-get install -y imagemagick >/dev/null 2>&1 || true
+      # The emulator package download sometimes dies with "Premature EOF" (runner network), which killed a whole shard
+      # before any test ran (twice). Fetch it ourselves, at most 3 attempts; the emulator action then finds it installed.
+      - name: Pre-install the Android emulator package (bounded retry)
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          for i in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install emulator --channel=0 >/dev/null 2>&1 && { echo "emulator package ready (attempt $i)"; exit 0; }
+            echo "emulator package download failed (attempt $i)"; sleep 10
+          done
+          echo "::warning::emulator package pre-install failed 3 times; the emulator action will try once more"
       - name: Start a local Firestore test database (empty, synthetic, discarded with the runner)
         run: |
           mkdir -p fsemu && cd fsemu
