@@ -16,6 +16,7 @@ ap.add_argument("--out", default="qa-report")
 ap.add_argument("--mode", default="targeted")
 ap.add_argument("--api", default="34")
 ap.add_argument("--gate", action="store_true")
+ap.add_argument("--planned", default="", help="routes.txt of the plan (targeted runs): every planned route must have a result")
 ap.add_argument("--shards", default="0", help="shard result files expected (full mode); fewer = incomplete report")
 a = ap.parse_args()
 a.shards = len(json.loads(a.shards)) if a.shards.startswith("[") else int(a.shards)
@@ -108,10 +109,20 @@ if a.mode == "full":
             problems.append(f"{name}: {len(miss)} mandatory route(s) missing: {', '.join(miss[:10])}{' …' if len(miss) > 10 else ''}")
     if a.shards and files < a.shards:
         problems.append(f"only {files}/{a.shards} shard result files present")
+if a.mode != "full":
+    # A targeted run is only evidence for the routes it selected: a shard that never reported (e.g. a runner/SDK error) or a
+    # planned route without a result must fail the run, never pass silently.
+    if a.shards and files < a.shards:
+        problems.append(f"only {files}/{a.shards} shard result files present")
+    if a.planned and pathlib.Path(a.planned).exists():
+        planned = [l.strip() for l in open(a.planned) if l.strip()]
+        lost = [r for r in planned if r not in res]
+        if lost:
+            problems.append(f"{len(lost)} planned route(s) have no result: {', '.join(lost[:10])}{' …' if len(lost) > 10 else ''}")
 nblocked = sum(c["blocked"] for c in counts.values())
 nwarn = sum(c["warn"] for c in counts.values())
 if a.mode != "full":
-    verdict = "TARGETED RUN (not a full-coverage result)"
+    verdict = "TARGETED RUN INCOMPLETE — selected routes missing" if problems else "TARGETED RUN (not a full-coverage result)"
 elif problems:
     verdict = "INCOMPLETE — not a full PASS"
 elif nfail:
@@ -130,6 +141,6 @@ if s:
     with open(s, "a") as fh:
         fh.write("\n".join(lines) + "\n\n")
 (out / "verdict.txt").write_text("\n".join(lines) + "\n")
-if a.gate and (nfail or (problems and a.mode == "full")):
+if a.gate and (nfail or problems):
     print(f"::error::{nfail} route run(s) failed; {len(problems)} completeness problem(s).")
     raise SystemExit(1)
