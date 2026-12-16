@@ -85,6 +85,10 @@ fun ExtraRoute(route: String, env: AppEnv) {
             return
         }
         route.startsWith("txn:") -> {
+            // Debug builds only: counts, to see whether the route is recomposed when the records arrive.
+            if (com.familyhub.app.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect {
+                android.util.Log.d("TxnOpen", "route: env.expenses=${env.data["expenses"]?.size}")
+            }
             androidx.compose.runtime.key(route) { com.familyhub.app.ui.money.TransactionsScreen(env, dashboardFamily = false, openId = route.removePrefix("txn:")) }
             return
         }
