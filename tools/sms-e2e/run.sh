@@ -10,6 +10,17 @@ adb install -r "$APK" >/dev/null 2>&1 || { check install FAIL; exit 1; }
 for p in READ_SMS RECEIVE_SMS POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p >/dev/null 2>&1; done
 mark() { from=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r'); }
 newlog() { adb logcat -d -T "$from"; }
+ledger() {  # persisted record ids (sorted) and the financial total of the live EXPENSE records, as "ids|total"
+  curl -s -H "Authorization: Bearer owner" \
+    "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$1/expenses?pageSize=300" |
+    python3 -c 'import json,sys
+d=json.load(sys.stdin).get("documents",[]); ids=[]; tot=0.0
+for x in d:
+  f=x["fields"]; ids.append(x["name"].split("/")[-1])
+  v=lambda k: list(f[k].values())[0] if k in f else None
+  if v("type")=="EXPENSE" and v("isDeleted") in (False,None) and not v("notExpense"): tot+=float(v("amountInr") or 0)
+print(",".join(sorted(ids))+"|%.2f"%tot)' 2>/dev/null || echo "?|?"
+}
 docs() {  # count of this account's private expenses, from the Firestore emulator (admin read)
   curl -s -H "Authorization: Bearer owner" \
     "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$1/expenses?pageSize=300" |
@@ -35,6 +46,7 @@ adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; s
 BODY="Rs.1,234.00 debited from A/c XX1234 on 11-12-26 to VPA swiggy@icici UPI Ref 612345678901. Not you? Call 1800"
 sms VM-HDFCBK "$BODY"
 n1=$(docs "$A"); info "after first SMS: $n1 private expense(s)"
+L1=$(ledger "$A"); info "ledger after first SMS: ids=$(echo "$L1" | cut -d'|' -f1 | tr ',' '\n' | wc -l) total=$(echo "$L1" | cut -d'|' -f2)"
 curl -s -H "Authorization: Bearer owner" "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$A/expenses" |
   python3 -c 'import json,sys
 for d in json.load(sys.stdin).get("documents",[]):
@@ -47,6 +59,7 @@ check "the notification is private on the lock screen" $r
 
 # Tap the notification: the app opens that exact transaction (same process, still on the test emulators).
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
+adb logcat -c   # the Firestore measurement below covers only the process that the notification tap starts
 adb shell cmd statusbar expand-notifications; sleep 2
 adb shell uiautomator dump /sdcard/n.xml >/dev/null 2>&1; adb pull /sdcard/n.xml n.xml >/dev/null 2>&1
 B=$(grep -o 'text="Payment added"[^>]*bounds="[^"]*"' n.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
@@ -65,6 +78,12 @@ check "tapping the notification opens that transaction" $r
 # Without the 4 s fallback: the screen itself must receive the record (it follows the records while it opens).
 adb logcat -d | grep -q "TxnOpen.*screen: expenses=1" && r=PASS || r=FAIL
 check "the opened Transactions screen follows the records without the fallback" $r
+# Listener/read consumption: how many watch targets the SDK opened for the app's collections while the app opened this record.
+FSLOG=$(adb logcat -d | grep -E "Firestore")
+info "distinct queries executed: $(echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sort -u | wc -l); expenses executions: private=$(echo "$FSLOG" | grep -c 'Query(target=Query(users/[^/]*/expenses order') family=$(echo "$FSLOG" | grep -c 'Query(target=Query(families/[^/]*/expenses order')"
+info "firestore targets allocated: $(echo "$FSLOG" | grep -c 'Allocate target'), released: $(echo "$FSLOG" | grep -c 'Release target'), watch requests sent: $(echo "$FSLOG" | grep -c 'Stream sending')"
+echo "$FSLOG" | grep -o 'Query(target=Query([^;]*' | sed -E 's/families\/[^\/]+/families\/F/; s/users\/[^\/]+/users\/U/' | sort | uniq -c | sort -rn | head -25 | sed 's/^/INFO firestore-queries (local executions per query): /'
+info "firestore log lines: $(adb logcat -d | grep -c 'Firestore'), sample: $(adb logcat -d | grep 'Firestore' | grep -viE 'FirestoreCallCredentials' | head -3 | cut -c1-160 | tr '\n' '|')"
 grep -q '0 entries' t.xml && info "KNOWN ISSUE under investigation: the Transactions list behind it showed 0 entries (records not yet in the list)"
 # Always kept (pass or fail) so an intermittent empty list leaves evidence: counts and states only, no SMS text.
 adb logcat -d | grep -E "RecordRepository|FamilyReadGate|TxnOpen" | tail -40 | sed 's/^/INFO tapdiag: /'
@@ -77,6 +96,8 @@ sms VM-HDFCBK "123456 is your OTP for a transaction of Rs.500.00 at AMAZON. Do n
 n3=$(docs "$A"); [ "$n3" = 1 ] && r=PASS || r=FAIL; check "an OTP SMS adds nothing (got $n3)" $r
 sms VM-HDFCBK "Txn of Rs.900.00 on card XX1234 at FLIPKART failed. You have not been charged."
 n4=$(docs "$A"); [ "$n4" = 1 ] && r=PASS || r=FAIL; check "a failed payment SMS adds nothing (got $n4)" $r
+L4=$(ledger "$A"); [ "$L4" = "$L1" ] && [ "${L1#*|}" = "1234.00" ] && r=PASS || r=FAIL
+check "after the same SMS, an OTP and a failed payment: the same persisted record id and the same total (₹1,234.00); got $L4" $r
 
 DUE=$(adb shell "date -d @\$(( \$(date +%s) + 6*86400 )) +%d-%m-%Y" | tr -d '\r')
 sms AD-AIRTEL "Dear customer, your Airtel postpaid bill of Rs.799.00 is due on $DUE. Pay now to avoid late fees."
