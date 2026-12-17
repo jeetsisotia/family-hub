@@ -231,6 +231,6 @@ crawl automatically):
 
 ### Continuation checkpoint (17 Dec 2026)
 - State: PR #240 merged (f0ff1bc8); QA gates hardened (targeted and Android 16 strict, emulator pre-install retry); 8 shards, 90-min ceiling.
-- Next QA work, in order: (1) generic module CRUD scenarios + paise gate, validated by ONE e2e-only run after telling the release owner on #172; (2) review `docs/QA_COVERAGE_AUDIT.md` unit-test gaps with the release owner (shared app files, not mine to edit); (3) confirm a11y candidates with screenshots before any UI change; (4) per-milestone acceptance scenarios as features land.
+- Next QA work, in order: (1) the generic module create scenarios are written (`e2e.py --modules`, 25 of 44 module forms; the other 19 need a picker for a required field and are listed as unsupported in `matrix.json`) but OFF by default: validate with ONE `workflow_dispatch` (`mode=targeted`, `e2e_modules=true`) once the release owner confirms a free CI window on #172, then make them default; paise gate still to add; (2) review `docs/QA_COVERAGE_AUDIT.md` unit-test gaps with the release owner (shared app files, not mine to edit); (3) confirm a11y candidates with screenshots before any UI change; (4) per-milestone acceptance scenarios as features land.
 - Rules: no APK publishing, no signing changes, no full regression outside milestone/release gates, no duplicate CI.
 - Still physical-device only: SARAH voice input, two-account chat delivery, real SMS/reboot catch-up, Health Connect, Google sign-in.
