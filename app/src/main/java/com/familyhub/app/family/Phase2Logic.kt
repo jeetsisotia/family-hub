@@ -143,11 +143,13 @@ object Subscriptions {
 
     fun totals(subs: List<Map<String, Any?>>): Totals {
         val live = subs.filter { it["isDeleted"] != true }
-        val monthly = com.familyhub.app.money.Ledger.sumRupees(live.filter { status(it) == Status.ACTIVE }) { (it.n("amountInr") ?: 0.0) / monthsPerCycle(it.s("cycle")) }
+        val monthly = live.filter { status(it) == Status.ACTIVE }.sumOf { paise((it.n("amountInr") ?: 0.0) / monthsPerCycle(it.s("cycle"))) } / 100.0
         return Totals(monthly, monthly * 12, live.count { status(it) == Status.ACTIVE }, live.count { status(it) == Status.PAUSED }, live.count { status(it) == Status.CANCELLED })
     }
 
     private fun key(t: String) = t.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+    /** Whole paise, as Ledger.paise (kept local so this file builds on its own in phase2-test). */
+    private fun paise(v: Double): Long = if (v.isFinite()) Math.round(v * 100.0) else 0L
 
     /** Payments in Finance that look like this subscription (its name or provider in the entry's title), newest first. */
     fun payments(sub: Map<String, Any?>, expenses: List<Map<String, Any?>>): List<Map<String, Any?>> {
