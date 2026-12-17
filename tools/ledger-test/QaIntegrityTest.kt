@@ -1,0 +1,76 @@
+import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.MerchantRecategorize as MR
+import com.familyhub.app.money.Reconciliation
+import com.familyhub.app.money.Recategorize
+import java.util.Calendar
+
+// QA-owned adversarial acceptance tests (synthetic data only) for #264 merchant recategorisation and reconciliation.
+var failures = 0
+fun check(name: String, ok: Boolean, detail: Any? = null) { println((if (ok) "PASS " else "FAIL ") + name + if (!ok && detail != null) " -> $detail" else ""); if (!ok) failures++ }
+fun day(y: Int, m: Int, d: Int) = Calendar.getInstance().apply { clear(); set(y, m - 1, d, 12, 0, 0) }.timeInMillis
+fun t(id: String, cat: String?, amt: Double, conf: Boolean? = null, priv: Boolean = false, title: String = "Meghana Foods", type: String = "EXPENSE", d: Long = day(2026, 12, 1)) =
+    buildMap<String, Any?> {
+        put("id", id); put("type", type); put("title", title); put("amountInr", amt); put("dateMillis", d)
+        if (cat != null) put("category", cat); if (conf != null) put("categoryConfirmed", conf); if (priv) put("_private", true)
+    }
+
+fun main() {
+    val orig = t("o", "Other", 217.36)
+    val all = listOf(orig, t("a", "Other", 105.0), t("b", "Dining", 50.0, conf = true), t("c", "Groceries", 90.0, conf = true),
+        t("d", null, 20.0), t("e", "Other", 7.0, type = "INCOME"), t("f", "Other", 5.0, title = "Zomato"),
+        t("g", "Other", 9.0, priv = true), t("g", "Other", 9.5))
+    val rows = MR.rows(orig, all, "Dining")
+    val byId = rows.groupBy { it.id }
+    check("source excluded; income and other merchants excluded", rows.none { it.id == "o" || it.id == "e" || it.id == "f" }, rows.map { it.id })
+    check("already-correct row flagged and never selected", byId["b"]!![0].alreadyCorrect && byId["b"]!![0].key !in MR.defaultSelection(rows, MR.Mode.ALL_ELIGIBLE))
+    check("manual exception in another category protected by default", byId["c"]!![0].manual && byId["c"]!![0].key !in MR.defaultSelection(rows, MR.Mode.ALL_ELIGIBLE))
+    check("untouched Other is selected in ALL_ELIGIBLE", byId["a"]!![0].key in MR.defaultSelection(rows, MR.Mode.ALL_ELIGIBLE))
+    check("UNCATEGORISED mode selects only uncategorised", MR.defaultSelection(rows, MR.Mode.UNCATEGORISED).all { k -> rows.first { it.key == k }.uncategorised })
+    check("same id in Personal and Family stays two distinct rows", (byId["g"]?.size ?: 0) == 2 && byId["g"]!![0].key != byId["g"]!![1].key, byId["g"]?.map { it.key })
+    val sel = MR.defaultSelection(rows, MR.Mode.ALL_ELIGIBLE) + rows.first { it.id == "c" }.key
+    val plan = MR.plan(orig, false, rows, sel, "Dining", now = 5L)
+    check("hand-selecting a protected exception writes it", plan.changes.any { it.rec["id"] == "c" })
+    check("plan writes only category fields (category, subcategory, confirmed, updatedAt)", plan.changes.all { c -> c.fields.keys.all { it in setOf("category", "subcategory", "categoryConfirmed", "updatedAt") } }, plan.changes.map { it.fields.keys })
+    check("each change carries Undo values", plan.changes.all { it.undo.isNotEmpty() })
+    val tot = MR.totals(rows, sel)
+    check("selected total is exact paise and skips already-correct", tot.paise == rows.filter { it.key in sel && !it.alreadyCorrect }.sumOf { Ledger.paiseOf(it.rec) }, tot)
+    val big = (1..1203).map { t("x$it", "Other", it + 0.07) }
+    val bigRows = MR.rows(big[0], big, "Dining"); val bigPlan = MR.plan(big[0], false, bigRows, MR.defaultSelection(bigRows, MR.Mode.ALL_ELIGIBLE), "Dining")
+    val batches = MR.batches(bigPlan)
+    check("1203 matches: every batch within the 450-write limit and none lost", batches.all { it.size <= 450 } && batches.sumOf { it.size } == 1203, batches.map { it.size })
+    check("batch size is clamped", MR.batches(bigPlan, 99999).all { it.size <= 450 } && MR.batches(bigPlan, 0).all { it.size == 1 })
+    val half = batches.first().map { it.rec["id"] }.toSet()
+    val fresh = big.map { r -> if (r["id"] in half) r + mapOf("category" to "Dining", "categoryConfirmed" to true) else r }
+    val rest = MR.remaining(bigPlan, fresh, "Dining")
+    check("Retry after partial failure writes only what is left (nothing twice)", rest.size == 1203 - half.size && rest.none { it.rec["id"] in half }, rest.size)
+    val deleted = fresh.map { if (it["id"] == "x700") it + ("isDeleted" to true) else it }
+    check("Retry skips an entry deleted meanwhile", MR.remaining(bigPlan, fresh.filter { it["id"] != "x700" }, "Dining").none { it.rec["id"] == "x700" })
+    check("transfers and card repayments are not eligible", !MR.eligible(t("t1", "Other", 1.0, type = "TRANSFER")) && !MR.eligible(t("t2", "Other", 1.0, type = "CARD_PAYMENT")))
+    check("blank merchant is not eligible", !MR.eligible(t("t3", "Other", 1.0, title = "   ")))
+    check("case/whitespace variant of the target counts as already correct", MR.rows(orig, listOf(orig, t("v", "dining ", 1.0, conf = true)), "Dining").first().alreadyCorrect)
+
+    // Reconciliation
+    val open = day(2026, 11, 1); val rep = day(2026, 12, 10)
+    val acct = mapOf<String, Any?>("id" to "a1", "type" to "account", "title" to "Synthetic Savings", "openingBalance" to 10000.0, "openingDateMillis" to open)
+    val tx = listOf(
+        mapOf<String, Any?>("id" to "i1", "type" to "INCOME", "title" to "Pay", "amountInr" to 5000.10, "dateMillis" to day(2026, 11, 5), "accountId" to "a1"),
+        mapOf<String, Any?>("id" to "e1", "type" to "EXPENSE", "title" to "Shop", "amountInr" to 1234.56, "dateMillis" to day(2026, 11, 20), "accountId" to "a1"))
+    val r = Reconciliation.account(acct, tx, emptyList(), 13765.54, rep)
+    check("exact paise: 10000+5000.10-1234.56 reconciles to zero", r.matches && r.calculatedPaise == 1376554L, r)
+    val off = Reconciliation.account(acct, tx, emptyList(), 13800.00, rep)
+    check("difference reported in exact paise", off.differencePaise == 3446L, off.differencePaise)
+    check("matching report offers no adjustment", Reconciliation.adjustmentPreview(acct, r, rep + 1000) == null)
+    val p1 = Reconciliation.adjustmentPreview(acct, off, rep + 1000); val p2 = Reconciliation.adjustmentPreview(acct, off, rep + 99_000_000)
+    check("adjustment preview shows before/after and amount", p1 != null && p1.amountPaise == 3446L && p1.beforePaise == 1376554L && p1.afterPaise == 1380000L, p1)
+    check("repeated submission has the same document id (no duplicate adjustment)", p1?.documentId == p2?.documentId && p1?.documentId != null)
+    val pend = tx + mapOf<String, Any?>("id" to "p1", "type" to "EXPENSE", "title" to "Pending", "amountInr" to 999.0, "dateMillis" to day(2026, 12, 2), "accountId" to "a1", "status" to "PENDING")
+    check("pending/failed entries excluded from calculated balance", Reconciliation.account(acct, pend, emptyList(), 13765.54, rep).matches)
+    val dup = tx + tx[1].plus("id" to "e1dup")
+    check("same amount same day is flagged as a possible duplicate", Reconciliation.account(acct, dup, emptyList(), 13765.54, rep).causes.any { it.kind == "duplicates" })
+    check("unlinked spending is detected, cash/FASTag/transfers are not", Reconciliation.unlinked(t("u", "Other", 1.0)) && !Reconciliation.unlinked(t("u2", "Other", 1.0, type = "TRANSFER")) &&
+        !Reconciliation.unlinked(t("u3", "Other", 1.0).plus("paymentMethod" to "FASTag")) && !Reconciliation.unlinked(t("u4", "Other", 1.0).plus("paymentMethod" to "Cash")))
+    val rejected = runCatching { Reconciliation.adjustmentPreview(acct, off.copy(reportedAt = day(2026, 10, 1)), rep) }
+    check("adjustment dated before the opening date is rejected", rejected.isFailure || rejected.getOrNull() == null)
+    println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
+    if (failures != 0) kotlin.system.exitProcess(1)
+}
