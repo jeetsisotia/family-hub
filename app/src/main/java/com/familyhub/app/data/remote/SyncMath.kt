@@ -43,6 +43,8 @@ object SyncMath {
     fun merge(opened: Map<String, Any?>, mine: Map<String, Any?>, live: Map<String, Any?>): Map<String, Any?> {
         val out = HashMap(live)
         for (k in mine.keys) if (!same(opened[k], mine[k])) out[k] = mine[k]
+        // A field I cleared stays cleared, unless the other person changed it meanwhile (then theirs is kept).
+        for (k in opened.keys) if (k !in mine && k !in META && same(live[k], opened[k])) out.remove(k)
         return out
     }
 

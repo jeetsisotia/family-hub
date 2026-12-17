@@ -52,6 +52,8 @@ fun main() {
     check("S2: 100 and 100.0 are not reported as a changed field", S.changedFields(opened1, mine1).isEmpty(), S.changedFields(opened1, mine1))
     check("S1: an amount I really changed still wins", S.merge(opened1, mapOf("amountInr" to 120.5, "title" to "Rent"), live1)["amountInr"] == 120.5)
     check("a real change from 100 to 100.5 is still a changed field", S.changedFields(opened1, mapOf("amountInr" to 100.5, "title" to "Rent")) == listOf("amountInr"))
+    check("S3: a field I cleared stays cleared", S.merge(mapOf("a" to 1, "b" to 2), mapOf("b" to 2), mapOf("a" to 1, "b" to 2, "c" to 3)).let { !it.containsKey("a") && it["c"] == 3 }, 0)
+    check("S3: a field I cleared but they changed keeps their value", S.merge(mapOf("a" to 1), emptyMap(), mapOf("a" to 9))["a"] == 9)
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

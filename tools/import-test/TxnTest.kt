@@ -70,6 +70,12 @@ fun main() {
         val rec = StatementImport.entryFor(fx3, emptyList(), "Entertainment")
         check("stated rupee charge is recorded and not flagged missing", rec["amountInr"] == 2112.5 && rec["foreignCurrency"] == "USD" && rec["rupeeAmountMissing"] == null, rec)
     }
+    val f4 = TxnParser.parse("USD25.00 spent on ICICI Bank Card XX4321 at NETFLIX.COM on 23-Nov-26. Avl Lmt INR 90,000.00", "AD-ICICIB", now, "SMS")
+    check("F4: USD25.00 with no space is a foreign spend, the limit is not its amount", f4 != null && f4.foreignCurrency == "USD" && f4.foreignAmount == 25.0 && f4.amount == 0.0, f4)
+    val f5 = TxnParser.parse("Avl Lmt INR 1,23,456.00. USD 25.00 spent on ICICI Bank Card XX4321 at NETFLIX.COM on 23-Nov-26", "AD-ICICIB", now, "SMS")
+    check("F5: a rupee limit stated before the foreign spend is not its amount", f5 != null && f5.foreignCurrency == "USD" && f5.amount == 0.0, f5)
+    val f5b = TxnParser.parse("Avl Lmt INR 1,23,456.00. Rs 500.00 spent on ICICI Bank Card XX4321 at SWIGGY on 23-Nov-26", "AD-ICICIB", now, "SMS")
+    check("F5: an ordinary rupee spend after a stated limit still uses the spend", f5b != null && f5b.foreignCurrency == "" && f5b.amount == 500.0, f5b)
     val inrFirst = TxnParser.parse("INR 2,199.00 spent on ICICI Bank Card XX4321 on 23-Nov-26 at AMAZON (USD 26.40). Avl Lmt: INR 97,801.00", "AD-ICICIB", now, "SMS")
     check("rupee amount first still parsed, foreign mention after it ignored", inrFirst != null && inrFirst.amount == 2199.0, inrFirst)
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
