@@ -165,7 +165,7 @@ fun ModuleScreen(
     val all = preview ?: saved
     val records = remember(all) { recordsFor(def, all) }
     val sorted = remember(records) { sortRecords(def, records) }
-    var query by remember { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take(def.route)) }
+    var query by remember { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take(uid, def.route)) }
     val shown = remember(sorted, query) {
         val q = query.trim()
         if (q.isEmpty()) sorted else sorted.filter { r -> r.values.any { v -> v is String && v.contains(q, ignoreCase = true) } }

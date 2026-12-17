@@ -19,6 +19,11 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NorthWest
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -85,12 +90,21 @@ fun buildSearchDocs(env: AppEnv): List<SearchIndex.Doc> {
     return docs
 }
 
+/** Recent searches, kept on this phone separately for each account (none kept while signed out). */
 private object RecentSearches {
     private const val PREFS = "universal_search"
-    fun load(ctx: Context): List<String> =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("recent", "").orEmpty().split('\n').filter { it.isNotBlank() }
-    fun save(ctx: Context, list: List<String>) =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("recent", list.joinToString("\n")).apply()
+    private fun slot(uid: String) = com.familyhub.app.core.search.SearchPrivacy.recentSlot(com.familyhub.app.core.security.AccountScope.key(uid))
+    fun load(ctx: Context, uid: String): List<String> {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // The old list was shared by every account on the phone: remove it rather than show it to whoever is signed in.
+        if (p.contains(com.familyhub.app.core.search.SearchPrivacy.LEGACY_SLOT)) p.edit().remove(com.familyhub.app.core.search.SearchPrivacy.LEGACY_SLOT).apply()
+        val key = slot(uid) ?: return emptyList()
+        return p.getString(key, "").orEmpty().split('\n').filter { it.isNotBlank() }
+    }
+    fun save(ctx: Context, uid: String, list: List<String>) {
+        val key = slot(uid) ?: return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, list.joinToString("\n")).apply()
+    }
 }
 
 private fun highlight(text: String, ranges: List<IntRange>, color: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
@@ -116,7 +130,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
     val order = remember { AllModules.map { it.title } + "People" }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var section by rememberSaveable { mutableStateOf<String?>(null) }
-    var recent by remember { mutableStateOf(RecentSearches.load(ctx)) }
+    var recent by remember(env.uid) { mutableStateOf(RecentSearches.load(ctx, env.uid)) }
     val requester = remember { FocusRequester() }
     val hitsAll = remember(query, docs) { SearchIndex.search(query, docs) }
     val hits = remember(hitsAll, section) { if (section == null) hitsAll else hitsAll.filter { it.doc.section == section } }
@@ -124,10 +138,10 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
     val fmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
     val accent = MaterialTheme.colorScheme.primary
 
-    fun keep(q: String) { recent = SearchIndex.remember(recent, q); RecentSearches.save(ctx, recent) }
+    fun keep(q: String) { recent = SearchIndex.remember(recent, q); RecentSearches.save(ctx, env.uid, recent) }
     fun open(hit: SearchIndex.Hit) {
         keep(query)
-        SearchSeed.put(hit.doc.route, hit.doc.title)
+        SearchSeed.put(env.uid, hit.doc.route, hit.doc.title)
         env.navigate(hit.doc.route)
     }
 
@@ -159,20 +173,36 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                 items(secs) { (name, n) -> GlassFilterChip(section == name, { section = if (section == name) null else name }, { Text("$name ($n)") }) }
             }
         }
-        // Also searched: your connected apps (GitHub, Todoist, Trello), after a short pause in typing.
-        var remote by remember { mutableStateOf<List<Pair<String, com.familyhub.app.core.connectors.TokenConnectors.Item>>>(emptyList()) }
+        // A02 search privacy: typing searches only this phone. Connected apps and Wikipedia get the words only when the
+        // person taps that choice below (SearchPrivacy), and a result is dropped as soon as the words change.
+        val searchScope = rememberCoroutineScope()
+        val P = com.familyhub.app.core.search.SearchPrivacy
+        val connectedApps = remember(env.uid) { com.familyhub.app.core.connectors.TokenConnectors.ALL.count { com.familyhub.app.core.connectors.TokenConnectors.connected(ctx, it.id) } }
+        var remoteFor by remember(env.uid) { mutableStateOf("") }
+        var remote by remember(env.uid) { mutableStateOf<List<Pair<String, com.familyhub.app.core.connectors.TokenConnectors.Item>>>(emptyList()) }
+        var wikiFor by remember(env.uid) { mutableStateOf("") }
+        var wiki by remember(env.uid) { mutableStateOf<com.familyhub.app.core.connectors.FreeData.Wiki?>(null) }
+        var remoteBusy by remember { mutableStateOf(false) }
         LaunchedEffect(query) {
-            remote = emptyList()
-            if (query.trim().length >= 3 && com.familyhub.app.core.connectors.TokenConnectors.ALL.any { com.familyhub.app.core.connectors.TokenConnectors.connected(ctx, it.id) }) {
-                kotlinx.coroutines.delay(600)
-                remote = com.familyhub.app.core.connectors.TokenConnectors.searchAll(ctx, query)
-            }
+            if (!P.stillValid(remoteFor, query)) { remote = emptyList(); remoteFor = "" }
+            if (!P.stillValid(wikiFor, query)) { wiki = null; wikiFor = "" }
         }
-        // A free Wikipedia summary for the words you typed (only the search words are sent).
-        var wiki by remember { mutableStateOf<com.familyhub.app.core.connectors.FreeData.Wiki?>(null) }
-        LaunchedEffect(query) {
-            wiki = null
-            if (query.trim().length >= 4) { kotlinx.coroutines.delay(800); wiki = runCatching { com.familyhub.app.core.connectors.FreeData.wiki(query) }.getOrNull() }
+        fun searchOutside(dest: com.familyhub.app.core.search.SearchPrivacy.Dest) {
+            val q = query.trim()
+            if (dest !in P.allowed(q, dest, connectedApps)) return
+            remoteBusy = true
+            searchScope.launch {
+                try {
+                    when (dest) {
+                        P.Dest.CONNECTED_APPS -> { val r = com.familyhub.app.core.connectors.TokenConnectors.searchAll(ctx, q); if (P.stillValid(q, query)) { remote = r; remoteFor = q } }
+                        P.Dest.WIKIPEDIA -> { val w = runCatching { com.familyhub.app.core.connectors.FreeData.wiki(q) }.getOrNull(); if (P.stillValid(q, query)) { wiki = w; wikiFor = q } }
+                        P.Dest.WEB -> Unit
+                    }
+                    if (dest == P.Dest.WIKIPEDIA && wiki == null) android.widget.Toast.makeText(ctx, "No Wikipedia summary for these words.", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, "That search did not work. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                } finally { remoteBusy = false }
+            }
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             wiki?.takeIf { it.extract.isNotBlank() }?.let { w -> item(key = "wiki") {
@@ -182,7 +212,15 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                 }
             } }
             if (query.isNotBlank()) item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Searching only this phone. The choices below send just these words, and only when you tap one.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (query.isNotBlank()) item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (connectedApps > 0) AssistChip(enabled = !remoteBusy, onClick = { searchOutside(P.Dest.CONNECTED_APPS) }, label = { Text("Search connected apps") },
+                        leadingIcon = { Icon(Icons.Outlined.Apps, null, Modifier.size(16.dp)) })
+                    AssistChip(enabled = !remoteBusy, onClick = { searchOutside(P.Dest.WIKIPEDIA) }, label = { Text("Wikipedia") },
+                        leadingIcon = { Icon(Icons.Outlined.MenuBook, null, Modifier.size(16.dp)) })
                     AssistChip(onClick = { com.familyhub.app.ui.platform.AgentRouting.handPrompt(env.uid, query); env.navigate("ai_tab") }, label = { Text("Ask AI") },
                         leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) })
                     AssistChip(onClick = { env.navigate("browser:https://www.google.com/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")) }, label = { Text("Search Google") },
@@ -206,7 +244,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Recent searches", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { recent = emptyList(); RecentSearches.save(ctx, recent) }) { Text("Clear all") }
+                                TextButton(onClick = { recent = emptyList(); RecentSearches.save(ctx, env.uid, recent) }) { Text("Clear all") }
                             }
                         }
                         items(recent, key = { "r:$it" }) { r ->
@@ -217,7 +255,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
                                 Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text(r, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                IconButton(onClick = { recent = recent - r; RecentSearches.save(ctx, recent) }) { Icon(Icons.Outlined.Close, "Remove $r from recent searches", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { recent = recent - r; RecentSearches.save(ctx, env.uid, recent) }) { Icon(Icons.Outlined.Close, "Remove $r from recent searches", modifier = Modifier.size(18.dp)) }
                             }
                         }
                     }

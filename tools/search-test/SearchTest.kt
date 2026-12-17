@@ -47,8 +47,20 @@ fun main() {
     val secs = SearchIndex.sections(SearchIndex.search("groceries", docs), listOf("Shopping", "Finance"))
     check("filter chips: sections in app order with counts", secs == listOf("Shopping" to 1, "Finance" to 1), secs)
 
-    SearchSeed.put("documents", "Car insurance policy")
-    check("seed: the opened screen gets the search once", SearchSeed.take("documents") == "Car insurance policy" && SearchSeed.take("documents") == "")
+    SearchSeed.put("acctA", "documents", "Car insurance policy")
+    check("seed: the opened screen gets the search once", SearchSeed.take("acctA", "documents") == "Car insurance policy" && SearchSeed.take("acctA", "documents") == "")
+    SearchSeed.put("acctA", "documents", "Passport")
+    check("seed: another account never receives it", SearchSeed.take("acctB", "documents") == "" && SearchSeed.take("acctA", "documents") == "")
+
+    // A02 search privacy: nothing leaves the phone while typing.
+    val P = com.familyhub.app.core.search.SearchPrivacy
+    check("privacy: typing sends nothing anywhere", P.allowed("hdfc statement", null, connectedApps = 3).isEmpty())
+    check("privacy: a tap sends to that one place only", P.allowed("hdfc statement", com.familyhub.app.core.search.SearchPrivacy.Dest.WIKIPEDIA, 3) == setOf(com.familyhub.app.core.search.SearchPrivacy.Dest.WIKIPEDIA))
+    check("privacy: connected apps only when one is connected", P.allowed("q", com.familyhub.app.core.search.SearchPrivacy.Dest.CONNECTED_APPS, 0).isEmpty() && P.allowed("q", com.familyhub.app.core.search.SearchPrivacy.Dest.CONNECTED_APPS, 1) == setOf(com.familyhub.app.core.search.SearchPrivacy.Dest.CONNECTED_APPS))
+    check("privacy: blank words go nowhere", P.allowed("  ", com.familyhub.app.core.search.SearchPrivacy.Dest.WEB, 1).isEmpty())
+    check("privacy: results are dropped when the words change", P.stillValid("tax", "tax ") && !P.stillValid("tax", "taxi") && !P.stillValid("", ""))
+    check("privacy: recent searches kept per account, none when signed out", P.recentSlot("abc") == "recent_abc" && P.recentSlot("abc") != P.recentSlot("xyz") && P.recentSlot(null) == null && P.recentSlot("") == null)
+    check("privacy: the old shared list is a different slot", P.recentSlot("abc") != P.LEGACY_SLOT)
 
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures > 0) kotlin.system.exitProcess(1)

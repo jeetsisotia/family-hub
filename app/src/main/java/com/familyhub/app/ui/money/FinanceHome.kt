@@ -591,7 +591,7 @@ fun TransactionsScreen(
     var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
     var custom by remember { mutableStateOf<FinanceMonth.Range?>(null) }
     var pickRange by remember { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf(if (dashboardFamily == null) com.familyhub.app.core.search.SearchSeed.take("transactions") else "") }
+    var query by rememberSaveable { mutableStateOf(if (dashboardFamily == null) com.familyhub.app.core.search.SearchSeed.take(env.uid, "transactions") else "") }
     var category by rememberSaveable { mutableStateOf(if (preset == "other") "Other" else initialCategory) }
     // D02: entries with no resolved category (Recategorize.uncategorised): blank, a deleted category, or Other filled
     // in by an import and never chosen. Other that a person chose is not one of them.
