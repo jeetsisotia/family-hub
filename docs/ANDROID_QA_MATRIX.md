@@ -270,3 +270,20 @@ Not wired into `unit-tests.yml` (shared file): proposed to the release owner on 
 
 ### Build 350 candidate (#267): search privacy and scoped restoration
 Independent logic checks added and passing: `QaRestorePlanTest.kt` (35), `QaHealthAdherenceTest.kt` (8, moved out of `QaHealthIntegrityTest.kt` so that suite keeps compiling with only DoseRules and PeriodRules as `unit-tests.yml` expects). Local totals: money 38 + health 27 (19 + 8 adherence) + restore/search 35 = 100 checks, plus 10 restoration-scope rules tests. No defect found in #267 at logic level. Emulator proof and the encrypted-backup requirement remain open.
+
+### Independent validation of Builds 350 and 351 (main 2c54a6cb), logic level, offline
+
+New local suites (all PASS; FINDING lines are reproduced behaviours, not failures): `tools/ledger-test/QaMoney22Test.kt` (45 checks + 4 findings: budget rollover/pace, net-worth history, salary, insurance claims), `tools/import-test/QaForeignSmsTest.kt` (14 checks + 2 findings: foreign-currency SMS), `tools/restore-test/QaRestorePlanTest.kt` (35), `tools/health-test/QaHealthAdherenceTest.kt` (8). Not yet in `unit-tests.yml`: QaMoney22Test, QaForeignSmsTest, QaRestorePlanTest, QaHealthAdherenceTest (the 43 additional tests = 35 + 8; the two newest suites are extra).
+
+**Build 350 (#267, search privacy + scoped restore): no defect found.** Typing sends nothing; external destinations only after a tap; per-account recents and seeds; cross-family restore refused; scoped keys everywhere; retry plans no writes; verification by scoped key.
+**Build 351 (#268, Money 2.2): no defect in rollover, pace (India), net-worth snapshots, insurance claims or the common foreign-currency SMS shapes.** Classified findings:
+| # | Behaviour (reproduced at logic level) | Classification | Milestone |
+|---|---|---|---|
+| F1 | A mid-month bonus tagged Salary moves the "usual salary day" (median of each month's last credit day) to the bonus day, so a genuinely late salary is not flagged | confirmed logic-level defect, low impact | 2.2 salary tracking |
+| F2 | "Salary advance repaid to friend" (income with a salary word) counts as salary | suspected heuristic limit (word-based) | 2.2 |
+| F3 | `BudgetPace` divides by a fixed 24 h: in a DST time zone (clocks back in the month) the last day reports 1 day left | confirmed logic-level defect, no impact in India (no DST), matters for travel/other zones | 2.7 time-zone/DST |
+| F4 | `USD25.00` (no space) is not recognised as foreign, so the following rupee limit is imported as the spend (₹90,000 in the test) | confirmed parser defect for that SMS shape; how common that shape is is unknown | 2.2 foreign currency |
+| F5 | A rupee limit stated before the foreign spend ("Avl Lmt INR 1,23,456. USD 25.00 spent…") is imported as the amount | confirmed parser defect, unusual message order | 2.2 foreign currency |
+| F6 | AI create actions (`applyAction` → `saveScoped(..., existing = null)`) get a random new document id each run, so a retry of a failed card whose first write did reach the server would create a duplicate; double tap while saving is already blocked, and categories are guarded by an exists check | suspected source-level risk awaiting reproduction (needs a failed-after-commit emulator fixture) | 2.4/A06 AI actions |
+Planned improvement already on the roadmap and not a defect: recording foreign-currency spends with their currency (named by the release owner as still open in 2.2).
+Acceptance for F6 (gated on a fix or an agreed CI window): run the same card twice after a simulated failure and assert exactly one persisted record per intended action, by stable id, with the card showing done only once.
