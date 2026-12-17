@@ -1369,6 +1369,21 @@ fun moneyChecks9() {
         mapOf("id" to "t2", "title" to "Swiggy Instamart Bangalore", "isDeleted" to false),
         mapOf("id" to "t3", "merchant" to "SWIGGY", "isDeleted" to false),
         mapOf("id" to "t4", "merchant" to "SWIGGY INSTAMART", "isDeleted" to true))
+    run {
+        val Rc = com.familyhub.app.money.Recategorize
+        val rule = R.ruleData("SWIGGY", "Dining", 1L) + ("id" to "r1")
+        val sub = mapOf("id" to "c2", "type" to "category", "title" to "Swiggy", "parent" to "Dining", "isDeleted" to false)
+        val other = mapOf("id" to "c3", "type" to "category", "title" to "Fuel", "parent" to "None", "isDeleted" to false)
+        val items2 = listOf(rule, sub, other)
+        val ren = Rc.dependents(items2, "Dining", "Eating out", 5L)
+        check("category rename: rule and subcategory follow", ren.size == 2 && ren.any { it.first["id"] == "r1" && it.second["category"] == "Eating out" } &&
+            ren.any { it.first["id"] == "c2" && it.second["parent"] == "Eating out" })
+        val del = Rc.dependents(items2, "dining", null, 5L)
+        check("category delete-only: its rules turn off, subcategories become main", del.any { it.first["id"] == "r1" && it.second["disabled"] == true } &&
+            del.any { it.first["id"] == "c2" && it.second["parent"] == "None" })
+        check("category merge into its own subcategory never nests it in itself", Rc.dependents(items2, "Dining", "Swiggy", 5L).none { it.first["id"] == "c2" })
+        check("category unchanged name: nothing to update", Rc.dependents(items2, "Dining", "Dining").isEmpty() && Rc.dependents(items2, "Unused", "X").isEmpty())
+    }
     check("rules: reapply covers that merchant's live entries only", R.covered(on, tx).map { it["id"] } == listOf("t1", "t2"))
 }
 
