@@ -147,7 +147,7 @@ object MoneyAnswers {
             }
             Q_TOP.containsMatchIn(s) -> {
                 val cats = data["expenses"].orEmpty().filter { Ledger.isSpend(it) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in from..to }
-                    .groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }
+                    .groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }
                     .toList().sortedByDescending { it.second }
                 reply(
                     if (cats.isEmpty()) "No spending recorded $period."
@@ -157,7 +157,7 @@ object MoneyAnswers {
             }
             Q_FAMILY.containsMatchIn(s) -> {
                 val by = env.data["expenses"].orEmpty().filter { Ledger.isSpend(it) && it["_private"] != true && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) in from..to }
-                    .groupBy { it.str("memberName").ifBlank { "Someone" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }
+                    .groupBy { it.str("memberName").ifBlank { "Someone" } }.mapValues { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }
                     .toList().sortedByDescending { it.second }
                 reply(if (by.isEmpty()) "No shared spending $period." else "Shared spending $period: " + by.joinToString(", ") { "${it.first} ${inr(it.second)}" } + ".")
             }
@@ -238,7 +238,7 @@ object MoneyAnswers {
         if (chosen.size > 1) {
             return reply(
                 "\"$topic\" matches more than one category $period: " +
-                    chosen.joinToString("; ") { c -> val m = matcher(c); val l = visible.filter { inRange(it, from, to) && m(it) }; "${c.label} ${inr(l.sumOf { Ledger.spendAmount(it) })} (${l.size})" } +
+                    chosen.joinToString("; ") { c -> val m = matcher(c); val l = visible.filter { inRange(it, from, to) && m(it) }; "${c.label} ${inr(l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees))} (${l.size})" } +
                     ". Which one did you mean? Ask again with that name, for example \"How much did we spend on ${chosen.first().name} $period?\""
             )
         }
@@ -255,9 +255,9 @@ object MoneyAnswers {
             pick = payee; label = "\"$topic\" (payee)"
         }
         val now = visible.filter { inRange(it, from, to) && pick(it) }
-        val total = now.sumOf { Ledger.spendAmount(it) }
-        val before = visible.filter { inRange(it, pf, pt) && pick(it) }.sumOf { Ledger.spendAmount(it) }
-        val ownPrivate = now.filter { it[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }.sumOf { Ledger.spendAmount(it) }
+        val total = now.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees)
+        val before = visible.filter { inRange(it, pf, pt) && pick(it) }.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees)
+        val ownPrivate = now.filter { it[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees)
         return reply(
             "$who spent ${inr(total)} on $label $period (${now.size} ${if (now.size == 1) "entry" else "entries"}). " +
                 "$prevLabel: ${if (before > 0) inr(before) else "nothing"}." +

@@ -220,7 +220,7 @@ object AppCommands {
                 pattern.containsMatchIn((it.str("title") + " " + it.str("notes")).lowercase(Locale.ROOT))
         }
         if (hits.isEmpty()) return Result("No entries matched \"${word.ifBlank { "self transfers" }}\".", emptyList())
-        val total = hits.sumOf { it.num("amountInr") ?: 0.0 }
+        val total = com.familyhub.app.money.Ledger.sumRupees(hits) { it.num("amountInr") }
         return Result(
             "This leaves them in the list but out of spending, income and budgets:",
             listOf(

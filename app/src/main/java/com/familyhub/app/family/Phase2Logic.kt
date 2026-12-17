@@ -143,7 +143,7 @@ object Subscriptions {
 
     fun totals(subs: List<Map<String, Any?>>): Totals {
         val live = subs.filter { it["isDeleted"] != true }
-        val monthly = live.filter { status(it) == Status.ACTIVE }.sumOf { (it.n("amountInr") ?: 0.0) / monthsPerCycle(it.s("cycle")) }
+        val monthly = com.familyhub.app.money.Ledger.sumRupees(live.filter { status(it) == Status.ACTIVE }) { (it.n("amountInr") ?: 0.0) / monthsPerCycle(it.s("cycle")) }
         return Totals(monthly, monthly * 12, live.count { status(it) == Status.ACTIVE }, live.count { status(it) == Status.PAUSED }, live.count { status(it) == Status.CANCELLED })
     }
 

@@ -724,7 +724,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
             if (section == "Transactions" && fresh.isNotEmpty()) {
                 item {
                     val n = fresh.count { selected[it.key] == true }
-                    val total = fresh.filter { selected[it.key] == true && !it.isCredit }.sumOf { it.amount }
+                    val total = com.familyhub.app.money.Ledger.sumRupees(fresh.filter { selected[it.key] == true && !it.isCredit }) { it.amount }
                     AccentCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("$n selected • ${inr(total)} spent", color = Color.White, fontWeight = FontWeight.SemiBold)

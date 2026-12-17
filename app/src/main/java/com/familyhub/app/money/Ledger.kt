@@ -62,6 +62,9 @@ object Ledger {
     fun paise(v: Double): Long = Math.round(v * 100.0)
     fun rupees(p: Long): Double = p / 100.0
     fun paiseOf(r: Map<String, Any?>): Long = paise(amount(r))
+    /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
+    inline fun <T> sumRupees(items: Iterable<T>, amount: (T) -> Double?): Double =
+        rupees(items.sumOf { t -> amount(t)?.takeIf { it.isFinite() }?.let(::paise) ?: 0L })
 
     /** Money types that only move money around and never count as income or spending. */
     val MOVES = setOf("TRANSFER", "CARD_PAYMENT", "ADJUSTMENT")

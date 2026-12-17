@@ -143,7 +143,7 @@ fun HomeDues(env: AppEnv) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "TO PAY • ${inr(dues.sumOf { it.amount })}",
+                "TO PAY • ${inr(com.familyhub.app.money.Ledger.sumRupees(dues) { it.amount })}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
                 modifier = Modifier.weight(1f)
@@ -423,7 +423,7 @@ fun DueCalendarScreen(env: AppEnv) {
                         }
                         val unpaid = dues.filter { it.status != "PAID" }
                         Text(
-                            "${plural(unpaid.size, "unpaid due")} • ${inr(unpaid.sumOf { it.amount })} • paid ${inr(dues.filter { it.status == "PAID" }.sumOf { it.amount })}",
+                            "${plural(unpaid.size, "unpaid due")} • ${inr(com.familyhub.app.money.Ledger.sumRupees(unpaid) { it.amount })} • paid ${inr(com.familyhub.app.money.Ledger.sumRupees(dues.filter { it.status == "PAID" }) { it.amount })}",
                             style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp)
                         )
                     }
@@ -455,7 +455,7 @@ fun AccountsScreen(env: AppEnv) {
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Total in accounts", style = MaterialTheme.typography.labelMedium)
-                        Text(inr(balances.sumOf { it.second.balance }), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(inr(balances.sumOf { com.familyhub.app.money.Ledger.paise(it.second.balance) }.let(com.familyhub.app.money.Ledger::rupees)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                             val pad = PaddingValues(horizontal = 8.dp)
                             Button(onClick = { env.navigate("transfer") }, Modifier.weight(1f), contentPadding = pad) { Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Transfer", maxLines = 1) }
@@ -677,7 +677,7 @@ fun CreditCardsScreen(env: AppEnv) {
         ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Add / edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Row { Stat("Total outstanding", inr(status.sumOf { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(status.sumOf { it.amountDue }), Modifier.weight(1f), Red) }
+                Row { Stat("Total outstanding", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.amountDue }), Modifier.weight(1f), Red) }
             }
             if (cards.isEmpty()) item { Text("Add a card with its statement and due dates. Purchases count as spending when you make them; paying the bill lowers what you owe and is not counted again.", style = MaterialTheme.typography.bodySmall) }
             items(cards.indices.toList()) { i ->
@@ -764,7 +764,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val spends = remember(env.data) {
         tx.filter { Ledger.isSpend(it) && Ledger.touchesCard(it, card) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) > c.lastStatementMillis - 90 * Ledger.DAY }
     }
-    val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }.toList().sortedByDescending { it.second }
+    val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }.toList().sortedByDescending { it.second }
     if (pay) {
         val d = issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }

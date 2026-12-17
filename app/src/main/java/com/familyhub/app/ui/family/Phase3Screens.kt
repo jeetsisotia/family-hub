@@ -301,7 +301,7 @@ fun MoneyIntelScreen(env: AppEnv) {
     val found = remember(expenses, items) { RecurringFinder.findScoped(expenses, items) }
     // Member split from shared entries only (never someone else's "Only me" records).
     val byMember = remember(t) { t.spends.filter { it["_private"] != true }.groupBy { (it["memberName"] as? String).orEmpty().ifBlank { "Not set" } }
-        .map { (k, v) -> k to v.sumOf { Ledger.spendAmount(it) } }.sortedByDescending { it.second } }
+        .map { (k, v) -> k to v.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }.sortedByDescending { it.second } }
     val tips = Intel.suggestions(lines, mom, recurringMonthly, unusual)
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Money insights", onBack = env.onBack)

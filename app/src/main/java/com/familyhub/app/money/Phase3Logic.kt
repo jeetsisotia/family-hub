@@ -30,7 +30,7 @@ object Goals {
         }.sortedByDescending { it.atMillis }
 
     fun byMember(g: Map<String, Any?>): List<Pair<String, Double>> =
-        contributions(g).groupBy { it.by.ifBlank { "Someone" } }.map { (k, v) -> k to v.sumOf { it.amount } }.sortedByDescending { it.second }
+        contributions(g).groupBy { it.by.ifBlank { "Someone" } }.map { (k, v) -> k to com.familyhub.app.money.Ledger.sumRupees(v) { it.amount } }.sortedByDescending { it.second }
 
     /** Fields to save for a new contribution (a negative amount is a withdrawal). Records completion when it is reached. */
     fun contributionFields(g: Map<String, Any?>, c: Contribution): Map<String, Any?> {
@@ -161,8 +161,8 @@ object Reports {
     fun memberCsv(expenses: List<Map<String, Any?>>, from: Long, to: Long): String {
         val t = Ledger.totals(expenses, from, to)
         return (listOf(row("Member", "Amount (INR)", "Entries")) + t.spends.groupBy { it.s("memberName").ifBlank { "Not set" } }
-            .map { (m, l) -> m to l }.sortedByDescending { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }
-            .map { (m, l) -> row(m, r2(l.sumOf { Ledger.spendAmount(it) }), l.size) }).joinToString("\n")
+            .map { (m, l) -> m to l }.sortedByDescending { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }
+            .map { (m, l) -> row(m, r2(l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees)), l.size) }).joinToString("\n")
     }
 
     fun recurringCsv(suggestions: List<RecurringFinder.Suggestion>, subscriptions: List<Map<String, Any?>>): String =

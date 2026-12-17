@@ -1013,4 +1013,11 @@ fun emiLinkChecks() {
         !hides(unlinked + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 24.0)))
     check("EMI reminder safety: a deleted entry does not hide it", !hides(unlinked + mapOf("isDeleted" to true)))
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
+    // Money is summed in whole paise: ten 0.10 amounts are exactly 1.00 (adding Doubles gives 0.9999999999999999).
+    val tenths = List(10) { 0.1 }
+    check("paise sum: ten ₹0.10 amounts total exactly ₹1.00", Ledger.sumRupees(tenths) { it } == 1.0, Ledger.sumRupees(tenths) { it })
+    check("paise sum: 0.10 + 0.20 - 0.30 is exactly zero", Ledger.sumRupees(listOf(0.1, 0.2, -0.3)) { it } == 0.0)
+    check("paise sum: missing and non-finite amounts count as zero",
+        Ledger.sumRupees(listOf<Double?>(12.5, null, Double.NaN, Double.POSITIVE_INFINITY, 7.5)) { it } == 20.0)
+    check("paise sum: an empty list is zero", Ledger.sumRupees(emptyList<Double>()) { it } == 0.0)
 }
