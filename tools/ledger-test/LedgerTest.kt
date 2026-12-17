@@ -919,6 +919,10 @@ fun main() {
     moneyChecks7()
     moneyChecks8()
     moneyChecks9()
+    moneyChecks10()
+    moneyChecks11()
+    moneyChecks12()
+    moneyChecks13()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1385,5 +1389,78 @@ fun moneyChecks9() {
         check("category unchanged name: nothing to update", Rc.dependents(items2, "Dining", "Dining").isEmpty() && Rc.dependents(items2, "Unused", "X").isEmpty())
     }
     check("rules: reapply covers that merchant's live entries only", R.covered(on, tx).map { it["id"] } == listOf("t1", "t2"))
+}
+
+fun moneyChecks10() {
+    // 2.2 budget rollover and spending pace.
+    val B = com.familyhub.app.money.BudgetPace
+    val day = 86_400_000L
+    check("rollover: unspent part carries when on", B.carried(1_000_000, 700_000, true) == 300_000L)
+    check("rollover: nothing carries when off", B.carried(1_000_000, 700_000, false) == 0L)
+    check("rollover: overspending never carries", B.carried(1_000_000, 1_200_000, true) == 0L)
+    check("rollover: no budget last month, nothing carries", B.carried(0, 0, true) == 0L)
+    val start = 0L; val end = 30 * day - 1   // a 30-day month
+    val p = B.pace(3_000_000, 0, 1_000_000, start, end, 9 * day + 5)   // day 10, ₹10,000 of ₹30,000
+    check("pace: even share by day 10 is a third", p.expectedByNowPaise == 1_000_000L && p.daysLeft == 20)
+    check("pace: on track at an even pace", p.status == com.familyhub.app.money.BudgetPace.Status.ON_TRACK && p.projectedPaise == 3_000_000L)
+    check("pace: per-day allowance for the rest", p.perDayLeftPaise == 100_000L)
+    val fast = B.pace(3_000_000, 0, 1_800_000, start, end, 9 * day)
+    check("pace: spending fast is flagged before going over", fast.status == com.familyhub.app.money.BudgetPace.Status.FAST && fast.projectedPaise == 5_400_000L)
+    check("pace: over budget", B.pace(3_000_000, 0, 3_100_000, start, end, 20 * day).status == com.familyhub.app.money.BudgetPace.Status.OVER)
+    check("pace: rollover raises the limit and shows what carried", B.pace(3_000_000, 300_000, 3_100_000, start, end, 20 * day).let { it.status != com.familyhub.app.money.BudgetPace.Status.OVER && it.limitPaise == 3_300_000L && it.carriedPaise == 300_000L })
+    check("pace: no projection on the first day", B.pace(3_000_000, 0, 500_000, start, end, 2 * 3_600_000L).projectedPaise == null)
+    check("pace: last day leaves the remainder for today", B.pace(3_000_000, 0, 2_900_000, start, end, end).let { it.daysLeft == 0 && it.perDayLeftPaise == 100_000L })
+}
+
+fun moneyChecks11() {
+    // 2.2 salary tracking from the ledger.
+    val M = com.familyhub.app.money.MoneyPlans
+    fun at(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance().apply { clear(); set(y, m, d, 10, 0) }.timeInMillis
+    fun inc(id: String, amt: Double, t: Long, cat: String = "Salary", title: String = "ACME PVT LTD") =
+        mapOf("id" to id, "type" to "INCOME", "amountInr" to amt, "dateMillis" to t, "category" to cat, "title" to title, "isDeleted" to false)
+    val ledger = listOf(
+        inc("s1", 85_000.0, at(2026, 8, 30)), inc("s2", 85_000.0, at(2026, 9, 31)), inc("s3", 92_500.50, at(2026, 10, 30)),
+        inc("x", 500.0, at(2026, 10, 12), "Interest", "INT CREDIT"),
+        inc("w", 1_200.0, at(2026, 10, 2), "Other", "NEFT SAL CR BONUS"),
+        mapOf("id" to "d", "type" to "INCOME", "amountInr" to 99_999.0, "dateMillis" to at(2026, 10, 15), "category" to "Salary", "isDeleted" to true))
+    val s = M.salary(ledger, at(2026, 11, 17))
+    check("salary: interest is not salary, salary words count", !M.isSalary(ledger[3]) && M.isSalary(ledger[4]))
+    check("salary: deleted entries are left out", s.months.sumOf { it.paise } == 26_370_050L)
+    check("salary: change from last month in paise (raise plus a bonus credit)", s.changePaise == 750_050L + 120_000L)
+    check("salary: usual day from recent months", s.usualDay == 30)
+    check("salary: not late before the usual day", !s.lateThisMonth)
+    val early = listOf(inc("e1", 50_000.0, at(2026, 8, 1)), inc("e2", 50_000.0, at(2026, 9, 1)), inc("e3", 50_000.0, at(2026, 10, 2)))
+    check("salary: late when the usual day plus 3 days passed with nothing this month", M.salary(early, at(2026, 11, 10)).lateThisMonth)
+    check("salary: not late within the 3 days' grace", !M.salary(early, at(2026, 11, 4)).lateThisMonth)
+    check("salary: not late once this month's salary arrived", !M.salary(early + inc("e4", 50_000.0, at(2026, 11, 3)), at(2026, 11, 10)).lateThisMonth)
+    check("salary: one month is not enough for a usual day", M.salary(listOf(ledger[0]), at(2026, 9, 5)).usualDay == null)
+}
+
+fun moneyChecks12() {
+    // 2.2 net-worth history: one private snapshot per month, written only when it changed.
+    val N = com.familyhub.app.money.NetWorthHistory
+    fun at(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0) }.timeInMillis
+    check("net worth: one id per calendar month", N.id(at(2026, 11, 1)) == "nw_202612" && N.id(at(2026, 11, 31)) == "nw_202612" && N.id(at(2027, 0, 1)) == "nw_202701")
+    val dec = N.data(500_000.25, 120_000.0, at(2026, 11, 17)) + ("id" to "nw_202612")
+    check("net worth: exact paise", dec["netPaise"] == 38_000_025L)
+    check("net worth: unchanged figures are not written again", !N.needsWrite(dec, N.data(500_000.25, 120_000.0, at(2026, 11, 18))))
+    check("net worth: changed figures update the month", N.needsWrite(dec, N.data(500_100.0, 120_000.0, at(2026, 11, 18))) && N.needsWrite(null, dec))
+    val nov = N.data(450_000.0, 130_000.0, at(2026, 10, 30)) + ("id" to "nw_202611")
+    val s = N.series(listOf(dec, nov, mapOf("type" to "goal")))
+    check("net worth: series oldest first", s.map { it.month } == listOf(10, 11) && s[1].netPaise - s[0].netPaise == 6_000_025L)
+}
+
+fun moneyChecks13() {
+    // 2.2 insurance claims on top of reimbursements.
+    val M = com.familyhub.app.money.MoneyPlans
+    val bill = mapOf("id" to "h1", "type" to "EXPENSE", "amountInr" to 48_250.75, "dateMillis" to 1_000L, "title" to "City Hospital", "isDeleted" to false)
+    val claim = bill + M.insuranceClaim("private:pol1", "Star Health", " CLM-778 ", 5L) + ("refundAmount" to 30_000.0)
+    val r = M.reimbursements(listOf(claim)).single()
+    check("claim: linked to the policy, number trimmed, filed", r.isInsurance && r.policyKey == "private:pol1" && r.claimNumber == "CLM-778" && r.claimStatus == M.CLAIM_FILED && r.from == "Insurance: Star Health")
+    check("claim: outstanding is the bill less money received, in paise", r.outstandingPaise == 1_825_075L)
+    val rej = M.reimbursements(listOf(claim + ("claimStatus" to M.CLAIM_REJECTED))).single()
+    check("claim: a rejected claim is not money still to come", rej.outstandingPaise == 0L && rej.settled && M.reimbursementTotals(listOf(rej)).outstandingPaise == 0L)
+    check("claim: an unknown status is ignored", M.reimbursements(listOf(claim + ("claimStatus" to "Lost"))).single().claimStatus == "")
+    check("claim: an ordinary reimbursement is not insurance", !M.reimbursements(listOf(bill + mapOf("reimbursable" to true))).single().isInsurance)
 }
 
