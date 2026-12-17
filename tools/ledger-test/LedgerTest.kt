@@ -920,6 +920,7 @@ fun main() {
     moneyChecks8()
     moneyChecks9()
     moneyChecks10()
+    moneyChecks11()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1407,5 +1408,29 @@ fun moneyChecks10() {
     check("pace: rollover raises the limit and shows what carried", B.pace(3_000_000, 300_000, 3_100_000, start, end, 20 * day).let { it.status != com.familyhub.app.money.BudgetPace.Status.OVER && it.limitPaise == 3_300_000L && it.carriedPaise == 300_000L })
     check("pace: no projection on the first day", B.pace(3_000_000, 0, 500_000, start, end, 2 * 3_600_000L).projectedPaise == null)
     check("pace: last day leaves the remainder for today", B.pace(3_000_000, 0, 2_900_000, start, end, end).let { it.daysLeft == 0 && it.perDayLeftPaise == 100_000L })
+}
+
+fun moneyChecks11() {
+    // 2.2 salary tracking from the ledger.
+    val M = com.familyhub.app.money.MoneyPlans
+    fun at(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance().apply { clear(); set(y, m, d, 10, 0) }.timeInMillis
+    fun inc(id: String, amt: Double, t: Long, cat: String = "Salary", title: String = "ACME PVT LTD") =
+        mapOf("id" to id, "type" to "INCOME", "amountInr" to amt, "dateMillis" to t, "category" to cat, "title" to title, "isDeleted" to false)
+    val ledger = listOf(
+        inc("s1", 85_000.0, at(2026, 8, 30)), inc("s2", 85_000.0, at(2026, 9, 31)), inc("s3", 92_500.50, at(2026, 10, 30)),
+        inc("x", 500.0, at(2026, 10, 12), "Interest", "INT CREDIT"),
+        inc("w", 1_200.0, at(2026, 10, 2), "Other", "NEFT SAL CR BONUS"),
+        mapOf("id" to "d", "type" to "INCOME", "amountInr" to 99_999.0, "dateMillis" to at(2026, 10, 15), "category" to "Salary", "isDeleted" to true))
+    val s = M.salary(ledger, at(2026, 11, 17))
+    check("salary: interest is not salary, salary words count", !M.isSalary(ledger[3]) && M.isSalary(ledger[4]))
+    check("salary: deleted entries are left out", s.months.sumOf { it.paise } == 26_370_050L)
+    check("salary: change from last month in paise (raise plus a bonus credit)", s.changePaise == 750_050L + 120_000L)
+    check("salary: usual day from recent months", s.usualDay == 30)
+    check("salary: not late before the usual day", !s.lateThisMonth)
+    val early = listOf(inc("e1", 50_000.0, at(2026, 8, 1)), inc("e2", 50_000.0, at(2026, 9, 1)), inc("e3", 50_000.0, at(2026, 10, 2)))
+    check("salary: late when the usual day plus 3 days passed with nothing this month", M.salary(early, at(2026, 11, 10)).lateThisMonth)
+    check("salary: not late within the 3 days' grace", !M.salary(early, at(2026, 11, 4)).lateThisMonth)
+    check("salary: not late once this month's salary arrived", !M.salary(early + inc("e4", 50_000.0, at(2026, 11, 3)), at(2026, 11, 10)).lateThisMonth)
+    check("salary: one month is not enough for a usual day", M.salary(listOf(ledger[0]), at(2026, 9, 5)).usualDay == null)
 }
 

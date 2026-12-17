@@ -159,4 +159,44 @@ object MoneyPlans {
             RECORD_CATEGORIES.mapNotNull { k -> cats.entries.filter { it.key.equals(k, true) }.sumOf { it.value }.takeIf { it > 0 }?.let { k to it } },
             inPeriod.size)
     }
+
+    // ---------- salary ----------
+
+    data class SalaryMonth(val year: Int, val month: Int, val paise: Long, val credits: Int, val lastDay: Int)
+    data class Salary(
+        val months: List<SalaryMonth>,
+        /** Usual day of the month the salary arrives (the median of recent months); null before two months. */
+        val usualDay: Int?,
+        /** Change of the latest full month against the one before, in paise; null before two months. */
+        val changePaise: Long?,
+        /** True when this month has no salary yet and the usual day (plus 3 days' grace) has passed. */
+        val lateThisMonth: Boolean
+    )
+
+    private val salaryWords = Regex("""\b(salary|payroll|sal\s*cr|stipend)\b""", RegexOption.IGNORE_CASE)
+
+    /** Income entries that are salary: category "Salary", or salary words in the title or merchant. */
+    fun isSalary(r: Map<String, Any?>): Boolean = Ledger.live(r) && Ledger.isIncome(r) &&
+        (r.s("category").equals("Salary", true) || salaryWords.containsMatchIn(r.s("title") + " " + r.s("merchant")))
+
+    /** Salary per calendar month, newest first, from the ledger; nothing is estimated. */
+    fun salary(ledger: List<Map<String, Any?>>, now: Long): Salary {
+        val cal = Calendar.getInstance()
+        val byMonth = ledger.filter(::isSalary).mapNotNull { r ->
+            val at = r.l("dateMillis") ?: return@mapNotNull null
+            cal.timeInMillis = at
+            Triple(cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH), Ledger.paise(r.n("amountInr") ?: 0.0))
+        }.groupBy { it.first }
+        val months = byMonth.map { (ym, l) -> SalaryMonth(ym / 12, ym % 12, l.sumOf { it.third }, l.size, l.maxOf { it.second }) }
+            .sortedByDescending { it.year * 12 + it.month }
+        cal.timeInMillis = now
+        val thisYm = cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
+        val today = cal.get(Calendar.DAY_OF_MONTH)
+        val past = months.filter { it.year * 12 + it.month < thisYm }
+        val usual = past.take(6).map { it.lastDay }.sorted().takeIf { it.size >= 2 }?.let { it[it.size / 2] }
+        val change = if (past.size >= 2) past[0].paise - past[1].paise else null
+        val hasThis = months.any { it.year * 12 + it.month == thisYm }
+        val late = usual != null && !hasThis && today > (usual + 3).coerceAtMost(cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+        return Salary(months, usual, change, late)
+    }
 }

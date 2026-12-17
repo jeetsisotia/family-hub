@@ -56,12 +56,13 @@ fun MoneyPlansScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Plans & reviews", onBack = env.onBack, compact = true) {}
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("year" to "Year review", "claims" to "Reimbursements", "lending" to "Lending", "sinking" to "Sinking funds").forEach { (k, l) ->
+            listOf("year" to "Year review", "salary" to "Salary", "claims" to "Reimbursements", "lending" to "Lending", "sinking" to "Sinking funds").forEach { (k, l) ->
                 GlassFilterChip(selected = tab == k, onClick = { tab = k }, label = { Text(l, maxLines = 1) })
             }
         }
         when (tab) {
             "year" -> YearReview(ledger, now)
+            "salary" -> SalaryTab(ledger, now)
             "claims" -> Reimbursements(env, ledger, now)
             "lending" -> Lending(env, ledger)
             else -> SinkingFunds(env, now)
@@ -335,3 +336,40 @@ private fun SinkingFunds(env: AppEnv, now: Long) {
         }
     }
 }
+
+/** Money 2.2 salary tracking: salary credits by month from the ledger, the usual pay day and changes; nothing estimated. */
+@Composable
+private fun SalaryTab(ledger: List<Map<String, Any?>>, now: Long) {
+    val s = remember(ledger, now) { MoneyPlans.salary(ledger, now) }
+    val monthName = remember { java.text.DateFormatSymbols(java.util.Locale.ENGLISH).shortMonths }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Income entries in the Salary category, or with salary words such as \"SAL CR\" in the bank message. " +
+                "Change an entry's category to Salary to include it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (s.months.isEmpty()) item { Text("No salary credits found yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    s.usualDay?.let { Text("Usually arrives by day $it of the month") }
+                    s.changePaise?.let { c -> if (c != 0L) Text((if (c > 0) "Up " else "Down ") + inr(Ledger.rupees(kotlin.math.abs(c))) + " from the month before",
+                        color = if (c > 0) Color(0xFF34C759) else MaterialTheme.colorScheme.error) }
+                    if (s.lateThisMonth) Text("This month's salary has not been recorded yet. If it has arrived, check the bank message was imported.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        items(s.months.take(24), key = { it.year * 12 + it.month }) { m ->
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${monthName[m.month]} ${m.year}", fontWeight = FontWeight.SemiBold)
+                        Text(if (m.credits > 1) "${m.credits} credits, last on day ${m.lastDay}" else "On day ${m.lastDay}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(inr(Ledger.rupees(m.paise)), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
