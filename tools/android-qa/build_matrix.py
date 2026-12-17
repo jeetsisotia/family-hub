@@ -74,11 +74,40 @@ def source_routes():
 HOOKS = ("sync_offline", "sync_saved", "group_ringing", "group_call", "call_keyboard")
 
 
+def module_forms():
+    """route -> how a generic create scenario can fill the module's form: collection, type and the text/number fields.
+    Modules whose required fields need a picker (date, choice, member, photo, time) are listed as unsupported, not skipped."""
+    out = {}
+    for p in (SRC / "ui/modules").glob("*.kt"):
+        text = read(p)
+        for m in re.finditer(r"ModuleDef\((.*?)\n\)\n", text, re.S):
+            body = m.group(1)
+            route = re.search(r'route = "([a-z0-9_]+)"', body)
+            coll = re.search(r'collection = "([A-Za-z0-9_]+)"', body)
+            if not route or not coll:
+                continue
+            typ = re.search(r'typeValue = "([A-Za-z0-9_]+)"', body)
+            fields = []
+            for f in re.finditer(r'FieldDef\("([A-Za-z0-9_]+)",\s*"([^"]+)"([^)]*)\)', body):
+                rest = f.group(3)
+                kind = (re.search(r"FieldType\.([A-Z]+)", rest) or [None, "TEXT"])[1]
+                fields.append({"key": f.group(1), "label": f.group(2), "type": kind, "required": "required = true" in rest})
+            need = [x for x in fields if x["required"]]
+            ok = bool(need) and all(x["type"] in ("TEXT", "NUMBER") for x in need)
+            out[route.group(1)] = {"collection": coll.group(1), "type": typ.group(1) if typ else "", "supported": ok,
+                                   "fill": [{"label": x["label"], "number": x["type"] == "NUMBER"} for x in need] if ok else []}
+    return out
+
+
 def build():
+    forms = module_forms()
     items = []
     for route, src in sorted(source_routes().items()):
-        items.append({"id": route.replace(":", "_"), "route": route, "group": group_of(route), "source": src,
-                      "kind": "hook" if route in HOOKS else "screen"})
+        item = {"id": route.replace(":", "_"), "route": route, "group": group_of(route), "source": src,
+                "kind": "hook" if route in HOOKS else "screen"}
+        if route in forms:
+            item["form"] = forms[route]
+        items.append(item)
     return {"generated_from": "app sources", "count": len(items), "routes": items}
 
 
