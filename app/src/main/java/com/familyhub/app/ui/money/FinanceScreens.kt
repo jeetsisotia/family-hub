@@ -551,23 +551,46 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
     }
     var reconcile by remember { mutableStateOf(false) }
     var stmt by remember { mutableStateOf("") }
+    var stmtDate by remember { mutableLongStateOf(Ledger.startOfDay(System.currentTimeMillis()) + 12 * 3_600_000L) }
+    // Guided reconciliation: reported amount and date to explain (from the bank alert, or a statement typed in).
+    var review by remember { mutableStateOf<Pair<Double, Long>?>(null) }
+    review?.let { (amount, at) ->
+        val rep = remember(env.data, amount, at) { com.familyhub.app.money.Reconciliation.account(account, tx, debit, amount, at) }
+        ReconcileSheet(
+            env, title = "Check ${account.str("title")}", what = "balance", report = rep,
+            actions = listOf(
+                ReconcileAction("Set the opening balance and date", "edit:accounts:" + Ledger.instrumentRouteKey(account)),
+                ReconcileAction("Import a statement for missing months", "statement_import"),
+                ReconcileAction("Review possible duplicates", "duplicates"),
+                ReconcileAction("Set the account on entries without one", "transactions_untagged")
+            ),
+            preview = runCatching { com.familyhub.app.money.Reconciliation.adjustmentPreview(account, rep, System.currentTimeMillis()) }.getOrNull(),
+            onAdjust = { _ -> scope.launch { reconcileWithFeedback(env, account, amount, at, context) } },
+            onDismiss = { review = null }
+        )
+    }
     if (reconcile) {
         GlassDialog(
             onDismissRequest = { reconcile = false },
             title = { Text("Match statement balance") },
             text = {
                 Column {
-                    Text("Sarah AI shows ${inr(b.balance)}. Enter the balance on your bank statement or app; the difference is saved as an adjustment, not spending.")
+                    Text("Enter the balance from your bank statement or app and the date it is for. SARAH then compares it with its own balance for that date and explains any difference; nothing is saved until you confirm.")
                     GlassInputField(stmt, { s -> stmt = s.filter { it.isDigit() || it == '.' || it == '-' } }, label = { Text("Statement balance (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    TextButton(onClick = {
+                        val c = Calendar.getInstance().apply { timeInMillis = stmtDate }
+                        DatePickerDialog(context, { _, y, m, d -> stmtDate = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0, 0) }.timeInMillis },
+                            c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+                    }) { Text("Balance at the end of " + formatDate(stmtDate)) }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val v = stmt.toDoubleOrNull()
                     reconcile = false
-                    if (v != null) scope.launch { reconcileWithFeedback(env, account, v, null, context) }
-                }) { Text("Save") }
+                    if (v != null) review = v to Ledger.endOfDay(stmtDate)
+                }) { Text("Compare") }
             },
             dismissButton = { TextButton(onClick = { reconcile = false }) { Text("Cancel") } }
         )
@@ -597,9 +620,7 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
                             Text("Bank ${account.str("lastSeenBalanceFrom").ifBlank { "alert" }.lowercase()} reported ${inr(seen)} on ${formatDate(seenAt)}$difference",
                                 style = MaterialTheme.typography.labelMedium)
                             if (off != null && off != 0.0) {
-                                TextButton(onClick = { scope.launch { reconcileWithFeedback(env, account, seen, seenAt, context) } }) {
-                                    Text("Match to ${inr(seen)} (saves a ${inr(off)} adjustment)")
-                                }
+                                TextButton(onClick = { review = seen to seenAt }) { Text("Review the ${inr(kotlin.math.abs(off))} difference") }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -758,6 +779,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val issuerDue = remember(env.data, cardId) { DueActions.savedBillForCard(env, card, c, now) }
     val issuerOpen = issuerDue?.takeUnless { it.status == "PAID" }
     var pay by remember { mutableStateOf(false) }
+    var cardReview by remember { mutableStateOf<com.familyhub.app.money.Reconciliation.Report?>(null) }
     val history = c.history.asReversed()
     var selectedStatement by remember(env.uid, env.familyId, cardId) { mutableStateOf<Long?>(null) }
     val selectedCycle = history.firstOrNull { it.statementMillis == selectedStatement } ?: history.lastOrNull()
@@ -771,6 +793,17 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
         tx.filter { Ledger.isSpend(it) && Ledger.touchesCard(it, card) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) > c.lastStatementMillis - 90 * Ledger.DAY }
     }
     val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }.toList().sortedByDescending { it.second }
+    cardReview?.let { cr ->
+        ReconcileSheet(
+            env, title = "Check ${c.title}", what = "available limit", report = cr,
+            actions = listOf(
+                ReconcileAction("Set the card on entries without one", "transactions_untagged"),
+                ReconcileAction("Edit this card (limit, dates)", "edit:card_list:" + Ledger.instrumentRouteKey(card)),
+                ReconcileAction("Import a card statement", "statement_import")
+            ),
+            preview = null, onAdjust = null, onDismiss = { cardReview = null }
+        )
+    }
     if (pay) {
         val d = issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }
@@ -786,6 +819,12 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                         Row { Stat("Statement", formatDate(c.lastStatementMillis), Modifier.weight(1f)); Stat("Due date", formatDate(c.dueMillis), Modifier.weight(1f)); Stat("Unbilled", inr(c.unbilled), Modifier.weight(1f)) }
                         Row { Stat("Paid since bill", inr(c.paidSinceStatement), Modifier.weight(1f), Green); Stat("Rewards", (card["rewardPoints"] as? Number)?.toLong()?.toString() ?: "—", Modifier.weight(1f)); Stat("Next statement", formatDate(c.nextStatementMillis), Modifier.weight(1f)) }
                         CardReports(card, now)
+                        Ledger.reportedCardCredit(card, now)?.let { r ->
+                            val cr = remember(env.data, r) { com.familyhub.app.money.Reconciliation.cardAvailable(card, env.data["expenses"].orEmpty(), r.available, r.seenAt) }
+                            if (cr != null && !cr.matches) TextButton(onClick = { cardReview = cr }) {
+                                Text("Review the ${inr(Ledger.rupees(kotlin.math.abs(cr.differencePaise)))} difference in available limit")
+                            }
+                        }
                         if (c.creditBalance > 0) Text("Excess credit ${inr(c.creditBalance)}", style = MaterialTheme.typography.bodySmall)
                         issuerOpen?.let {
                             Text("Issuer bill remaining ${inr(DueActions.payableAmount(env, it))}", style = MaterialTheme.typography.bodySmall)

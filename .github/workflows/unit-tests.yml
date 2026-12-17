@@ -76,8 +76,8 @@ jobs:
           }
           W=$RUNNER_TEMP/w; mkdir -p $W
 
-          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $A/money/MoneyPlans.kt $A/money/MerchantRecategorize.kt $W/ && \
-            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt $W/LoanPrepay.kt $W/Xirr.kt $W/Investments.kt $W/MoneyPlans.kt $W/MerchantRecategorize.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
+          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $A/money/MoneyPlans.kt $A/money/MerchantRecategorize.kt $A/money/Reconciliation.kt $W/ && \
+            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt $W/LoanPrepay.kt $W/Xirr.kt $W/Investments.kt $W/MoneyPlans.kt $W/MerchantRecategorize.kt $W/Reconciliation.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
           run "Money engine (ledger-test)" $W/ledger.jar
 
           (cd tools/import-test && \

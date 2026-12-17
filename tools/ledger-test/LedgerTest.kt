@@ -6,6 +6,7 @@ import com.familyhub.app.money.Xirr
 import com.familyhub.app.money.Investments
 import com.familyhub.app.money.MoneyPlans
 import com.familyhub.app.money.MerchantRecategorize
+import com.familyhub.app.money.Reconciliation
 import java.util.Calendar
 
 var failures = 0
@@ -1278,5 +1279,50 @@ fun emiLinkChecks() {
         check("Retry writes only what did not get through (635 left, none twice)", MerchantRecategorize.remaining(bigPlan, fresh, "Dining").size == 635)
         check("a transfer or a nameless entry gets no merchant review",
             !MerchantRecategorize.eligible(t("z", "Connaught Plaza Restau", 1.0, "Other", 1, mapOf("type" to "TRANSFER"))) && !MerchantRecategorize.eligible(t("y", "UPI", 1.0, "Other", 1)))
+    }
+    // 2.2 guided reconciliation: reported vs calculated at the same date, explained, adjustment only previewed.
+    run {
+        val hdfc = mapOf("id" to "hdfc", "type" to "account", "title" to "HDFC Savings", "last4" to "2855", "isDeleted" to false,
+            "lastSeenBalanceFrom" to "SMS")
+        fun e(id: String, ty: String, amt: Double, d: Long, extra: Map<String, Any?> = emptyMap()) =
+            mapOf("id" to id, "type" to ty, "title" to id, "amountInr" to amt, "dateMillis" to d, "accountId" to "hdfc", "account" to "HDFC Savings", "isDeleted" to false) + extra
+        val tx = listOf(
+            e("salary", "INCOME", 50000.0, at(2026, 9, 1)), e("rent", "EXPENSE", 25000.0, at(2026, 9, 5)),
+            e("salary2", "INCOME", 50000.0, at(2026, 11, 1)), e("emi", "EXPENSE", 55899.0, at(2026, 11, 10)),
+            e("coffee", "EXPENSE", 250.0, at(2026, 11, 12)), e("coffee2", "EXPENSE", 250.0, at(2026, 11, 12)),
+            mapOf("id" to "loose", "type" to "EXPENSE", "title" to "Payment", "amountInr" to 79989.0, "dateMillis" to at(2026, 10, 20), "isDeleted" to false))
+        val reportAt = at(2026, 11, 15)
+        val r = Reconciliation.account(hdfc, tx, emptyList(), 99090.0, reportAt)
+        check("reconcile: calculated balance at the reported date and the exact difference (₹99,090 − ₹18,601 = ₹80,489)",
+            r.calculatedPaise == 18_601_00L && r.differencePaise == 80_489_00L && !r.matches, r.copy(relevant = emptyList(), causes = emptyList()))
+        val kinds = r.causes.map { it.kind }
+        check("reconcile: explains a missing opening balance, a month with no entries, duplicates and an entry with no account",
+            kinds.containsAll(listOf("opening", "gap", "duplicates", "unlinked")), kinds)
+        check("reconcile: the empty month named is October 2026", r.causes.single { it.kind == "gap" }.detail.contains("Oct 2026"))
+        check("reconcile: relevant entries are this account's, within a week of the report", r.relevant.map { it["id"] }.toSet() == setOf("emi", "coffee", "coffee2"), r.relevant.map { it["id"] })
+        val r2 = Reconciliation.account(hdfc, tx, emptyList(), 18601.0 + 79989.0, reportAt)
+        check("reconcile: an entry equal to the difference is pointed out as evidence", r2.causes.any { c -> c.kind == "exact" && c.evidence.any { it["id"] == "loose" } }, r2.causes.map { it.kind })
+        check("reconcile: a matching balance has no causes", Reconciliation.account(hdfc, tx, emptyList(), 18601.0, reportAt).let { it.matches && it.causes.isEmpty() })
+        val now = at(2026, 12, 17)
+        val pv = Reconciliation.adjustmentPreview(hdfc, r, now)
+        check("reconcile: adjustment preview shows amount, date, reason and balance before/after (nothing saved)",
+            pv != null && pv.amountPaise == 80_489_00L && pv.beforePaise == 18_601_00L && pv.afterPaise == 99_090_00L && pv.reason.contains("Not income or spending") &&
+                pv.dateMillis == reportAt, pv)
+        check("reconcile: the preview's id is stable, so confirming twice saves one adjustment", pv?.documentId == Reconciliation.adjustmentPreview(hdfc, r, now)?.documentId)
+        check("reconcile: no adjustment is offered when the balance matches", Reconciliation.adjustmentPreview(hdfc, Reconciliation.account(hdfc, tx, emptyList(), 18601.0, reportAt), now) == null)
+
+        val icici = mapOf("id" to "icici", "type" to "card", "title" to "ICICI Amazon Pay", "last4" to "9007", "limitInr" to 1000000.0,
+            "statementDay" to 5.0, "dueDay" to 23.0, "isDeleted" to false)
+        val cardLoose = mapOf("id" to "amz", "type" to "EXPENSE", "title" to "Amazon", "amountInr" to 72643.0, "dateMillis" to at(2026, 11, 20),
+            "paymentMethod" to "Credit card", "isDeleted" to false)
+        val cr = Reconciliation.cardAvailable(icici, listOf(cardLoose), 927357.0, at(2026, 11, 25))
+        check("card reconcile: limit ₹10,00,000 minus nothing linked = ₹10,00,000; issuer ₹9,27,357; difference −₹72,643",
+            cr != null && cr.calculatedPaise == 10_00_000_00L && cr.differencePaise == -72_643_00L, cr?.copy(relevant = emptyList(), causes = emptyList()))
+        check("card reconcile: explains no linked purchases, credit card entries with no card, and the exact ₹72,643 entry",
+            cr != null && cr.causes.map { it.kind }.containsAll(listOf("card_unlinked", "unlinked", "limit", "exact")), cr?.causes?.map { it.kind })
+        val linked = cardLoose + mapOf("cardId" to "icici", "card" to "ICICI Amazon Pay")
+        check("card reconcile: once the purchase is on the card, the available limit matches",
+            Reconciliation.cardAvailable(icici, listOf(linked), 927357.0, at(2026, 11, 25))?.matches == true)
+        check("card reconcile: a card without a limit cannot be compared", Reconciliation.cardAvailable(icici - "limitInr", listOf(linked), 1.0, at(2026, 11, 25)) == null)
     }
 }
