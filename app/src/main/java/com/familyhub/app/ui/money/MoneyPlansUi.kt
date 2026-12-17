@@ -165,8 +165,20 @@ private fun Reimbursements(env: AppEnv, ledger: List<Map<String, Any?>>, now: Lo
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row { Text(r.title.ifBlank { "Spend" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(prs(r.amountPaise)) }
-                    Text("${formatDate(r.atMillis)} • from ${r.from}", style = MaterialTheme.typography.labelSmall, color = PMuted)
-                    if (r.settled) Text("Paid back in full", color = PGain, style = MaterialTheme.typography.labelMedium)
+                    Text("${formatDate(r.atMillis)} • from ${r.from}" + (if (r.claimNumber.isNotBlank()) " • claim ${r.claimNumber}" else ""), style = MaterialTheme.typography.labelSmall, color = PMuted)
+                    if (r.isInsurance) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        MoneyPlans.CLAIM_STATUSES.forEach { st ->
+                            GlassFilterChip(selected = r.claimStatus == st, onClick = {
+                                val spend = rec(r.id) ?: return@GlassFilterChip
+                                scope.launch {
+                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", spend, mapOf("claimStatus" to st, "updatedAt" to System.currentTimeMillis())) }
+                                    catch (e: Exception) { toast("Not saved: " + (e.message ?: "try again")) }
+                                }
+                            }, label = { Text(st) })
+                        }
+                    }
+                    if (r.rejected) Text("Claim rejected: no longer counted as money to come" + (if (r.receivedPaise > 0) " (${prs(r.receivedPaise)} received stays linked)" else ""), color = PMuted, style = MaterialTheme.typography.labelMedium)
+                    else if (r.settled) Text("Paid back in full", color = PGain, style = MaterialTheme.typography.labelMedium)
                     else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Waiting for ${prs(r.outstandingPaise)}" + (if (r.receivedPaise > 0) " (${prs(r.receivedPaise)} received)" else ""), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                         TextButton(onClick = { receiving = r }) { Text("Link money received") }
@@ -177,6 +189,10 @@ private fun Reimbursements(env: AppEnv, ledger: List<Map<String, Any?>>, now: Lo
     }
     if (marking) {
         var from by rememberSaveable { mutableStateOf("Employer") }
+        // Insurance claims: pick a saved policy, then the bill; the claim is tracked like any other money owed back.
+        val policies = remember(env.data) { env.data["items"].orEmpty().filter { it.str("type") == "policy" && Ledger.live(it) } }
+        var policy by remember { mutableStateOf<Map<String, Any?>?>(null) }
+        var claimNo by rememberSaveable { mutableStateOf("") }
         val spends = remember(ledger) {
             ledger.filter { Ledger.isSpend(it) && it["reimbursable"] != true && (it.lng("dateMillis") ?: 0L) > now - 365L * 86_400_000L }
                 .sortedByDescending { it.lng("dateMillis") ?: 0L }.take(40)
@@ -184,14 +200,22 @@ private fun Reimbursements(env: AppEnv, ledger: List<Map<String, Any?>>, now: Lo
         AlertDialog(onDismissRequest = { marking = false }, title = { Text("Who pays you back?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassInputField(value = from, onValueChange = { from = it.take(40) }, singleLine = true, label = { Text("For example Employer, Insurer, Asha") }, modifier = Modifier.fillMaxWidth())
+                    if (policy == null) GlassInputField(value = from, onValueChange = { from = it.take(40) }, singleLine = true, label = { Text("For example Employer, Insurer, Asha") }, modifier = Modifier.fillMaxWidth())
+                    if (policies.isNotEmpty()) {
+                        Text("Or an insurance claim on:", style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            policies.forEach { p -> GlassFilterChip(selected = policy === p, onClick = { policy = if (policy === p) null else p }, label = { Text(p.str("title").ifBlank { "Policy" }, maxLines = 1) }) }
+                        }
+                        if (policy != null) GlassInputField(value = claimNo, onValueChange = { claimNo = it.take(40) }, singleLine = true, label = { Text("Claim number (optional)") }, modifier = Modifier.fillMaxWidth())
+                    }
                     Text("Then tap the spend:", style = MaterialTheme.typography.labelMedium)
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(spends) { r ->
                             Column(Modifier.fillMaxWidth().clickable {
                                 marking = false
                                 scope.launch {
-                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, mapOf("reimbursable" to true, "reimburseFrom" to from.trim().ifBlank { "Not set" }, "updatedAt" to System.currentTimeMillis())) }
+                                    val pol = policy
+                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, if (pol != null) MoneyPlans.insuranceClaim(Ledger.instrumentRouteKey(pol), pol.str("title"), claimNo, System.currentTimeMillis()) else mapOf("reimbursable" to true, "reimburseFrom" to from.trim().ifBlank { "Not set" }, "updatedAt" to System.currentTimeMillis())) }
                                     catch (e: Exception) { toast("Not saved: " + (e.message ?: "try again")) }
                                 }
                             }.padding(vertical = 6.dp)) {

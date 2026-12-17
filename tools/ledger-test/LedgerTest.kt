@@ -922,6 +922,7 @@ fun main() {
     moneyChecks10()
     moneyChecks11()
     moneyChecks12()
+    moneyChecks13()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1447,5 +1448,19 @@ fun moneyChecks12() {
     val nov = N.data(450_000.0, 130_000.0, at(2026, 10, 30)) + ("id" to "nw_202611")
     val s = N.series(listOf(dec, nov, mapOf("type" to "goal")))
     check("net worth: series oldest first", s.map { it.month } == listOf(10, 11) && s[1].netPaise - s[0].netPaise == 6_000_025L)
+}
+
+fun moneyChecks13() {
+    // 2.2 insurance claims on top of reimbursements.
+    val M = com.familyhub.app.money.MoneyPlans
+    val bill = mapOf("id" to "h1", "type" to "EXPENSE", "amountInr" to 48_250.75, "dateMillis" to 1_000L, "title" to "City Hospital", "isDeleted" to false)
+    val claim = bill + M.insuranceClaim("private:pol1", "Star Health", " CLM-778 ", 5L) + ("refundAmount" to 30_000.0)
+    val r = M.reimbursements(listOf(claim)).single()
+    check("claim: linked to the policy, number trimmed, filed", r.isInsurance && r.policyKey == "private:pol1" && r.claimNumber == "CLM-778" && r.claimStatus == M.CLAIM_FILED && r.from == "Insurance: Star Health")
+    check("claim: outstanding is the bill less money received, in paise", r.outstandingPaise == 1_825_075L)
+    val rej = M.reimbursements(listOf(claim + ("claimStatus" to M.CLAIM_REJECTED))).single()
+    check("claim: a rejected claim is not money still to come", rej.outstandingPaise == 0L && rej.settled && M.reimbursementTotals(listOf(rej)).outstandingPaise == 0L)
+    check("claim: an unknown status is ignored", M.reimbursements(listOf(claim + ("claimStatus" to "Lost"))).single().claimStatus == "")
+    check("claim: an ordinary reimbursement is not insurance", !M.reimbursements(listOf(bill + mapOf("reimbursable" to true))).single().isInsurance)
 }
 

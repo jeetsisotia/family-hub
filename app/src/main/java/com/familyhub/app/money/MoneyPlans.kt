@@ -23,17 +23,31 @@ object MoneyPlans {
     // ---------- reimbursements ----------
 
     data class Reimbursement(val id: String, val title: String, val from: String, val atMillis: Long,
-                             val amountPaise: Long, val receivedPaise: Long) {
-        val outstandingPaise get() = max(0L, amountPaise - receivedPaise)
+                             val amountPaise: Long, val receivedPaise: Long,
+                             /** Insurance claims: the policy's scoped key, the insurer's claim number and its status. */
+                             val policyKey: String = "", val claimNumber: String = "", val claimStatus: String = "") {
+        val rejected get() = claimStatus == CLAIM_REJECTED
+        /** A rejected claim is not money still to come; whatever was received stays linked. */
+        val outstandingPaise get() = if (rejected) 0L else max(0L, amountPaise - receivedPaise)
         val settled get() = outstandingPaise == 0L
+        val isInsurance get() = policyKey.isNotBlank()
     }
+
+    const val CLAIM_FILED = "Filed"; const val CLAIM_APPROVED = "Approved"; const val CLAIM_PAID = "Paid"; const val CLAIM_REJECTED = "Rejected"
+    val CLAIM_STATUSES = listOf(CLAIM_FILED, CLAIM_APPROVED, CLAIM_PAID, CLAIM_REJECTED)
+
+    /** Fields that mark a spend as an insurance claim on [policy] (its scoped key and title). */
+    fun insuranceClaim(policyKey: String, policyTitle: String, claimNumber: String, now: Long): Map<String, Any?> = mapOf(
+        "reimbursable" to true, "reimburseFrom" to "Insurance: " + policyTitle.ifBlank { "policy" }, "claimPolicy" to policyKey,
+        "claimNumber" to claimNumber.trim().take(40), "claimStatus" to CLAIM_FILED, "updatedAt" to now)
 
     fun reimbursements(ledger: List<Map<String, Any?>>): List<Reimbursement> = ledger
         .filter { it["reimbursable"] == true && Ledger.live(it) && Ledger.isPosted(it) && Ledger.type(it) in setOf("EXPENSE", "BILL") }
         .mapNotNull { r ->
             val amt = r.n("amountInr")?.takeIf { it.isFinite() && it > 0 } ?: return@mapNotNull null
             Reimbursement(r.s("id"), r.s("title"), r.s("reimburseFrom").ifBlank { "Not set" }, r.l("dateMillis") ?: 0L,
-                Ledger.paise(amt), Ledger.paise(r.n("refundAmount")?.takeIf { it.isFinite() && it > 0 } ?: 0.0).coerceAtMost(Ledger.paise(amt)))
+                Ledger.paise(amt), Ledger.paise(r.n("refundAmount")?.takeIf { it.isFinite() && it > 0 } ?: 0.0).coerceAtMost(Ledger.paise(amt)),
+                r.s("claimPolicy"), r.s("claimNumber"), r.s("claimStatus").takeIf { it in CLAIM_STATUSES }.orEmpty())
         }.sortedBy { it.atMillis }
 
     data class ReimbursementTotals(val outstandingPaise: Long, val openCount: Int, val oldestOpenMillis: Long?, val byPayer: List<Pair<String, Long>>)

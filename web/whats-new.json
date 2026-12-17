@@ -14,7 +14,8 @@
       {"emoji": "🔁", "text": "Turn on Carry over for a category and what you did not spend last month is added to this month, shown on the budget. Overspending is never carried."},
       {"emoji": "💼", "text": "Plans & reviews has a Salary tab: salary credits month by month, the day it usually arrives, how it changed, and a note if this month's salary has not been recorded yet."},
       {"emoji": "📈", "text": "Financial health now keeps a month-by-month record of your net worth, starting this month, so you can see how it changes. It is kept only for you."},
-      {"emoji": "💱", "text": "A bank message for a spend in another currency (for example USD) is no longer imported with your rupee card limit or balance as the amount."}
+      {"emoji": "💱", "text": "A bank message for a spend in another currency (for example USD) is no longer imported with your rupee card limit or balance as the amount."},
+      {"emoji": "🩺", "text": "Insurance claims: in Plans & reviews → Reimbursements, link a medical or repair bill to one of your policies, add the claim number, and track it as Filed, Approved, Paid or Rejected."}
     ]},
     {"id": 27, "build": 349, "web": false, "date": "Dec 2026", "title": "Category rules you can manage", "items": [
       {"emoji": "📏", "text": "Money → Category rules lists the merchants SARAH categorises for you. Change a rule's category, turn it off, delete it after a confirmation, or reapply it to past entries with a preview and Undo."},
