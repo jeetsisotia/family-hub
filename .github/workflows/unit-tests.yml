@@ -38,6 +38,7 @@ jobs:
           python3 tools/listener-audit/check.py
           python3 tools/money-audit/check.py --self-test
           python3 tools/money-audit/check.py
+          python3 tools/release-notes/check.py --self-test
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
       - name: Validate the cost inventory

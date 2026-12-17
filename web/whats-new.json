@@ -9,6 +9,40 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 24, "build": 346, "web": false, "date": "17 Dec 2026", "title": "Exact money, investments and loan planning", "items": [
+      {"emoji": "📈", "text": "New: Investments in the Money hub. Link your SIP debits from bank SMS or add what you put in; each entry says whether it was imported or entered by you."},
+      {"emoji": "🧮", "text": "Totals are exact to the paisa, and Transactions now shows the same spending as Finance home."},
+      {"emoji": "↩️", "text": "Money back not yet linked to a purchase is listed, so you can link it in one tap."},
+      {"emoji": "🏦", "text": "Loans: see what a prepayment would save, or what closing the loan now would mean."},
+      {"emoji": "💳", "text": "Credit cards show how much of the limit is in use."},
+      {"emoji": "🔔", "text": "Opening a private bank SMS entry from its notification now keeps it in your Personal list."},
+      {"emoji": "⚠️", "text": "If a change cannot be saved, SARAH now tells you instead of failing quietly."}
+    ]},
+    {"id": 23, "build": 345, "web": false, "date": "17 Dec 2026", "title": "Dependable notifications and safer deletes", "items": [
+      {"emoji": "🔔", "text": "Tapping a bank SMS notification opens that transaction, even when the app was closed."},
+      {"emoji": "🧾", "text": "Named bill-due messages (for example a phone bill) are added to Due soon automatically."},
+      {"emoji": "🗑️", "text": "Deleting an entry needs one confirmation, and a delete that is not accepted is shown with Retry."},
+      {"emoji": "👀", "text": "Members who can only view Family money save new entries for themselves."},
+      {"emoji": "⚡", "text": "The app loads your records once when it opens, so screens fill in sooner."}
+    ]},
+    {"id": 22, "build": 341, "web": false, "date": "11 Dec 2026", "title": "Bank SMS added for you", "items": [
+      {"emoji": "📩", "text": "Turn on bank SMS and new bank messages are added for you as private entries, even with the app closed."},
+      {"emoji": "🔒", "text": "Notifications hide the amount on the lock screen and are removed when you sign out."},
+      {"emoji": "💳", "text": "Card statements and EMI due or overdue messages for your saved cards and loans appear in Due soon."},
+      {"emoji": "🔁", "text": "A repeated message is never added twice; anything uncertain waits for your review."},
+      {"emoji": "📊", "text": "You are told about unusual spending, and paying a card bill clears its reminder."}
+    ]},
+    {"id": 21, "build": 330, "web": false, "date": "11 Dec 2026", "title": "Personal and Family stay apart", "items": [
+      {"emoji": "👤", "text": "Accounts, cards, loans and health lists follow the Personal or Family space you choose."},
+      {"emoji": "🏠", "text": "The Home brief is built from your own Finance data."},
+      {"emoji": "🔎", "text": "A search with no match offers to ask SARAH, keeping what you typed."},
+      {"emoji": "⌚", "text": "Connected devices shows which apps counted your steps today."}
+    ]},
+    {"id": 20, "build": 325, "web": false, "date": "11 Dec 2026", "title": "Settle up and steadier EMIs", "items": [
+      {"emoji": "🤝", "text": "Settle up shows who owes whom in the family, with an editor for each record."},
+      {"emoji": "🏦", "text": "Part payments no longer mark an EMI as paid, and an EMI with a matching bank debit is not shown as due."},
+      {"emoji": "📞", "text": "Fixed a crash when a call ended very quickly."}
+    ]},
     {"id": 19, "build": 320, "web": true, "date": "10 Dec 2026", "title": "Search Gmail from the web assistant", "items": [
       {"emoji": "📧", "text": "On the web, open Assistant and Email to search your Gmail, read-only. Access lasts only while the page is open. Put a message in the assistant box to ask about it."}
     ]},
