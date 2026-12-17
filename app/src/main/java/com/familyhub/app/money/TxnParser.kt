@@ -42,6 +42,8 @@ data class ParsedTxn(
  * Promotions, OTPs, due-date reminders and statements are skipped.
  */
 object TxnParser {
+    /** An amount in a foreign currency (code or symbol before the figure). */
+    private val foreignRx = Regex("""(?i)(?:\b(?:usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)\b|[${'$'}€£¥])\s*[:.]?\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?""")
     private val amountRx = Regex("""(?i)(?:rs\.?|inr|₹)\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
     private val debitRx = Regex(
         """(?i)\b(debited|spent|paid|purchase|withdrawn|withdrawal|sent|debit|charged|deducted|used at|used for|txn of|transaction of)\b"""
@@ -103,6 +105,9 @@ object TxnParser {
         val t = text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
         if (t.length < 15 || skipRx.containsMatchIn(t)) return null
         val amountMatch = amountRx.find(t) ?: return null
+        // A spend charged in another currency ("USD 25.00 spent … Avl Lmt INR 1,23,456"): the first rupee figure is then
+        // a limit or balance, never the amount, so the message is not imported as a rupee transaction.
+        foreignRx.find(t)?.let { f -> if (f.range.first < amountMatch.range.first) return null }
         val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
         if (amount <= 0.0 || amount > 50_000_000.0) return null
 
