@@ -1098,33 +1098,31 @@ def tap_any(c, labels, wait=2):
 
 
 def f6_assistant_retry(c):
-    """F6: an assistant action card whose first save is not acknowledged (stalled ack) is retried. Exactly ONE record may exist
-    afterwards, and the live EXPENSE total must be the card's amount once (₹40.00 = 4000 paise)."""
-    def mine():
-        return [d for d in c.db("expenses") if "Rajesh" in json.dumps(d) or str(d.get("amountInr", "")).startswith("40")]
-    before = len(c.db("expenses")); c.net("stall_ack")
-    c.launch("assistant")   # the demo route asks its four fixed prompts itself; the first is the Rs. 40 expense
+    """F6: an assistant action card whose first save is not acknowledged (stalled ack) is retried. Exactly ONE new record may
+    exist afterwards. The synthetic demo has no AI key, so the cards offered are the fixed sample cards (weight, workout, blood
+    pressure), not the Rs. 40 expense: this checks persisted record ids and counts for the first card, NOT the expense total."""
+    cols = ["items", "expenses", "vitals", "health", "workouts", "tasks", "events", "weights", "readings"]
+    def ids():
+        return {(d["_scope"], col, d["_id"]) for col in cols for d in c.db(col) if d.get("isDeleted") not in (True, "true")}
+    before = ids(); c.net("stall_ack")
+    c.launch("assistant")
     c.snap("assistant with cards")
     lb = tap_any(c, ["Add", "Save", "Confirm", "Add expense", "Log"])
-    c.step(f"tapped the card button '{lb}' with the server acknowledgement stalled")
+    c.step(f"tapped the first card button '{lb}' with the server acknowledgement stalled")
     time.sleep(12); c.snap("after stalled save")
     c.net("forward")
-    s = c.screen()
-    if s.find("Retry", True):
+    if c.screen().find("Retry", True):
         c.tap("Retry", exact=True, wait=4); c.step("tapped Retry")
     else:
-        c.warn("the card did not show Retry after the stalled save (it may have confirmed or still be saving)")
-    time.sleep(6)
-    rows = mine(); ids = sorted(d["_id"] for d in rows)
-    live = [d for d in rows if d.get("isDeleted") not in (True, "true")]
-    total = sum(round(float(d.get("amountInr") or 0) * 100) for d in live)
-    c.step(f"persisted after Retry: {len(live)} live record(s) {ids}, total {total} paise (documents before: {before})")
-    if len(live) != 1:
-        dump_db(); raise Fail(f"F6 reproduced: {len(live)} live records after Retry (expected exactly 1): {ids}", c.screen())
-    if total != 4000:
-        raise Fail(f"F6: live total is {total} paise, expected 4000", c.screen())
-    if not str(live[0]["_id"]).startswith("ai"):
-        c.warn(f"record id '{live[0]['_id']}' does not start with 'ai' (the stable per-card id of Build 352+)")
+        c.step("no Retry shown (the write was acknowledged once the network came back)")
+    time.sleep(8)
+    new = sorted(ids() - before)
+    c.step(f"new live records after the stalled save and any Retry: {new}")
+    if len(new) != 1:
+        dump_db(); raise Fail(f"F6: {len(new)} new live records for ONE card (expected exactly 1): {new}", c.screen())
+    if not str(new[0][2]).startswith("ai"):
+        c.warn(f"record id '{new[0][2]}' does not start with 'ai' (the stable per-card id of Build 352+)")
+    c.warn("expense total (4000 paise) NOT verified: the demo assistant has no AI key, so the Rs. 40 expense card is not offered")
 
 
 def s1_concurrent_edit(c):
@@ -1132,7 +1130,8 @@ def s1_concurrent_edit(c):
     both changes. The newer number must survive. The record is seeded with a whole number (stored as an integer, as older data is)."""
     wid, path = "qa_s1_wish", f"users/{UID}/items/qa_s1_wish"
     now = int(time.time() * 1000)
-    base = {"type": "product", "title": "QA S1 Wish", "price": 100, "notes": "a", "isDeleted": False, "updatedAt": now - 120000, "updatedByUid": "someone-else", "updatedByName": "Asha"}
+    base = {"type": "product", "title": "QA S1 Wish", "price": 100, "notes": "a", "isDeleted": False, "updatedAt": now - 120000, "updatedByUid": "someone-else", "updatedByName": "Asha",
+            "visibility": "Only me", "_private": True, "createdByUid": UID, "createdByName": "Demo", "createdAt": now - 200000}
     if c.rest("PATCH", path, base) != 200:
         raise Fail("harness: could not seed the S1 record")
     c.launch("wishlist"); c.expect("QA S1 Wish"); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
