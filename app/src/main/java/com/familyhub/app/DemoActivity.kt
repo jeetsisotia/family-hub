@@ -89,6 +89,7 @@ class DemoActivity : FragmentActivity() {
         if (store == "emulator" && intent.getStringExtra("route") == "sms_e2e") {
             super.onCreate(savedInstanceState)
             val email = intent.getStringExtra("account") ?: "a@e2e.test"
+            com.familyhub.app.money.SmsE2e.markEmulators(this)
             setContent { Text("SMS end-to-end test: $email") }
             lifecycleScope.launch {
                 try { com.familyhub.app.money.SmsE2e.prepare(this@DemoActivity, email) }

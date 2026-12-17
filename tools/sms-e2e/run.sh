@@ -163,8 +163,26 @@ PY
 check "financial consistency after offline recovery: earlier record ids kept, total rose by exactly ₹250.00 (before $LB, after $LA)" $r
 n8=$nba
 
-# Reboot recovery is not run here: test accounts live in emulators that a restarted app process would not use.
-# WorkManager keeps the 15-minute catch-up across reboots (platform behaviour); verified on the owner's phone.
+# Reboot: after the phone restarts (no app opened), a new bank SMS is still added once, and nothing earlier is duplicated.
+# The test install is marked by the SMS e2e setup, so every process start uses the local emulators (FamilyHubApplication).
+nr0=$(docs "$A"); LR0=$(ledger "$A")
+adb reboot >/dev/null 2>&1; sleep 10; adb wait-for-device
+for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r'); info "after reboot: boot_completed=${booted:-?}"
+sleep 15; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; adb shell input keyevent KEYCODE_HOME
+sms VM-HDFCBK "Rs.432.10 debited from A/c XX1234 on 11-12-26 to VPA metro@okaxis UPI Ref 612345678920. Not you? Call 1800"
+for i in $(seq 1 12); do nr1=$(docs "$A"); [ "$nr1" -ge $((nr0 + 1)) ] && break; sleep 5; done
+nr1=$(docs "$A"); LR1=$(ledger "$A")
+[ "$booted" = 1 ] && [ "$nr1" = $((nr0 + 1)) ] && r=PASS || r=FAIL
+check "after a reboot, with the app not opened, a new bank SMS is added exactly once (records $nr0 -> $nr1)" $r
+python3 - "$LR0" "$LR1" <<'PY' && r=PASS || r=FAIL
+import sys
+b,a=sys.argv[1:3]; bi,bt=b.split("|"); ai,at=a.split("|")
+sys.exit(0 if set(bi.split(","))<=set(ai.split(",")) and abs(float(at)-float(bt)-432.10)<0.005 else 1)
+PY
+check "financial consistency after the reboot: earlier record ids kept, total rose by exactly ₹432.10" $r
+n8=$nr1
+
 # Permission revocation (Android stops the app): no reading at all for account A.
 adb shell pm revoke $PKG android.permission.READ_SMS >/dev/null 2>&1
 adb shell pm revoke $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1
