@@ -498,6 +498,7 @@ class MainActivity : FragmentActivity() {
                     val pending by pendingRoute
                     // A screen opened by a notification while the records are still loading was seen (emulator, four runs) not to be
                     // recomposed when they arrive. So the route waits until every record list has delivered once, at most 3 s.
+                    // That first delivery can still be an empty cache result: screens that open a record follow the records themselves.
                     val recordsLoaded = recordsReady && itemRecsLoaded != null && eventRecsLoaded != null &&
                         expenseRecsLoaded != null && taskRecsLoaded != null && tripRecsLoaded != null
                     LaunchedEffect(pending, recordsLoaded) {
