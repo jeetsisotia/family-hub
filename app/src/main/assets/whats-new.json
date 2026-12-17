@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 28, "build": 350, "web": false, "date": "Dec 2026", "title": "Private search and safer restore", "items": [
+      {"emoji": "🔒", "text": "Search looks only through what is on your phone. Your words go to connected apps or Wikipedia only when you tap that button, and recent searches are kept separately for each account."},
+      {"emoji": "🗄️", "text": "Restoring a backup checks which family it is from: a backup of another family is refused, and someone else's Only me entries are never copied into yours."},
+      {"emoji": "🛡️", "text": "A restore never overwrites or duplicates what you already have, including entries you moved between Only me and the family, and it checks on the server that every restored entry arrived."},
+      {"emoji": "💾", "text": "A backup is read back after saving to make sure it is complete, and it tells you if any picture could not be included."}
+    ]},
     {"id": 27, "build": 349, "web": false, "date": "Dec 2026", "title": "Category rules you can manage", "items": [
       {"emoji": "📏", "text": "Money → Category rules lists the merchants SARAH categorises for you. Change a rule's category, turn it off, delete it after a confirmation, or reapply it to past entries with a preview and Undo."},
       {"emoji": "🗂️", "text": "Renaming, merging or deleting a category now updates the rules and subcategories that use it. Deleting one without a replacement turns its rules off instead of leaving them pointing at nothing."},

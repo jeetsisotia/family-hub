@@ -89,7 +89,7 @@ fun ShoppingListsScreen(env: AppEnv) {
     val all = remember(env.data) { env.data["tasks"].orEmpty().filter { it["type"] == "SHOPPING" && it["isDeleted"] != true } }
     val lists = remember(all) { ShoppingLists.summaries(all) }
     var list by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take("shopping")) }
+    var query by rememberSaveable { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take(env.uid, "shopping")) }
     var showBought by rememberSaveable { mutableStateOf(false) }
     var boughtShown by rememberSaveable { mutableIntStateOf(60) }
     var editing by remember { mutableStateOf<Rec?>(null) }
