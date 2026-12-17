@@ -18,7 +18,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.GlassInputField
-import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.money.Investments
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
@@ -73,8 +72,10 @@ fun InvestmentsScreen(env: AppEnv) {
     val ledger = env.data["expenses"].orEmpty()
     val sums = remember(holdings, ledger) { holdings.map { Investments.summary(it, ledger) } }
     val alloc = remember(holdings) { Investments.allocation(holdings) }
+    var editing by remember { mutableStateOf<Map<String, Any?>?>(null) }
+    editing?.let { h -> HoldingEditor(env, h.takeIf { it.isNotEmpty() }) { editing = null } }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "Investments", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("investments") }) { Text("Add / edit") } }
+        ScreenTopBar(title = "Investments", onBack = env.onBack, compact = true) { TextButton(onClick = { editing = emptyMap() }) { Text("Add") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (holdings.isEmpty()) item {
                 Text("Add an investment (a SIP, FD, PPF, NPS, stocks, gold…) with its current value. Then link the SIP debits found in your bank SMS, or enter what you put in, to see money in, gain and the yearly return.",
@@ -135,9 +136,11 @@ fun InvestmentDetailScreen(env: AppEnv, key: String) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<Boolean?>(null) }   // false = money in, true = money out
     var linking by remember { mutableStateOf(false) }
+    var editingHolding by remember { mutableStateOf(false) }
+    if (editingHolding) HoldingEditor(env, holding) { editingHolding = false }
     fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_LONG).show()
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = holding.str("title").ifBlank { "Investment" }, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("investments") }) { Text("Edit") } }
+        ScreenTopBar(title = holding.str("title").ifBlank { "Investment" }, onBack = env.onBack, compact = true) { TextButton(onClick = { editingHolding = true }) { Text("Edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 GlassCard(Modifier.fillMaxWidth(), strong = true) {
@@ -160,7 +163,7 @@ fun InvestmentDetailScreen(env: AppEnv, key: String) {
             }
             item { Text("ENTRIES (oldest first)", style = MaterialTheme.typography.labelMedium) }
             if (s.entries.isEmpty()) item { Text("No entries yet. Link the SIP or deposit debits from your bank SMS, or add what you put in by hand.", style = MaterialTheme.typography.bodySmall) }
-            items(s.entries, key = { it.id }) { e ->
+            items(s.entries) { e ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(formatDate(e.atMillis) + " • " + if (e.withdrawal) "Taken out" else "Put in", style = MaterialTheme.typography.bodyMedium)
@@ -175,7 +178,7 @@ fun InvestmentDetailScreen(env: AppEnv, key: String) {
     adding?.let { out ->
         ManualFlowDialog(out, onDismiss = { adding = null }) { amount, at ->
             adding = null
-            val data = Investments.manualEntry(holding, out, amount, at, env.uid, env.profile.name, System.currentTimeMillis()) + ("familyId" to env.familyId, "createdByUid" to env.uid)
+            val data = Investments.manualEntry(holding, out, amount, at, env.uid, env.profile.name, System.currentTimeMillis()) + mapOf("familyId" to env.familyId, "createdByUid" to env.uid)
             scope.launch {
                 try { env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, private) }
                 catch (e: Exception) { toast("Not saved: " + (e.message ?: "try again")) }
@@ -191,7 +194,7 @@ fun InvestmentDetailScreen(env: AppEnv, key: String) {
             text = {
                 if (candidates.isEmpty()) Text("No unlinked debits in this space. Add the money by hand instead.")
                 else LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(candidates, key = { it.str("id") }) { r ->
+                    items(candidates) { r ->
                         Column(Modifier.fillMaxWidth().clickable {
                             linking = false
                             scope.launch {
@@ -234,5 +237,71 @@ private fun ManualFlowDialog(withdrawal: Boolean, onDismiss: () -> Unit, onSave:
         },
         confirmButton = { TextButton(enabled = value != null, onClick = { value?.let { onSave(it, at) } }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Add or edit a holding. The current value is the person's own figure with its date; new holdings are "Only me" unless shared. */
+@Composable
+private fun HoldingEditor(env: AppEnv, existing: Map<String, Any?>?, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by rememberSaveable { mutableStateOf(existing?.str("title").orEmpty()) }
+    var kind by rememberSaveable { mutableStateOf(existing?.str("kind")?.ifBlank { null } ?: Investments.KINDS.first()) }
+    var provider by rememberSaveable { mutableStateOf(existing?.str("provider").orEmpty()) }
+    var value by rememberSaveable { mutableStateOf((existing?.get("currentValueInr") as? Number)?.toDouble()?.let { Ledger.round2(it).toString() }.orEmpty()) }
+    var valueAt by rememberSaveable { mutableLongStateOf(existing?.lng("valueDateMillis") ?: noonToday()) }
+    var shared by rememberSaveable { mutableStateOf(existing?.let { !Ledger.isPersonal(it) } ?: false) }
+    var kindMenu by remember { mutableStateOf(false) }
+    val amount = value.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+    fun save(deleted: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val data = mutableMapOf<String, Any?>("type" to Investments.TYPE, "title" to title.trim(), "kind" to kind, "provider" to provider.trim(),
+            "currentValueInr" to amount, "valueDateMillis" to if (amount != null) valueAt else null, "isDeleted" to deleted,
+            "familyId" to env.familyId, "memberUid" to env.uid, "memberName" to env.profile.name, "updatedAt" to now)
+        if (existing == null) { data["createdAt"] = now; data["createdByUid"] = env.uid }
+        onDone()
+        scope.launch {
+            try {
+                if (deleted && existing != null) env.repo.setFieldScoped(env.familyId, env.uid, "items", existing, "isDeleted", true)
+                else env.repo.saveScoped(env.familyId, env.uid, "items", existing, data, !shared || env.familyId.isBlank())
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(if (existing == null) "Add an investment" else "Edit investment") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassInputField(value = title, onValueChange = { title = it.take(80) }, singleLine = true, label = { Text("Name (for example Axis Bluechip SIP)") }, modifier = Modifier.fillMaxWidth())
+                Box {
+                    OutlinedButton(onClick = { kindMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Type: $kind") }
+                    DropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) {
+                        Investments.KINDS.forEach { k -> DropdownMenuItem(text = { Text(k) }, onClick = { kind = k; kindMenu = false }) }
+                    }
+                }
+                GlassInputField(value = provider, onValueChange = { provider = it.take(80) }, singleLine = true, label = { Text("Bank, fund house or broker") }, modifier = Modifier.fillMaxWidth())
+                GlassInputField(value = value, onValueChange = { v -> value = v.filter { it.isDigit() || it == '.' }.take(14) }, singleLine = true,
+                    label = { Text("Current value (₹, your own figure)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = {
+                    val c = Calendar.getInstance().apply { timeInMillis = valueAt }
+                    DatePickerDialog(context, { _, y, m, d -> valueAt = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0, 0) }.timeInMillis },
+                        c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+                }) { Text("Value as of " + formatDate(valueAt)) }
+                if (env.familyId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Share with the family", Modifier.weight(1f)); Switch(checked = shared, onCheckedChange = { shared = it })
+                }
+                Text(if (shared) "The family can see this investment and its entries." else "Only you can see this investment and its entries.",
+                    style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { save() }) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (existing != null) TextButton(onClick = { save(deleted = true) }) { Text("Delete", color = Loss) }
+                TextButton(onClick = onDone) { Text("Cancel") }
+            }
+        }
     )
 }
