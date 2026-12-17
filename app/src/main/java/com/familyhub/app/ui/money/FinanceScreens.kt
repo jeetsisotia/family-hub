@@ -662,7 +662,7 @@ private fun CardFace(c: Ledger.CardStatus, card: Rec, index: Int, onClick: () ->
             Text(inr(c.outstanding), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             if (c.limit != null && c.limit > 0) {
                 LinearProgressIndicator(progress = { (c.outstanding / c.limit).toFloat().coerceIn(0f, 1f) }, color = Color.White, trackColor = Color.White.copy(alpha = 0.25f), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                Text("${inr(c.available ?: 0.0)} available of ${inr(c.limit)}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                Text("${inr(c.available ?: 0.0)} available of ${inr(c.limit)}" + (Ledger.utilizationPct(c.outstanding, c.limit)?.let { " • $it% used" } ?: ""), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -679,6 +679,10 @@ fun CreditCardsScreen(env: AppEnv) {
             item {
                 Row { Stat("Total outstanding", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.amountDue }), Modifier.weight(1f), Red) }
             }
+            Ledger.totalUtilization(status)?.let { u -> item {
+                Text("${u.pct}% of your combined credit limit in use (${inr(Ledger.rupees(u.usedPaise))} of ${inr(Ledger.rupees(u.limitPaise))}" +
+                    (if (u.cards < status.size) ", cards with a saved limit only)" else ")"), style = MaterialTheme.typography.bodySmall)
+            } }
             if (cards.isEmpty()) item { Text("Add a card with its statement and due dates. Purchases count as spending when you make them; paying the bill lowers what you owe and is not counted again.", style = MaterialTheme.typography.bodySmall) }
             items(cards.indices.toList()) { i ->
                 val c = status[i]

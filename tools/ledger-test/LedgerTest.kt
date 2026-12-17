@@ -1074,4 +1074,17 @@ fun emiLinkChecks() {
     check("drill-down: the listed money back adds up to the amount taken off Total spent",
         FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).sumOf { Ledger.paiseOf(it) } ==
             FinanceMonth.spent(FinanceMonth.list(backMix, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), backMix, mo12.from, mo12.to).unlinkedRefunds)
+    // 2.2 credit utilisation: outstanding ÷ limit in whole percent, computed in paise.
+    check("utilisation: ₹3,500 of ₹1,00,000 is 4%", Ledger.utilizationPct(3500.0, 100000.0) == 4)
+    check("utilisation: ₹33,333.33 of ₹1,00,000 is 33%", Ledger.utilizationPct(33333.33, 100000.0) == 33)
+    check("utilisation: no limit, zero or invalid limit gives none",
+        Ledger.utilizationPct(100.0, null) == null && Ledger.utilizationPct(100.0, 0.0) == null && Ledger.utilizationPct(100.0, Double.NaN) == null)
+    check("utilisation: a credit balance counts as 0%, over the limit shows above 100%",
+        Ledger.utilizationPct(-500.0, 10000.0) == 0 && Ledger.utilizationPct(12000.0, 10000.0) == 120)
+    val st1 = Ledger.cardStatus(mapOf("id" to "u1", "type" to "card", "title" to "U", "statementDay" to 5.0, "dueDay" to 23.0, "limitInr" to 100000.0), emptyList(), at(2026, 11, 18))
+    val cardsU = listOf(st1.copy(outstanding = 2500.0, limit = 10000.0), st1.copy(outstanding = 500.0, limit = 20000.0), st1.copy(outstanding = 900.0, limit = null))
+    val tu = Ledger.totalUtilization(cardsU)
+    check("utilisation: combined = total outstanding ÷ total limit over cards with a limit (₹3,000 of ₹30,000 = 10%, 2 cards)",
+        tu != null && tu.pct == 10 && tu.usedPaise == 300000L && tu.limitPaise == 3000000L && tu.cards == 2, tu)
+    check("utilisation: none when no card has a limit", Ledger.totalUtilization(listOf(st1.copy(limit = null))) == null)
 }
