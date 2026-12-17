@@ -856,7 +856,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.PushPin, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
                     Text(pinnedMsg.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { scope.launch { try { ChatRepository.pin(env.familyId, chatId, null) } catch (e: Exception) { } } }) { Text("Unpin") }
+                    TextButton(onClick = { scope.launch { try { ChatRepository.pin(env.familyId, chatId, null) } catch (e: Exception) { chatToast(context, "Could not change the pinned message. Try again.") } } }) { Text("Unpin") }
                 }
             }
         }
@@ -915,10 +915,13 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                                 onLong = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuFor = m },
                                 onSwipeReply = { if (!m.deletedForAll) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); replyTo = m } },
                                 onRetry = {
+                                    // A retry that fails again is shown as not sent again, never dropped quietly.
                                     failed.remove(m.id)
-                                    try { ChatRepository.resend(env.familyId, chatId, env.uid, myName, m) } catch (e: Exception) { }
+                                    try {
+                                        ChatRepository.resend(env.familyId, chatId, env.uid, myName, m) { id -> failed[id] = m.copy(id = id) }
+                                    } catch (e: Exception) { failed[m.id] = m; chatToast(context, "Could not send. Try again.") }
                                 },
-                                onReact = { e -> scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, if (m.reactions[env.uid] == e) null else e) } catch (x: Exception) { } } },
+                                onReact = { e -> scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, if (m.reactions[env.uid] == e) null else e) } catch (x: Exception) { chatToast(context, "Could not save your reaction. Try again.") } } },
                                 myUid = env.uid,
                                 handles = handles,
                                 familyId = env.familyId, chatId = chatId, onOpenPhoto = { viewing = it },
@@ -1136,7 +1139,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     QUICK.forEach { e ->
                         Text(e, fontSize = 26.sp, modifier = Modifier.clip(CircleShape).clickable {
                             menuFor = null; ChatPrefs.useEmoji(context, e)
-                            scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, if (m.reactions[env.uid] == e) null else e) } catch (x: Exception) { } }
+                            scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, if (m.reactions[env.uid] == e) null else e) } catch (x: Exception) { chatToast(context, "Could not save your reaction. Try again.") } }
                         }.padding(6.dp))
                     }
                     IconButton(onClick = { reactPickerFor = m; menuFor = null }) { Icon(Icons.Outlined.AddReaction, "More reactions") }
@@ -1176,7 +1179,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                     }
                     SheetItem(close, if (ChatLocalKeys.message(env.familyId, chatId, m.id) in starred) Icons.Outlined.StarOutline else Icons.Outlined.Star, if (ChatLocalKeys.message(env.familyId, chatId, m.id) in starred) "Unstar" else "Star") { ChatPrefs.toggleStarred(context, ChatLocalKeys.message(env.familyId, chatId, m.id)); tick++ }
                     SheetItem(close, Icons.Outlined.PushPin, if (chat?.pinnedMessageId == m.id) "Unpin" else "Pin in this chat") {
-                        scope.launch { try { ChatRepository.pin(env.familyId, chatId, if (chat?.pinnedMessageId == m.id) null else m.id) } catch (e: Exception) { } }
+                        scope.launch { try { ChatRepository.pin(env.familyId, chatId, if (chat?.pinnedMessageId == m.id) null else m.id) } catch (e: Exception) { chatToast(context, "Could not change the pinned message. Try again.") } }
                     }
                     if (mine && !m.pending && m.attachment == null) SheetItem(close, Icons.Outlined.Edit, "Edit") { editing = m; replyTo = null; text = m.text }
                 }
@@ -1192,7 +1195,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         GlassBottomSheet(onDismissRequest = { reactPickerFor = null }) {
             EmojiPanel(onPick = { e ->
                 reactPickerFor = null; ChatPrefs.useEmoji(context, e)
-                scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, e) } catch (x: Exception) { } }
+                scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, e) } catch (x: Exception) { chatToast(context, "Could not save your reaction. Try again.") } }
             })
         }
     }
@@ -1581,3 +1584,6 @@ private fun PollDialog(onDismiss: () -> Unit, onSend: (String, List<String>) -> 
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
+
+/** A short notice for a chat change that could not be saved (reactions, pins, retries), instead of failing silently. */
+private fun chatToast(ctx: Context, text: String) = android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_SHORT).show()

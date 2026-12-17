@@ -21,6 +21,9 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      # Compiler memory only (the kotlinc script's default is 256 MB, too small for the larger money suite). No check changes.
+      JAVA_OPTS: -Xmx2g -Xms128m
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -76,8 +79,8 @@ jobs:
           }
           W=$RUNNER_TEMP/w; mkdir -p $W
 
-          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $A/money/MoneyPlans.kt $W/ && \
-            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt $W/LoanPrepay.kt $W/Xirr.kt $W/Investments.kt $W/MoneyPlans.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
+          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $A/money/MoneyPlans.kt $A/money/MerchantRecategorize.kt $A/money/Reconciliation.kt $W/ && \
+            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt $W/LoanPrepay.kt $W/Xirr.kt $W/Investments.kt $W/MoneyPlans.kt $W/MerchantRecategorize.kt $W/Reconciliation.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
           run "Money engine (ledger-test)" $W/ledger.jar
 
           (cd tools/import-test && \
@@ -159,6 +162,12 @@ jobs:
 
           (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/core/ai/AiLimiter.kt HealthTest.kt -include-runtime -d $W/health.jar 2>&1 | grep -v warning || true)
           run "Health and AI limits (health-test)" $W/health.jar
+          (cd tools/health-test && kotlinc $A/health/DoseRules.kt DoseRulesTest.kt -include-runtime -d $W/dose.jar 2>&1 | grep -v warning || true)
+          run "Medicine doses: one completion and one stock change per dose (health-test)" $W/dose.jar
+          (cd tools/health-test && kotlinc $A/health/PeriodRules.kt PeriodRulesTest.kt -include-runtime -d $W/period.jar 2>&1 | grep -v warning || true)
+          run "Period dates: no duplicates or overlaps (health-test)" $W/period.jar
+          (cd tools/capture-test && kotlinc $A/ui/platform/CaptureRules.kt CaptureRulesTest.kt -include-runtime -d $W/capture.jar 2>&1 | grep -v warning || true)
+          run "Captured items: owner, no silent drop, no truncated files (capture-test)" $W/capture.jar
 
           (cd tools/fitness-test && kotlinc $A/fitness/FitnessCoachLogic.kt FitnessCoachTest.kt -include-runtime -d $W/fitness.jar 2>&1 | grep -v warning || true)
           run "Private offline fitness coach (fitness-test)" $W/fitness.jar

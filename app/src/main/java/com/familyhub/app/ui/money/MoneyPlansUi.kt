@@ -311,7 +311,7 @@ private fun SinkingFunds(env: AppEnv, now: Long) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Money set aside for known costs (insurance, school fees, a holiday) by a date.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { env.navigate("goals") }) { Text("Add / edit") }
+                TextButton(onClick = { env.navigate("goals") }) { Text("Manage goals") }
             }
         }
         if (goals.isEmpty()) item { Text("Add a savings goal with a target amount and a target date to plan it here.", style = MaterialTheme.typography.bodySmall) }

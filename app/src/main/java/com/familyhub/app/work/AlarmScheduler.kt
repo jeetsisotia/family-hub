@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import kotlinx.coroutines.launch
 import com.familyhub.app.MainActivity
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
@@ -422,13 +423,12 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 val slot = intent.getStringExtra(AlarmScheduler.EXTRA_SLOT).orEmpty()
                 if (path.isBlank() || slot.isBlank()) return
                 val pending = goAsync()
-                val updates = HashMap<String, Any>()
-                updates["taken.$slot"] = true
-                if (intent.getBooleanExtra(AlarmScheduler.EXTRA_HAS_STOCK, false)) {
-                    updates["stock"] = FieldValue.increment(-1)
+                // The same idempotent dose operation as Health and SARAH: a replayed or repeated Taken changes nothing.
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try { com.familyhub.app.health.MedicineDoses.set(FirebaseFirestore.getInstance().document(path), slot, true) }
+                    catch (e: Exception) { Log.w("AlarmActionReceiver", "dose not saved: ${e.javaClass.simpleName}") }
+                    finally { pending.finish() }
                 }
-                FirebaseFirestore.getInstance().document(path).update(updates)
-                    .addOnCompleteListener { pending.finish() }
             }
             ACTION_DONE -> {
                 // A one-time reminder is marked done; a repeating one skips only this occurrence.

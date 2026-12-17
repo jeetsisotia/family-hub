@@ -331,6 +331,20 @@ object AgentLogic {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
+    fun applicationTitle(j: Job) = "Apply: ${j.role} at ${j.company}"
+
+    /** The application task already prepared for this job and still open, so Prepare application opens it instead of making a second one. */
+    fun openApplication(j: Job, tasks: List<Task>): Task? = tasks.firstOrNull {
+        it.workflow == "job" && it.title == applicationTitle(j) && it.state !in setOf(TaskState.DONE, TaskState.CANCELLED, TaskState.FAILED)
+    }
+
+    /** Checks an edited job: company and role are needed, and it must not become a copy of another tracked job. Null when fine. */
+    fun editProblem(edited: Job, original: Job, all: List<Job>): String? = when {
+        edited.company.isBlank() || edited.role.isBlank() -> "Company and role are needed."
+        isDuplicate(edited, all.filter { it != original }) -> "You are already tracking this job."
+        else -> null
+    }
+
     fun isDuplicate(j: Job, existing: List<Job>): Boolean {
         val k = jobKey(j)
         val cr = "cr:" + norm(j.company) + "|" + norm(j.role)

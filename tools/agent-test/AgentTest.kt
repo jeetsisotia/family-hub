@@ -57,6 +57,16 @@ fun main() {
     check("same LinkedIn id is a duplicate", AgentLogic.isDuplicate(c, listOf(a)))
     check("same company and role is a duplicate", AgentLogic.isDuplicate(b, listOf(a)))
     check("different job is not a duplicate", !AgentLogic.isDuplicate(Job("Beta", "QA", ""), listOf(a)))
+    run {
+        val t = AgentLogic.Task("t1", AgentLogic.applicationTitle(a), "job", emptyList())
+        check("prepare application reuses the open task", AgentLogic.openApplication(a, listOf(t)) == t)
+        check("a finished application task is not reused", AgentLogic.openApplication(a, listOf(t.copy(state = AgentLogic.TaskState.DONE))) == null)
+        check("another job's task is not reused", AgentLogic.openApplication(Job("Beta", "QA", ""), listOf(t)) == null)
+        val other = Job("Beta", "QA", "")
+        check("job edit: keeping its own details is fine", AgentLogic.editProblem(a.copy(url = ""), a, listOf(a, other)) == null)
+        check("job edit: cannot become another tracked job", AgentLogic.editProblem(other.copy(status = "Applied"), a, listOf(a, other)) != null)
+        check("job edit: company and role needed", AgentLogic.editProblem(a.copy(role = " "), a, listOf(a)) != null)
+    }
     val note = AgentLogic.coverNote(mapOf("name" to "Jeet"), a)
     check("cover note marks missing facts instead of inventing", note.contains("[add your experience]") && note.contains("Jeet"))
     check("profile gaps listed", AgentLogic.profileGaps(mapOf("name" to "J")).contains("Skills"))

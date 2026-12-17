@@ -5,6 +5,8 @@ import com.familyhub.app.money.LoanPrepay
 import com.familyhub.app.money.Xirr
 import com.familyhub.app.money.Investments
 import com.familyhub.app.money.MoneyPlans
+import com.familyhub.app.money.MerchantRecategorize
+import com.familyhub.app.money.Reconciliation
 import java.util.Calendar
 
 var failures = 0
@@ -908,6 +910,14 @@ fun main() {
             matches.map { Triple(it.key, it.count, it.netPaise) } ==
                 listOf(Triple("café नमस्ते", 2, 9911L), Triple("café नमस्कार", 1, 9900L)))
     }
+    moneyChecks1()
+    moneyChecks2()
+    moneyChecks3()
+    moneyChecks4()
+    moneyChecks5()
+    moneyChecks6()
+    moneyChecks7()
+    moneyChecks8()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1018,6 +1028,8 @@ fun emiLinkChecks() {
         !hides(unlinked + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 24.0)))
     check("EMI reminder safety: a deleted entry does not hide it", !hides(unlinked + mapOf("isDeleted" to true)))
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
+}
+fun moneyChecks1() {
     // Money is summed in whole paise: ten 0.10 amounts are exactly 1.00 (adding Doubles gives 0.9999999999999999).
     val tenths = List(10) { 0.1 }
     check("paise sum: ten ₹0.10 amounts total exactly ₹1.00", Ledger.sumRupees(tenths) { it } == 1.0, Ledger.sumRupees(tenths) { it })
@@ -1078,6 +1090,8 @@ fun emiLinkChecks() {
     check("drill-down: the listed money back adds up to the amount taken off Total spent",
         FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).sumOf { Ledger.paiseOf(it) } ==
             FinanceMonth.spent(FinanceMonth.list(backMix, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), backMix, mo12.from, mo12.to).unlinkedRefunds)
+}
+fun moneyChecks2() {
     // 2.2 credit utilisation: outstanding ÷ limit in whole percent, computed in paise.
     check("utilisation: ₹3,500 of ₹1,00,000 is 4%", Ledger.utilizationPct(3500.0, 100000.0) == 4)
     check("utilisation: ₹33,333.33 of ₹1,00,000 is 33%", Ledger.utilizationPct(33333.33, 100000.0) == 33)
@@ -1091,6 +1105,8 @@ fun emiLinkChecks() {
     check("utilisation: combined = total outstanding ÷ total limit over cards with a limit (₹3,000 of ₹30,000 = 10%, 2 cards)",
         tu != null && tu.pct == 10 && tu.usedPaise == 300000L && tu.limitPaise == 3000000L && tu.cards == 2, tu)
     check("utilisation: none when no card has a limit", Ledger.totalUtilization(listOf(st1.copy(limit = null))) == null)
+}
+fun moneyChecks3() {
     // 2.2 prepayment simulation (whole paise, month by month; bank charges not included).
     run {
         val bal = 10_00_000_00L; val rate = 9.0; val emi = Ledger.paise(Ledger.emi(1000000.0, 9.0, 120))   // ₹10 lakh, 9 %, 10 years
@@ -1112,6 +1128,8 @@ fun emiLinkChecks() {
         check("prepay: a zero-rate loan saves no interest but ends sooner",
             LoanPrepay.effect(1_20_000_00L, 0.0, 10_000_00L, 30_000_00L, LoanPrepay.Mode.REDUCE_TENURE)?.let { it.interestSavedPaise == 0L && it.monthsSaved == 3 } == true)
     }
+}
+fun moneyChecks4() {
     // 2.2 investments: XIRR from real dated flows only.
     run {
         fun d(y: Int, m: Int, dd: Int) = at(y, m, dd)
@@ -1132,6 +1150,8 @@ fun emiLinkChecks() {
         val s = Xirr.summary(sip)
         check("xirr: summary invested ₹1,20,000, value ₹1,26,000, gain ₹6,000", s.investedPaise == 1_20_000_00L && s.receivedPaise == 1_26_000_00L && s.gainPaise == 6_000_00L, s)
     }
+}
+fun moneyChecks5() {
     // 2.2 investments: real dated ledger entries, provenance kept apart (verified import vs entered by hand).
     run {
         val h = mapOf("id" to "mf1", "type" to "investment", "title" to "Axis Bluechip SIP", "kind" to "Mutual fund / SIP",
@@ -1169,6 +1189,8 @@ fun emiLinkChecks() {
         check("investments: allocation by kind from entered values, largest first, holdings without a value left out",
             alloc == listOf("Fixed deposit" to 2_00_000_00L, "Mutual fund / SIP" to 1_26_000_00L), alloc)
     }
+}
+fun moneyChecks6() {
     // 2.2 reimbursements, lending, sinking funds, yearly / financial-year summaries.
     run {
         val travel = mapOf("id" to "t1", "type" to "EXPENSE", "title" to "Client visit cab", "amountInr" to 1200.0, "dateMillis" to at(2026, 5, 10),
@@ -1227,5 +1249,104 @@ fun emiLinkChecks() {
         check("year summary: biggest spend and tax-time record categories (Insurance, Investments) are listed; next year left out",
             sum.biggest?.get("id") == "a" && sum.records == listOf("Insurance" to 24_500_00L, "Investments" to 10_000_00L), sum.records)
         check("calendar year: 2026 runs 1 Jan to 31 Dec", MoneyPlans.calendarYear(2026).let { it.from == at(2026, 1, 1) - 12 * 3_600_000L && it.label == "2026" })
+    }
+}
+fun moneyChecks7() {
+    // 2.2 merchant-wide categorisation (one engine for Edit details, the detail sheet and bulk review).
+    run {
+        check("merchant: a name the bank cut short matches the full name (Connaught Plaza Restau)", MerchantRules.same("CONNAUGHT PLAZA RESTAU", "Connaught Plaza Restaurants"))
+        check("merchant: a short cut-off word (3 letters) does not stretch a match", !MerchantRules.same("Indian Oil", "Indian Oilfields Services"))
+        check("merchant: a different second word still keeps merchants apart", !MerchantRules.same("Connaught Plaza Restau", "Connaught Place Restaurants"))
+        fun t(id: String, title: String, amt: Double, cat: String, day: Int, extra: Map<String, Any?> = emptyMap()) =
+            mapOf("id" to id, "type" to "EXPENSE", "title" to title, "amountInr" to amt, "category" to cat, "dateMillis" to at(2026, 11, day), "isDeleted" to false) + extra
+        val orig = t("o", "CONNAUGHT PLAZA RESTAU", 217.36, "Other", 20, mapOf("refNo" to "1"))
+        val all = listOf(orig,
+            t("a", "Connaught Plaza Restaurants", 105.0, "Other", 10, mapOf("refNo" to "2")),              // automatic Other → uncategorised
+            t("b", "CONNAUGHT PLAZA REST", 300.0, "Dining", 12),                                          // already right
+            t("c", "Connaught Plaza Restau", 80.0, "Office", 14, mapOf("categoryConfirmed" to true)),     // person chose Office: protected
+            t("d", "Connaught Plaza Restau", 50.0, "", 15),                                               // blank → uncategorised
+            t("e", "Connaught Plaza Restau", 70.0, "Groceries", 16),                                      // automatic other category
+            t("f", "Connaught Plaza Restau", 999.0, "Other", 17, mapOf("isDeleted" to true)),
+            t("g", "Connaught Plaza Restau", 40.0, "Other", 18, mapOf("type" to "TRANSFER")),
+            t("h", "Connaught Plaza Restau", 25.0, "Other", 19, mapOf("type" to "INCOME")),
+            t("a", "Connaught Plaza Restaurants", 105.0, "Other", 10, mapOf("refNo" to "2", "_private" to true)), // same id, my own scope
+            t("x", "Swiggy", 300.0, "Other", 19))
+        val rows = MerchantRecategorize.rows(orig, all, "Dining")
+        check("merchant review lists every same-merchant spend in scope, both scopes kept apart, newest first (no deleted, transfer, income or other shop)",
+            rows.map { it.key } == listOf("family:e", "family:d", "family:c", "family:b", "family:a", "private:a"), rows.map { it.key })
+        check("merchant review marks already-correct, person-chosen and uncategorised entries",
+            rows.single { it.id == "b" }.alreadyCorrect && rows.single { it.id == "c" }.manual && rows.single { it.key == "family:a" }.uncategorised && rows.single { it.id == "d" }.uncategorised)
+        val unc = MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.UNCATEGORISED)
+        check("choice 'all uncategorised from this merchant' selects only those", unc == setOf("family:a", "private:a", "family:d"), unc)
+        val elig = MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.ALL_ELIGIBLE)
+        check("choice 'all eligible' leaves person-chosen and already-right entries alone", elig == setOf("family:a", "private:a", "family:d", "family:e"), elig)
+        check("choices 'only this' and 'selected' start with nothing else selected",
+            MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.ONLY_THIS).isEmpty() && MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.SELECTED).isEmpty())
+        val tot = MerchantRecategorize.totals(rows, elig + "family:b")
+        check("selected count and total skip already-right entries (4 entries, ₹330)", tot.count == 4 && tot.paise == 330_00L, tot)
+        val plan = MerchantRecategorize.plan(orig, false, rows, elig + "family:c", "Dining", 1L)
+        check("plan writes the original plus the selected ones, a protected entry only because it was picked by hand",
+            plan.changes.map { Ledger.instrumentRouteKey(it.rec) }.toSet() == setOf("family:o", "family:a", "private:a", "family:d", "family:e", "family:c"), plan.changes.size)
+        check("plan changes only category fields and keeps Undo values", plan.changes.all { c -> c.fields.keys == setOf("category", "subcategory", "categoryConfirmed", "updatedAt") &&
+            c.undo.containsKey("category") })
+        check("plan after Edit details (original already saved) leaves the original out",
+            MerchantRecategorize.plan(orig, true, rows, unc, "Dining", 1L).changes.none { it.rec["id"] == "o" })
+        val big = (1..1234).map { t("m$it", "Connaught Plaza Restau", 10.0, "Other", 1 + it % 28, mapOf("refNo" to "$it")) }
+        val bigRows = MerchantRecategorize.rows(orig, big + orig, "Dining")
+        val bigPlan = MerchantRecategorize.plan(orig, false, bigRows, MerchantRecategorize.defaultSelection(bigRows, MerchantRecategorize.Mode.ALL_ELIGIBLE), "Dining", 1L)
+        val bb = MerchantRecategorize.batches(bigPlan)
+        check("no 300 cap: 1,235 changes go in 7 batches of at most 200", bigPlan.count == 1235 && bb.size == 7 && bb.all { it.size <= 200 } && bb.sumOf { it.size } == 1235, bigPlan.count)
+        val half = bigPlan.changes.take(600).map { it.rec + it.fields }
+        val fresh = big.map { r -> half.firstOrNull { it["id"] == r["id"] } ?: r } + (orig + mapOf("category" to "Dining", "categoryConfirmed" to true))
+        check("Retry writes only what did not get through (635 left, none twice)", MerchantRecategorize.remaining(bigPlan, fresh, "Dining").size == 635)
+        check("a transfer or a nameless entry gets no merchant review",
+            !MerchantRecategorize.eligible(t("z", "Connaught Plaza Restau", 1.0, "Other", 1, mapOf("type" to "TRANSFER"))) && !MerchantRecategorize.eligible(t("y", "UPI", 1.0, "Other", 1)))
+    }
+}
+fun moneyChecks8() {
+    // 2.2 guided reconciliation: reported vs calculated at the same date, explained, adjustment only previewed.
+    run {
+        val hdfc = mapOf("id" to "hdfc", "type" to "account", "title" to "HDFC Savings", "last4" to "2855", "isDeleted" to false,
+            "lastSeenBalanceFrom" to "SMS")
+        fun e(id: String, ty: String, amt: Double, d: Long, extra: Map<String, Any?> = emptyMap()) =
+            mapOf("id" to id, "type" to ty, "title" to id, "amountInr" to amt, "dateMillis" to d, "accountId" to "hdfc", "account" to "HDFC Savings", "isDeleted" to false) + extra
+        val tx = listOf(
+            e("salary", "INCOME", 50000.0, at(2026, 9, 1)), e("rent", "EXPENSE", 25000.0, at(2026, 9, 5)),
+            e("salary2", "INCOME", 50000.0, at(2026, 11, 1)), e("emi", "EXPENSE", 55899.0, at(2026, 11, 10)),
+            e("coffee", "EXPENSE", 250.0, at(2026, 11, 12)), e("coffee2", "EXPENSE", 250.0, at(2026, 11, 12)),
+            mapOf("id" to "loose", "type" to "EXPENSE", "title" to "Payment", "amountInr" to 79989.0, "dateMillis" to at(2026, 10, 20), "isDeleted" to false))
+        val reportAt = at(2026, 11, 15)
+        val r = Reconciliation.account(hdfc, tx, emptyList(), 99090.0, reportAt)
+        check("reconcile: calculated balance at the reported date and the exact difference (₹99,090 − ₹18,601 = ₹80,489)",
+            r.calculatedPaise == 18_601_00L && r.differencePaise == 80_489_00L && !r.matches, r.copy(relevant = emptyList(), causes = emptyList()))
+        val kinds = r.causes.map { it.kind }
+        check("reconcile: explains a missing opening balance, a month with no entries, duplicates and an entry with no account",
+            kinds.containsAll(listOf("opening", "gap", "duplicates", "unlinked")), kinds)
+        check("reconcile: the empty month named is October 2026", r.causes.single { it.kind == "gap" }.detail.contains("Oct 2026"))
+        check("reconcile: relevant entries are this account's, within a week of the report", r.relevant.map { it["id"] }.toSet() == setOf("emi", "coffee", "coffee2"), r.relevant.map { it["id"] })
+        val r2 = Reconciliation.account(hdfc, tx, emptyList(), 18601.0 + 79989.0, reportAt)
+        check("reconcile: an entry equal to the difference is pointed out as evidence", r2.causes.any { c -> c.kind == "exact" && c.evidence.any { it["id"] == "loose" } }, r2.causes.map { it.kind })
+        check("reconcile: a matching balance has no causes", Reconciliation.account(hdfc, tx, emptyList(), 18601.0, reportAt).let { it.matches && it.causes.isEmpty() })
+        val now = at(2026, 12, 17)
+        val pv = Reconciliation.adjustmentPreview(hdfc, r, now)
+        check("reconcile: adjustment preview shows amount, date, reason and balance before/after (nothing saved)",
+            pv != null && pv.amountPaise == 80_489_00L && pv.beforePaise == 18_601_00L && pv.afterPaise == 99_090_00L && pv.reason.contains("Not income or spending") &&
+                pv.dateMillis == reportAt, pv)
+        check("reconcile: the preview's id is stable, so confirming twice saves one adjustment", pv?.documentId == Reconciliation.adjustmentPreview(hdfc, r, now)?.documentId)
+        check("reconcile: no adjustment is offered when the balance matches", Reconciliation.adjustmentPreview(hdfc, Reconciliation.account(hdfc, tx, emptyList(), 18601.0, reportAt), now) == null)
+
+        val icici = mapOf("id" to "icici", "type" to "card", "title" to "ICICI Amazon Pay", "last4" to "9007", "limitInr" to 1000000.0,
+            "statementDay" to 5.0, "dueDay" to 23.0, "isDeleted" to false)
+        val cardLoose = mapOf("id" to "amz", "type" to "EXPENSE", "title" to "Amazon", "amountInr" to 72643.0, "dateMillis" to at(2026, 11, 20),
+            "paymentMethod" to "Credit card", "isDeleted" to false)
+        val cr = Reconciliation.cardAvailable(icici, listOf(cardLoose), 927357.0, at(2026, 11, 25))
+        check("card reconcile: limit ₹10,00,000 minus nothing linked = ₹10,00,000; issuer ₹9,27,357; difference −₹72,643",
+            cr != null && cr.calculatedPaise == 10_00_000_00L && cr.differencePaise == -72_643_00L, cr?.copy(relevant = emptyList(), causes = emptyList()))
+        check("card reconcile: explains no linked purchases, credit card entries with no card, and the exact ₹72,643 entry",
+            cr != null && cr.causes.map { it.kind }.containsAll(listOf("card_unlinked", "unlinked", "limit", "exact")), cr?.causes?.map { it.kind })
+        val linked = cardLoose + mapOf("cardId" to "icici", "card" to "ICICI Amazon Pay")
+        check("card reconcile: once the purchase is on the card, the available limit matches",
+            Reconciliation.cardAvailable(icici, listOf(linked), 927357.0, at(2026, 11, 25))?.matches == true)
+        check("card reconcile: a card without a limit cannot be compared", Reconciliation.cardAvailable(icici - "limitInr", listOf(linked), 1.0, at(2026, 11, 25)) == null)
     }
 }

@@ -51,7 +51,8 @@ object EditRequest { val id = kotlinx.coroutines.flow.MutableStateFlow<String?>(
 fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val rec = env.data["items"].orEmpty().firstOrNull { it.str("id") == memoryId && it.str("type") == "memory" }
+    // Exact scoped identity ("private:<id>" / "family:<id>"); a bare id is used only when it is unique.
+    val rec = com.familyhub.app.money.Ledger.instrumentForRoute(env.data["items"].orEmpty(), "memory", memoryId)
     val access by AccessState.flow.collectAsState()
     if (rec == null) {
         Column(Modifier.fillMaxSize()) {
@@ -89,7 +90,7 @@ fun MemoryDetailScreen(env: AppEnv, memoryId: String) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = rec.str("title").ifBlank { "Memory" }, onBack = env.onBack) {
-            if (canEdit) TextButton(onClick = { EditRequest.id.value = memoryId; env.navigate("memories") }) { Text("Edit") }
+            if (canEdit) TextButton(onClick = { env.navigate("edit:memories:" + com.familyhub.app.money.Ledger.instrumentRouteKey(rec)) }) { Text("Edit") }
         }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),

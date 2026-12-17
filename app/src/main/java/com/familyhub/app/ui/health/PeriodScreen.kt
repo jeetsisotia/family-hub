@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,15 +71,29 @@ fun PeriodScreen(env: AppEnv) {
     var pastStart by remember { mutableStateOf<Long?>(null) }
     var pastEnd by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf<Rec?>(null) }
+    var editing by remember { mutableStateOf<Rec?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val spans = periods.mapNotNull { r -> r.lng("startMillis")?.let { com.familyhub.app.health.PeriodRules.Span(r.str("id"), it, r.lng("endMillis")) } }
+    fun datesProblem(start: Long, end: Long?, editingId: String?) =
+        com.familyhub.app.health.PeriodRules.problem(spans, start, end, System.currentTimeMillis(), editingId) { startOfDay(it) }
 
     fun save(existing: Rec?, data: Map<String, Any?>, done: String) {
+        // New periods and date changes are checked first, so a double tap or an overlapping entry is never saved twice.
+        val start = (data["startMillis"] as? Long) ?: existing?.lng("startMillis")
+        val dateChange = existing == null || data.containsKey("startMillis") || data.containsKey("endMillis")
+        if (dateChange && start != null) {
+            val end = if (data.containsKey("endMillis")) data["endMillis"] as? Long else existing?.lng("endMillis")
+            datesProblem(start, end, existing?.str("id"))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); return }
+        }
+        if (saving) return
+        saving = true
         scope.launch {
             try {
                 env.repo.saveScoped(env.familyId, env.uid, "items", existing, data, true)
                 Toast.makeText(context, done, Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(context, "Could not save. Check the internet.", Toast.LENGTH_SHORT).show()
-            }
+            } finally { saving = false }
         }
     }
 
@@ -231,6 +246,9 @@ fun PeriodScreen(env: AppEnv) {
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                         )
                                     }
+                                    IconButton(onClick = { editing = r }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Edit dates")
+                                    }
                                     IconButton(onClick = { confirmDelete = r }) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
                                     }
@@ -260,11 +278,36 @@ fun PeriodScreen(env: AppEnv) {
                 TextButton(onClick = {
                     confirmDelete = null
                     scope.launch {
-                        try { env.repo.deleteScoped(env.familyId, env.uid, "items", r) } catch (e: Exception) { }
+                        try { env.repo.deleteScoped(env.familyId, env.uid, "items", r); Toast.makeText(context, "Period deleted", Toast.LENGTH_SHORT).show() }
+                        catch (e: Exception) { Toast.makeText(context, "Could not delete. Check the internet.", Toast.LENGTH_SHORT).show() }
                     }
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    // Edit only the selected period's dates; Cancel changes nothing.
+    editing?.let { r ->
+        var es by remember(r) { mutableStateOf(r.lng("startMillis")) }
+        var ee by remember(r) { mutableStateOf(r.lng("endMillis")) }
+        val problem = es?.let { datesProblem(it, ee, r.str("id")) } ?: "Choose the start date."
+        GlassDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit period dates") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DatePickField("Started on", es, { es = it })
+                    DatePickField("Ended on (optional)", ee, { ee = it })
+                    Text(problem.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = problem == null && !saving, onClick = {
+                    save(r, mapOf("startMillis" to es, "endMillis" to ee), "Period updated"); editing = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
         )
     }
 }

@@ -449,6 +449,32 @@ fun JobsAgentScreen(env: AppEnv) {
     var warn by remember(env.uid) { mutableStateOf("") }
     val profile = remember(env.uid) { AgentStore.profile(ctx, env.uid) }
     val gaps = AgentLogic.profileGaps(profile)
+    var editing by remember { mutableStateOf<AgentLogic.Job?>(null) }
+    var removing by remember { mutableStateOf<AgentLogic.Job?>(null) }
+    editing?.let { orig ->
+        var ec by remember(orig) { mutableStateOf(orig.company) }
+        var er by remember(orig) { mutableStateOf(orig.role) }
+        var eu by remember(orig) { mutableStateOf(orig.url) }
+        val edited = orig.copy(company = ec.trim(), role = er.trim(), url = eu.trim())
+        val problem = AgentLogic.editProblem(edited, orig, jobs)
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text("Edit job") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(ec, { ec = it }, Modifier.fillMaxWidth(), label = { Text("Company") }, singleLine = true)
+                OutlinedTextField(er, { er = it }, Modifier.fillMaxWidth(), label = { Text("Role") }, singleLine = true)
+                OutlinedTextField(eu, { eu = it }, Modifier.fillMaxWidth(), label = { Text("Job link (optional)") }, singleLine = true)
+                if (problem != null && edited != orig) Text(problem, color = MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(enabled = problem == null, onClick = {
+                jobs = jobs.map { if (it == orig) edited else it }; AgentStore.saveJobs(ctx, jobs, env.uid); editing = null
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+    }
+    removing?.let { j ->
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove this job?") },
+            text = { Text("${j.role} at ${j.company} will no longer be tracked on this phone.") },
+            confirmButton = { TextButton(onClick = { jobs = jobs - j; AgentStore.saveJobs(ctx, jobs, env.uid); removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Job applications", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -515,10 +541,13 @@ fun JobsAgentScreen(env: AppEnv) {
                         Text(j.status + if (j.appliedAt > 0) " · " + TIME.format(Date(j.appliedAt)) else "", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (j.status in setOf("Saved", "Preparing", "Ready for review")) TextButton(onClick = {
-                                AgentStore.newTask(ctx, "Apply: ${j.role} at ${j.company}", "job", AgentLogic.jobSteps(j), env.uid)
-                                jobs = jobs.map { if (it == j) it.copy(status = "Preparing") else it }; AgentStore.saveJobs(ctx, jobs, env.uid)
+                                // One application task per job: a second tap opens the one already being prepared.
+                                if (AgentLogic.openApplication(j, AgentStore.tasks(env.uid).value) != null)
+                                    Toast.makeText(ctx, "This application is already being prepared.", Toast.LENGTH_SHORT).show()
+                                else AgentStore.newTask(ctx, AgentLogic.applicationTitle(j), "job", AgentLogic.jobSteps(j), env.uid)
+                                if (j.status == "Saved") { jobs = jobs.map { if (it == j) it.copy(status = "Preparing") else it }; AgentStore.saveJobs(ctx, jobs, env.uid) }
                                 env.navigate("agent")
-                            }) { Text("Prepare application") }
+                            }) { Text(if (j.status == "Saved") "Prepare application" else "Open application") }
                             Box {
                                 TextButton(onClick = { open = true }) { Text("Status") }
                                 DropdownMenu(open, { open = false }) {
@@ -527,7 +556,8 @@ fun JobsAgentScreen(env: AppEnv) {
                                         jobs = jobs.map { if (it == j) it.copy(status = st, appliedAt = if (st == "Applied" && it.appliedAt == 0L) System.currentTimeMillis() else it.appliedAt) else it }
                                         AgentStore.saveJobs(ctx, jobs, env.uid)
                                     }) }
-                                    DropdownMenuItem(text = { Text("Remove") }, onClick = { open = false; jobs = jobs - j; AgentStore.saveJobs(ctx, jobs, env.uid) })
+                                    DropdownMenuItem(text = { Text("Edit details") }, onClick = { open = false; editing = j })
+                                    DropdownMenuItem(text = { Text("Remove") }, onClick = { open = false; removing = j })
                                 }
                             }
                             if (j.url.startsWith("http")) TextButton(onClick = { env.navigate("browser:" + j.url) }) { Text("Open") }
@@ -554,7 +584,15 @@ fun CareerProfileScreen(env: AppEnv) {
             }
             Button(onClick = { AgentStore.saveProfile(ctx, env.uid, values.toMap()); Toast.makeText(ctx, "Saved on this phone", Toast.LENGTH_SHORT).show(); env.onBack() },
                 modifier = Modifier.fillMaxWidth()) { Text("Save") }
-            TextButton(onClick = { AgentStore.saveProfile(ctx, env.uid, emptyMap()); values.clear() }) { Text("Delete my career profile") }
+            var confirmDelete by remember { mutableStateOf(false) }
+            TextButton(onClick = { confirmDelete = true }) { Text("Delete my career profile", color = MaterialTheme.colorScheme.error) }
+            if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete your career profile?") },
+                text = { Text("Everything on this page is removed from this phone. Tracked jobs are kept. This cannot be undone.") },
+                confirmButton = { TextButton(onClick = {
+                    AgentStore.saveProfile(ctx, env.uid, emptyMap()); values.clear(); confirmDelete = false
+                    Toast.makeText(ctx, "Career profile deleted", Toast.LENGTH_SHORT).show()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
         }
     }
 }

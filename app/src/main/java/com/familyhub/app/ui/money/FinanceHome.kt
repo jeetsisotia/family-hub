@@ -342,6 +342,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         onEdit = { onDismiss(); onEdit(rec) },
         onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } } },
         // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
+        writeMany = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
         onSetMany = { changes ->
             env.scope.launch {
                 try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
@@ -1001,6 +1002,7 @@ fun TransactionForm(
     var kind by remember { mutableStateOf(if (oldType == "INCOME") FinanceMonth.Kind.INCOME else if (oldType == null) initialKind else FinanceMonth.Kind.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.num("amountInr")?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
+    var merchantReview by remember { mutableStateOf<Pair<Rec, String>?>(null) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
     var dateMillis by remember { mutableLongStateOf(existing?.lng("dateMillis") ?: noonToday()) }
     // A member a Family Admin set to view-only Finance may still keep their own (Personal) entries, but must not be
@@ -1065,10 +1067,17 @@ fun TransactionForm(
             data["createdByName"] = env.profile.name
             data["createdAt"] = System.currentTimeMillis()
         }
+        // A category the person changed here is their choice: merchant-wide changes leave it alone unless picked.
+        val catChanged = existing != null && (!existing.str("category").equals(cat, true) || com.familyhub.app.money.Recategorize.autoOther(existing))
+        if (catChanged) data["categoryConfirmed"] = true
         FinanceModule.postProcess?.invoke(data, env.uid, env.profile.name)
         val target = existing ?: mapOf("id" to newId, PRIVATE_FLAG to personal)
+        // Same merchant, same change? Offer the shared review (the saved entry itself is left out of its writes).
+        val savedRec = HashMap<String, Any?>(target).apply { putAll(data) }
+        val offer = catChanged && com.familyhub.app.money.MerchantRecategorize.eligible(savedRec) &&
+            com.familyhub.app.money.MerchantRecategorize.rows(savedRec, env.data["expenses"].orEmpty(), cat).any { !it.alreadyCorrect }
         // Firestore keeps the change on the phone at once and sends it when online, so the sheet closes now.
-        onDismiss()
+        if (offer) merchantReview = savedRec to cat else onDismiss()
         env.scope.launch {
             try {
                 env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, personal, announce = existing == null)
@@ -1078,6 +1087,21 @@ fun TransactionForm(
         }
     }
 
+    merchantReview?.let { (r, c) ->
+        MerchantCategoryReview(
+            original = r, originalSaved = true, category = c, all = env.data["expenses"].orEmpty(), categoryItems = items,
+            canRemember = true,
+            onRemember = { m, cat ->
+                env.scope.launch {
+                    try { env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to MerchantRules.ruleId(m), PRIVATE_FLAG to true), MerchantRules.ruleData(m, cat, System.currentTimeMillis()), true) }
+                    catch (e: Exception) { android.widget.Toast.makeText(appContext, "Rule not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+                }
+            },
+            write = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+            onDone = { merchantReview = null; onDismiss() }
+        )
+        return
+    }
     GlassBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
