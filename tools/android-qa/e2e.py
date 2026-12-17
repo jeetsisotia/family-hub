@@ -1055,6 +1055,36 @@ SCENARIOS = [
 ]
 
 
+# Generic create scenarios for every module form the source describes (matrix.json "form", derived by build_matrix.py from
+# ModuleDef), except the modules that already have a dedicated scenario. Off by default (opt-in `--modules`, or the
+# workflow_dispatch input e2e_modules) until a validation run proves them; modules whose required fields need a picker are
+# not attempted (listed as unsupported in matrix.json).
+DEDICATED = {"finance", "notes", "wishlist", "calendar"}
+
+
+def module_scenarios():
+    out = []
+    try:
+        routes = json.loads((pathlib.Path(__file__).parent / "matrix.json").read_text())["routes"]
+    except Exception:
+        return out
+    for r in routes:
+        f = r.get("form")
+        if not f or not f.get("supported") or r["route"] in DEDICATED or r["route"].startswith("form:"):
+            continue
+        marker = f"QA {r['route']}"
+        fields, has_text = [], False
+        for x in f["fill"]:
+            if x["number"]:
+                fields.append((x["label"], "15"))
+            else:
+                fields.append((x["label"], marker if not has_text else marker + " b")); has_text = True
+        if not has_text:
+            continue
+        out.append((f"crud_module_{r['route']}", r["group"], crud(r["route"], f["collection"], fields, marker, r["group"])))
+    return out
+
+
 def thumb(name):
     try:
         p = f"/tmp/e2e-{name}.png"
@@ -1075,12 +1105,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--only", default="")
+    ap.add_argument("--modules", action="store_true", help="also run the generic create scenario of every supported module form (opt-in until validated)")
     ap.add_argument("--areas", default="", help="comma-separated areas to run (empty = every scenario); --list honours it, so the gate compares against the same set")
     ap.add_argument("--list", action="store_true", help="print the expected scenarios (name, area, warnable|strict) and exit")
     a = ap.parse_args()
     areas = set(filter(None, (x.strip() for x in a.areas.split(","))))
+    scenarios = SCENARIOS + (module_scenarios() if a.modules else [])
     if a.list:
-        for name, area, _ in SCENARIOS:
+        for name, area, _ in scenarios:
             if areas and area not in areas:
                 continue
             print(f"{name}\t{area}\t{'warnable' if name in WARNABLE else 'strict'}")
@@ -1090,7 +1122,7 @@ def main():
     only = set(filter(None, a.only.split(",")))
     results = open(out / "e2e-results.jsonl", "w")
     fails = 0
-    for name, area, fn in SCENARIOS:
+    for name, area, fn in scenarios:
         if (only and name not in only) or (areas and area not in areas):
             continue
         print(f"::group::E2E {name}", flush=True)

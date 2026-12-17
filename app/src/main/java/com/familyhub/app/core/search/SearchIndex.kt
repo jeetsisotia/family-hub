@@ -102,8 +102,37 @@ object SearchIndex {
 }
 
 /** A search handed to the screen a result opens, so it shows the record straight away. Taken once. */
+/**
+ * The words a search result was opened with, handed to the screen it opens. Kept per account: a seed left by one
+ * account is never shown to another one signed in on the same phone (it is dropped instead).
+ */
 object SearchSeed {
-    private val seeds = mutableMapOf<String, String>()
-    fun put(route: String, query: String) { seeds[route] = query }
-    fun take(route: String): String = seeds.remove(route).orEmpty()
+    private val seeds = mutableMapOf<String, Pair<String, String>>()
+    fun put(owner: String, route: String, query: String) { seeds[route] = owner to query }
+    fun take(owner: String, route: String): String = seeds.remove(route)?.takeIf { it.first == owner && owner.isNotBlank() }?.second.orEmpty()
+}
+
+/**
+ * What a search may send off the phone (A02 search privacy). Typing searches only this phone's records. Nothing leaves
+ * the phone while typing: connected apps, Wikipedia or the web get the words only after the person taps that one
+ * destination, and only the words, never record contents.
+ */
+object SearchPrivacy {
+    enum class Dest { CONNECTED_APPS, WIKIPEDIA, WEB }
+
+    /** Destinations the current words may go to. [tapped] is the destination the person chose for these words, if any. */
+    fun allowed(query: String, tapped: Dest?, connectedApps: Int): Set<Dest> = when {
+        query.isBlank() || tapped == null -> emptySet()
+        tapped == Dest.CONNECTED_APPS && connectedApps <= 0 -> emptySet()
+        else -> setOf(tapped)
+    }
+
+    /** A remote result belongs to the words it was fetched for; changing the words drops it. */
+    fun stillValid(fetchedFor: String, current: String): Boolean = fetchedFor.isNotBlank() && fetchedFor.trim() == current.trim()
+
+    /** Where one account's recent searches are kept on this phone; null (keep none) when no account is signed in. */
+    fun recentSlot(ownerKey: String?): String? = ownerKey?.takeIf { it.isNotBlank() }?.let { "recent_$it" }
+
+    /** The old device-wide list, shared by every account on the phone; removed, never shown or copied to an account. */
+    const val LEGACY_SLOT = "recent"
 }

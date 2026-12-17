@@ -1,0 +1,46 @@
+import com.familyhub.app.data.remote.RestorePlan
+import com.familyhub.app.data.remote.RestorePlan.Kind
+import com.familyhub.app.data.remote.RestorePlan.Source
+
+private var failures = 0
+private fun check(name: String, ok: Boolean, detail: Any? = null) { if (ok) println("PASS $name") else { failures++; println("FAIL $name ${detail ?: ""}") } }
+
+fun main() {
+    fun rec(id: String, priv: Boolean = false, vararg kv: Pair<String, Any?>): Map<String, Any?> =
+        mapOf("id" to id, "title" to id) + (if (priv) mapOf("_private" to true) else emptyMap()) + kv.toMap()
+    val me = "uidA"
+    val src = Source("fam1", "Family", me)
+    val backup = mapOf("items" to listOf(
+        rec("n1"), rec("same"), rec("changed", false, "title" to "old"), rec("moved"), rec("p1", true), rec("p2", true), rec("n1")))
+    val existing = mapOf("items" to listOf(
+        rec("same"), rec("changed", false, "title" to "new"), rec("moved", true), rec("p1", false)))
+    val plan = RestorePlan.plan(backup, existing, src, "fam1", me, sourceConfirmed = false)
+    fun kindOf(k: String) = plan.firstOrNull { it.key == k }?.kind
+    check("new shared entry is restored", kindOf("family:n1") == Kind.NEW)
+    check("an entry repeated in the backup is planned once", plan.count { it.key == "family:n1" } == 1)
+    check("identical entry left alone", kindOf("family:same") == Kind.IDENTICAL)
+    check("an entry that changed here is never overwritten", kindOf("family:changed") == Kind.CONFLICT)
+    check("an entry moved to the other scope is not copied back", kindOf("family:moved") == Kind.OTHER_SCOPE)
+    check("same id already in the other scope is skipped and reported, never duplicated", kindOf("private:p1") == Kind.OTHER_SCOPE)
+    check("my own Only me entry is restored to Only me", kindOf("private:p2") == Kind.NEW)
+    check("only NEW entries are written", plan.filter { it.kind == Kind.NEW }.map { it.key }.toSet() == setOf("family:n1", "private:p2"))
+
+    val other = RestorePlan.plan(backup, existing, Source("fam2", "Other family", me), "fam1", me, sourceConfirmed = true)
+    check("a backup from another family is refused whole, even if confirmed", other.all { it.kind == Kind.REFUSED } && other.isNotEmpty())
+    check("family check names the case", RestorePlan.familyCheck(Source("fam2", null, me), "fam1") == RestorePlan.FamilyCheck.OTHER_FAMILY &&
+        RestorePlan.familyCheck(Source(null, null, null), "fam1") == RestorePlan.FamilyCheck.UNKNOWN_SOURCE &&
+        RestorePlan.familyCheck(src, "fam1") == RestorePlan.FamilyCheck.SAME_FAMILY)
+    val legacy = Source(null, null, null)
+    check("an older file without its family needs confirmation", RestorePlan.plan(backup, existing, legacy, "fam1", me, false).all { it.kind == Kind.REFUSED })
+    val legacyOk = RestorePlan.plan(backup, existing, legacy, "fam1", me, true)
+    check("confirmed older file: shared entries restore, Only me entries of an unknown person do not",
+        legacyOk.first { it.key == "family:n1" }.kind == Kind.NEW && legacyOk.first { it.key == "private:p2" }.kind == Kind.REFUSED)
+    val byOther = RestorePlan.plan(backup, existing, Source("fam1", "Family", "uidB"), "fam1", me, false)
+    check("another person's Only me entries are refused", byOther.first { it.key == "private:p2" }.kind == Kind.REFUSED && byOther.first { it.key == "family:n1" }.kind == Kind.NEW)
+    check("records without an id are skipped", RestorePlan.plan(mapOf("items" to listOf(mapOf("title" to "x"))), emptyMap(), src, "fam1", me, false).isEmpty())
+    val written = plan.filter { it.kind == Kind.NEW }
+    check("verification uses scoped identities", RestorePlan.missingAfter(written, mapOf("items" to listOf(rec("n1"), rec("p2", false)))) == listOf("items/private:p2"))
+    check("retry after success writes nothing new", RestorePlan.plan(backup, mapOf("items" to existing["items"]!! + listOf(rec("n1"), rec("p2", true))), src, "fam1", me, false).none { it.kind == Kind.NEW })
+    println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
+    if (failures > 0) kotlin.system.exitProcess(1)
+}
