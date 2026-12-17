@@ -607,13 +607,18 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         data: Map<String, Any?>,
         private: Boolean,
         /** A new shared expense someone typed in: tell the family's phones (not imports or edits). */
-        announce: Boolean = false
+        announce: Boolean = false,
+        /**
+         * A new record saved under this id instead of a random one, so saving the same thing again (a Retry after a
+         * failed or cancelled save) overwrites the same record and never adds a second copy.
+         */
+        newId: String? = null
     ) {
         guardRefundEdit(collection, existing)
         val id = existing?.get("id") as? String
         val wasPrivate = existing?.get(PRIVATE_FLAG) == true
         val dest = target(familyId, uid, collection, private)
-        val ref = if (id.isNullOrBlank()) dest.document() else dest.document(id)
+        val ref = if (!id.isNullOrBlank()) dest.document(id) else if (existing == null && !newId.isNullOrBlank()) dest.document(newId) else dest.document()
         // Remembered so the assistant can offer Undo on a record it has just added.
         if (existing == null) lastCreated = Created(collection, ref.id, private)
         if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {

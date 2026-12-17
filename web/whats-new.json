@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 30, "build": 352, "web": false, "date": "Dec 2026", "title": "Safer buttons, foreign spends and retries", "items": [
+      {"emoji": "🔘", "text": "Review and apply, and the reconcile screen, are no longer hidden behind the phone's navigation bar."},
+      {"emoji": "💱", "text": "A bank text for a spend in dollars, euros or another currency is now kept with its currency and amount. If the text gives no rupee charge, the rupee amount stays empty for you to enter, and the notification says so."},
+      {"emoji": "🔁", "text": "Tapping Retry on an assistant action that did not save can no longer add the same task, expense, vital or workout twice."}
+    ]},
     {"id": 29, "build": 351, "web": false, "date": "Dec 2026", "title": "Budgets, salary, net worth and claims", "items": [
       {"emoji": "📊", "text": "Each budget in Insights now shows how much you can still spend per day this month, and warns early when your pace would take you over."},
       {"emoji": "🔁", "text": "Turn on Carry over for a category and what you did not spend last month is added to this month, shown on the budget. Overspending is never carried."},

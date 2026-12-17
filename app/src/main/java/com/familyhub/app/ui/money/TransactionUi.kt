@@ -172,6 +172,9 @@ fun TransactionRow(
                     textDecoration = if (excluded) TextDecoration.LineThrough else null,
                     maxLines = 1
                 )
+                com.familyhub.app.money.TxnParser.foreignLabel(rec.str("foreignCurrency"), rec.num("foreignAmount") ?: 0.0).takeIf { it.isNotBlank() }?.let { f ->
+                    Text(f, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), maxLines = 1)
+                }
                 if (displayAmount != amount) {
                     Text(
                         "Original " + rupee(amount),
@@ -425,6 +428,9 @@ fun TransactionSheet(
                     DetailRow("Type", typeLabel, "Status", status)
                     if (displayAmount != amount) {
                         DetailRow("Original purchase", rupee(amount), "Refund applied", rupee(amount - displayAmount))
+                    }
+                    com.familyhub.app.money.TxnParser.foreignLabel(rec.str("foreignCurrency"), rec.num("foreignAmount") ?: 0.0).takeIf { it.isNotBlank() }?.let { f ->
+                        DetailRow("Charged in", f, "Rupee amount", if (amount <= 0.0) "Not known yet: use Edit" else rupee(amount))
                     }
                     DetailRow("Category", if (needsCat) "$cat (not chosen yet)" else cat, "Space", if (rec[PRIVATE_FLAG] == true) "Only me" else "Family")
                     DetailRow("Paid from", source.ifBlank { "Not set" }, "Added by", rec.str("memberName").ifBlank { "—" })

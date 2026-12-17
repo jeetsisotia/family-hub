@@ -94,7 +94,7 @@ fun MerchantCategoryReview(
 
     Dialog(onDismissRequest = { if (stage != "applying") onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 when (stage) {
                     "applying" -> {
