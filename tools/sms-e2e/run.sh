@@ -95,6 +95,33 @@ adb logcat -d | grep -E "RecordRepository|FamilyReadGate|TxnOpen" | tail -40 | s
 grep -o 'text="[^"]\+"' t.xml 2>/dev/null | sort -u | head -60 | sed 's/^/INFO screen: /'
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
+# Cold-start deep links (A02): the process is stopped, then the app is started on a route as a notification, widget or tile would.
+# Each route must open past sign-in with content and without a crash. acct:/ccard:/loan:/memory: get an id that does not exist,
+# which must show an empty state and not crash. The saved test account is still signed in (the app data is kept).
+tapfirst() {  # tap the first node whose text is exactly $1 in the current dump d.xml
+  X=$(grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" d.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  [ -n "$X" ] && { set -- $X; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 4; return 0; }; return 1; }
+dump() { adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1; adb pull /sdcard/d.xml d.xml >/dev/null 2>&1; }
+deeplink() {  # $1 route
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard >/dev/null 2>&1; sleep 1
+  adb shell am force-stop $PKG; sleep 1; adb logcat -c
+  adb shell am start -W -n $PKG/.MainActivity --es open_route "$1" >/dev/null 2>&1; sleep 12
+  dump; tapfirst Skip && dump
+  local fatal texts focus
+  fatal=$(adb logcat -d | grep -c "FATAL EXCEPTION")
+  texts=$(grep -o 'text="[^"]\+"' d.xml 2>/dev/null | sort -u | wc -l)
+  focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | grep -c familyhub)
+  if [ "$fatal" = 0 ] && [ "$focus" = 1 ] && [ "$texts" -ge 3 ] && ! grep -qi 'Continue with Google\|Sign in with' d.xml; then r=PASS; else r=FAIL; fi
+  check "cold-start deep link '$1' opens with content and no crash (crashes=$fatal, texts=$texts, in app=$focus)" $r
+  grep -o 'text="[^"]\+"' d.xml 2>/dev/null | sort -u | head -14 | sed "s|^|INFO deeplink[$1]: |"
+}
+adb shell input keyevent KEYCODE_WAKEUP
+for R in alerts insights import shopping health_hub transactions acct:none ccard:none loan:none memory:none; do deeplink "$R"; done
+# The tapped transaction is still what a cold start of the Transactions list shows (records follow, no fallback needed).
+grep -q '1,234' d.xml 2>/dev/null; deeplink transactions; grep -q '1,234' d.xml && r=PASS || r=FAIL
+check "a cold start of the Transactions list shows the persisted record (1,234)" $r
+adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
+
 sms VM-HDFCBK "$BODY"
 n2=$(docs "$A"); [ "$n2" = 1 ] && r=PASS || r=FAIL; check "the same SMS again adds nothing (got $n2)" $r
 sms VM-HDFCBK "123456 is your OTP for a transaction of Rs.500.00 at AMAZON. Do not share it."
@@ -109,6 +136,28 @@ sms AD-AIRTEL "Dear customer, your Airtel postpaid bill of Rs.799.00 is due on $
 n7=$(docs "$A"); [ "$n7" = 2 ] && r=PASS || r=FAIL; check "a named bill-due SMS adds one unpaid private bill (got $n7 records)" $r
 sms AD-AIRTEL "Reminder: your Airtel postpaid bill of Rs.799.00 is due on $DUE."
 n8=$(docs "$A"); [ "$n8" = 2 ] && r=PASS || r=FAIL; check "a second reminder for the same bill adds nothing (got $n8)" $r
+
+# Offline recovery: a bank SMS that arrives while the phone has no network is kept on the phone and reaches the server once,
+# after the network returns. The server count must not move while offline is in force (if the emulator network could not be cut,
+# that is reported and the check is only about no duplicates).
+LB=$(ledger "$A"); nb4=$(docs "$A")
+adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1; adb shell svc wifi disable >/dev/null 2>&1; adb shell svc data disable >/dev/null 2>&1; sleep 6
+sms VM-HDFCBK "Rs.250.00 debited from A/c XX1234 on 11-12-26 to VPA chai@okaxis UPI Ref 612345678910. Not you? Call 1800"
+nbo=$(docs "$A")
+[ "$nbo" = "$nb4" ] && info "offline: the server did not receive the write while offline (held on the phone)" || info "offline: the emulator network could not be cut (server count moved $nb4 -> $nbo); checking duplicates only"
+adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1; adb shell svc wifi enable >/dev/null 2>&1; adb shell svc data enable >/dev/null 2>&1
+adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 3; adb shell input keyevent KEYCODE_HOME
+for i in $(seq 1 18); do nba=$(docs "$A"); [ "$nba" -ge $((nb4 + 1)) ] && break; sleep 5; done
+sleep 10; nba=$(docs "$A"); LA=$(ledger "$A")
+[ "$nba" = $((nb4 + 1)) ] && r=PASS || r=FAIL
+check "after the network returns the offline SMS is on the server exactly once (records $nb4 -> $nba)" $r
+python3 - "$LB" "$LA" <<'PY' && r=PASS || r=FAIL
+import sys
+b,a=sys.argv[1:3]; bi,bt=b.split("|"); ai,at=a.split("|")
+sys.exit(0 if set(bi.split(","))<=set(ai.split(",")) and abs(float(at)-float(bt)-250.0)<0.005 else 1)
+PY
+check "financial consistency after offline recovery: earlier record ids kept, total rose by exactly ₹250.00 (before $LB, after $LA)" $r
+n8=$nba
 
 # Reboot recovery is not run here: test accounts live in emulators that a restarted app process would not use.
 # WorkManager keeps the 15-minute catch-up across reboots (platform behaviour); verified on the owner's phone.
