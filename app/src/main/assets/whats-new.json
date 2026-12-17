@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 26, "build": 348, "web": false, "date": "Dec 2026", "title": "Safer medicines, direct editing and fixes", "items": [
+      {"emoji": "💊", "text": "Marking a medicine dose as taken now counts it once, from Health, the notification or SARAH, and Undo puts back exactly one."},
+      {"emoji": "✏️", "text": "Edit on a card, account, loan or memory now opens only that item, and you return to it after saving."},
+      {"emoji": "🛒", "text": "Shopping prices keep paise when you edit an item, and the bought history can show all past items."},
+      {"emoji": "⚠️", "text": "Votes, decisions, flashcard reviews and research saves now tell you if they could not be saved."}
+    ]},
     {"id": 25, "build": 347, "web": false, "date": "Dec 2026", "title": "Plans, reimbursements and year reviews", "items": [
       {"emoji": "🧾", "text": "New in the Money hub: Plans & reviews. See a year review for the financial year (April to March) or the calendar year: income, spending, saving, investing, months and top categories."},
       {"emoji": "💼", "text": "Reimbursements: mark a spend that someone will pay you back, then link the money when it arrives; it stops counting as your spending."},

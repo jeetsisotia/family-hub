@@ -91,6 +91,7 @@ fun ShoppingListsScreen(env: AppEnv) {
     var list by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf(com.familyhub.app.core.search.SearchSeed.take("shopping")) }
     var showBought by rememberSaveable { mutableStateOf(false) }
+    var boughtShown by rememberSaveable { mutableIntStateOf(60) }
     var editing by remember { mutableStateOf<Rec?>(null) }
     var adding by remember { mutableStateOf(false) }
     val inList = remember(all, list, query) {
@@ -140,7 +141,10 @@ fun ShoppingListsScreen(env: AppEnv) {
                 if (bought.isNotEmpty()) item {
                     TextButton(onClick = { showBought = !showBought }) { Text(if (showBought) "Hide bought (${bought.size})" else "Bought history (${bought.size})") }
                 }
-                if (showBought) items(bought.take(60), key = { "b" + it.s("id") + it[PRIVATE_FLAG] }) { r -> ShopRow(r, list.isBlank(), { toggle(r, it) }, { editing = r }, null) }
+                if (showBought) items(bought.take(boughtShown), key = { "b" + it.s("id") + it[PRIVATE_FLAG] }) { r -> ShopRow(r, list.isBlank(), { toggle(r, it) }, { editing = r }, null) }
+                if (showBought && bought.size > boughtShown) item {
+                    TextButton(onClick = { boughtShown += 60 }) { Text("Show more (${bought.size - boughtShown} older)") }
+                }
             }
         }
         GlassFloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) { Icon(Icons.Outlined.Add, "Add item") }
@@ -178,7 +182,8 @@ private fun ShopItemDialog(env: AppEnv, existing: Rec?, defaultList: String, lis
     var qty by remember { mutableStateOf(existing?.let { it.s("qty").ifBlank { it.s("subtitle") } }.orEmpty()) }
     var listName by remember { mutableStateOf(existing?.let { ShoppingLists.listName(it) } ?: defaultList) }
     var category by remember { mutableStateOf(existing?.s("category").orEmpty()) }
-    var price by remember { mutableStateOf((existing?.get("estPrice") as? Number)?.toDouble()?.let { "%.0f".format(it) }.orEmpty()) }
+    // Keep paise: ₹49.50 stays 49.5 when the item is edited (it was rounded to 50 before).
+    var price by remember { mutableStateOf((existing?.get("estPrice") as? Number)?.toDouble()?.let { java.math.BigDecimal(it).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }.orEmpty()) }
     var who by remember { mutableStateOf(existing?.s("assignedToName").orEmpty()) }
     var onlyMe by remember { mutableStateOf(existing?.get(PRIVATE_FLAG) == true) }
     var saving by remember { mutableStateOf(false) }
