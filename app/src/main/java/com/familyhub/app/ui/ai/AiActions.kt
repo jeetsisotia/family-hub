@@ -453,14 +453,16 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             StepTracker.addWater(context, a.count ?: 1)
         }
         "medicine_taken" -> {
-            val med = items.firstOrNull { it.str("type") == "medicine" && it.str("title").equals(a.title, true) }
-                ?: throw IllegalStateException("Medicine not found.")
+            val meds = items.filter { it.str("type") == "medicine" }
+            val med = com.familyhub.app.health.DoseRules.pickMedicine(meds, a.title, env.profile.name)
+                ?: throw IllegalStateException(if (meds.count { it.str("title").trim().equals(a.title.trim(), true) } > 1)
+                    "More than one medicine is called ${a.title}. Mark it in Health." else "Medicine not found.")
             val times = parseTimes(med.str("times"))
             val nowMin = ((now - startOfDay(now)) / 60_000L).toInt()
             val (h, m) = times.minByOrNull { (hh, mm) -> kotlin.math.abs(hh * 60 + mm - nowMin) } ?: (nowMin / 60 to nowMin % 60)
             val slot = dayKey(now) + "_" + "%02d%02d".format(h, m)
-            repo.setFieldScoped(env.familyId, env.uid, "items", med, "taken.$slot", true)
-            if (med.num("stock") != null) repo.setFieldScoped(env.familyId, env.uid, "items", med, "stock", FieldValue.increment(-1))
+            val ref = repo.docRef(env.familyId, env.uid, "items", med) ?: throw IllegalStateException("Medicine not found.")
+            com.familyhub.app.health.MedicineDoses.set(ref, slot, true)
         }
         "delete_dups" -> {
             if (a.collection == "expenses") {

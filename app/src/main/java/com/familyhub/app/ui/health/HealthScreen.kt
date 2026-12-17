@@ -508,14 +508,13 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     modifier = Modifier.fillMaxWidth().clickable {
                                         scope.launch {
                                             try {
-                                                env.repo.setFieldScoped(env.familyId, env.uid, "items", d.med, "taken.${d.slot}", !d.taken)
-                                                val stock = d.med.num("stock")
-                                                if (stock != null) {
-                                                    env.repo.setFieldScoped(env.familyId, env.uid, "items", d.med, "stock",
-                                                        FieldValue.increment(if (d.taken) 1 else -1))
-                                                }
+                                                // One shared, idempotent dose operation (same as notifications and SARAH).
+                                                val ref = env.repo.docRef(env.familyId, env.uid, "items", d.med) ?: error("This medicine has no saved record.")
+                                                val out = com.familyhub.app.health.MedicineDoses.set(ref, d.slot, !d.taken)
+                                                if (out == com.familyhub.app.health.MedicineDoses.Outcome.QUEUED_OFFLINE)
+                                                    Toast.makeText(context, "Saved on this phone; it syncs when you are online.", Toast.LENGTH_SHORT).show()
                                             } catch (e: Exception) {
-                                                Toast.makeText(context, "Could not save. Check the internet.", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "Could not save: " + (e.message ?: "check the internet"), Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     }.padding(horizontal = 8.dp)
