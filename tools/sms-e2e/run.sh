@@ -118,8 +118,13 @@ deeplink() {  # $1 route
 adb shell input keyevent KEYCODE_WAKEUP
 for R in alerts insights import shopping health_hub transactions acct:none ccard:none loan:none memory:none; do deeplink "$R"; done
 # The tapped transaction is still what a cold start of the Transactions list shows (records follow, no fallback needed).
-deeplink transactions; grep -q '1,234' d.xml && r=PASS || r=FAIL
-check "a cold start of the Transactions list shows the persisted record (1,234)" $r
+deeplink transactions
+# The list opens in the Family space, where a private ("Only me") SMS record must NOT appear; Personal must show it.
+grep -q '1,234' d.xml && r=FAIL || r=PASS
+check "a cold-started Transactions list in the Family space does not show the private SMS record" $r
+tapfirst Family && sleep 4 && dump
+grep -q '1,234' d.xml && r=PASS || r=FAIL
+check "switching the cold-started Transactions list to Personal shows the persisted record (1,234)" $r
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
 sms VM-HDFCBK "$BODY"
@@ -141,11 +146,11 @@ n8=$(docs "$A"); [ "$n8" = 2 ] && r=PASS || r=FAIL; check "a second reminder for
 # after the network returns. The server count must not move while offline is in force (if the emulator network could not be cut,
 # that is reported and the check is only about no duplicates).
 LB=$(ledger "$A"); nb4=$(docs "$A")
-adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1; adb shell svc wifi disable >/dev/null 2>&1; adb shell svc data disable >/dev/null 2>&1; sleep 6
+adb shell svc wifi disable >/dev/null 2>&1; adb shell svc data disable >/dev/null 2>&1; sleep 6
 sms VM-HDFCBK "Rs.250.00 debited from A/c XX1234 on 11-12-26 to VPA chai@okaxis UPI Ref 612345678910. Not you? Call 1800"
 nbo=$(docs "$A")
 [ "$nbo" = "$nb4" ] && info "offline: the server did not receive the write while offline (held on the phone)" || info "offline: the emulator network could not be cut (server count moved $nb4 -> $nbo); checking duplicates only"
-adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1; adb shell svc wifi enable >/dev/null 2>&1; adb shell svc data enable >/dev/null 2>&1
+adb shell svc wifi enable >/dev/null 2>&1; adb shell svc data enable >/dev/null 2>&1
 adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 3; adb shell input keyevent KEYCODE_HOME
 for i in $(seq 1 18); do nba=$(docs "$A"); [ "$nba" -ge $((nb4 + 1)) ] && break; sleep 5; done
 sleep 10; nba=$(docs "$A"); LA=$(ledger "$A")
