@@ -23,7 +23,13 @@ class FamilyHubApplication : Application() {
         FirebaseFirestore.getInstance().firestoreSettings = settings
         // Test edition only (never published): the SDK's own log shows every watch target it opens, which the SMS end-to-end
         // run counts to measure listener and read consumption. Synthetic data only.
-        if (BuildConfig.BUILD_TYPE == "smsE2e") FirebaseFirestore.setLoggingEnabled(true)
+        if (BuildConfig.BUILD_TYPE == "smsE2e") {
+            FirebaseFirestore.setLoggingEnabled(true)
+            // The same edition also points every start of the process (a cold start from a notification or a deep link,
+            // not only DemoActivity) at the local Auth/Firestore emulators of the test computer, never at real data.
+            try { FirebaseFirestore.getInstance().useEmulator("10.0.2.2", 8080) } catch (e: Exception) { android.util.Log.w("FamilyHubApp", "firestore emulator: ${e.message}") }
+            try { com.google.firebase.auth.FirebaseAuth.getInstance().useEmulator("10.0.2.2", 9099) } catch (e: Exception) { android.util.Log.w("FamilyHubApp", "auth emulator: ${e.message}") }
+        }
         // Online or offline, for the sync notice (changes made offline are kept and sent later by Firestore).
         com.familyhub.app.data.remote.SyncStatus.watch(this)
     }

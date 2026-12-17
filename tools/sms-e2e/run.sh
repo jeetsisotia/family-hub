@@ -111,14 +111,14 @@ deeplink() {  # $1 route
   fatal=$(adb logcat -d | grep -c "FATAL EXCEPTION")
   texts=$(grep -o 'text="[^"]\+"' d.xml 2>/dev/null | sort -u | wc -l)
   focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | grep -c familyhub)
-  if [ "$fatal" = 0 ] && [ "$focus" = 1 ] && [ "$texts" -ge 3 ] && ! grep -qi 'Continue with Google\|Sign in with' d.xml; then r=PASS; else r=FAIL; fi
+  if [ "$fatal" = 0 ] && [ "$focus" = 1 ] && [ "$texts" -ge 3 ] && ! grep -qi 'Continue with Google\|Sign in with\|Set Up Your Family Group' d.xml; then r=PASS; else r=FAIL; fi
   check "cold-start deep link '$1' opens with content and no crash (crashes=$fatal, texts=$texts, in app=$focus)" $r
   grep -o 'text="[^"]\+"' d.xml 2>/dev/null | sort -u | head -14 | sed "s|^|INFO deeplink[$1]: |"
 }
 adb shell input keyevent KEYCODE_WAKEUP
 for R in alerts insights import shopping health_hub transactions acct:none ccard:none loan:none memory:none; do deeplink "$R"; done
 # The tapped transaction is still what a cold start of the Transactions list shows (records follow, no fallback needed).
-grep -q '1,234' d.xml 2>/dev/null; deeplink transactions; grep -q '1,234' d.xml && r=PASS || r=FAIL
+deeplink transactions; grep -q '1,234' d.xml && r=PASS || r=FAIL
 check "a cold start of the Transactions list shows the persisted record (1,234)" $r
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
