@@ -1,6 +1,6 @@
 {
  "generated_from": "app sources",
- "count": 195,
+ "count": 198,
  "routes": [
   {
    "id": "access_sheet",
@@ -1025,6 +1025,13 @@
    "kind": "screen"
   },
   {
+   "id": "investments_home",
+   "route": "investments_home",
+   "group": "Other",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "knowledge",
    "route": "knowledge",
    "group": "Work & Learning",
@@ -1154,6 +1161,13 @@
    }
   },
   {
+   "id": "merchant_rules",
+   "route": "merchant_rules",
+   "group": "Other",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "model_lab",
    "route": "model_lab",
    "group": "Studio & Tools",
@@ -1164,6 +1178,13 @@
    "id": "money_intel",
    "route": "money_intel",
    "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "money_plans",
+   "route": "money_plans",
+   "group": "Other",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
   },

@@ -71,6 +71,32 @@ fun main() {
         !Reconciliation.unlinked(t("u3", "Other", 1.0).plus("paymentMethod" to "FASTag")) && !Reconciliation.unlinked(t("u4", "Other", 1.0).plus("paymentMethod" to "Cash")))
     val rejected = runCatching { Reconciliation.adjustmentPreview(acct, off.copy(reportedAt = day(2026, 10, 1)), rep) }
     check("adjustment dated before the opening date is rejected", rejected.isFailure || rejected.getOrNull() == null)
+
+    // Category-rule management (#265): disabled rules, coverage, dependents after rename/merge/delete
+    val R = com.familyhub.app.money.MerchantRules
+    val rule = R.ruleData("Swiggy", "Dining", 1L) + ("id" to "mrule_swiggy")
+    val inst = R.ruleData("Swiggy Instamart", "Groceries", 2L) + ("id" to "mrule_swiggy_instamart")
+    val offRule = R.ruleData("Zomato", "Dining", 3L) + ("id" to "mrule_zomato") + ("disabled" to true)
+    val gone = R.ruleData("Old", "Dining", 4L) + ("id" to "mrule_old") + ("isDeleted" to true)
+    val rules = listOf(rule, inst, offRule, gone)
+    check("turned-off rules are kept in the list but categorise nothing", R.all(rules).size == 3 && R.active(rules).size == 2 && R.categoryFor("Zomato", rules) == null, R.categoryFor("Zomato", rules))
+    check("deleted rules are neither listed nor used", R.all(rules).none { it["id"] == "mrule_old" } && R.categoryFor("Old", rules) == null)
+    check("most specific rule wins (Swiggy Instamart over Swiggy)", R.categoryFor("Swiggy Instamart Bangalore", rules) == "Groceries" && R.categoryFor("Swiggy", rules) == "Dining")
+    val txs = listOf(t("s1", "Other", 1.0, title = "Swiggy"), t("s2", "Other", 1.0, title = "Swiggy Instamart Bangalore"), t("s3", "Other", 1.0, title = "Swiggy Instamart").plus("isDeleted" to true), t("s4", "Other", 1.0, title = "Zomato"))
+    check("Reapply scope: Instamart rule covers Instamart entries only, not plain Swiggy; deleted excluded", R.covered(inst, txs).map { it["id"] } == listOf("s2"), R.covered(inst, txs).map { it["id"] })
+    check("Swiggy rule covers every Swiggy-named live entry", R.covered(rule, txs).map { it["id"] }.toSet() == setOf("s1", "s2"), R.covered(rule, txs).map { it["id"] })
+    val cats = listOf(mapOf<String, Any?>("id" to "c1", "type" to "category", "title" to "Cafe", "parent" to "Dining"), mapOf<String, Any?>("id" to "c2", "type" to "category", "title" to "Dining"))
+    val items = rules + cats
+    val ren = Recategorize.dependents(items, "Dining", "Eating out", 9L)
+    check("rename: live rules and subcategories follow; disabled rule too, deleted rule untouched", ren.map { it.first["id"] }.toSet() == setOf("mrule_swiggy", "mrule_zomato", "c1"), ren.map { it.first["id"] })
+    check("rename writes only category/parent and updatedAt", ren.all { (_, f) -> f.keys.all { it in setOf("category", "parent", "updatedAt") } })
+    val del = Recategorize.dependents(items, "Dining", null, 9L)
+    check("delete without replacement turns rules off (kept) and promotes subcategories", del.filter { it.first["type"] == R.TYPE }.all { it.second["disabled"] == true && "category" !in it.second } && del.first { it.first["id"] == "c1" }.second["parent"] == "None")
+    check("renaming to the same name changes nothing", Recategorize.dependents(items, "Dining", " Dining ").isEmpty() && Recategorize.dependents(items, "  ", "X").isEmpty())
+    val selfMerge = Recategorize.dependents(items, "Dining", "Cafe", 9L)
+    check("merging into one's own subcategory never nests it inside itself", selfMerge.none { it.first["id"] == "c1" })
+    val ruleAfter = rule + ren.first { it.first["id"] == "mrule_swiggy" }.second
+    check("after a rename, new imports use the new category name", R.categoryFor("Swiggy", listOf(ruleAfter)) == "Eating out")
     println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
