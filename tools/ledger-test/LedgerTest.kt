@@ -919,6 +919,7 @@ fun main() {
     moneyChecks7()
     moneyChecks8()
     moneyChecks9()
+    moneyChecks10()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1385,5 +1386,26 @@ fun moneyChecks9() {
         check("category unchanged name: nothing to update", Rc.dependents(items2, "Dining", "Dining").isEmpty() && Rc.dependents(items2, "Unused", "X").isEmpty())
     }
     check("rules: reapply covers that merchant's live entries only", R.covered(on, tx).map { it["id"] } == listOf("t1", "t2"))
+}
+
+fun moneyChecks10() {
+    // 2.2 budget rollover and spending pace.
+    val B = com.familyhub.app.money.BudgetPace
+    val day = 86_400_000L
+    check("rollover: unspent part carries when on", B.carried(1_000_000, 700_000, true) == 300_000L)
+    check("rollover: nothing carries when off", B.carried(1_000_000, 700_000, false) == 0L)
+    check("rollover: overspending never carries", B.carried(1_000_000, 1_200_000, true) == 0L)
+    check("rollover: no budget last month, nothing carries", B.carried(0, 0, true) == 0L)
+    val start = 0L; val end = 30 * day - 1   // a 30-day month
+    val p = B.pace(3_000_000, 0, 1_000_000, start, end, 9 * day + 5)   // day 10, ₹10,000 of ₹30,000
+    check("pace: even share by day 10 is a third", p.expectedByNowPaise == 1_000_000L && p.daysLeft == 20)
+    check("pace: on track at an even pace", p.status == com.familyhub.app.money.BudgetPace.Status.ON_TRACK && p.projectedPaise == 3_000_000L)
+    check("pace: per-day allowance for the rest", p.perDayLeftPaise == 100_000L)
+    val fast = B.pace(3_000_000, 0, 1_800_000, start, end, 9 * day)
+    check("pace: spending fast is flagged before going over", fast.status == com.familyhub.app.money.BudgetPace.Status.FAST && fast.projectedPaise == 5_400_000L)
+    check("pace: over budget", B.pace(3_000_000, 0, 3_100_000, start, end, 20 * day).status == com.familyhub.app.money.BudgetPace.Status.OVER)
+    check("pace: rollover raises the limit and shows what carried", B.pace(3_000_000, 300_000, 3_100_000, start, end, 20 * day).let { it.status != com.familyhub.app.money.BudgetPace.Status.OVER && it.limitPaise == 3_300_000L && it.carriedPaise == 300_000L })
+    check("pace: no projection on the first day", B.pace(3_000_000, 0, 500_000, start, end, 2 * 3_600_000L).projectedPaise == null)
+    check("pace: last day leaves the remainder for today", B.pace(3_000_000, 0, 2_900_000, start, end, end).let { it.daysLeft == 0 && it.perDayLeftPaise == 100_000L })
 }
 
