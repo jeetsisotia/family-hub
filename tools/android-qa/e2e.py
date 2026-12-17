@@ -700,10 +700,20 @@ def open_entry(c, title, family=True):
         raise Fail("harness: no search field on the Transactions list", s)
     x, y = s.center(fields[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
     adb("shell", "input", "text", title.replace(" ", "%s")); time.sleep(1.5)
-    if c.keyboard_up():
-        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.6)
     c.step(f"searched the Transactions list for '{title}'")
-    c.tap_scrolling(title, wait=2)
+    # Tap the list row, never the search field that now holds the same text; keep the keyboard closed so a scroll
+    # swipe cannot type into the field (gesture typing).
+    for _ in range(7):
+        if c.keyboard_up():
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.8)
+        s = c.screen()
+        rows = [n for n in s.nodes if n["text"] == title and n["cls"] != "EditText"]
+        if rows:
+            x, y = s.center(rows[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+            c.step(f"tapped the '{title}' row"); return
+        w, h = s.size if hasattr(s, "size") else (1080, 2400)
+        adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.8)), str(w // 2), str(int(h * 0.4)), "400"); time.sleep(0.8)
+    raise Fail(f"'{title}' is not in the searched Transactions list", c.screen())
 
 
 def open_delete_dialog(c, title):
