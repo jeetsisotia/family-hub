@@ -31,6 +31,7 @@ import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.*
 import com.familyhub.app.ui.modules.DAY_MS
+import com.familyhub.app.money.BudgetPace as B
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import java.io.File
@@ -327,7 +328,6 @@ fun InsightsScreen(env: AppEnv) {
                         val isCurrent = from <= now && now <= to
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val B = com.familyhub.app.money.BudgetPace
                                 budgets.entries.map { (cat, limit) ->
                                     val lp = L.paise(limit)
                                     val carried = B.carried(lp, prevByCat[cat] ?: 0L, cat in rollover)
