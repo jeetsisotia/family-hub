@@ -9,6 +9,13 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 25, "build": 347, "web": false, "date": "Dec 2026", "title": "Plans, reimbursements and year reviews", "items": [
+      {"emoji": "🧾", "text": "New in the Money hub: Plans & reviews. See a year review for the financial year (April to March) or the calendar year: income, spending, saving, investing, months and top categories."},
+      {"emoji": "💼", "text": "Reimbursements: mark a spend that someone will pay you back, then link the money when it arrives; it stops counting as your spending."},
+      {"emoji": "🤝", "text": "Lending: record money you lent or borrowed and see who owes whom. It never counts as spending or income."},
+      {"emoji": "🎯", "text": "Sinking funds: for savings goals with a date, see what to set aside each month and whether you are on track."},
+      {"emoji": "📋", "text": "The year review lists totals for categories you may need at tax time, such as insurance and investments."}
+    ]},
     {"id": 24, "build": 346, "web": false, "date": "17 Dec 2026", "title": "Exact money, investments and loan planning", "items": [
       {"emoji": "📈", "text": "New: Investments in the Money hub. Link your SIP debits from bank SMS or add what you put in; each entry says whether it was imported or entered by you."},
       {"emoji": "🧮", "text": "Totals are exact to the paisa, and Transactions now shows the same spending as Finance home."},
