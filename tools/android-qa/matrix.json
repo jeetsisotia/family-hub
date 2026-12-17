@@ -1,6 +1,6 @@
 {
  "generated_from": "app sources",
- "count": 195,
+ "count": 198,
  "routes": [
   {
    "id": "access_sheet",
@@ -14,7 +14,18 @@
    "route": "accounts",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "account",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Account name (for example HDFC savings, Cash)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "accounts_home",
@@ -217,7 +228,13 @@
    "route": "birthdays",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "birthday",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "browser",
@@ -238,7 +255,13 @@
    "route": "calendar",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "events",
+    "type": "",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "call_keyboard",
@@ -266,7 +289,26 @@
    "route": "card_list",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "card",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Card name (for example HDFC Millennia)",
+      "number": false
+     },
+     {
+      "label": "Statement date (day of month, 1 to 31)",
+      "number": true
+     },
+     {
+      "label": "Payment due date (day of month)",
+      "number": true
+     }
+    ]
+   }
   },
   {
    "id": "cards",
@@ -287,14 +329,31 @@
    "route": "categories",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "category",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "challenges",
    "route": "challenges",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "challenge",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "chat_list",
@@ -315,7 +374,18 @@
    "route": "chores",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "chore",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Chore",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "command_centre",
@@ -343,7 +413,18 @@
    "route": "debit_cards",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "debit_card",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Card name (for example HDFC debit)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "decisions",
@@ -357,7 +438,18 @@
    "route": "documents",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "document",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Document name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "due_calendar",
@@ -378,7 +470,18 @@
    "route": "emergency",
    "group": "Family",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "emergency",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "families",
@@ -406,21 +509,39 @@
    "route": "finance",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "expenses",
+    "type": "",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "flashcards",
    "route": "flashcards",
    "group": "Work & Learning",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "flashcard",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "food",
    "route": "food",
    "group": "Health",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "food",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "form_accounts",
@@ -749,7 +870,22 @@
    "route": "goals",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "goal",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Goal (for example new car)",
+      "number": false
+     },
+     {
+      "label": "Target (\u20b9)",
+      "number": true
+     }
+    ]
+   }
   },
   {
    "id": "group_call",
@@ -777,14 +913,31 @@
    "route": "habits",
    "group": "Health",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "habit",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Habit (for example Walk 30 minutes)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "health",
    "route": "health",
    "group": "Health",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "health",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "health_hub",
@@ -819,14 +972,36 @@
    "route": "home_vault",
    "group": "Home & Living",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "vault",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Item name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "household",
    "route": "household",
    "group": "Home & Living",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "tasks",
+    "type": "TASK",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Task",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "import",
@@ -850,11 +1025,29 @@
    "kind": "screen"
   },
   {
+   "id": "investments_home",
+   "route": "investments_home",
+   "group": "Other",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "knowledge",
    "route": "knowledge",
    "group": "Work & Learning",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "knowledge",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Title",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "life_hub",
@@ -868,7 +1061,18 @@
    "route": "loans",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "loan",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Loan name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "loans_home",
@@ -882,34 +1086,85 @@
    "route": "maintenance",
    "group": "Home & Living",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "maintenance",
+    "supported": true,
+    "fill": [
+     {
+      "label": "What needs doing (for example AC service)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "meals",
    "route": "meals",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "meal",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "medicines",
    "route": "medicines",
    "group": "Health",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "medicine",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Medicine name",
+      "number": false
+     },
+     {
+      "label": "Times, 24-hour (for example 08:00, 20:00)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "meeting_notes",
    "route": "meeting_notes",
    "group": "Life",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "meeting_note",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "memories",
    "route": "memories",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "memory",
+    "supported": false,
+    "fill": []
+   }
+  },
+  {
+   "id": "merchant_rules",
+   "route": "merchant_rules",
+   "group": "Other",
+   "source": "ExtraRoutes.kt",
    "kind": "screen"
   },
   {
@@ -927,6 +1182,13 @@
    "kind": "screen"
   },
   {
+   "id": "money_plans",
+   "route": "money_plans",
+   "group": "Other",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "more",
    "route": "more",
    "group": "Settings & You",
@@ -938,14 +1200,36 @@
    "route": "notes",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "note",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Title",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "notices",
    "route": "notices",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "notice",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Headline",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "notifications",
@@ -966,7 +1250,13 @@
    "route": "orders",
    "group": "Money",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "order",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "periods",
@@ -980,14 +1270,31 @@
    "route": "pets",
    "group": "Family",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "pet",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Pet name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "places",
    "route": "places",
    "group": "Home & Living",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "place",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "planner",
@@ -1008,7 +1315,18 @@
    "route": "policies",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "policy",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Policy name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "privacy",
@@ -1036,14 +1354,36 @@
    "route": "projects",
    "group": "Work & Learning",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "project",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "property",
    "route": "property",
    "group": "Home & Living",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "property",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Property",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "recurring",
@@ -1057,7 +1397,13 @@
    "route": "reminders",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "reminder",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "reminders_hub",
@@ -1092,7 +1438,18 @@
    "route": "school",
    "group": "Family",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "school",
+    "supported": true,
+    "fill": [
+     {
+      "label": "What (fee, exam, event)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "search",
@@ -1127,7 +1484,13 @@
    "route": "settle",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "settle",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "shared_with_me",
@@ -1148,7 +1511,18 @@
    "route": "shopping",
    "group": "Life",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "tasks",
+    "type": "SHOPPING",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Item",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "sos",
@@ -1176,7 +1550,18 @@
    "route": "staff",
    "group": "Family",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "staff",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Name",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "statement_import",
@@ -1197,7 +1582,22 @@
    "route": "subscriptions",
    "group": "Money",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "subscription",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Name",
+      "number": false
+     },
+     {
+      "label": "Amount (\u20b9)",
+      "number": true
+     }
+    ]
+   }
   },
   {
    "id": "sync_offline",
@@ -1274,7 +1674,13 @@
    "route": "travel",
    "group": "Travel & Vehicles",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "trips",
+    "type": "",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "txn_select",
@@ -1323,7 +1729,18 @@
    "route": "vehicles",
    "group": "Travel & Vehicles",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "vehicle",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Vehicle (for example Honda City)",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "version_notes",
@@ -1337,7 +1754,13 @@
    "route": "vitals",
    "group": "Health",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "vital",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "weekly_brief",
@@ -1351,14 +1774,31 @@
    "route": "wishlist",
    "group": "Life",
    "source": "modules/SuperModules.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "product",
+    "supported": true,
+    "fill": [
+     {
+      "label": "Product",
+      "number": false
+     }
+    ]
+   }
   },
   {
    "id": "workouts",
    "route": "workouts",
    "group": "Health",
    "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
+   "kind": "screen",
+   "form": {
+    "collection": "items",
+    "type": "workout",
+    "supported": false,
+    "fill": []
+   }
   },
   {
    "id": "you",

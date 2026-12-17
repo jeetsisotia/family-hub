@@ -207,3 +207,60 @@ Google sign-in and real family data; real SMS ingestion, background notification
 voice/video calls, camera, microphone (including SARAH voice input, `assistant_voice`), biometrics; chat delivery between
 two signed-in accounts on two devices, with attachments; Health Connect permission flow; Play Protect install prompt.
 Checklist: `docs/PHONE_TEST_CHECKLIST.md`.
+
+## Coverage audit and milestone acceptance preparation (17 Dec 2026, after PR #240)
+`python3 tools/android-qa/audit.py --out docs/QA_COVERAGE_AUDIT.md` (local, no CI) derives from the source: logic files no test or
+workflow references (79 of 160; largest: `AiActions`, `ChatRepository`, `AlarmScheduler`, `AppCommands`, `StepTracker`,
+`FamilyRepository`, `SafetyStore`, `SmsAuto`), rule collections and how often a rules test mentions them, 138 of 195 routes covered only
+by the screenshot crawl (no e2e scenario opens them), `contentDescription = null` icons (94 in 34 files; decorative ones are legitimate,
+confirm with screenshots first) and screens without error or empty text. Gaps are candidates, not defects. Added: production-rules
+tests for shared events, tasks and trips (None/View/Edit, admin-only hard delete), private documents and live-location sharing
+(17 tests, passing on the local emulator, wired into the `prod-rules` job; every collection in `firestore.rules` is now exercised).
+
+Acceptance coverage prepared for the near-term milestones (no feature work; checks exist or are queued, and new routes join the
+crawl automatically):
+| Milestone | Already automated | Queued, once the feature lands or CI is coordinated |
+|---|---|---|
+| 2.1 Foundation | delete lifecycle, offline recovery, SMS dedupe by persisted ids, view-only Family Finance, private isolation, rules (production), listener audit | exact-record notification deep links across alerts/insights/import/shopping/health_hub; live-EXPENSE-only paise gate in `sms_import_dedupe`; double listener start on cold start |
+| 2.2 Money | ledger, import, accuracy unit suites; finance e2e | reconciliation queue, split/bulk edit, receipt provenance scenarios |
+| 2.3 Health | health/fitness unit suites; crawl | Health Connect and sensors are physical-device; goals/records CRUD e2e for health modules |
+| 2.4/2.5 AI and design | crawl light/dark, a11y candidate list | composer Ask/Search/Do It journeys, tap-target and TalkBack checks on the confirmed candidates |
+| 2.6 Family | chat database-backed e2e, rules for chats/calls/locations | two-account delivery and calls: physical device |
+| 2.7/2.8 Life, tools | calendar tap targets, notes/wishlist CRUD | generic module CRUD scenarios for the other 30+ module forms (one e2e validation run, coordinated with the release owner) |
+| 2.9 Final acceptance | full 8-shard regression, strict gates, signed upgrade (release owner) | physical-device list below |
+
+### Continuation checkpoint (17 Dec 2026)
+- State: PR #240 merged (f0ff1bc8); QA gates hardened (targeted and Android 16 strict, emulator pre-install retry); 8 shards, 90-min ceiling.
+- Next QA work, in order: (1) the generic module create scenarios are written (`e2e.py --modules`, 25 of 44 module forms; the other 19 need a picker for a required field and are listed as unsupported in `matrix.json`) but OFF by default: validate with ONE `workflow_dispatch` (`mode=targeted`, `e2e_modules=true`) once the release owner confirms a free CI window on #172, then make them default; paise gate still to add; (2) review `docs/QA_COVERAGE_AUDIT.md` unit-test gaps with the release owner (shared app files, not mine to edit); (3) confirm a11y candidates with screenshots before any UI change; (4) per-milestone acceptance scenarios as features land.
+- Rules: no APK publishing, no signing changes, no full regression outside milestone/release gates, no duplicate CI.
+- Still physical-device only: SARAH voice input, two-account chat delivery, real SMS/reboot catch-up, Health Connect, Google sign-in.
+
+### Merchant categorisation audit (logic level, Build 347 source)
+
+`tools/ledger-test/MerchantBulkTest.kt` (synthetic data, compiled locally with kotlinc 1.9.24; not yet wired into `unit-tests.yml`, a shared file to be agreed with the release owner). 9 behaviours PASS: same-merchant spends offered (owner's Rs 217.36 / Rs 105 example), refunds/deleted/other merchants excluded, already-correct skipped, 650 matches handled in 300-capped passes, idempotent retry, totals unchanged, remembered rule lookup.
+
+Logic-level findings (classification: **suspected source-level risk, logic behaviour reproduced, UI impact awaiting emulator reproduction**; milestone 2.2 Money):
+1. `MerchantRules.matches` does not exclude `categoryConfirmed == true`, so a manually confirmed same-merchant exception is included in "Apply to all N" with no per-record deselect.
+2. The dialog shows a count only (no per-transaction preview, selection, Select All/Clear All, search or date filters) versus the owner's complete-preview requirement.
+3. `matches` compares category strings exactly, while `Recategorize.forIds` normalises names; case/whitespace variants are treated differently.
+No application code was changed; reported to the release owner for a decision.
+
+### Independent review of #264 / #265 and the 17 Dec acceptance addendum (source level, offline)
+
+**Local deterministic tests added (QA-owned, synthetic data, compiled with kotlinc 1.9.24, all PASS on main bce10b3):**
+- `tools/ledger-test/QaIntegrityTest.kt` (25 checks): `MerchantRecategorize` (manual exceptions protected by default and writable when hand-selected, already-correct never written, Personal/Family same-id kept apart, income/other merchants/transfers/card repayments excluded, only category fields written with Undo values, exact-paise selected total, 1,203 matches batched within the 450-write limit, Retry writes only what is left and skips entries deleted meanwhile) and `Reconciliation` (exact paise, pending/failed excluded, duplicate and unlinked detection, adjustment preview, same document id on repeat submission so no duplicate adjustment, no adjustment before the opening date).
+- `tools/health-test/QaHealthIntegrityTest.kt` (19 checks): `DoseRules` (5 replays of one dose deduct once, one deduction per slot, never below zero, Undo restores exactly one, malformed slots rejected, similar-name/ambiguous medicine returns "ask" rather than guessing) and `PeriodRules` (overlap, same-day, edit-self, future start, ongoing-period rules).
+Not wired into `unit-tests.yml` (shared file): proposed to the release owner on #118.
+
+**Status of earlier merchant findings:** #264's `MerchantRecategorize` resolves them (manual exceptions protected, selectable rows, batching, Retry). Closed as *resolved in source*; on-screen behaviour still needs emulator acceptance in a free CI window.
+
+**New findings against the approved #172 addendum (all SOURCE-LEVEL, read from Build 349 candidate code; none reproduced on a device or emulator; classification = requirement not yet met, scheduled under the existing milestone, except privacy items flagged for prompt review):**
+1. *Search privacy (2.1/A02, 2.4/A06):* `ui/search/SearchScreen.kt` sends the typed text automatically, after a short pause, to connected apps (GitHub/Todoist/Trello, 3+ characters) and to Wikipedia (4+ characters) with no user action. Recent searches are stored in one device-wide preference (`universal_search`), not scoped per account. Needs: local-only default, explicit action for external search, per-account recent searches, switch/revocation tests. Intentional "Search Google" chip stays.
+2. *Backup scope (2.1/A02/A11):* `ui/settings/DataToolsScreen.kt` restore decides "already exists" and verifies by bare record id per collection (no Personal/Family scope), so a record with the same id in the other scope can be skipped or falsely verified. The backup file stores `familyId` but restore never compares it with the current family, so a backup from another family can be restored into the current one by an admin. No preview of conflicts/duplicates.
+3. *Backup completeness:* local photos are exported via `LocalPhotos.export`; a missing or unreadable picture is not reported, and the success message counts entries only. Memory photo parts are fetched with no check that every part arrived.
+4. *Encrypted backups (2.1/A02, 6.1):* backup is plain JSON with a safe-keeping reminder; no password-protected option or explicit unencrypted-export disclosure of scope. Planned.
+5. *Alarm capacity (2.1/A02, 2.7/A09, 2.8):* `work/AlarmScheduler.kt` plans at most 80 upcoming alarms (`take(80)`), replenished by `ReminderWorker`/app start. No in-app display of the next occurrence or scheduling status was found in this review. Acceptance tests to prepare: capacity boundary (81st alarm), replenishment after the 80th fires, missed occurrences after reboot, DST/time-zone shifts.
+6. *Recurring edit scope (2.7/A09):* "this / this and following / series" is a roadmap requirement; not implemented yet. Tests stay inactive until it lands.
+
+### #265 (Money 2.2 category-rule management) — QA addendum, main dcb3953f
+`QaIntegrityTest.kt` now has 38 checks (13 added, all PASS): turned-off rules are listed but categorise nothing, deleted rules neither listed nor used, most-specific rule wins, Reapply scope (an "Swiggy Instamart" rule covers Instamart entries only, not plain Swiggy; deleted excluded), rename/merge/delete follow-through (`Recategorize.dependents`: rules and subcategories follow a rename, delete turns rules off and promotes subcategories, merge into own subcategory never nests it, same-name rename writes nothing), and new imports use the renamed category. Source-derived matrix regenerated: 198 routes; new: `investments_home`, `merchant_rules`, `money_plans` (tested automatically by the next targeted/full run). Total local QA checks: 38 + 19 = 57, plus 10 restoration-scope rules tests. No defect found in #265 at logic level; on-screen behaviour still needs emulator acceptance.
