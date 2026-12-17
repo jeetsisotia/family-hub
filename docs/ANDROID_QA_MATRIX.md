@@ -234,3 +234,13 @@ crawl automatically):
 - Next QA work, in order: (1) the generic module create scenarios are written (`e2e.py --modules`, 25 of 44 module forms; the other 19 need a picker for a required field and are listed as unsupported in `matrix.json`) but OFF by default: validate with ONE `workflow_dispatch` (`mode=targeted`, `e2e_modules=true`) once the release owner confirms a free CI window on #172, then make them default; paise gate still to add; (2) review `docs/QA_COVERAGE_AUDIT.md` unit-test gaps with the release owner (shared app files, not mine to edit); (3) confirm a11y candidates with screenshots before any UI change; (4) per-milestone acceptance scenarios as features land.
 - Rules: no APK publishing, no signing changes, no full regression outside milestone/release gates, no duplicate CI.
 - Still physical-device only: SARAH voice input, two-account chat delivery, real SMS/reboot catch-up, Health Connect, Google sign-in.
+
+### Merchant categorisation audit (logic level, Build 347 source)
+
+`tools/ledger-test/MerchantBulkTest.kt` (synthetic data, compiled locally with kotlinc 1.9.24; not yet wired into `unit-tests.yml`, a shared file to be agreed with the release owner). 9 behaviours PASS: same-merchant spends offered (owner's Rs 217.36 / Rs 105 example), refunds/deleted/other merchants excluded, already-correct skipped, 650 matches handled in 300-capped passes, idempotent retry, totals unchanged, remembered rule lookup.
+
+Logic-level findings (classification: **suspected source-level risk, logic behaviour reproduced, UI impact awaiting emulator reproduction**; milestone 2.2 Money):
+1. `MerchantRules.matches` does not exclude `categoryConfirmed == true`, so a manually confirmed same-merchant exception is included in "Apply to all N" with no per-record deselect.
+2. The dialog shows a count only (no per-transaction preview, selection, Select All/Clear All, search or date filters) versus the owner's complete-preview requirement.
+3. `matches` compares category strings exactly, while `Recategorize.forIds` normalises names; case/whitespace variants are treated differently.
+No application code was changed; reported to the release owner for a decision.
