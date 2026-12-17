@@ -19,6 +19,8 @@ import com.familyhub.app.ui.money.CreditCardsScreen
 import com.familyhub.app.ui.money.DueCalendarScreen
 import com.familyhub.app.ui.money.LoanDetailScreen
 import com.familyhub.app.ui.money.LoansScreen
+import com.familyhub.app.ui.money.InvestmentsScreen
+import com.familyhub.app.ui.money.InvestmentDetailScreen
 import com.familyhub.app.ui.money.TransferScreen
 import com.familyhub.app.ui.money.ImportScreen
 import com.familyhub.app.ui.money.InsightsScreen
@@ -57,7 +59,7 @@ fun Rec.stringList(key: String): List<String> = (this[key] as? List<*>)?.mapNotN
 val ExtraRouteIds: Set<String> = setOf(
     "profile", "families", "arrange", "assistant", "assistant_voice", "health_hub", "periods", "insights", "cards", "import", "sos",
     "home_hub", "life_hub", "reminders_hub", "arrange_home",
-    "accounts_home", "loans_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
+    "accounts_home", "loans_home", "investments_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
     "transactions", "transactions_untagged", "transactions_uncategorised", "transactions_other", "transactions_emi_doubles", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
     "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
@@ -65,7 +67,7 @@ val ExtraRouteIds: Set<String> = setOf(
 )
 
 /** Screens for one account, card, loan or chat: "acct:<id>", "ccard:<id>", "loan:<id>", "chat:<id>". */
-private val DetailPrefixes = listOf("transactions_category:", "txn:", "agent_hub:", "acct:", "ccard:", "loan:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
+private val DetailPrefixes = listOf("transactions_category:", "txn:", "agent_hub:", "acct:", "ccard:", "loan:", "inv:", "chat:", "memory:", "browser:", "tool:", "webagent:", "cab:", "trip:")
 
 fun isExtraRoute(route: String?): Boolean =
     route != null && (route in ExtraRouteIds || DetailPrefixes.any { route.startsWith(it) })
@@ -95,6 +97,7 @@ fun ExtraRoute(route: String, env: AppEnv) {
         route.startsWith("acct:") -> { AccountDetailScreen(env, route.removePrefix("acct:")); return }
         route.startsWith("ccard:") -> { CardDetailScreen(env, route.removePrefix("ccard:")); return }
         route.startsWith("loan:") -> { LoanDetailScreen(env, route.removePrefix("loan:")); return }
+        route.startsWith("inv:") -> { InvestmentDetailScreen(env, route.removePrefix("inv:")); return }
         route.startsWith("chat:") -> { com.familyhub.app.ui.chat.ChatScreen(env, route.removePrefix("chat:"), env.onBack); return }
         route.startsWith("memory:") -> { com.familyhub.app.ui.modules.MemoryDetailScreen(env, route.removePrefix("memory:")); return }
         route.startsWith("browser:") -> { androidx.compose.runtime.key(route) { com.familyhub.app.ui.browser.BrowserScreen(env, route.removePrefix("browser:")) }; return }
@@ -193,6 +196,7 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "cards" -> CreditCardsScreen(env)
         "accounts_home" -> AccountsScreen(env)
         "loans_home" -> LoansScreen(env)
+        "investments_home" -> InvestmentsScreen(env)
         "due_calendar" -> DueCalendarScreen(env)
         "transfer" -> TransferScreen(env)
         "statement_import" -> com.familyhub.app.ui.money.StatementImportScreen(env)

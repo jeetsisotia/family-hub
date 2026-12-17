@@ -423,6 +423,23 @@ val LoansModule = ModuleDef(
     kind = "loan"
 )
 
+/** Investments (2.2): what you hold and its value today; money in and out are dated ledger entries (see Investments). */
+val InvestmentsModule = ModuleDef(
+    route = "investments", title = "Investments", icon = Icons.Outlined.ShowChart,
+    collection = "items", typeValue = "investment",
+    subtitleKeys = listOf("kind", "provider"),
+    fields = listOf(
+        FieldDef("title", "Name (for example Axis Bluechip SIP)", required = true),
+        FieldDef("kind", "Type", FieldType.CHOICE, com.familyhub.app.money.Investments.KINDS),
+        FieldDef("provider", "Bank, fund house or broker"),
+        FieldDef("currentValueInr", "Current value (₹, your own figure)", FieldType.NUMBER),
+        FieldDef("valueDateMillis", "Value as of", FieldType.DATE),
+        FieldDef("notes", "Folio or account number, notes", FieldType.MULTILINE)
+    ),
+    amountKey = "currentValueInr", alerts = false, kind = "investment",
+    emptyText = "Add what you hold and its value today. Money in and out comes from your bank debits (link them) or what you enter, on the Investments screen."
+)
+
 val StaffModule = ModuleDef(
     route = "staff", title = "Staff", icon = Icons.Outlined.Badge,
     collection = "items", typeValue = "staff",
@@ -879,7 +896,7 @@ val AllModules: List<ModuleDef> = listOf(
     MaintenanceModule, NotesModule, MealsModule, ChoresModule, BirthdaysModule,
     PetsModule, SchoolModule, GoalsModule, ChallengesModule,
     MedicinesModule, RemindersModule, VitalsModule, HabitsModule, CardsModule, WorkoutsModule, FoodModule,
-    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule
+    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule, InvestmentsModule
 ) + SuperModules
 
 /** Modules reached from inside other screens rather than from the More grid. */

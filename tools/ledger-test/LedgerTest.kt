@@ -3,6 +3,7 @@ import com.familyhub.app.money.MerchantRules
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.LoanPrepay
 import com.familyhub.app.money.Xirr
+import com.familyhub.app.money.Investments
 import java.util.Calendar
 
 var failures = 0
@@ -1129,5 +1130,42 @@ fun emiLinkChecks() {
         check("xirr: no return on less than a day of history", Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -100L), Xirr.Flow(d(2025, 1, 1), 110L))) == null)
         val s = Xirr.summary(sip)
         check("xirr: summary invested ₹1,20,000, value ₹1,26,000, gain ₹6,000", s.investedPaise == 1_20_000_00L && s.receivedPaise == 1_26_000_00L && s.gainPaise == 6_000_00L, s)
+    }
+    // 2.2 investments: real dated ledger entries, provenance kept apart (verified import vs entered by hand).
+    run {
+        val h = mapOf("id" to "mf1", "type" to "investment", "title" to "Axis Bluechip SIP", "kind" to "Mutual fund / SIP",
+            "currentValueInr" to 126000.0, "valueDateMillis" to at(2026, 1, 5))
+        val sipImported = (1..6).map { m -> mapOf("id" to "s$m", "type" to "SAVING", "amountInr" to 10000.0, "dateMillis" to at(2025, m, 5),
+            "investmentId" to "mf1", "investmentFlow" to "contribution", "sourceKey" to "sms:$m", "isDeleted" to false) }
+        val sipManual = (7..12).map { m -> Investments.manualEntry(h, false, 10000.0, at(2025, m, 5), "u", "Me", 0L) + ("id" to "m$m") }
+        val noise = listOf(
+            mapOf("id" to "x1", "type" to "SAVING", "amountInr" to 999.0, "dateMillis" to at(2025, 3, 1), "investmentId" to "other", "investmentFlow" to "contribution"),
+            mapOf("id" to "x2", "type" to "SAVING", "amountInr" to 500.0, "dateMillis" to at(2025, 3, 1), "investmentId" to "mf1", "investmentFlow" to "contribution", "isDeleted" to true),
+            mapOf("id" to "x3", "type" to "SAVING", "amountInr" to 700.0, "dateMillis" to at(2025, 3, 1), "investmentId" to "mf1", "investmentFlow" to "contribution", "status" to "FAILED", "isPaid" to false))
+        val sm = Investments.summary(h, sipImported + sipManual + noise)
+        check("investments: 12 contributions counted; other holdings, deleted and failed entries ignored", sm.entries.size == 12 && sm.investedPaise == 1_20_000_00L, sm.entries.size)
+        check("investments: 6 verified (imported) and 6 manual entries are told apart", sm.verifiedCount == 6 && sm.manualCount == 6)
+        check("investments: manual entries carry no source key and say 'Entered by you'",
+            sipManual.all { Investments.sourceOf(it) == Investments.Source.MANUAL && it["notes"] == "Entered by you" && it["sourceKey"] == null })
+        check("investments: gain = value + withdrawn − invested (₹6,000)", sm.gainPaise == 6_000_00L, sm.gainPaise)
+        check("investments: XIRR matches the same flows computed directly",
+            sm.xirr != null && kotlin.math.abs(sm.xirr!! - Xirr.xirr((1..12).map { Xirr.Flow(at(2025, it, 5), -10_000_00L) } + Xirr.Flow(at(2026, 1, 5), 1_26_000_00L))!!) < 1e-9, sm.xirr)
+        val wd = Investments.manualEntry(h, true, 20000.0, at(2025, 12, 20), "u", "Me", 0L) + ("id" to "w1")
+        val sw = Investments.summary(h.plus("currentValueInr" to 106000.0), sipImported + sipManual + wd)
+        check("investments: a withdrawal is a TRANSFER (not income) and counts as money out", wd["type"] == "TRANSFER" && sw.withdrawnPaise == 20_000_00L && sw.gainPaise == 6_000_00L)
+        check("investments: a contribution entered by hand is SAVING (not spending)", sipManual.all { it["type"] == "SAVING" } && sipManual.none { Ledger.isSpend(it) })
+        check("investments: no return without a current value", Investments.summary(h - "currentValueInr", sipImported).let { it.xirr == null && it.gainPaise == null })
+        check("investments: no return when the value is dated before the last entry (never invented)",
+            Investments.summary(h.plus("valueDateMillis" to at(2025, 3, 1)), sipImported).xirr == null)
+        val debit = mapOf("id" to "d1", "type" to "EXPENSE", "title" to "ACH D- AXIS MF SIP", "amountInr" to 10000.0, "dateMillis" to at(2026, 2, 5), "sourceKey" to "sms:x", "isDeleted" to false)
+        val cands = Investments.linkCandidates(h, listOf(mapOf("id" to "d0", "type" to "EXPENSE", "title" to "Swiggy", "amountInr" to 300.0, "dateMillis" to at(2026, 2, 6), "isDeleted" to false), debit))
+        check("investments: an imported SIP debit naming the fund is the first link candidate", cands.firstOrNull()?.get("id") == "d1", cands.map { it["id"] })
+        val linked = debit + Investments.linkFields(h, 0L)
+        check("investments: linking keeps it verified, makes it a SAVING contribution, and it stops counting as spending",
+            Investments.sourceOf(linked) == Investments.Source.VERIFIED && linked["type"] == "SAVING" && !Ledger.isSpend(linked) &&
+                Investments.entries("mf1", listOf(linked)).single().source == Investments.Source.VERIFIED)
+        val alloc = Investments.allocation(listOf(h, mapOf("id" to "fd", "type" to "investment", "kind" to "Fixed deposit", "currentValueInr" to 200000.0), mapOf("id" to "z", "type" to "investment", "kind" to "Gold")))
+        check("investments: allocation by kind from entered values, largest first, holdings without a value left out",
+            alloc == listOf("Fixed deposit" to 2_00_000_00L, "Mutual fund / SIP" to 1_26_000_00L), alloc)
     }
 }
