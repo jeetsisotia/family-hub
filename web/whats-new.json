@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 31, "build": 353, "web": false, "date": "Dec 2026", "title": "Medicine supply in days", "items": [
+      {"emoji": "💊", "text": "Medicine refill warnings now count days of doses left from the times you set, instead of a fixed number of tablets. A medicine taken three times a day warns sooner than one taken once."},
+      {"emoji": "📅", "text": "A course that ends before your stock does no longer asks for a refill. These are plain counts from the numbers you entered, assuming one unit per dose, not medical advice."}
+    ]},
     {"id": 30, "build": 352, "web": false, "date": "Dec 2026", "title": "Safer buttons, foreign spends and retries", "items": [
       {"emoji": "🔘", "text": "Review and apply, and the reconcile screen, are no longer hidden behind the phone's navigation bar."},
       {"emoji": "💱", "text": "A bank text for a spend in dollars, euros or another currency is now kept with its currency and amount. If the text gives no rupee charge, the rupee amount stays empty for you to enter, and the notification says so."},

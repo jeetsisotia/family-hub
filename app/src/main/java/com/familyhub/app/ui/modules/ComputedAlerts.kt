@@ -24,13 +24,18 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
         }
     }
 
-    // Medicines running out (5 or fewer doses left).
-    for (m in items.filter { it.str("type") == "medicine" }) {
+    // Medicines running out: days of doses left at the scheduled times, not a fixed number of units.
+    val nowMs = System.currentTimeMillis()
+    for (m in items.filter { it.str("type") == "medicine" && it["isDeleted"] != true }) {
         val stock = m.num("stock") ?: continue
         val end = m.lng("endMillis")
         if (end != null && daysUntil(end) < 0) continue
-        if (stock <= 5) {
-            out.add(AlertItem("Refill " + m.str("title"), "${stock.toInt()} left", System.currentTimeMillis(), "medicines", stock <= 0))
+        val perDay = com.familyhub.app.ui.common.parseTimes(m.str("times")).distinct().size
+        val sup = com.familyhub.app.health.MedicineSupply.supply(stock, perDay, end, nowMs)
+        val lowUnits = perDay == 0 && stock <= 5
+        val label = com.familyhub.app.health.MedicineSupply.label(sup) ?: if (lowUnits) "${stock.toInt()} left" else null
+        if (label != null) {
+            out.add(AlertItem("Refill " + m.str("title"), label, nowMs, "medicines", stock <= 0))
         }
     }
     return out
