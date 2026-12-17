@@ -22,7 +22,8 @@
       {"emoji": "💬", "text": "Saved AI conversations are no longer cut at 100 conversations or 200 messages, the limits are shown in Conversations, and a deleted conversation stays deleted if you turn sync on later."},
       {"emoji": "💼", "text": "Tracked jobs can be edited, removing one asks first, Prepare application no longer makes a second task for the same job, and deleting your career profile asks first."},
       {"emoji": "📨", "text": "In chats, a message that fails again after Retry stays marked as not sent, and reactions or pins that cannot be saved now tell you."},
-      {"emoji": "🧾", "text": "Edit on a subscription or insurance bill opens that subscription or policy, not the whole list."}
+      {"emoji": "🧾", "text": "Edit on a subscription or insurance bill opens that subscription or policy, not the whole list."},
+      {"emoji": "🏋️", "text": "A gym workout is saved once even if you tap Finish twice or retry after a failure, and a workout in progress survives rotating the phone."}
     ]},
     {"id": 25, "build": 347, "web": false, "date": "Dec 2026", "title": "Plans, reimbursements and year reviews", "items": [
       {"emoji": "🧾", "text": "New in the Money hub: Plans & reviews. See a year review for the financial year (April to March) or the calendar year: income, spending, saving, investing, months and top categories."},

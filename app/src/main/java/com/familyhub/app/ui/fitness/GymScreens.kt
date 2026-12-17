@@ -82,6 +82,14 @@ val PLANS: List<Plan> = listOf(
 
 private class LoggedSet(val exercise: String, val weight: Double, val reps: Int)
 
+private val setsSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<LoggedSet>, Any>(
+    save = { l -> l.flatMap { listOf(it.exercise, it.weight, it.reps) } },
+    restore = { f -> mutableStateListOf<LoggedSet>().also { l -> f.chunked(3).forEach { (e, w, r) -> l.add(LoggedSet(e as String, w as Double, r as Int)) } } }
+)
+private val namesSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>(
+    save = { it.toList() }, restore = { mutableStateListOf<String>().also { l -> l.addAll(it) } }
+)
+
 /** Gym and fitness: plans, exercise library, a set-by-set logger with rest timer, and history with personal bests. */
 @Composable
 fun GymScreen(env: AppEnv) {
@@ -150,9 +158,13 @@ private fun ExerciseLibrary() {
 @Composable
 private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
     val ctx = LocalContext.current
-    val started = remember { System.currentTimeMillis() }
-    val sets = remember { mutableStateListOf<LoggedSet>() }
-    val exercises = remember { mutableStateListOf<String>().also { l -> plan?.items?.forEach { l.add(it.first) } } }
+    // Kept across rotation and the app being recreated, so a workout in progress is not lost.
+    val started = androidx.compose.runtime.saveable.rememberSaveable { System.currentTimeMillis() }
+    val sets = androidx.compose.runtime.saveable.rememberSaveable(saver = setsSaver) { mutableStateListOf<LoggedSet>() }
+    val exercises = androidx.compose.runtime.saveable.rememberSaveable(saver = namesSaver) {
+        mutableStateListOf<String>().also { l -> plan?.items?.forEach { l.add(it.first) } }
+    }
+    var saving by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var restLeft by remember { mutableLongStateOf(0L) }
     var restLength by remember { mutableLongStateOf(90_000L) }
@@ -187,7 +199,7 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
         }
         item {
             OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add, null); Text("Add exercise") }
-            Button(enabled = sets.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+            Button(enabled = sets.isNotEmpty() && !saving, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
                 val minutes = ((System.currentTimeMillis() - started) / 60_000L).coerceAtLeast(1L).toInt()
                 val data = mapOf(
                     "type" to "workout", "activity" to "Gym", "minutes" to minutes.toDouble(), "minutesText" to "$minutes min",
@@ -197,9 +209,15 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
                     "volumeKg" to ToolMath.volume(sets.map { it.weight to it.reps }),
                     "createdAt" to System.currentTimeMillis(), "createdByUid" to env.uid
                 )
+                // One record per session: its id comes from the start time, so a second tap or a retry after a
+                // failure updates the same workout instead of adding another.
+                saving = true
                 env.scope.launch {
-                    try { env.repo.saveScoped(env.familyId, env.uid, "items", null, data, private = true); Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); done() }
-                    catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
+                    try {
+                        env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "gym_$started", "_private" to true), data, private = true)
+                        Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); done()
+                    } catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
+                    finally { saving = false }
                 }
             }) { Text("Finish and save") }
         }
