@@ -73,17 +73,18 @@ object AutoSmsLogic {
     /** What the notification says. [full] is the version shown only when the phone is unlocked; the public one hides everything. */
     data class Text(val publicTitle: String, val publicText: String, val title: String, val text: String)
 
-    fun text(kind: String, amount: Double, merchant: String, last4: String): Text {
+    fun text(kind: String, amount: Double, merchant: String, last4: String, foreign: String = ""): Text {
         val m = merchant.trim().take(40)
         val acct = if (last4.length == 4) " (••$last4)" else ""
-        val a = rupees(amount)
+        val a = if (amount <= 0.0 && foreign.isNotBlank()) foreign else rupees(amount)
         val (title, line) = when (kind) {
             SALARY -> "Salary credited" to "$a credited$acct"
             REFUND -> "Refund received" to "$a refunded" + (if (m.isNotBlank()) " by $m" else "") + acct
             CREDIT -> "Money received" to "$a received" + (if (m.isNotBlank()) " from $m" else "") + acct
             EMI -> "EMI paid" to "$a paid" + (if (m.isNotBlank()) " to $m" else "") + acct
             CARD_BILL -> "Card bill paid" to "$a paid towards a card bill$acct"
-            else -> "Payment added" to "$a spent" + (if (m.isNotBlank()) " at $m" else "") + acct
+            else -> "Payment added" to "$a spent" + (if (m.isNotBlank()) " at $m" else "") + acct +
+                if (amount <= 0.0 && foreign.isNotBlank()) ". Add the rupee amount" else ""
         }
         return Text("Bank transaction added", "Unlock to see the details.", title, line)
     }

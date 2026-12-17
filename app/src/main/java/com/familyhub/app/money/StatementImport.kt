@@ -79,7 +79,12 @@ object StatementImport {
         if (t.isRefund) { m["isRefund"] = true; m["notExpense"] = true }
         m["isPaid"] = true
         m["isDeleted"] = false
-        m["notes"] = "Added from bank ${if (t.source == "SMS") "SMS" else "email"}" + (if (t.last4.isNotBlank()) " (ending ${t.last4})" else "")
+        m["notes"] = "Added from bank ${if (t.source == "SMS") "SMS" else "email"}" + (if (t.last4.isNotBlank()) " (ending ${t.last4})" else "") +
+            (if (t.foreignCurrency.isNotBlank()) ". Charged in ${t.foreignText()}" +
+                (if (t.rupeeUnknown) ", the rupee amount was not in the message: open this transaction and enter what your statement shows." else ", rupee amount as charged.") else "")
+        // A spend in another currency keeps its currency and amount beside the rupee figure (never converted by guess).
+        if (t.foreignCurrency.isNotBlank()) { m["foreignCurrency"] = t.foreignCurrency; m["foreignAmount"] = t.foreignAmount }
+        if (t.rupeeUnknown) { m["sourceReviewRequired"] = true; m["rupeeAmountMissing"] = true }
         when (type) {
             "CARD_PAYMENT" -> {
                 val card = credit ?: cardOfBank(items, t.bank).takeIf { t.last4.isBlank() }

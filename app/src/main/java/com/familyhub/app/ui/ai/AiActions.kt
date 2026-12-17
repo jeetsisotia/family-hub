@@ -67,8 +67,14 @@ data class AiAction(
     /** The (last) new record this action created, for Undo. */
     var created: com.familyhub.app.data.remote.RecordRepository.Created? = null,
     /** For a category change: the change-log entry, used for Undo. */
-    var undoAt: Long? = null
-)
+    var undoAt: Long? = null,
+    /** Fixed for this card: every attempt to save it (first try, Retry) writes the same record id, so no second copy. */
+    val attemptId: String = java.util.UUID.randomUUID().toString().replace("-", "")
+) {
+    /** The record id this card saves under. */
+    fun recordId(): String = AiRecordId.forAttempt(attemptId)
+}
+
 
 private val DONE_CLAIM = Regex(
     "\\b(i've|i have|i'?ve now|has been|have been|is now|are now|done|booked|added|applied|logged|saved|set up|searched|ordered|sent)\\b",
@@ -351,7 +357,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             if (exists) throw IllegalStateException("${a.title} is already a category.")
             repo.saveScoped(env.familyId, env.uid, "items", null,
                 mapOf("type" to "category", "title" to a.title, "parent" to a.value.ifBlank { "None" }, "kind" to "Spending",
-                    "isDeleted" to false, "createdByUid" to env.uid, "createdAt" to now), false)
+                    "isDeleted" to false, "createdByUid" to env.uid, "createdAt" to now), false, newId = a.recordId())
         }
         // Light, dark or the phone's setting (the user confirms with Apply). Page accents stay fixed.
         "theme" -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.familyhub.app.core.theme.ThemeChoice.set(context, a.value) }
@@ -366,21 +372,21 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
         "shopping" -> repo.saveScoped(env.familyId, env.uid, "tasks", null,
             mapOf("type" to "SHOPPING", "title" to a.title, "isCompleted" to false, "status" to "Pending", "createdAt" to now,
                 "listName" to a.value.ifBlank { com.familyhub.app.family.ShoppingLists.DEFAULT_LIST },
-                "createdByUid" to env.uid, "createdByName" to env.profile.name), a.private)
+                "createdByUid" to env.uid, "createdByName" to env.profile.name), a.private, newId = a.recordId())
         "task" -> repo.saveScoped(env.familyId, env.uid, "tasks", null,
             mapOf("type" to "TASK", "title" to a.title, "isCompleted" to false, "assignedToName" to a.member,
-                "dueDateMillis" to a.dateMillis, "createdAt" to now), a.private)
+                "dueDateMillis" to a.dateMillis, "createdAt" to now), a.private, newId = a.recordId())
         "event" -> {
             val start = at()
             repo.saveScoped(env.familyId, env.uid, "events", null,
                 mapOf("title" to a.title, "category" to a.category.ifBlank { "Family" }, "startTimeMillis" to start,
                     "endTimeMillis" to start + 3_600_000L, "recurrence" to (a.repeat.uppercase().takeIf { it in setOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY") } ?: "NONE"),
-                    "isDeleted" to false, "reminderMinutesBefore" to 30L, "createdByUid" to env.uid, "notes" to ""), a.private)
+                    "isDeleted" to false, "reminderMinutesBefore" to 30L, "createdByUid" to env.uid, "notes" to ""), a.private, newId = a.recordId())
         }
         "reminder" -> repo.saveScoped(env.familyId, env.uid, "items", null,
             mapOf("type" to "reminder", "title" to a.title, "dateMillis" to day, "time" to a.time,
                 "repeat" to (listOf("None", "Daily", "Weekly", "Monthly", "Yearly").firstOrNull { it.equals(a.repeat, true) } ?: "None"),
-                "done" to false, "notes" to ""), true)
+                "done" to false, "notes" to ""), true, newId = a.recordId())
         "expense", "income", "bill" -> {
             val cards = items.filter { it.str("type") == "card" }
             var method = normalizeMethod(a.method, a.account)
@@ -412,11 +418,11 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                 "createdAt" to now
             )
             if (a.kind == "bill") data["dueDateMillis"] = day
-            repo.saveScoped(env.familyId, env.uid, "expenses", null, data, a.private, announce = true)
+            repo.saveScoped(env.familyId, env.uid, "expenses", null, data, a.private, announce = true, newId = a.recordId())
         }
         "note" -> repo.saveScoped(env.familyId, env.uid, "items", null,
             mapOf("type" to "note", "title" to a.title, "category" to a.category.ifBlank { "General" },
-                "notes" to "", "createdAt" to now), true)
+                "notes" to "", "createdAt" to now), true, newId = a.recordId())
 
         // Health: kept "Only me".
         "period" -> {
@@ -429,7 +435,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             } else {
                 repo.saveScoped(env.familyId, env.uid, "items", null,
                     mapOf("type" to "period", "title" to "Period", "startMillis" to day, "endMillis" to null,
-                        "flow" to a.flow, "symptoms" to a.symptoms), true)
+                        "flow" to a.flow, "symptoms" to a.symptoms), true, newId = a.recordId())
             }
         }
         "period_end" -> {
@@ -445,10 +451,10 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
         }
         "vital" -> repo.saveScoped(env.familyId, env.uid, "items", null,
             mapOf("type" to "vital", "kind" to a.vitalKind, "value" to a.value, "dateMillis" to day,
-                "memberName" to env.profile.name, "notes" to ""), true)
+                "memberName" to env.profile.name, "notes" to ""), true, newId = a.recordId())
         "workout" -> repo.saveScoped(env.familyId, env.uid, "items", null,
             mapOf("type" to "workout", "activity" to a.title, "minutes" to (a.minutes ?: 0).toDouble(),
-                "minutesText" to "${a.minutes ?: 0} min", "dateMillis" to day, "memberName" to env.profile.name, "notes" to ""), true)
+                "minutesText" to "${a.minutes ?: 0} min", "dateMillis" to day, "memberName" to env.profile.name, "notes" to ""), true, newId = a.recordId())
         "water" -> {
             StepTracker.addWater(context, a.count ?: 1)
         }
