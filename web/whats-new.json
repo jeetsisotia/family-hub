@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 27, "build": 349, "web": false, "date": "Dec 2026", "title": "Category rules you can manage", "items": [
+      {"emoji": "📏", "text": "Money → Category rules lists the merchants SARAH categorises for you. Change a rule's category, turn it off, delete it after a confirmation, or reapply it to past entries with a preview and Undo."},
+      {"emoji": "🗂️", "text": "Renaming, merging or deleting a category now updates the rules and subcategories that use it. Deleting one without a replacement turns its rules off instead of leaving them pointing at nothing."},
+      {"emoji": "🧭", "text": "In You → App version, Take the app tour again is always at the top, and long lists of changes start collapsed with Show all."}
+    ]},
     {"id": 26, "build": 348, "web": false, "date": "Dec 2026", "title": "Safer medicines, direct editing, smarter categories and balance checks", "items": [
       {"emoji": "💊", "text": "Marking a medicine dose as taken now counts it once, from Health, the notification or SARAH, and Undo puts back exactly one."},
       {"emoji": "✏️", "text": "Edit on a card, account, loan or memory now opens only that item, and you return to it after saving."},
