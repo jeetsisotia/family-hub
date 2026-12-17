@@ -918,6 +918,7 @@ fun main() {
     moneyChecks6()
     moneyChecks7()
     moneyChecks8()
+    moneyChecks9()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1350,3 +1351,24 @@ fun moneyChecks8() {
         check("card reconcile: a card without a limit cannot be compared", Reconciliation.cardAvailable(icici - "limitInr", listOf(linked), 1.0, at(2026, 11, 25)) == null)
     }
 }
+
+fun moneyChecks9() {
+    // 2.2 merchant-rule management: turned-off rules are kept but categorise nothing; deleted ones are gone.
+    val R = com.familyhub.app.money.MerchantRules
+    val on = R.ruleData("SWIGGY INSTAMART", "Groceries", 1L) + ("id" to R.ruleId("SWIGGY INSTAMART"))
+    val off = R.ruleData("UBER INDIA", "Travel", 1L) + mapOf("id" to R.ruleId("UBER INDIA"), "disabled" to true)
+    val gone = R.ruleData("ZOMATO", "Food", 1L) + mapOf("id" to R.ruleId("ZOMATO"), "isDeleted" to true)
+    val items = listOf(on, off, gone)
+    check("rules: active rule categorises", R.categoryFor("SWIGGY INSTAMART BLR", items) == "Groceries")
+    check("rules: turned-off rule categorises nothing", R.categoryFor("UBER INDIA TRIP", items) == null)
+    check("rules: deleted rule categorises nothing", R.categoryFor("ZOMATO ORDER", items) == null)
+    check("rules: manage list keeps turned-off, drops deleted", R.all(items).map { it["merchant"] } == listOf("swiggy instamart", "uber"))
+    check("rules: active list drops turned-off", R.active(items).size == 1)
+    val tx = listOf(
+        mapOf("id" to "t1", "merchant" to "SWIGGY INSTAMART", "isDeleted" to false),
+        mapOf("id" to "t2", "title" to "Swiggy Instamart Bangalore", "isDeleted" to false),
+        mapOf("id" to "t3", "merchant" to "SWIGGY", "isDeleted" to false),
+        mapOf("id" to "t4", "merchant" to "SWIGGY INSTAMART", "isDeleted" to true))
+    check("rules: reapply covers that merchant's live entries only", R.covered(on, tx).map { it["id"] } == listOf("t1", "t2"))
+}
+
