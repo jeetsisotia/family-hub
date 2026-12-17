@@ -37,7 +37,7 @@ object MerchantRules {
     /**
      * True when both names are the same merchant: one name's words start the other's ("Swiggy" and
      * "Swiggy order from Meghana Foods"), and the first word has at least three letters, so "Indian Oil" and
-     * "Indian Bank" stay apart.
+     * "Indian Bank" stay apart. A last word cut short by the bank still matches (see below).
      */
     fun same(a: String, b: String): Boolean {
         val wa = words(a).take(4)
@@ -45,7 +45,13 @@ object MerchantRules {
         if (wa.isEmpty() || wb.isEmpty()) return false
         if (wa[0].length < 3 || wa[0] != wb[0]) return false
         val (short, long) = if (wa.size <= wb.size) wa to wb else wb to wa
-        return long.subList(0, short.size) == short
+        if (long.subList(0, short.size) == short) return true
+        // Banks cut long names short ("CONNAUGHT PLAZA RESTAU" for "Connaught Plaza Restaurants"): every word but the
+        // last must match, and the last may be the start (four letters or more) of the other name's word.
+        val n = short.size - 1
+        if (n < 1 || long.subList(0, n) != short.subList(0, n)) return false
+        val a = short[n]; val b = long[n]
+        return (a.length >= 4 && b.startsWith(a)) || (short.size == long.size && b.length >= 4 && a.startsWith(b))
     }
 
     /** Who was paid (or who paid): the merchant read from the SMS or statement, else the entry's title. */

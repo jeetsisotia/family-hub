@@ -5,6 +5,7 @@ import com.familyhub.app.money.LoanPrepay
 import com.familyhub.app.money.Xirr
 import com.familyhub.app.money.Investments
 import com.familyhub.app.money.MoneyPlans
+import com.familyhub.app.money.MerchantRecategorize
 import java.util.Calendar
 
 var failures = 0
@@ -1227,5 +1228,55 @@ fun emiLinkChecks() {
         check("year summary: biggest spend and tax-time record categories (Insurance, Investments) are listed; next year left out",
             sum.biggest?.get("id") == "a" && sum.records == listOf("Insurance" to 24_500_00L, "Investments" to 10_000_00L), sum.records)
         check("calendar year: 2026 runs 1 Jan to 31 Dec", MoneyPlans.calendarYear(2026).let { it.from == at(2026, 1, 1) - 12 * 3_600_000L && it.label == "2026" })
+    }
+    // 2.2 merchant-wide categorisation (one engine for Edit details, the detail sheet and bulk review).
+    run {
+        check("merchant: a name the bank cut short matches the full name (Connaught Plaza Restau)", MerchantRules.same("CONNAUGHT PLAZA RESTAU", "Connaught Plaza Restaurants"))
+        check("merchant: a short cut-off word (3 letters) does not stretch a match", !MerchantRules.same("Indian Oil", "Indian Oilfields Services"))
+        check("merchant: a different second word still keeps merchants apart", !MerchantRules.same("Connaught Plaza Restau", "Connaught Place Restaurants"))
+        fun t(id: String, title: String, amt: Double, cat: String, day: Int, extra: Map<String, Any?> = emptyMap()) =
+            mapOf("id" to id, "type" to "EXPENSE", "title" to title, "amountInr" to amt, "category" to cat, "dateMillis" to at(2026, 11, day), "isDeleted" to false) + extra
+        val orig = t("o", "CONNAUGHT PLAZA RESTAU", 217.36, "Other", 20, mapOf("refNo" to "1"))
+        val all = listOf(orig,
+            t("a", "Connaught Plaza Restaurants", 105.0, "Other", 10, mapOf("refNo" to "2")),              // automatic Other → uncategorised
+            t("b", "CONNAUGHT PLAZA REST", 300.0, "Dining", 12),                                          // already right
+            t("c", "Connaught Plaza Restau", 80.0, "Office", 14, mapOf("categoryConfirmed" to true)),     // person chose Office: protected
+            t("d", "Connaught Plaza Restau", 50.0, "", 15),                                               // blank → uncategorised
+            t("e", "Connaught Plaza Restau", 70.0, "Groceries", 16),                                      // automatic other category
+            t("f", "Connaught Plaza Restau", 999.0, "Other", 17, mapOf("isDeleted" to true)),
+            t("g", "Connaught Plaza Restau", 40.0, "Other", 18, mapOf("type" to "TRANSFER")),
+            t("h", "Connaught Plaza Restau", 25.0, "Other", 19, mapOf("type" to "INCOME")),
+            t("a", "Connaught Plaza Restaurants", 105.0, "Other", 10, mapOf("refNo" to "2", "_private" to true)), // same id, my own scope
+            t("x", "Swiggy", 300.0, "Other", 19))
+        val rows = MerchantRecategorize.rows(orig, all, "Dining")
+        check("merchant review lists every same-merchant spend in scope, both scopes kept apart, newest first (no deleted, transfer, income or other shop)",
+            rows.map { it.key } == listOf("family:e", "family:d", "family:c", "family:b", "family:a", "private:a"), rows.map { it.key })
+        check("merchant review marks already-correct, person-chosen and uncategorised entries",
+            rows.single { it.id == "b" }.alreadyCorrect && rows.single { it.id == "c" }.manual && rows.single { it.key == "family:a" }.uncategorised && rows.single { it.id == "d" }.uncategorised)
+        val unc = MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.UNCATEGORISED)
+        check("choice 'all uncategorised from this merchant' selects only those", unc == setOf("family:a", "private:a", "family:d"), unc)
+        val elig = MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.ALL_ELIGIBLE)
+        check("choice 'all eligible' leaves person-chosen and already-right entries alone", elig == setOf("family:a", "private:a", "family:d", "family:e"), elig)
+        check("choices 'only this' and 'selected' start with nothing else selected",
+            MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.ONLY_THIS).isEmpty() && MerchantRecategorize.defaultSelection(rows, MerchantRecategorize.Mode.SELECTED).isEmpty())
+        val tot = MerchantRecategorize.totals(rows, elig + "family:b")
+        check("selected count and total skip already-right entries (4 entries, ₹330)", tot.count == 4 && tot.paise == 330_00L, tot)
+        val plan = MerchantRecategorize.plan(orig, false, rows, elig + "family:c", "Dining", 1L)
+        check("plan writes the original plus the selected ones, a protected entry only because it was picked by hand",
+            plan.changes.map { Ledger.instrumentRouteKey(it.rec) }.toSet() == setOf("family:o", "family:a", "private:a", "family:d", "family:e", "family:c"), plan.changes.size)
+        check("plan changes only category fields and keeps Undo values", plan.changes.all { c -> c.fields.keys == setOf("category", "subcategory", "categoryConfirmed", "updatedAt") &&
+            c.undo.containsKey("category") })
+        check("plan after Edit details (original already saved) leaves the original out",
+            MerchantRecategorize.plan(orig, true, rows, unc, "Dining", 1L).changes.none { it.rec["id"] == "o" })
+        val big = (1..1234).map { t("m$it", "Connaught Plaza Restau", 10.0, "Other", 1 + it % 28, mapOf("refNo" to "$it")) }
+        val bigRows = MerchantRecategorize.rows(orig, big + orig, "Dining")
+        val bigPlan = MerchantRecategorize.plan(orig, false, bigRows, MerchantRecategorize.defaultSelection(bigRows, MerchantRecategorize.Mode.ALL_ELIGIBLE), "Dining", 1L)
+        val bb = MerchantRecategorize.batches(bigPlan)
+        check("no 300 cap: 1,235 changes go in 7 batches of at most 200", bigPlan.count == 1235 && bb.size == 7 && bb.all { it.size <= 200 } && bb.sumOf { it.size } == 1235, bigPlan.count)
+        val half = bigPlan.changes.take(600).map { it.rec + it.fields }
+        val fresh = big.map { r -> half.firstOrNull { it["id"] == r["id"] } ?: r } + (orig + mapOf("category" to "Dining", "categoryConfirmed" to true))
+        check("Retry writes only what did not get through (635 left, none twice)", MerchantRecategorize.remaining(bigPlan, fresh, "Dining").size == 635)
+        check("a transfer or a nameless entry gets no merchant review",
+            !MerchantRecategorize.eligible(t("z", "Connaught Plaza Restau", 1.0, "Other", 1, mapOf("type" to "TRANSFER"))) && !MerchantRecategorize.eligible(t("y", "UPI", 1.0, "Other", 1)))
     }
 }

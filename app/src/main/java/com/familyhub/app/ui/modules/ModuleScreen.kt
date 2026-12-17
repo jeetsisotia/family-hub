@@ -570,6 +570,7 @@ fun ModuleScreen(
                 onEdit = { sheetKey = null; if (mayChange(sheetRec)) { editing = sheetRec; showForm = true } else error = VIEW_ONLY_TEXT },
                 onSet = { r, f -> setFields(r, f) },
                 onSetMany = if (!isFinance) null else { changes -> changes.forEach { (r, f) -> setFields(r, f) } },
+                writeMany = if (!isFinance) null else { changes -> repo.setFieldsMany(familyId, uid, def.collection, changes) },
                 onLinkRenewal = if (!isFinance || !mayChange(sheetRec)) null else { payment, selection ->
                     scope.launch {
                         try {

@@ -9,9 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
-    {"id": 26, "build": 348, "web": false, "date": "Dec 2026", "title": "Safer medicines, direct editing and fixes", "items": [
+    {"id": 26, "build": 348, "web": false, "date": "Dec 2026", "title": "Safer medicines, direct editing and smarter categories", "items": [
       {"emoji": "💊", "text": "Marking a medicine dose as taken now counts it once, from Health, the notification or SARAH, and Undo puts back exactly one."},
       {"emoji": "✏️", "text": "Edit on a card, account, loan or memory now opens only that item, and you return to it after saving."},
+      {"emoji": "🏷️", "text": "Changing a category, from the category list or Edit details, shows every transaction from that merchant: choose only this one, the uncategorised ones, all, or pick them yourself, then apply with Undo."},
+      {"emoji": "🔤", "text": "Merchant names that your bank cuts short now match the full name."},
       {"emoji": "🛒", "text": "Shopping prices keep paise when you edit an item, and the bought history can show all past items."},
       {"emoji": "⚠️", "text": "Votes, decisions, flashcard reviews and research saves now tell you if they could not be saved."}
     ]},
