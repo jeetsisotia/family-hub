@@ -1,5 +1,6 @@
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.MerchantRules
+import com.familyhub.app.money.FinanceMonth
 import java.util.Calendar
 
 var failures = 0
@@ -1020,4 +1021,47 @@ fun emiLinkChecks() {
     check("paise sum: missing and non-finite amounts count as zero",
         Ledger.sumRupees(listOf<Double?>(12.5, null, Double.NaN, Double.POSITIVE_INFINITY, 7.5)) { it } == 20.0)
     check("paise sum: an empty list is zero", Ledger.sumRupees(emptyList<Double>()) { it } == 0.0)
+    // Exact totals and drill-down (2.2): over random ledgers, Finance home and the Transactions list give the same spending and
+    // income for a month, the category breakdown adds up to the total, and each category's own list adds up to its row.
+    run {
+        val now17 = at(2026, 12, 17); val mo = FinanceMonth.month(now17)
+        val kinds = listOf("EXPENSE", "EXPENSE", "EXPENSE", "INCOME", "TRANSFER", "CARD_PAYMENT", "BILL", "EMI")
+        val cats = listOf("Dining", "Travel", "", "Groceries", "Other", "Bills")
+        var mismatches = 0; var example = ""
+        repeat(2000) { seed ->
+            val rnd = kotlin.random.Random(seed)
+            val recs = (0 until rnd.nextInt(1, 25)).map { i ->
+                val t = kinds[rnd.nextInt(kinds.size)]; val amt = rnd.nextInt(1, 500000) / 100.0
+                val day = rnd.nextLong(mo.from - 20L * 86_400_000L, mo.to + 5L * 86_400_000L)
+                val r = mutableMapOf<String, Any?>("id" to "r$i", "type" to t, "amountInr" to amt, "dateMillis" to day,
+                    "category" to cats[rnd.nextInt(cats.size)], "isDeleted" to (rnd.nextInt(10) == 0), "createdAt" to day)
+                if (t == "BILL" || t == "EMI") r["isPaid"] = rnd.nextBoolean()
+                if (t == "EXPENSE" && rnd.nextInt(6) == 0) r["refundAmount"] = rnd.nextInt(0, (amt * 100).toInt() + 1) / 100.0
+                if (t == "INCOME" && rnd.nextInt(4) == 0) { r["isRefund"] = true; if (rnd.nextBoolean()) r["refundOf"] = "r0" }
+                if (rnd.nextInt(12) == 0) r["notExpense"] = true
+                r.toMap()
+            }
+            val v = FinanceMonth.view(recs, now17)
+            val exp = FinanceMonth.list(recs, FinanceMonth.Kind.EXPENSE, mo.from, mo.to)
+            val inc = FinanceMonth.list(recs, FinanceMonth.Kind.INCOME, mo.from, mo.to)
+            val bd = FinanceMonth.breakdown(exp, FinanceMonth.Kind.EXPENSE)
+            val ok = FinanceMonth.spent(exp, recs, mo.from, mo.to).net == v.spent &&
+                FinanceMonth.total(inc, FinanceMonth.Kind.INCOME) == v.income &&
+                bd.sumOf { it.second } == FinanceMonth.total(exp, FinanceMonth.Kind.EXPENSE) &&
+                bd.all { (c, p, _) -> FinanceMonth.total(FinanceMonth.list(recs, FinanceMonth.Kind.EXPENSE, mo.from, mo.to, category = c), FinanceMonth.Kind.EXPENSE) == p }
+            if (!ok) { mismatches++; if (example.isEmpty()) example = "seed $seed" }
+        }
+        check("exact totals: Finance home and Transactions agree on spending and income for 2000 random months", mismatches == 0, example)
+        check("exact totals: category breakdown and each category drill-down add up exactly (2000 random months)", mismatches == 0, example)
+    }
+    val moneyBack = listOf(
+        mapOf("id" to "p", "type" to "EXPENSE", "amountInr" to 1000.0, "dateMillis" to at(2026, 12, 5), "isDeleted" to false),
+        mapOf("id" to "b", "type" to "INCOME", "isRefund" to true, "amountInr" to 250.0, "dateMillis" to at(2026, 12, 9), "isDeleted" to false)
+    )
+    val mo12 = FinanceMonth.month(at(2026, 12, 17))
+    val sp = FinanceMonth.spent(FinanceMonth.list(moneyBack, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), moneyBack, mo12.from, mo12.to)
+    check("exact totals: ₹1,000 spent with ₹250 money back not linked shows ₹750 spent (gross ₹1,000, back ₹250)",
+        sp.net == 75000L && sp.gross == 100000L && sp.unlinkedRefunds == 25000L, sp)
+    check("exact totals: money back larger than spending never shows below zero",
+        FinanceMonth.spent(emptyList(), moneyBack, mo12.from, mo12.to).net == 0L)
 }

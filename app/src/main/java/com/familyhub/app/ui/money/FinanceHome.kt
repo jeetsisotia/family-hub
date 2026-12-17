@@ -748,9 +748,17 @@ fun TransactionsScreen(
                     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(if (kind == FinanceMonth.Kind.EXPENSE) "Total spent" else "Total income", style = MaterialTheme.typography.labelMedium)
-                            Text(rupees(FinanceMonth.total(list, kind)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                            // Unfiltered spending matches Finance home: money back not yet linked to its purchase lowers it.
+                            val whole = kind == FinanceMonth.Kind.EXPENSE && category.isBlank() && query.isBlank() && source.isBlank() &&
+                                !onlyUncat && !onlyEmiDoubles && tag.isBlank()
+                            val spent = if (whole) FinanceMonth.spent(list, expenses, range.from, range.to) else null
+                            Text(rupees(spent?.net ?: FinanceMonth.total(list, kind)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                                 color = if (kind == FinanceMonth.Kind.INCOME) Green else Color.Unspecified)
                             Text("${list.size} " + if (list.size == 1) "entry" else "entries", style = MaterialTheme.typography.bodySmall)
+                            if (spent != null && spent.unlinkedRefunds > 0) Text(
+                                "${rupees(spent.gross)} spent − ${rupees(spent.unlinkedRefunds)} money back not yet linked to a purchase",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         TextButton(onClick = { showBreakdown = !showBreakdown }) { Text(if (showBreakdown) "Hide breakdown" else "Breakdown") }
                     }
