@@ -16,6 +16,7 @@
       {"emoji": "🔤", "text": "Merchant names that your bank cuts short now match the full name."},
       {"emoji": "⚖️", "text": "When your bank or card shows a different balance or available limit, Review the difference shows both figures for the same date and the likely causes, with the entries behind them."},
       {"emoji": "✅", "text": "A balance adjustment is saved only after you see its amount, date, reason and the balance before and after. Statement matching now asks for the statement date."},
+      {"emoji": "📥", "text": "Things you share into SARAH stay with your account, older ones are never dropped to make room, and files over 20 MB are refused instead of being saved incomplete."},
       {"emoji": "🛒", "text": "Shopping prices keep paise when you edit an item, and the bought history can show all past items."},
       {"emoji": "⚠️", "text": "Votes, decisions, flashcard reviews and research saves now tell you if they could not be saved."}
     ]},

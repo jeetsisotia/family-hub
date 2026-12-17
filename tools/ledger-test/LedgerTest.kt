@@ -910,6 +910,14 @@ fun main() {
             matches.map { Triple(it.key, it.count, it.netPaise) } ==
                 listOf(Triple("café नमस्ते", 2, 9911L), Triple("café नमस्कार", 1, 9900L)))
     }
+    moneyChecks1()
+    moneyChecks2()
+    moneyChecks3()
+    moneyChecks4()
+    moneyChecks5()
+    moneyChecks6()
+    moneyChecks7()
+    moneyChecks8()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1020,6 +1028,8 @@ fun emiLinkChecks() {
         !hides(unlinked + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 24.0)))
     check("EMI reminder safety: a deleted entry does not hide it", !hides(unlinked + mapOf("isDeleted" to true)))
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
+}
+fun moneyChecks1() {
     // Money is summed in whole paise: ten 0.10 amounts are exactly 1.00 (adding Doubles gives 0.9999999999999999).
     val tenths = List(10) { 0.1 }
     check("paise sum: ten ₹0.10 amounts total exactly ₹1.00", Ledger.sumRupees(tenths) { it } == 1.0, Ledger.sumRupees(tenths) { it })
@@ -1080,6 +1090,8 @@ fun emiLinkChecks() {
     check("drill-down: the listed money back adds up to the amount taken off Total spent",
         FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).sumOf { Ledger.paiseOf(it) } ==
             FinanceMonth.spent(FinanceMonth.list(backMix, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), backMix, mo12.from, mo12.to).unlinkedRefunds)
+}
+fun moneyChecks2() {
     // 2.2 credit utilisation: outstanding ÷ limit in whole percent, computed in paise.
     check("utilisation: ₹3,500 of ₹1,00,000 is 4%", Ledger.utilizationPct(3500.0, 100000.0) == 4)
     check("utilisation: ₹33,333.33 of ₹1,00,000 is 33%", Ledger.utilizationPct(33333.33, 100000.0) == 33)
@@ -1093,6 +1105,8 @@ fun emiLinkChecks() {
     check("utilisation: combined = total outstanding ÷ total limit over cards with a limit (₹3,000 of ₹30,000 = 10%, 2 cards)",
         tu != null && tu.pct == 10 && tu.usedPaise == 300000L && tu.limitPaise == 3000000L && tu.cards == 2, tu)
     check("utilisation: none when no card has a limit", Ledger.totalUtilization(listOf(st1.copy(limit = null))) == null)
+}
+fun moneyChecks3() {
     // 2.2 prepayment simulation (whole paise, month by month; bank charges not included).
     run {
         val bal = 10_00_000_00L; val rate = 9.0; val emi = Ledger.paise(Ledger.emi(1000000.0, 9.0, 120))   // ₹10 lakh, 9 %, 10 years
@@ -1114,6 +1128,8 @@ fun emiLinkChecks() {
         check("prepay: a zero-rate loan saves no interest but ends sooner",
             LoanPrepay.effect(1_20_000_00L, 0.0, 10_000_00L, 30_000_00L, LoanPrepay.Mode.REDUCE_TENURE)?.let { it.interestSavedPaise == 0L && it.monthsSaved == 3 } == true)
     }
+}
+fun moneyChecks4() {
     // 2.2 investments: XIRR from real dated flows only.
     run {
         fun d(y: Int, m: Int, dd: Int) = at(y, m, dd)
@@ -1134,6 +1150,8 @@ fun emiLinkChecks() {
         val s = Xirr.summary(sip)
         check("xirr: summary invested ₹1,20,000, value ₹1,26,000, gain ₹6,000", s.investedPaise == 1_20_000_00L && s.receivedPaise == 1_26_000_00L && s.gainPaise == 6_000_00L, s)
     }
+}
+fun moneyChecks5() {
     // 2.2 investments: real dated ledger entries, provenance kept apart (verified import vs entered by hand).
     run {
         val h = mapOf("id" to "mf1", "type" to "investment", "title" to "Axis Bluechip SIP", "kind" to "Mutual fund / SIP",
@@ -1171,6 +1189,8 @@ fun emiLinkChecks() {
         check("investments: allocation by kind from entered values, largest first, holdings without a value left out",
             alloc == listOf("Fixed deposit" to 2_00_000_00L, "Mutual fund / SIP" to 1_26_000_00L), alloc)
     }
+}
+fun moneyChecks6() {
     // 2.2 reimbursements, lending, sinking funds, yearly / financial-year summaries.
     run {
         val travel = mapOf("id" to "t1", "type" to "EXPENSE", "title" to "Client visit cab", "amountInr" to 1200.0, "dateMillis" to at(2026, 5, 10),
@@ -1230,6 +1250,8 @@ fun emiLinkChecks() {
             sum.biggest?.get("id") == "a" && sum.records == listOf("Insurance" to 24_500_00L, "Investments" to 10_000_00L), sum.records)
         check("calendar year: 2026 runs 1 Jan to 31 Dec", MoneyPlans.calendarYear(2026).let { it.from == at(2026, 1, 1) - 12 * 3_600_000L && it.label == "2026" })
     }
+}
+fun moneyChecks7() {
     // 2.2 merchant-wide categorisation (one engine for Edit details, the detail sheet and bulk review).
     run {
         check("merchant: a name the bank cut short matches the full name (Connaught Plaza Restau)", MerchantRules.same("CONNAUGHT PLAZA RESTAU", "Connaught Plaza Restaurants"))
@@ -1280,6 +1302,8 @@ fun emiLinkChecks() {
         check("a transfer or a nameless entry gets no merchant review",
             !MerchantRecategorize.eligible(t("z", "Connaught Plaza Restau", 1.0, "Other", 1, mapOf("type" to "TRANSFER"))) && !MerchantRecategorize.eligible(t("y", "UPI", 1.0, "Other", 1)))
     }
+}
+fun moneyChecks8() {
     // 2.2 guided reconciliation: reported vs calculated at the same date, explained, adjustment only previewed.
     run {
         val hdfc = mapOf("id" to "hdfc", "type" to "account", "title" to "HDFC Savings", "last4" to "2855", "isDeleted" to false,
