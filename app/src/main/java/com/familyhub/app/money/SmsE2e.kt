@@ -13,6 +13,12 @@ import kotlinx.coroutines.tasks.await
  * uid. Nothing touches a real account or the real database.
  */
 object SmsE2e {
+    const val PREFS = "sms_e2e"
+    const val EMULATORS = "emulators"
+
+    /** Marks this test install so later process starts also use the local emulators (see FamilyHubApplication). */
+    fun markEmulators(c: Context) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(EMULATORS, true).commit() }
+
     suspend fun prepare(c: Context, email: String): String {
         Log.i("SmsE2e", "start ${email.substringBefore('@')}")
         val auth = FirebaseAuth.getInstance()

@@ -74,7 +74,7 @@ fun DueSummary(env: AppEnv, alerts: List<AlertItem>, listState: LazyListState?, 
     val now = remember { System.currentTimeMillis() }
     val lines = remember(env.data, alerts) { dueLines(env.data, alerts, now) }
     if (lines.isEmpty()) return
-    val payable = lines.sumOf { it.amount ?: 0.0 }
+    val payable = com.familyhub.app.money.Ledger.sumRupees(lines) { it.amount }
     val overdue = lines.filter { it.overdue }
 
     // Near the top: open. Scrolled down: folded. A small gap between the two limits stops it flickering.

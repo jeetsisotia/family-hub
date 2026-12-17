@@ -807,7 +807,7 @@ private fun ModuleHeader(
     when (def.kind) {
         "finance" -> FinanceHeader(records, monthlyBudget, isOwner, onSaveBudget)
         "loan" -> {
-            val outstanding = records.sumOf { it.num("amountInr") ?: 0.0 }
+            val outstanding = com.familyhub.app.money.Ledger.sumRupees(records) { it.num("amountInr") }
             val emi = records.sumOf { it.num("emiAmount") ?: 0.0 }
             if (records.isNotEmpty()) {
                 SummaryCard(listOf("Total outstanding" to money(outstanding), "EMIs per month" to money(emi)))

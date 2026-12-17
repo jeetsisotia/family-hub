@@ -62,6 +62,9 @@ object Ledger {
     fun paise(v: Double): Long = Math.round(v * 100.0)
     fun rupees(p: Long): Double = p / 100.0
     fun paiseOf(r: Map<String, Any?>): Long = paise(amount(r))
+    /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
+    inline fun <T> sumRupees(items: Iterable<T>, amount: (T) -> Double?): Double =
+        rupees(items.sumOf { t -> amount(t)?.takeIf { it.isFinite() }?.let(::paise) ?: 0L })
 
     /** Money types that only move money around and never count as income or spending. */
     val MOVES = setOf("TRANSFER", "CARD_PAYMENT", "ADJUSTMENT")
@@ -520,6 +523,27 @@ object Ledger {
         val statementAmount: Double, val paidSinceStatement: Double, val amountDue: Double, val minDue: Double,
         val unbilled: Double, val history: List<CardCycle>, val creditBalance: Double, val minimumIsEstimate: Boolean
     )
+
+    /**
+     * How much of a credit limit is in use, in whole percent (outstanding ÷ limit, computed in paise). Null without a
+     * positive limit. A credit balance (overpayment) counts as 0 %; above the limit shows above 100 %.
+     */
+    fun utilizationPct(outstanding: Double, limit: Double?): Int? {
+        val lim = limit?.takeIf { it.isFinite() && it > 0 }?.let(::paise)?.takeIf { it > 0 } ?: return null
+        val used = max(0L, if (outstanding.isFinite()) paise(outstanding) else 0L)
+        return Math.round(used * 100.0 / lim).toInt()
+    }
+
+    /** Combined utilisation of the cards that have a limit: total outstanding ÷ total limit. Null when none has one. */
+    data class Utilization(val pct: Int, val usedPaise: Long, val limitPaise: Long, val cards: Int)
+
+    fun totalUtilization(statuses: List<CardStatus>): Utilization? {
+        val withLimit = statuses.filter { utilizationPct(it.outstanding, it.limit) != null }
+        if (withLimit.isEmpty()) return null
+        val used = withLimit.sumOf { max(0L, paise(it.outstanding)) }
+        val lim = withLimit.sumOf { paise(it.limit!!) }
+        return Utilization(Math.round(used * 100.0 / lim).toInt(), used, lim, withLimit.size)
+    }
 
     data class ReportedCardBill(val amount: Double, val minimum: Double?, val dueMillis: Long, val source: String)
     data class ReportedCardCredit(val available: Double, val seenAt: Long)

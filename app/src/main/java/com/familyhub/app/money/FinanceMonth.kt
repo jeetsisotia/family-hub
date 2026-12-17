@@ -104,6 +104,24 @@ object FinanceMonth {
 
     fun total(list: List<Map<String, Any?>>, kind: Kind): Long = list.sumOf { paiseFor(it, kind) }
 
+    /**
+     * Spending in a period as Finance home counts it ([Ledger.totals]): the listed spending minus money back that is not
+     * yet linked to its purchase (an unlinked refund lowers spending in the month it arrives and is never income). The
+     * Transactions list shows the same figure, so the two screens never disagree. Never below zero. In paise.
+     */
+    data class Spent(val gross: Long, val unlinkedRefunds: Long, val net: Long)
+
+    fun spent(listed: List<Map<String, Any?>>, records: List<Map<String, Any?>>, from: Long, to: Long): Spent {
+        val gross = total(listed, Kind.EXPENSE)
+        val back = moneyBack(records, from, to).sumOf { Ledger.paiseOf(it) }
+        return Spent(gross, back, maxOf(0L, gross - back))
+    }
+
+    /** Money back in a period that is not yet linked to its purchase (it lowers spending), newest first: the drill-down. */
+    fun moneyBack(records: List<Map<String, Any?>>, from: Long, to: Long): List<Map<String, Any?>> =
+        records.filter { r -> ((r["dateMillis"] as? Number)?.toLong() ?: -1L) in from..to && Ledger.isRefund(r) }
+            .sortedWith { a, b -> newestFirst(a, b) }
+
     /** Category totals, largest first, with each one's share of the total in whole percent. */
     fun breakdown(list: List<Map<String, Any?>>, kind: Kind): List<Triple<String, Long, Int>> {
         val total = total(list, kind)
