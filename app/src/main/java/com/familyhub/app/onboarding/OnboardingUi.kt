@@ -109,16 +109,21 @@ private fun WhatsNewDialog(releases: List<WhatsNew.Release>, onDone: () -> Unit)
     )
 }
 
+/** One release's notes. With [collapseAfter], a long list shows its first items and a "Show all" button. */
 @Composable
-fun ReleaseNotes(r: WhatsNew.Release) {
+fun ReleaseNotes(r: WhatsNew.Release, collapseAfter: Int? = null) {
+    var all by remember(r.build) { mutableStateOf(false) }
+    val shown = if (collapseAfter == null || all) r.items else r.items.take(collapseAfter)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(r.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-        r.items.forEach { item ->
+        shown.forEach { item ->
             Row(verticalAlignment = Alignment.Top) {
                 Text(item.emoji, modifier = Modifier.width(28.dp))
                 Text(item.text, style = MaterialTheme.typography.bodyMedium)
             }
         }
+        if (collapseAfter != null && r.items.size > collapseAfter)
+            TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${r.items.size} changes") }
     }
 }
 
@@ -129,11 +134,12 @@ fun VersionWhatsNew() {
     val list = remember { WhatsNew.inThisVersion(WhatsNewContent.get(ctx).releases, currentBuild) }
     var showAll by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        list.firstOrNull()?.let { Text("New in this version", fontWeight = FontWeight.Bold); ReleaseNotes(it) }
+        // The tour stays in reach however long a release's notes are; long lists start collapsed.
+        OutlinedButton(onClick = { OnboardingState.replayTour = true }) { Text("Take the app tour again") }
+        list.firstOrNull()?.let { Text("New in this version", fontWeight = FontWeight.Bold); ReleaseNotes(it, collapseAfter = 5) }
         if (list.size > 1) {
             TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Hide earlier updates" else "Earlier updates (${list.size - 1})") }
-            if (showAll) list.drop(1).forEach { ReleaseNotes(it) }
+            if (showAll) list.drop(1).forEach { ReleaseNotes(it, collapseAfter = 5) }
         }
-        OutlinedButton(onClick = { OnboardingState.replayTour = true }) { Text("Take the app tour again") }
     }
 }
