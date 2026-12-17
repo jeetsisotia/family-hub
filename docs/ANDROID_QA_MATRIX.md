@@ -207,3 +207,30 @@ Google sign-in and real family data; real SMS ingestion, background notification
 voice/video calls, camera, microphone (including SARAH voice input, `assistant_voice`), biometrics; chat delivery between
 two signed-in accounts on two devices, with attachments; Health Connect permission flow; Play Protect install prompt.
 Checklist: `docs/PHONE_TEST_CHECKLIST.md`.
+
+## Coverage audit and milestone acceptance preparation (17 Dec 2026, after PR #240)
+`python3 tools/android-qa/audit.py --out docs/QA_COVERAGE_AUDIT.md` (local, no CI) derives from the source: logic files no test or
+workflow references (79 of 160; largest: `AiActions`, `ChatRepository`, `AlarmScheduler`, `AppCommands`, `StepTracker`,
+`FamilyRepository`, `SafetyStore`, `SmsAuto`), rule collections and how often a rules test mentions them, 138 of 195 routes covered only
+by the screenshot crawl (no e2e scenario opens them), `contentDescription = null` icons (94 in 34 files; decorative ones are legitimate,
+confirm with screenshots first) and screens without error or empty text. Gaps are candidates, not defects. Added: production-rules
+tests for shared events, tasks and trips (None/View/Edit, admin-only hard delete), private documents and live-location sharing
+(17 tests, passing on the local emulator, wired into the `prod-rules` job; every collection in `firestore.rules` is now exercised).
+
+Acceptance coverage prepared for the near-term milestones (no feature work; checks exist or are queued, and new routes join the
+crawl automatically):
+| Milestone | Already automated | Queued, once the feature lands or CI is coordinated |
+|---|---|---|
+| 2.1 Foundation | delete lifecycle, offline recovery, SMS dedupe by persisted ids, view-only Family Finance, private isolation, rules (production), listener audit | exact-record notification deep links across alerts/insights/import/shopping/health_hub; live-EXPENSE-only paise gate in `sms_import_dedupe`; double listener start on cold start |
+| 2.2 Money | ledger, import, accuracy unit suites; finance e2e | reconciliation queue, split/bulk edit, receipt provenance scenarios |
+| 2.3 Health | health/fitness unit suites; crawl | Health Connect and sensors are physical-device; goals/records CRUD e2e for health modules |
+| 2.4/2.5 AI and design | crawl light/dark, a11y candidate list | composer Ask/Search/Do It journeys, tap-target and TalkBack checks on the confirmed candidates |
+| 2.6 Family | chat database-backed e2e, rules for chats/calls/locations | two-account delivery and calls: physical device |
+| 2.7/2.8 Life, tools | calendar tap targets, notes/wishlist CRUD | generic module CRUD scenarios for the other 30+ module forms (one e2e validation run, coordinated with the release owner) |
+| 2.9 Final acceptance | full 8-shard regression, strict gates, signed upgrade (release owner) | physical-device list below |
+
+### Continuation checkpoint (17 Dec 2026)
+- State: PR #240 merged (f0ff1bc8); QA gates hardened (targeted and Android 16 strict, emulator pre-install retry); 8 shards, 90-min ceiling.
+- Next QA work, in order: (1) generic module CRUD scenarios + paise gate, validated by ONE e2e-only run after telling the release owner on #172; (2) review `docs/QA_COVERAGE_AUDIT.md` unit-test gaps with the release owner (shared app files, not mine to edit); (3) confirm a11y candidates with screenshots before any UI change; (4) per-milestone acceptance scenarios as features land.
+- Rules: no APK publishing, no signing changes, no full regression outside milestone/release gates, no duplicate CI.
+- Still physical-device only: SARAH voice input, two-account chat delivery, real SMS/reboot catch-up, Health Connect, Google sign-in.
