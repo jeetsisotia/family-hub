@@ -340,7 +340,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         all = all,
         onDismiss = onDismiss,
         onEdit = { onDismiss(); onEdit(rec) },
-        onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (_: Exception) { } } },
+        onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } } },
         // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
         onSetMany = { changes ->
             env.scope.launch {
@@ -392,7 +392,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                         mapOf("id" to MerchantRules.ruleId(merchant), PRIVATE_FLAG to true),
                         MerchantRules.ruleData(merchant, category, System.currentTimeMillis()), true
                     )
-                } catch (_: Exception) { }
+                } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Rule not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         }
     )
@@ -597,13 +597,17 @@ fun TransactionsScreen(
     var onlyUncat by rememberSaveable { mutableStateOf(preset == "uncategorised") }
     // D08: from the Accuracy check, only bank debits that may repeat an EMI saved here.
     var onlyEmiDoubles by rememberSaveable { mutableStateOf(preset == "emi_doubles") }
+    // 2.2 drill-down: only the money back not yet linked to a purchase (it lowers "Total spent"), to open and link.
+    var onlyBack by rememberSaveable { mutableStateOf(false) }
     var showBreakdown by rememberSaveable { mutableStateOf(true) }
     var open by remember { mutableStateOf<Rec?>(null) }
     var editing by remember { mutableStateOf<Rec?>(null) }
     // Opened from a notification: show that exact record once it has synced, only if this account can see it.
     var opened by rememberSaveable(openId) { mutableStateOf(false) }
     val target = if (openId.isBlank() || opened) null else env.data["expenses"].orEmpty().firstOrNull { it["id"] == openId && it["isDeleted"] != true }
-    LaunchedEffect(target) { if (target != null) { open = target; opened = true } }
+    // The list behind follows the opened record's space, so it still shows the record once the sheet is closed
+    // (an "Only me" SMS import opens Personal even when Family was the last space used).
+    LaunchedEffect(target) { if (target != null) { open = target; opened = true; familyView = LiveRecords.familyViewFor(target) } }
     // If the record has not reached the on-screen list yet, read just that record (this account's own "Only me"
     // first, then the family's) so the notification still opens it. Nothing outside this account's access is read.
     LaunchedEffect(openId) {
@@ -613,7 +617,7 @@ fun TransactionsScreen(
         val rec = listOf(true, false).firstNotNullOfOrNull { private ->
             runCatching { env.repo.fetchOneFromServer(env.familyId, env.uid, "expenses", mapOf("id" to openId, com.familyhub.app.data.remote.PRIVATE_FLAG to private)) }.getOrNull()
         }
-        if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true }
+        if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true; familyView = LiveRecords.familyViewFor(rec) }
     }
     if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect {
         android.util.Log.d("TxnOpen", "screen: expenses=${env.data["expenses"]?.size} opened=$opened open=${open != null}")
@@ -677,7 +681,8 @@ fun TransactionsScreen(
     }
     // UAT build 244 (D02): one filtered set feeds the total, the entry count, the breakdown and the list, so the
     // breakdown never shows categories the filter has left out. The category tap narrows the list only.
-    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds, tag, tagged) {
+    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds, tag, tagged, onlyBack) {
+        if (onlyBack) FinanceMonth.moneyBack(expenses, range.from, range.to) else
         FinanceMonth.list(expenses, kind, range.from, range.to, query)
             .filter { source.isBlank() || (if (source == UNTAGGED) isUntagged(it)
                 else com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true)) }
@@ -692,7 +697,9 @@ fun TransactionsScreen(
             else FinanceMonth.normName(label) == FinanceMonth.normName(category)
         }
     }
-    val breakdown = remember(scoped, kind) { FinanceMonth.breakdown(scoped, kind) }
+    // Money back is counted as the amount received; everything else as the tab (spending after own refunds, or income).
+    val shownKind = if (onlyBack) FinanceMonth.Kind.INCOME else kind
+    val breakdown = remember(scoped, shownKind) { FinanceMonth.breakdown(scoped, shownKind) }
     val days = remember(list) { FinanceMonth.byDay(list) }
     val fmtDay = remember { SimpleDateFormat("EEE, d MMM", Locale.getDefault()) }
     val fmtShort = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
@@ -724,7 +731,7 @@ fun TransactionsScreen(
         ) {
             item {
                 SegmentedControl(listOf("Expenses", "Income"), if (kind == FinanceMonth.Kind.EXPENSE) "Expenses" else "Income", {
-                    kind = if (it == "Income") FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE
+                    kind = if (it == "Income") FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE; onlyBack = false
                     category = ""
                 })
             }
@@ -745,10 +752,19 @@ fun TransactionsScreen(
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(if (kind == FinanceMonth.Kind.EXPENSE) "Total spent" else "Total income", style = MaterialTheme.typography.labelMedium)
-                            Text(rupees(FinanceMonth.total(list, kind)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                                color = if (kind == FinanceMonth.Kind.INCOME) Green else Color.Unspecified)
+                            Text(if (onlyBack) "Money back not yet linked" else if (kind == FinanceMonth.Kind.EXPENSE) "Total spent" else "Total income", style = MaterialTheme.typography.labelMedium)
+                            // Unfiltered spending matches Finance home: money back not yet linked to its purchase lowers it.
+                            val whole = !onlyBack && kind == FinanceMonth.Kind.EXPENSE && category.isBlank() && query.isBlank() && source.isBlank() &&
+                                !onlyUncat && !onlyEmiDoubles && tag.isBlank()
+                            val spent = if (whole) FinanceMonth.spent(list, expenses, range.from, range.to) else null
+                            Text(rupees(spent?.net ?: FinanceMonth.total(list, shownKind)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                                color = if (shownKind == FinanceMonth.Kind.INCOME) Green else Color.Unspecified)
                             Text("${list.size} " + if (list.size == 1) "entry" else "entries", style = MaterialTheme.typography.bodySmall)
+                            if (spent != null && spent.unlinkedRefunds > 0) Text(
+                                "${rupees(spent.gross)} spent − ${rupees(spent.unlinkedRefunds)} money back not yet linked to a purchase. Show it",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable(onClickLabel = "Show money back not yet linked") { onlyBack = true; category = "" }
+                            )
                         }
                         TextButton(onClick = { showBreakdown = !showBreakdown }) { Text(if (showBreakdown) "Hide breakdown" else "Breakdown") }
                     }
@@ -774,6 +790,13 @@ fun TransactionsScreen(
                     }) { Text("Rename or merge tag") }
                 }
                 if (tagStatus.value.isNotBlank()) Text(tagStatus.value, style = MaterialTheme.typography.bodySmall)
+            }
+            if (onlyBack) item {
+                Column {
+                    GlassFilterChip(selected = true, onClick = { onlyBack = false }, label = { Text("Money back not yet linked  ✕") })
+                    Text("Open an entry and link it to its purchase: the purchase then shows its refund and this list gets shorter. Total spent already counts it.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
             if (onlyUncat || uncatCount > 0 || onlyEmiDoubles) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -856,7 +879,7 @@ fun TransactionsScreen(
                     Row(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 6.dp)) {
                         Text(fmtDay.format(Date(day)), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
-                        Text(rupees(FinanceMonth.total(rows, kind)), style = MaterialTheme.typography.labelMedium,
+                        Text(rupees(FinanceMonth.total(rows, shownKind)), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
                     }
                 }
@@ -1298,13 +1321,13 @@ fun CategoryDialog(env: AppEnv, existing: CustomCategory?, defaultKind: String, 
 }
 
 /** Saves a new order for the family's categories after an up/down tap; only moved categories are written. */
-private fun reorderOwn(env: AppEnv, own: List<CustomCategory>, index: Int, delta: Int) {
+private fun reorderOwn(env: AppEnv, ctx: android.content.Context, own: List<CustomCategory>, index: Int, delta: Int) {
     val changes = com.familyhub.app.money.Recategorize.reorder(own.map { it.name }, index, delta)
     if (changes.isEmpty()) return
     env.scope.launch {
         changes.forEach { (name, order) ->
             own.firstOrNull { it.name == name }?.let { c ->
-                try { env.repo.setFieldsScoped(env.familyId, env.uid, "items", c.rec, mapOf("order" to order, "updatedAt" to System.currentTimeMillis())) } catch (_: Exception) { }
+                try { env.repo.setFieldsScoped(env.familyId, env.uid, "items", c.rec, mapOf("order" to order, "updatedAt" to System.currentTimeMillis())) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Order not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show(); return@launch }
             }
         }
     }
@@ -1372,9 +1395,9 @@ fun CategoriesScreen(env: AppEnv) {
                                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More for ${c.name}: move up, move down, merge") }
                                     com.familyhub.app.core.theme.GlassDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         DropdownMenuItem(text = { Text("Move up") }, enabled = pos > 0, leadingIcon = { Icon(Icons.Outlined.KeyboardArrowUp, null) },
-                                            onClick = { menu = false; reorderOwn(env, own, pos, -1) })
+                                            onClick = { menu = false; reorderOwn(env, ctx, own, pos, -1) })
                                         DropdownMenuItem(text = { Text("Move down") }, enabled = pos < own.size - 1, leadingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, null) },
-                                            onClick = { menu = false; reorderOwn(env, own, pos, 1) })
+                                            onClick = { menu = false; reorderOwn(env, ctx, own, pos, 1) })
                                         DropdownMenuItem(text = { Text("Merge into…") }, leadingIcon = { Icon(Icons.Outlined.CallMerge, null) },
                                             onClick = { menu = false; merging = c; pickMerge = true })
                                     }
@@ -1458,14 +1481,14 @@ fun CategoriesScreen(env: AppEnv) {
                         val p = com.familyhub.app.money.Recategorize.moveAll(expenses, c.name, moveTo)
                         applyCategoryPlan(env, ctx, p, "${p.count} from ${c.name} to $moveTo") { changesTick++ }
                     }
-                    env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                    env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                 }) { Text(if (n > 0) "Move $n and delete" else "Delete", color = Red) }
             },
             dismissButton = {
                 Row {
                     if (n > 0) TextButton(onClick = {
                         deleting = null
-                        env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                        env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                     }) { Text("Delete only") }
                     TextButton(onClick = { deleting = null }) { Text("Cancel") }
                 }
@@ -1489,7 +1512,7 @@ fun CategoriesScreen(env: AppEnv) {
                         merging = null; mergeInto = null
                         if (plan != null) {
                             if (plan.count > 0) applyCategoryPlan(env, ctx, plan, "${plan.count} from ${c.name} to $into (merge)") { changesTick++ }
-                            env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                            env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                         }
                     }) { Text("Merge", fontWeight = FontWeight.Bold) }
                 },

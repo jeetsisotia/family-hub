@@ -24,6 +24,9 @@ fun main() {
     val other = listOf(r("z", 5.0))
     check("another account's stream replaces the previous account's records", LiveRecords.effective(route, other) == other)
     check("an empty route list is replaced as records arrive", LiveRecords.effective(emptyList(), route) == route)
+    check("an opened private (Only me) record opens the Personal list", !LiveRecords.familyViewFor(r("p", 1.0, extra = mapOf("_private" to true))))
+    check("an opened shared record opens the Family list", LiveRecords.familyViewFor(r("f", 1.0)))
+    check("a record with the private flag false opens the Family list", LiveRecords.familyViewFor(r("f", 1.0, extra = mapOf("_private" to false))))
     if (failed > 0) { println("FAILED $failed"); System.exit(1) }
     println("ALL PASSED (live records)")
 }

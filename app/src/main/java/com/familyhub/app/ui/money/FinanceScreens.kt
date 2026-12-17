@@ -143,7 +143,7 @@ fun HomeDues(env: AppEnv) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "TO PAY • ${inr(dues.sumOf { it.amount })}",
+                "TO PAY • ${inr(com.familyhub.app.money.Ledger.sumRupees(dues) { it.amount })}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
                 modifier = Modifier.weight(1f)
@@ -423,7 +423,7 @@ fun DueCalendarScreen(env: AppEnv) {
                         }
                         val unpaid = dues.filter { it.status != "PAID" }
                         Text(
-                            "${plural(unpaid.size, "unpaid due")} • ${inr(unpaid.sumOf { it.amount })} • paid ${inr(dues.filter { it.status == "PAID" }.sumOf { it.amount })}",
+                            "${plural(unpaid.size, "unpaid due")} • ${inr(com.familyhub.app.money.Ledger.sumRupees(unpaid) { it.amount })} • paid ${inr(com.familyhub.app.money.Ledger.sumRupees(dues.filter { it.status == "PAID" }) { it.amount })}",
                             style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp)
                         )
                     }
@@ -455,7 +455,7 @@ fun AccountsScreen(env: AppEnv) {
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Total in accounts", style = MaterialTheme.typography.labelMedium)
-                        Text(inr(balances.sumOf { it.second.balance }), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(inr(balances.sumOf { com.familyhub.app.money.Ledger.paise(it.second.balance) }.let(com.familyhub.app.money.Ledger::rupees)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                             val pad = PaddingValues(horizontal = 8.dp)
                             Button(onClick = { env.navigate("transfer") }, Modifier.weight(1f), contentPadding = pad) { Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Transfer", maxLines = 1) }
@@ -662,7 +662,7 @@ private fun CardFace(c: Ledger.CardStatus, card: Rec, index: Int, onClick: () ->
             Text(inr(c.outstanding), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             if (c.limit != null && c.limit > 0) {
                 LinearProgressIndicator(progress = { (c.outstanding / c.limit).toFloat().coerceIn(0f, 1f) }, color = Color.White, trackColor = Color.White.copy(alpha = 0.25f), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                Text("${inr(c.available ?: 0.0)} available of ${inr(c.limit)}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                Text("${inr(c.available ?: 0.0)} available of ${inr(c.limit)}" + (Ledger.utilizationPct(c.outstanding, c.limit)?.let { " • $it% used" } ?: ""), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -677,8 +677,12 @@ fun CreditCardsScreen(env: AppEnv) {
         ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Add / edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Row { Stat("Total outstanding", inr(status.sumOf { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(status.sumOf { it.amountDue }), Modifier.weight(1f), Red) }
+                Row { Stat("Total outstanding", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.amountDue }), Modifier.weight(1f), Red) }
             }
+            Ledger.totalUtilization(status)?.let { u -> item {
+                Text("${u.pct}% of your combined credit limit in use (${inr(Ledger.rupees(u.usedPaise))} of ${inr(Ledger.rupees(u.limitPaise))}" +
+                    (if (u.cards < status.size) ", cards with a saved limit only)" else ")"), style = MaterialTheme.typography.bodySmall)
+            } }
             if (cards.isEmpty()) item { Text("Add a card with its statement and due dates. Purchases count as spending when you make them; paying the bill lowers what you owe and is not counted again.", style = MaterialTheme.typography.bodySmall) }
             items(cards.indices.toList()) { i ->
                 val c = status[i]
@@ -764,7 +768,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val spends = remember(env.data) {
         tx.filter { Ledger.isSpend(it) && Ledger.touchesCard(it, card) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) > c.lastStatementMillis - 90 * Ledger.DAY }
     }
-    val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.spendAmount(it) } }.toList().sortedByDescending { it.second }
+    val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }.toList().sortedByDescending { it.second }
     if (pay) {
         val d = issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }
@@ -937,6 +941,8 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                     }
                 }
             }
+            // 2.2: what a part-prepayment or closing the loan now would do (calculation only; nothing is recorded).
+            if (l.outstandingPrincipal > 0 && l.emi > 0) item { PrepayCard(l) }
             item { Text("EMI CALENDAR • tap an EMI to link its bank payment or record one", style = MaterialTheme.typography.labelMedium) }
             items(l.schedule, key = { it.no }) { s ->
                 Row(
@@ -1029,6 +1035,51 @@ fun TransferScreen(env: AppEnv) {
                 enabled = !saving && from != null && to != null && (amount.toDoubleOrNull() ?: 0.0) > 0,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (to?.str("type") == "card") "Pay card" else "Transfer") }
+        }
+    }
+}
+
+/** "What if I prepay?" on a loan: interest and months saved, from this loan's own figures; bank charges not included. */
+@Composable
+private fun PrepayCard(l: Ledger.LoanStatus) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("What if I prepay?", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Calculate") }
+            }
+            if (open) {
+                val balance = Ledger.paise(l.outstandingPrincipal)
+                val emi = Ledger.paise(l.emi)
+                GlassInputField(
+                    value = amountText, onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' }.take(12) },
+                    singleLine = true, label = { Text("Prepayment amount (₹)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { amountText = Ledger.round2(l.outstandingPrincipal).toString() }) { Text("Close the loan") }
+                }
+                val prepay = amountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let(Ledger::paise)
+                if (prepay != null) {
+                    val tenure = com.familyhub.app.money.LoanPrepay.effect(balance, l.rate, emi, prepay, com.familyhub.app.money.LoanPrepay.Mode.REDUCE_TENURE)
+                    val lower = com.familyhub.app.money.LoanPrepay.effect(balance, l.rate, emi, prepay, com.familyhub.app.money.LoanPrepay.Mode.REDUCE_EMI)
+                    when {
+                        tenure == null -> Text("These loan figures cannot be simulated (check the rate, EMI and principal left).", style = MaterialTheme.typography.bodySmall)
+                        tenure.closes -> Text("Paying ${inr(Ledger.rupees(tenure.prepayPaise))} (the principal left) closes the loan now and saves ${inr(Ledger.rupees(tenure.interestSavedPaise))} of interest still to come.",
+                            style = MaterialTheme.typography.bodyMedium)
+                        else -> {
+                            Text("Keep the EMI: the loan ends ${tenure.monthsSaved} month${if (tenure.monthsSaved == 1) "" else "s"} sooner (${tenure.after.months} EMIs left) and you save ${inr(Ledger.rupees(tenure.interestSavedPaise))} of interest.",
+                                style = MaterialTheme.typography.bodyMedium)
+                            lower?.let { Text("Keep the months: the EMI becomes ${inr(Ledger.rupees(it.emiAfterPaise))} and you save ${inr(Ledger.rupees(it.interestSavedPaise))} of interest.",
+                                style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                }
+                Text("From this loan's principal left, rate and EMI. Your bank's prepayment or foreclosure charges, and which option it allows, are not included. Nothing is recorded.",
+                    style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }

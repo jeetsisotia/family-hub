@@ -439,7 +439,12 @@ object DemoData {
                 "amountInr" to 24500.0, "premiumCycle" to "Yearly", "premiumDueMillis" to now + 12 * d, "memberUid" to UID),
             rec("type" to "category", "title" to "Swiggy", "parent" to "Dining", "kind" to "Spending"),
             rec("type" to "category", "title" to "Pet care", "parent" to "None", "kind" to "Spending", "emoji" to "🐶"),
-            rec("type" to "category", "title" to "Freelance", "parent" to "None", "kind" to "Income", "emoji" to "💼")
+            rec("type" to "category", "title" to "Freelance", "parent" to "None", "kind" to "Income", "emoji" to "💼"),
+            // Investments preview (sample data): a SIP with linked bank debits and one amount typed in, and an FD.
+            rec("id" to "demo-sip", "type" to "investment", "title" to "Axis Bluechip SIP", "kind" to "Mutual fund / SIP",
+                "currentValueInr" to 63850.0, "valueDateMillis" to now - 35 * d, "memberUid" to UID),
+            rec("id" to "demo-fd", "type" to "investment", "title" to "SBI fixed deposit", "kind" to "Fixed deposit",
+                "currentValueInr" to 105400.0, "valueDateMillis" to now - 35 * d, "memberUid" to UID)
         )
         val cats = listOf("Groceries", "Dining", "Fuel", "Shopping", "Utilities", "Health", "Entertainment", "Transport")
         val places = listOf("BigBasket", "Swiggy", "Indian Oil", "Amazon", "Airtel", "Apollo Pharmacy", "PVR", "Uber")
@@ -459,6 +464,13 @@ object DemoData {
                 )
             )
         }
+        // Investments preview: dated more than a month back so this month's figures stay as they were.
+        for (k in 0 until 6) expenses.add(rec("type" to "SAVING", "title" to "ACH D- AXIS MF SIP", "category" to "Investments",
+            "amountInr" to 10000.0, "dateMillis" to now - (36 + 30 * (5 - k)) * d, "sourceKey" to "sms-demo-sip-$k",
+            "investmentId" to "demo-sip", "investmentFlow" to "contribution", "isPaid" to true, "isDeleted" to false))
+        expenses.add(rec("type" to "SAVING", "title" to "SBI fixed deposit contribution", "category" to "Investments", "amountInr" to 100000.0,
+            "dateMillis" to now - 400 * d, "investmentId" to "demo-fd", "investmentFlow" to "contribution", "notes" to "Entered by you",
+            "isPaid" to true, "isDeleted" to false))
         // A payment saved twice (by hand and from SMS), and a refund to merge.
         expenses.add(0, rec("type" to "EXPENSE", "title" to "Swiggy order from Meghana Foods Koramangala", "category" to "Dining",
             "amountInr" to 645.0, "dateMillis" to now - 2 * d, "paymentMethod" to "UPI", "memberName" to "Demo User", "memberUid" to UID,

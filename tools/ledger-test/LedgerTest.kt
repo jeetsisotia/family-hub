@@ -1,5 +1,9 @@
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.MerchantRules
+import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.LoanPrepay
+import com.familyhub.app.money.Xirr
+import com.familyhub.app.money.Investments
 import java.util.Calendar
 
 var failures = 0
@@ -1013,4 +1017,155 @@ fun emiLinkChecks() {
         !hides(unlinked + mapOf("type" to "EMI", "loanId" to "kia", "installmentNo" to 24.0)))
     check("EMI reminder safety: a deleted entry does not hide it", !hides(unlinked + mapOf("isDeleted" to true)))
     check("EMI link: an EMI is never paid just because its date passed", Ledger.loanStatus(kia + ("paidInstallments" to 0.0), emptyList(), now).schedule[24].status == "DUE")
+    // Money is summed in whole paise: ten 0.10 amounts are exactly 1.00 (adding Doubles gives 0.9999999999999999).
+    val tenths = List(10) { 0.1 }
+    check("paise sum: ten ₹0.10 amounts total exactly ₹1.00", Ledger.sumRupees(tenths) { it } == 1.0, Ledger.sumRupees(tenths) { it })
+    check("paise sum: 0.10 + 0.20 - 0.30 is exactly zero", Ledger.sumRupees(listOf(0.1, 0.2, -0.3)) { it } == 0.0)
+    check("paise sum: missing and non-finite amounts count as zero",
+        Ledger.sumRupees(listOf<Double?>(12.5, null, Double.NaN, Double.POSITIVE_INFINITY, 7.5)) { it } == 20.0)
+    check("paise sum: an empty list is zero", Ledger.sumRupees(emptyList<Double>()) { it } == 0.0)
+    // Exact totals and drill-down (2.2): over random ledgers, Finance home and the Transactions list give the same spending and
+    // income for a month, the category breakdown adds up to the total, and each category's own list adds up to its row.
+    run {
+        val now17 = at(2026, 12, 17); val mo = FinanceMonth.month(now17)
+        val kinds = listOf("EXPENSE", "EXPENSE", "EXPENSE", "INCOME", "TRANSFER", "CARD_PAYMENT", "BILL", "EMI")
+        val cats = listOf("Dining", "Travel", "", "Groceries", "Other", "Bills")
+        var mismatches = 0; var example = ""
+        repeat(2000) { seed ->
+            val rnd = kotlin.random.Random(seed)
+            val recs = (0 until rnd.nextInt(1, 25)).map { i ->
+                val t = kinds[rnd.nextInt(kinds.size)]; val amt = rnd.nextInt(1, 500000) / 100.0
+                val day = rnd.nextLong(mo.from - 20L * 86_400_000L, mo.to + 5L * 86_400_000L)
+                val r = mutableMapOf<String, Any?>("id" to "r$i", "type" to t, "amountInr" to amt, "dateMillis" to day,
+                    "category" to cats[rnd.nextInt(cats.size)], "isDeleted" to (rnd.nextInt(10) == 0), "createdAt" to day)
+                if (t == "BILL" || t == "EMI") r["isPaid"] = rnd.nextBoolean()
+                if (t == "EXPENSE" && rnd.nextInt(6) == 0) r["refundAmount"] = rnd.nextInt(0, (amt * 100).toInt() + 1) / 100.0
+                if (t == "INCOME" && rnd.nextInt(4) == 0) { r["isRefund"] = true; if (rnd.nextBoolean()) r["refundOf"] = "r0" }
+                if (rnd.nextInt(12) == 0) r["notExpense"] = true
+                r.toMap()
+            }
+            val v = FinanceMonth.view(recs, now17)
+            val exp = FinanceMonth.list(recs, FinanceMonth.Kind.EXPENSE, mo.from, mo.to)
+            val inc = FinanceMonth.list(recs, FinanceMonth.Kind.INCOME, mo.from, mo.to)
+            val bd = FinanceMonth.breakdown(exp, FinanceMonth.Kind.EXPENSE)
+            val ok = FinanceMonth.spent(exp, recs, mo.from, mo.to).net == v.spent &&
+                FinanceMonth.total(inc, FinanceMonth.Kind.INCOME) == v.income &&
+                bd.sumOf { it.second } == FinanceMonth.total(exp, FinanceMonth.Kind.EXPENSE) &&
+                bd.all { (c, p, _) -> FinanceMonth.total(FinanceMonth.list(recs, FinanceMonth.Kind.EXPENSE, mo.from, mo.to, category = c), FinanceMonth.Kind.EXPENSE) == p }
+            if (!ok) { mismatches++; if (example.isEmpty()) example = "seed $seed" }
+        }
+        check("exact totals: Finance home and Transactions agree on spending and income for 2000 random months", mismatches == 0, example)
+        check("exact totals: category breakdown and each category drill-down add up exactly (2000 random months)", mismatches == 0, example)
+    }
+    val moneyBack = listOf(
+        mapOf("id" to "p", "type" to "EXPENSE", "amountInr" to 1000.0, "dateMillis" to at(2026, 12, 5), "isDeleted" to false),
+        mapOf("id" to "b", "type" to "INCOME", "isRefund" to true, "amountInr" to 250.0, "dateMillis" to at(2026, 12, 9), "isDeleted" to false)
+    )
+    val mo12 = FinanceMonth.month(at(2026, 12, 17))
+    val sp = FinanceMonth.spent(FinanceMonth.list(moneyBack, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), moneyBack, mo12.from, mo12.to)
+    check("exact totals: ₹1,000 spent with ₹250 money back not linked shows ₹750 spent (gross ₹1,000, back ₹250)",
+        sp.net == 75000L && sp.gross == 100000L && sp.unlinkedRefunds == 25000L, sp)
+    check("exact totals: money back larger than spending never shows below zero",
+        FinanceMonth.spent(emptyList(), moneyBack, mo12.from, mo12.to).net == 0L)
+    val backMix = moneyBack + listOf(
+        mapOf("id" to "merged", "type" to "INCOME", "isRefund" to true, "refundOf" to "p", "amountInr" to 40.0, "dateMillis" to at(2026, 12, 10), "isDeleted" to false),
+        mapOf("id" to "salary", "type" to "INCOME", "amountInr" to 900.0, "dateMillis" to at(2026, 12, 11), "isDeleted" to false),
+        mapOf("id" to "old", "type" to "INCOME", "isRefund" to true, "amountInr" to 60.0, "dateMillis" to at(2026, 11, 20), "isDeleted" to false)
+    )
+    check("drill-down: money back not yet linked lists only this month's unlinked refunds (not merged ones, salary or last month)",
+        FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).map { it["id"] } == listOf("b"), FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).map { it["id"] })
+    check("drill-down: the listed money back adds up to the amount taken off Total spent",
+        FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).sumOf { Ledger.paiseOf(it) } ==
+            FinanceMonth.spent(FinanceMonth.list(backMix, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), backMix, mo12.from, mo12.to).unlinkedRefunds)
+    // 2.2 credit utilisation: outstanding ÷ limit in whole percent, computed in paise.
+    check("utilisation: ₹3,500 of ₹1,00,000 is 4%", Ledger.utilizationPct(3500.0, 100000.0) == 4)
+    check("utilisation: ₹33,333.33 of ₹1,00,000 is 33%", Ledger.utilizationPct(33333.33, 100000.0) == 33)
+    check("utilisation: no limit, zero or invalid limit gives none",
+        Ledger.utilizationPct(100.0, null) == null && Ledger.utilizationPct(100.0, 0.0) == null && Ledger.utilizationPct(100.0, Double.NaN) == null)
+    check("utilisation: a credit balance counts as 0%, over the limit shows above 100%",
+        Ledger.utilizationPct(-500.0, 10000.0) == 0 && Ledger.utilizationPct(12000.0, 10000.0) == 120)
+    val st1 = Ledger.cardStatus(mapOf("id" to "u1", "type" to "card", "title" to "U", "statementDay" to 5.0, "dueDay" to 23.0, "limitInr" to 100000.0), emptyList(), at(2026, 11, 18))
+    val cardsU = listOf(st1.copy(outstanding = 2500.0, limit = 10000.0), st1.copy(outstanding = 500.0, limit = 20000.0), st1.copy(outstanding = 900.0, limit = null))
+    val tu = Ledger.totalUtilization(cardsU)
+    check("utilisation: combined = total outstanding ÷ total limit over cards with a limit (₹3,000 of ₹30,000 = 10%, 2 cards)",
+        tu != null && tu.pct == 10 && tu.usedPaise == 300000L && tu.limitPaise == 3000000L && tu.cards == 2, tu)
+    check("utilisation: none when no card has a limit", Ledger.totalUtilization(listOf(st1.copy(limit = null))) == null)
+    // 2.2 prepayment simulation (whole paise, month by month; bank charges not included).
+    run {
+        val bal = 10_00_000_00L; val rate = 9.0; val emi = Ledger.paise(Ledger.emi(1000000.0, 9.0, 120))   // ₹10 lakh, 9 %, 10 years
+        val base = LoanPrepay.payoff(bal, rate, emi)
+        check("prepay: a 10-year EMI repays ₹10 lakh at 9% in 120 months", base?.months == 120, base)
+        check("prepay: total interest over 10 years is about ₹5.2 lakh", base != null && kotlin.math.abs(base.interestPaise - 52_000_000L) < 1_000_000L, base)
+        val t = LoanPrepay.effect(bal, rate, emi, 2_00_000_00L, LoanPrepay.Mode.REDUCE_TENURE)
+        check("prepay: ₹2 lakh now, keep the EMI: the loan ends sooner and interest falls", t != null && t.monthsSaved > 0 && t.interestSavedPaise > 0 && t.emiAfterPaise == emi, t)
+        check("prepay: interest saved equals interest before minus interest after", t != null && t.interestSavedPaise == t.before.interestPaise - t.after.interestPaise)
+        val e = LoanPrepay.effect(bal, rate, emi, 2_00_000_00L, LoanPrepay.Mode.REDUCE_EMI)
+        check("prepay: ₹2 lakh now, keep the months: the EMI falls and the months stay", e != null && e.emiAfterPaise < emi && e.monthsSaved == 0 && e.interestSavedPaise > 0, e)
+        check("prepay: reducing tenure saves more interest than reducing the EMI", t != null && e != null && t.interestSavedPaise > e.interestSavedPaise)
+        val f = LoanPrepay.effect(bal, rate, emi, bal, LoanPrepay.Mode.REDUCE_TENURE)
+        check("prepay: paying the whole outstanding principal closes the loan and saves all remaining interest",
+            f != null && f.closes && f.after.months == 0 && f.interestSavedPaise == base!!.interestPaise, f)
+        check("prepay: more than the outstanding counts as closing it (only the outstanding is used)",
+            LoanPrepay.effect(bal, rate, emi, bal + 5_000_00L, LoanPrepay.Mode.REDUCE_EMI)?.let { it.closes && it.prepayPaise == bal } == true)
+        check("prepay: an EMI that does not cover the interest is not simulated", LoanPrepay.effect(bal, rate, 1_000_00L, 50_000_00L, LoanPrepay.Mode.REDUCE_TENURE) == null)
+        check("prepay: a zero-rate loan saves no interest but ends sooner",
+            LoanPrepay.effect(1_20_000_00L, 0.0, 10_000_00L, 30_000_00L, LoanPrepay.Mode.REDUCE_TENURE)?.let { it.interestSavedPaise == 0L && it.monthsSaved == 3 } == true)
+    }
+    // 2.2 investments: XIRR from real dated flows only.
+    run {
+        fun d(y: Int, m: Int, dd: Int) = at(y, m, dd)
+        val one = Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -1_00_000_00L), Xirr.Flow(d(2026, 1, 1), 1_10_000_00L)))
+        check("xirr: ₹1 lakh grown to ₹1.1 lakh in one year is 10% a year", one != null && kotlin.math.abs(one - 0.10) < 0.0005, one)
+        val two = Xirr.xirr(listOf(Xirr.Flow(d(2024, 1, 1), -1_00_000_00L), Xirr.Flow(d(2026, 1, 1), 1_21_000_00L)))
+        check("xirr: ₹1 lakh to ₹1.21 lakh in two years is 10% a year (compounded)", two != null && kotlin.math.abs(two - 0.10) < 0.0005, two)
+        val loss = Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -1_00_000_00L), Xirr.Flow(d(2026, 1, 1), 90_000_00L)))
+        check("xirr: a fall to ₹90,000 in a year is −10% a year", loss != null && kotlin.math.abs(loss + 0.10) < 0.0005, loss)
+        // 12 monthly SIPs of ₹10,000 and a value of ₹1,26,000 a month after the last: about 9–10 % a year.
+        val sip = (1..12).map { Xirr.Flow(d(2025, it, 5), -10_000_00L) } + Xirr.Flow(d(2026, 1, 5), 1_26_000_00L)
+        val r = Xirr.xirr(sip)
+        check("xirr: 12 monthly ₹10,000 SIPs worth ₹1,26,000 give about 9.8% a year", r != null && r in 0.09..0.11, r)
+        check("xirr: the rate found makes the net present value zero (to the paisa)",
+            r != null && kotlin.math.abs(Xirr.npv(r, sip, sip.first().atMillis)) < 1.0)
+        check("xirr: no return without both money in and value out", Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -100L), Xirr.Flow(d(2025, 6, 1), -100L))) == null)
+        check("xirr: no return on less than a day of history", Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -100L), Xirr.Flow(d(2025, 1, 1), 110L))) == null)
+        val s = Xirr.summary(sip)
+        check("xirr: summary invested ₹1,20,000, value ₹1,26,000, gain ₹6,000", s.investedPaise == 1_20_000_00L && s.receivedPaise == 1_26_000_00L && s.gainPaise == 6_000_00L, s)
+    }
+    // 2.2 investments: real dated ledger entries, provenance kept apart (verified import vs entered by hand).
+    run {
+        val h = mapOf("id" to "mf1", "type" to "investment", "title" to "Axis Bluechip SIP", "kind" to "Mutual fund / SIP",
+            "currentValueInr" to 126000.0, "valueDateMillis" to at(2026, 1, 5))
+        val sipImported = (1..6).map { m -> mapOf("id" to "s$m", "type" to "SAVING", "amountInr" to 10000.0, "dateMillis" to at(2025, m, 5),
+            "investmentId" to "mf1", "investmentFlow" to "contribution", "sourceKey" to "sms:$m", "isDeleted" to false) }
+        val sipManual = (7..12).map { m -> Investments.manualEntry(h, false, 10000.0, at(2025, m, 5), "u", "Me", 0L) + ("id" to "m$m") }
+        val noise = listOf(
+            mapOf("id" to "x1", "type" to "SAVING", "amountInr" to 999.0, "dateMillis" to at(2025, 3, 1), "investmentId" to "other", "investmentFlow" to "contribution"),
+            mapOf("id" to "x2", "type" to "SAVING", "amountInr" to 500.0, "dateMillis" to at(2025, 3, 1), "investmentId" to "mf1", "investmentFlow" to "contribution", "isDeleted" to true),
+            mapOf("id" to "x3", "type" to "SAVING", "amountInr" to 700.0, "dateMillis" to at(2025, 3, 1), "investmentId" to "mf1", "investmentFlow" to "contribution", "status" to "FAILED", "isPaid" to false))
+        val sm = Investments.summary(h, sipImported + sipManual + noise)
+        check("investments: 12 contributions counted; other holdings, deleted and failed entries ignored", sm.entries.size == 12 && sm.investedPaise == 1_20_000_00L, sm.entries.size)
+        check("investments: 6 verified (imported) and 6 manual entries are told apart", sm.verifiedCount == 6 && sm.manualCount == 6)
+        check("investments: manual entries carry no source key and say 'Entered by you'",
+            sipManual.all { Investments.sourceOf(it) == Investments.Source.MANUAL && it["notes"] == "Entered by you" && it["sourceKey"] == null })
+        check("investments: gain = value + withdrawn − invested (₹6,000)", sm.gainPaise == 6_000_00L, sm.gainPaise)
+        check("investments: XIRR matches the same flows computed directly",
+            sm.xirr != null && kotlin.math.abs(sm.xirr!! - Xirr.xirr((1..12).map { Xirr.Flow(at(2025, it, 5), -10_000_00L) } + Xirr.Flow(at(2026, 1, 5), 1_26_000_00L))!!) < 1e-9, sm.xirr)
+        val wd = Investments.manualEntry(h, true, 20000.0, at(2025, 12, 20), "u", "Me", 0L) + ("id" to "w1")
+        val sw = Investments.summary(h.plus("currentValueInr" to 106000.0), sipImported + sipManual + wd)
+        check("investments: a withdrawal is a TRANSFER (not income) and counts as money out", wd["type"] == "TRANSFER" && sw.withdrawnPaise == 20_000_00L && sw.gainPaise == 6_000_00L)
+        check("investments: a contribution entered by hand is SAVING (not spending)", sipManual.all { it["type"] == "SAVING" } && sipManual.none { Ledger.isSpend(it) })
+        check("investments: no return without a current value", Investments.summary(h - "currentValueInr", sipImported).let { it.xirr == null && it.gainPaise == null })
+        check("investments: no return when the value is dated before the last entry (never invented)",
+            Investments.summary(h.plus("valueDateMillis" to at(2025, 3, 1)), sipImported).xirr == null)
+        val debit = mapOf("id" to "d1", "type" to "EXPENSE", "title" to "ACH D- AXIS MF SIP", "amountInr" to 10000.0, "dateMillis" to at(2026, 2, 5), "sourceKey" to "sms:x", "isDeleted" to false)
+        val cands = Investments.linkCandidates(h, listOf(mapOf("id" to "d0", "type" to "EXPENSE", "title" to "Swiggy", "amountInr" to 300.0, "dateMillis" to at(2026, 2, 6), "isDeleted" to false), debit))
+        check("investments: an imported SIP debit naming the fund is the first link candidate", cands.firstOrNull()?.get("id") == "d1", cands.map { it["id"] })
+        val linked = debit + Investments.linkFields(h, 0L)
+        check("investments: linking keeps it verified, makes it a SAVING contribution, and it stops counting as spending",
+            Investments.sourceOf(linked) == Investments.Source.VERIFIED && linked["type"] == "SAVING" && !Ledger.isSpend(linked) &&
+                Investments.entries("mf1", listOf(linked)).single().source == Investments.Source.VERIFIED)
+        val alloc = Investments.allocation(listOf(h, mapOf("id" to "fd", "type" to "investment", "kind" to "Fixed deposit", "currentValueInr" to 200000.0), mapOf("id" to "z", "type" to "investment", "kind" to "Gold")))
+        check("investments: allocation by kind from entered values, largest first, holdings without a value left out",
+            alloc == listOf("Fixed deposit" to 2_00_000_00L, "Mutual fund / SIP" to 1_26_000_00L), alloc)
+    }
 }

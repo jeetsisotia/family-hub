@@ -36,6 +36,8 @@ jobs:
           python3 tools/workflow-test/yaml_valid.py
           python3 tools/listener-audit/check.py --self-test
           python3 tools/listener-audit/check.py
+          python3 tools/money-audit/check.py --self-test
+          python3 tools/money-audit/check.py
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
       - name: Validate the cost inventory
@@ -73,14 +75,16 @@ jobs:
           }
           W=$RUNNER_TEMP/w; mkdir -p $W
 
-          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $W/ && \
-            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
+          (cd tools/ledger-test && cp $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $W/ && \
+            kotlinc $W/Ledger.kt $W/MerchantRules.kt $W/FinanceMonth.kt $W/Recategorize.kt $W/Duplicates.kt $W/TxnFinder.kt $W/EmiLink.kt $W/LoanPrepay.kt $W/Xirr.kt $W/Investments.kt LedgerTest.kt -include-runtime -d $W/ledger.jar)
           run "Money engine (ledger-test)" $W/ledger.jar
 
           (cd tools/import-test && \
             kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt TxnTest.kt -include-runtime -d $W/txn.jar 2>&1 | grep -v warning || true; \
             kotlinc $A/money/StatementParser.kt $A/money/StatementImport.kt $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/Ledger.kt StmtTest.kt -include-runtime -d $W/stmt.jar 2>&1 | grep -v warning || true)
           run "SMS and email alerts (import-test)" $W/txn.jar
+          (cd tools/import-test && kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt FuzzTest.kt -include-runtime -d $W/fuzz.jar 2>&1 | grep -v warning || true)
+          run "SMS parser fuzz (import-test)" $W/fuzz.jar
           pushd tools/import-test >/dev/null; run "Statement import (import-test)" $W/stmt.jar; popd >/dev/null
 
           (cd tools/chat-test && kotlinc $A/ui/chat/Mentions.kt $A/data/remote/ChatMedia.kt $A/core/chat/Stickers.kt $A/core/chat/SharedGifs.kt ChatTest.kt ChatMediaTest.kt StickersTest.kt SharedGifsTest.kt -include-runtime -d $W/chat.jar 2>&1 | grep -v warning || true)
