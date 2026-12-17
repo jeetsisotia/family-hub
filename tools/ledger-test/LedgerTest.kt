@@ -921,6 +921,7 @@ fun main() {
     moneyChecks9()
     moneyChecks10()
     moneyChecks11()
+    moneyChecks12()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1432,5 +1433,19 @@ fun moneyChecks11() {
     check("salary: not late within the 3 days' grace", !M.salary(early, at(2026, 11, 4)).lateThisMonth)
     check("salary: not late once this month's salary arrived", !M.salary(early + inc("e4", 50_000.0, at(2026, 11, 3)), at(2026, 11, 10)).lateThisMonth)
     check("salary: one month is not enough for a usual day", M.salary(listOf(ledger[0]), at(2026, 9, 5)).usualDay == null)
+}
+
+fun moneyChecks12() {
+    // 2.2 net-worth history: one private snapshot per month, written only when it changed.
+    val N = com.familyhub.app.money.NetWorthHistory
+    fun at(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0) }.timeInMillis
+    check("net worth: one id per calendar month", N.id(at(2026, 11, 1)) == "nw_202612" && N.id(at(2026, 11, 31)) == "nw_202612" && N.id(at(2027, 0, 1)) == "nw_202701")
+    val dec = N.data(500_000.25, 120_000.0, at(2026, 11, 17)) + ("id" to "nw_202612")
+    check("net worth: exact paise", dec["netPaise"] == 38_000_025L)
+    check("net worth: unchanged figures are not written again", !N.needsWrite(dec, N.data(500_000.25, 120_000.0, at(2026, 11, 18))))
+    check("net worth: changed figures update the month", N.needsWrite(dec, N.data(500_100.0, 120_000.0, at(2026, 11, 18))) && N.needsWrite(null, dec))
+    val nov = N.data(450_000.0, 130_000.0, at(2026, 10, 30)) + ("id" to "nw_202611")
+    val s = N.series(listOf(dec, nov, mapOf("type" to "goal")))
+    check("net worth: series oldest first", s.map { it.month } == listOf(10, 11) && s[1].netPaise - s[0].netPaise == 6_000_025L)
 }
 
