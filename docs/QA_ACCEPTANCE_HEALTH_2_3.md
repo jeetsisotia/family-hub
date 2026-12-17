@@ -24,3 +24,12 @@ State: Ready = runs today (local unit); Gated = activate when the feature ships;
 | Notifications | Notification actions (taken/snooze) are idempotent and survive reboot | e2e + Device | Gated; Device |
 
 Device-only (owner): real sensor and Health Connect data, notification delivery on OnePlus, GPS workouts, reboot behaviour.
+
+## Source review of medicine notifications and dose writes (Build 351 main, offline; none reproduced on a device)
+| # | Observation | Classification | Milestone |
+|---|---|---|---|
+| H1 | `AlarmScheduler`/`AlarmReceiver.show` builds medicine and reminder notifications on channel `timed_reminders` with no explicit visibility or public version (finance SMS notifications set both, with a user setting). Whether a medicine name and dose appear on the lock screen therefore depends on the phone's lock-screen privacy setting | suspected privacy risk awaiting device check; the owner's notification-privacy checklist item is already pending | 2.1/A02, 2.7 |
+| H2 | `ACTION_TAKEN`: the notification is cancelled (`nm.cancel`) before the dose write; a write that fails for any reason other than "unavailable" (permission revoked, document missing, bad slot) is only logged, so the notification disappears while the dose is not recorded and the person is not told | suspected data-integrity risk; acceptance: failed Taken keeps or re-posts the notification and shows a failure | 2.7/A09 (failed notification actions and retry) |
+| H3 | Repeating-reminder `ACTION_DONE` stores only `lastDoneSlot`, so completed occurrences are not kept as history | planned (recurring edit and history requirement, 2.7); not a defect today | 2.7/A09 |
+| H4 | Medicine Taken offline relies on this phone's cached copy; two phones offline can each deduct once (documented limit in `MedicineDoses.kt`) | known documented limit | 2.3 |
+Acceptance tests prepared (gated, need a CI window or device): H2 e2e: revoke the write permission, tap Taken from the notification, assert the persisted `taken.<slot>` is false and the person is told; H1 device checklist: lock screen with "show all" and "hide sensitive" settings.
