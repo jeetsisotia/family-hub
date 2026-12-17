@@ -41,6 +41,8 @@ jobs:
           python3 tools/listener-audit/check.py
           python3 tools/money-audit/check.py --self-test
           python3 tools/money-audit/check.py
+          python3 tools/ai-audit/check.py --self-test
+          python3 tools/ai-audit/check.py
           python3 tools/release-notes/check.py --self-test
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
@@ -173,6 +175,8 @@ jobs:
           run "Health and AI limits (health-test)" $W/health.jar
           (cd tools/health-test && kotlinc $A/health/DoseRules.kt DoseRulesTest.kt -include-runtime -d $W/dose.jar 2>&1 | grep -v warning || true)
           run "Medicine doses: one completion and one stock change per dose (health-test)" $W/dose.jar
+          (cd tools/health-test && kotlinc $A/health/MedicineSupply.kt MedicineSupplyTest.kt -include-runtime -d $W/supply.jar 2>&1 | grep -v warning || true)
+          run "Medicine days of supply from the dose schedule (health-test)" $W/supply.jar
           (cd tools/health-test && kotlinc $A/health/PeriodRules.kt PeriodRulesTest.kt -include-runtime -d $W/period.jar 2>&1 | grep -v warning || true)
           run "Period dates: no duplicates or overlaps (health-test)" $W/period.jar
           (cd tools/capture-test && kotlinc $A/ui/platform/CaptureRules.kt CaptureRulesTest.kt -include-runtime -d $W/capture.jar 2>&1 | grep -v warning || true)
@@ -191,6 +195,8 @@ jobs:
           run "AI agent rules, calculator and converters (agent-test)" $W/agent.jar
           (cd tools/agent-test && kotlinc $A/core/agent/AgentHub.kt AgentHubTest.kt -include-runtime -d $W/agenthub.jar 2>&1 | grep -v warning || true)
           run "Agent Hub catalog, honest status and real routes, D07 (agent-test)" $W/agenthub.jar
+          (cd tools/agent-test && kotlinc $A/ui/ai/AiRecordId.kt AiRetryTest.kt -include-runtime -d $W/airetry.jar 2>&1 | grep -v warning || true)
+          run "Assistant retry never adds a second copy (agent-test)" $W/airetry.jar
           (cd tools/onboarding-test && kotlinc $A/onboarding/WhatsNew.kt WhatsNewTest.kt -include-runtime -d $W/whatsnew.jar 2>&1 | grep -v warning || true)
           run "First-run tour and What's new (onboarding-test)" $W/whatsnew.jar
           (cd tools/push-test && kotlinc $A/push/PushLogic.kt PushLogicTest.kt -include-runtime -d $W/push.jar 2>&1 | grep -v warning || true)

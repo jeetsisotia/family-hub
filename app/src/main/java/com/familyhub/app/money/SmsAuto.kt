@@ -332,7 +332,7 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         if (wanted.isEmpty() && review == 0) return
         if (wanted.size in 1..AutoSmsLogic.INDIVIDUAL_LIMIT && review == 0) {
             wanted.forEach { (t, kind, _) ->
-                SmsAuto.notify(c, uid, ("sms_" + t.key).hashCode(), AutoSmsLogic.text(kind, t.amount, t.merchant, t.last4), "txn:" + importId(t.key))
+                SmsAuto.notify(c, uid, ("sms_" + t.key).hashCode(), AutoSmsLogic.text(kind, t.amount, t.merchant, t.last4, t.foreignText()), "txn:" + importId(t.key))
             }
         } else {
             val s = AutoSmsLogic.summary(wanted.size, review)

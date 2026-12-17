@@ -32,8 +32,17 @@ data class ParsedTxn(
     /** Money back for a purchase (refund or reversal): it lowers spending and is never income. */
     val isRefund: Boolean = false,
     /** What the last 4 digits belong to: "account", "debit", "credit" or "" when the alert doesn't say. */
-    val instrument: String = ""
-)
+    val instrument: String = "",
+    /** Currency code when the spend was charged in another currency ("USD"), else "". */
+    val foreignCurrency: String = "",
+    /** The amount in [foreignCurrency]. */
+    val foreignAmount: Double = 0.0
+) {
+    /** A foreign spend whose message never states the rupee amount charged: [amount] is 0 until the person enters it. */
+    val rupeeUnknown: Boolean get() = foreignCurrency.isNotBlank() && amount <= 0.0
+    /** "USD 25.00" for display, or "". */
+    fun foreignText(): String = TxnParser.foreignLabel(foreignCurrency, foreignAmount)
+}
 
 /**
  * Reads Indian bank and card alerts such as
@@ -42,8 +51,6 @@ data class ParsedTxn(
  * Promotions, OTPs, due-date reminders and statements are skipped.
  */
 object TxnParser {
-    /** An amount in a foreign currency (code or symbol before the figure). */
-    private val foreignRx = Regex("""(?i)(?:\b(?:usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)\b|[${'$'}€£¥])\s*[:.]?\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?""")
     private val amountRx = Regex("""(?i)(?:rs\.?|inr|₹)\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
     private val debitRx = Regex(
         """(?i)\b(debited|spent|paid|purchase|withdrawn|withdrawal|sent|debit|charged|deducted|used at|used for|txn of|transaction of)\b"""
@@ -101,15 +108,39 @@ object TxnParser {
         "Salary" to listOf("salary", "sal cr", "payroll")
     )
 
+    private val foreignPartsRx = Regex("""(?i)(?:\b(usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)\b|([${'$'}€£¥]))\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    private val limitContextRx = Regex("""(?i)(avl|avail|available|limit|lmt|bal|balance)\W*(?:[a-z.]{0,12}\W*){0,2}$""")
+
+    fun foreignLabel(code: String, amount: Double): String =
+        if (code.isBlank() || amount <= 0.0) "" else code + " " + String.format(Locale.ROOT, "%.2f", amount)
+
     fun parse(text: String, sender: String, dateMillis: Long, source: String): ParsedTxn? {
         val t = text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
         if (t.length < 15 || skipRx.containsMatchIn(t)) return null
-        val amountMatch = amountRx.find(t) ?: return null
+        val firstRupee = amountRx.find(t)
         // A spend charged in another currency ("USD 25.00 spent … Avl Lmt INR 1,23,456"): the first rupee figure is then
-        // a limit or balance, never the amount, so the message is not imported as a rupee transaction.
-        foreignRx.find(t)?.let { f -> if (f.range.first < amountMatch.range.first) return null }
-        val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
-        if (amount <= 0.0 || amount > 50_000_000.0) return null
+        // a limit or balance, never the amount. The foreign amount is kept with its currency; the rupee amount is used only
+        // when the message states one that is not a limit or balance, otherwise it stays 0 for the person to enter.
+        val fm = foreignPartsRx.find(t)
+        val foreign = fm != null && (firstRupee == null || fm.range.first < firstRupee.range.first)
+        var foreignCode = ""; var foreignAmt = 0.0
+        val amountMatch: MatchResult
+        val amount: Double
+        if (foreign) {
+            fm!!
+            foreignCode = fm.groupValues[1].uppercase(Locale.ROOT).ifBlank { when (fm.groupValues[2]) { "${'$'}" -> "USD"; "€" -> "EUR"; "£" -> "GBP"; else -> "JPY" } }
+            foreignAmt = fm.groupValues[3].replace(",", "").toDoubleOrNull() ?: return null
+            if (foreignAmt <= 0.0 || foreignAmt > 50_000_000.0) return null
+            amountMatch = fm
+            val inr = amountRx.findAll(t).firstOrNull { m ->
+                m.range.first > fm.range.last && !limitContextRx.containsMatchIn(t.substring(maxOf(0, m.range.first - 24), m.range.first))
+            }
+            amount = inr?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.takeIf { it in 0.01..50_000_000.0 } ?: 0.0
+        } else {
+            amountMatch = firstRupee ?: return null
+            amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
+            if (amount <= 0.0 || amount > 50_000_000.0) return null
+        }
 
         val d = debitRx.find(t)
         val c = creditRx.find(t)
@@ -154,7 +185,7 @@ object TxnParser {
             else -> guessCategory("$merchant $lower") ?: if (isCredit) "Other" else "Other"
         }
         val key = "${source.lowercase(Locale.ROOT)}-${sender.filter { it.isLetterOrDigit() }.takeLast(8)}-" +
-            "${dateMillis / 60_000L}-${"%.2f".format(Locale.ROOT, amount)}"
+            "${dateMillis / 60_000L}-${"%.2f".format(Locale.ROOT, if (amount > 0.0) amount else foreignAmt)}" + foreignCode
         val balance = balanceRx.find(t)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
         val limit = limitRx.find(t)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
         val refNo = refRx.find(t)?.groupValues?.get(1).orEmpty()
@@ -168,6 +199,7 @@ object TxnParser {
         if (bank.isNotBlank()) score += 1
         if (merchant.isNotBlank()) score += 1
         val confidence = when {
+            foreign && amount <= 0.0 -> "LOW"
             score >= 5 -> "HIGH"
             score >= 3 -> "MEDIUM"
             else -> "LOW"
@@ -191,7 +223,9 @@ object TxnParser {
             bank = bank,
             confidence = confidence,
             isRefund = isCredit && !isTransfer && refundRx.containsMatchIn(t),
-            instrument = instrument
+            instrument = instrument,
+            foreignCurrency = foreignCode,
+            foreignAmount = foreignAmt
         )
     }
 
