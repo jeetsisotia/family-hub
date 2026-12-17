@@ -366,14 +366,15 @@ private fun MonthGrid(monthStart: Long, occ: List<CalendarMath.Occurrence>, clas
         for (w in 0 until (cells + 6) / 7) Row {
             for (d in 0 until 7) {
                 val idx = w * 7 + d - lead
-                Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
+                // The whole cell is the tap target (48dp tall: Android's minimum), the circle is only the visual.
+                Box(Modifier.weight(1f).height(48.dp).let { m -> if (idx in 0 until days) m.clickable { onPick(Calendar.getInstance().apply { timeInMillis = monthStart; add(Calendar.DAY_OF_MONTH, idx) }.timeInMillis) } else m }, contentAlignment = Alignment.Center) {
                     if (idx in 0 until days) {
                         val day = Calendar.getInstance().apply { timeInMillis = monthStart; add(Calendar.DAY_OF_MONTH, idx) }.timeInMillis
                         val list = occ.filter { it.start >= day && it.start < day + 86_400_000L }
                         val sel = picked == day
                         Column(Modifier.size(36.dp).clip(CircleShape)
                             .background(when { sel -> MaterialTheme.colorScheme.primary; day == today -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f); else -> Color.Transparent })
-                            .clickable { onPick(day) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            , horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("${idx + 1}", style = MaterialTheme.typography.labelMedium, color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface)
                             if (list.isNotEmpty()) Box(Modifier.size(5.dp).clip(CircleShape).background(if (list.any { it in clashes }) Color(0xFFFF3B30) else if (sel) Color.White else MaterialTheme.colorScheme.primary))
                         }

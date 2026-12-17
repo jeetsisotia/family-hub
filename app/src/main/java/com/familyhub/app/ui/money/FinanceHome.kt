@@ -53,6 +53,7 @@ import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.noonToday
 import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.str
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -177,19 +178,70 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
 internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    // Three outcomes are never confused (W2): ACCEPTED (the server confirmed: the sheet closes), PENDING (the change is
+    // saved on this phone but the server has not answered yet: said so, no success claimed, no second delete offered),
+    // and REFUSED (the server said no: reason shown with Retry, or a notice if the sheet was already closed).
+    var deleting by remember { mutableStateOf(false) }
+    var deletePending by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    var sheetGone by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sheetGone = true } }
+    fun refused(e: Exception) {
+        val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
+        deleting = false; deletePending = false
+        if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
+        else deleteError = msg
+    }
+    fun runDelete() {
+        if (deleting || deletePending) return   // one delete at a time: no duplicate retry while one is in flight
+        deleting = true; deleteError = null
+        // Remembered on the phone until the server answers, so a refusal that arrives after the app was killed is still reported.
+        val marker = PendingDeletes.Item(env.familyId, env.uid, rec["id"] as? String ?: "", rec[com.familyhub.app.data.remote.PRIVATE_FLAG] == true, rec.str("title"))
+        if (marker.docId.isNotEmpty()) PendingDeletes.add(ctx, marker)
+        // runCatching keeps a refusal inside the result: a failed async would otherwise cancel the whole screen scope.
+        val write = env.scope.async { runCatching { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } }
+        env.scope.launch {
+            try {
+                // The write reaches the local cache at once; only the server's answer counts as "deleted".
+                val answered = kotlinx.coroutines.withTimeoutOrNull(8_000) { write.await().getOrThrow(); true }
+                if (answered == true) { PendingDeletes.remove(ctx, marker); deleting = false; confirmDelete = false; onDismiss(); return@launch }
+                // No answer yet (offline or slow): keep waiting in the background, tell the user the truth meanwhile.
+                deleting = false; deletePending = true
+                write.await().getOrThrow()
+                PendingDeletes.remove(ctx, marker)
+                deletePending = false
+                if (!sheetGone) { confirmDelete = false; onDismiss() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PendingDeletes.remove(ctx, marker)   // answered (refused): reported below, nothing left to reconcile
+                refused(e)
+            }
+        }
+    }
     if (confirmDelete) {
         GlassDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this entry?") },
-            text = { Text("It moves to Recently deleted (Settings → Data & backup), where it can be restored.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDismiss()
-                    env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } catch (_: Exception) { } }
-                }) { Text("Delete", color = Red) }
+            onDismissRequest = { if (!deleting) { confirmDelete = false; deleteError = null } },
+            title = { Text(when { deleteError != null -> "Delete failed"; deleting -> "Deleting…"; deletePending -> "Waiting to sync"; else -> "Delete this entry?" }) },
+            text = {
+                Text(
+                    when {
+                        deleteError != null -> deleteError!!
+                        deleting -> "Deleting…"
+                        deletePending -> "The delete is saved on this phone but the server has not confirmed it yet (you may be offline). " +
+                            "It finishes when you are back online. If the server refuses it, the entry comes back and you are told."
+                        else -> "It moves to Recently deleted (Settings → Data & backup), where it can be restored."
+                    },
+                    color = if (deleteError != null) Red else Color.Unspecified
+                )
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            confirmButton = {
+                if (deletePending) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
+                else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text(if (deleteError != null) "Retry" else "Delete", color = Red) }
+            },
+            dismissButton = {
+                if (!deletePending) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
+            }
         )
     }
     val statusScope = rememberCoroutineScope()
@@ -328,7 +380,10 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         },
         categoryItems = env.data["items"].orEmpty(),
         byName = env.profile.name,
-        onDelete = { confirmDelete = true },
+        // The sheet already asked "Delete this entry?" (TransactionSheet's own dialog). Asking again with a second, nearly
+        // identical dialog made the first confirmation look ignored (QA W1, e2e run 48786198940: 5/5 taps). Start the delete
+        // at once; the dialog below now only reports its outcome (Deleting…, Waiting to sync, Delete failed + Retry).
+        onDelete = { confirmDelete = true; runDelete() },
         onRemember = { merchant, category ->
             env.scope.launch {
                 try {
@@ -352,6 +407,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
 @Composable
 fun FinanceDashboard(env: AppEnv) {
     val context = LocalContext.current
+    PendingDeleteNotices(env.uid)
     val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
@@ -924,7 +980,10 @@ fun TransactionForm(
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
     var dateMillis by remember { mutableLongStateOf(existing?.lng("dateMillis") ?: noonToday()) }
-    var onlyMe by remember { mutableStateOf(existing?.let(Ledger::isPersonal) ?: (privateByDefault || env.familyId.isBlank())) }
+    // A member a Family Admin set to view-only Finance may still keep their own (Personal) entries, but must not be
+    // offered a Family save the security rules will refuse (QA e2e finance_view_only, run 48793117234).
+    val familyViewOnly = env.familyId.isNotBlank() && !com.familyhub.app.family.AccessState.now.canEdit("finance")
+    var onlyMe by remember { mutableStateOf(existing?.let(Ledger::isPersonal) ?: (privateByDefault || env.familyId.isBlank() || familyViewOnly)) }
     val personal = onlyMe || env.familyId.isBlank()
     val sameSpace = existing != null && personal == Ledger.isPersonal(existing)
     val sources = remember(items, personal, settlement) {
@@ -1075,7 +1134,11 @@ fun TransactionForm(
                     }
                 }
             }
-            if (env.familyId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onlyMe = !onlyMe }) {
+            if (familyViewOnly && existing == null) Text(
+                "Saved for you only: you can view Family Finance but not add to it.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            else if (env.familyId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onlyMe = !onlyMe }) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Only me")
                     Text("Off: the family can see it.", style = MaterialTheme.typography.bodySmall)

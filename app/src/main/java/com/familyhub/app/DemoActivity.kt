@@ -50,6 +50,25 @@ class DemoActivity : FragmentActivity() {
     @Inject lateinit var familyRepository: FamilyRepository
     @Inject lateinit var recordRepository: RecordRepository
 
+    private fun signInTestUser() {
+        try {
+            val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+            auth.useEmulator("10.0.2.2", 9099)
+            if (auth.currentUser?.uid == DemoData.UID) return
+            fun b64(json: String) = android.util.Base64.encodeToString(json.toByteArray(),
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+            val now = System.currentTimeMillis() / 1000
+            val token = b64("""{"alg":"none","typ":"JWT"}""") + "." + b64(
+                """{"aud":"https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",""" +
+                    """"iat":$now,"exp":${now + 3600},"iss":"firebase-auth-emulator@example.com",""" +
+                    """"sub":"firebase-auth-emulator@example.com","uid":"${DemoData.UID}"}"""
+            ) + "."
+            auth.signInWithCustomToken(token)
+                .addOnSuccessListener { android.util.Log.i("DemoActivity", "test sign-in ok: ${it.user?.uid}") }
+                .addOnFailureListener { android.util.Log.w("DemoActivity", "test sign-in failed: ${it.message}") }
+        } catch (e: Exception) { android.util.Log.w("DemoActivity", "auth emulator: ${e.message}") }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Test runs only (debug builds): "store=emulator" points this screen at a local Firestore emulator on the
         // computer running the test (10.0.2.2), so a change can really be saved, read back and undone without
@@ -77,6 +96,10 @@ class DemoActivity : FragmentActivity() {
             }
             return
         }
+        // Test runs only: "auth=emulator" signs the synthetic demo user into a local Firebase Auth emulator on the test
+        // computer (10.0.2.2:9099), so flows that require a signed-in account (bank-alert import) can be checked end to
+        // end. The emulator accepts an unsigned token; no real account, key or Google sign-in is involved.
+        if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // The emulator test names each screen by its real route; "dark:" and "solid:" prefixes are allowed.
@@ -99,7 +122,10 @@ class DemoActivity : FragmentActivity() {
             com.familyhub.app.core.theme.GlassPrefs.load(this)
             com.familyhub.app.core.theme.GlassPrefs.reduceTransparency.value = true
         }
-        com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
+        // QA only (debug builds, opt-in "live_chat=1" with store=emulator): skip the in-memory chats so the chat screens
+        // use the real chat repository against the test database (persistence, delivery, sync, who sees which chat).
+        val liveChat = BuildConfig.DEBUG && intent.getStringExtra("live_chat") == "1" && store == "emulator"
+        if (!liveChat) com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
         com.familyhub.app.ui.home.Space.load(this)
         if (route0 == "call_service_stress") com.familyhub.app.calling.CallServiceStress.run(this)
@@ -627,14 +653,26 @@ object DemoStore {
                     start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", r, r, r[PRIVATE_FLAG] == true) }
                 }
                 // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
-                val expenses = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                    .collection("families").document(DemoData.FAMILY).collection("expenses")
-                val listener = expenses.addSnapshotListener { snapshot, _ ->
-                    snapshot?.documents?.map { doc ->
-                        com.familyhub.app.data.remote.SyncMath.documentRecord(doc.id, doc.data, private = false)
-                    }?.takeIf { it.isNotEmpty() }?.let { value = it }
-                }
-                awaitDispose { listener.remove() }
+                // Both scopes, like the real app: Family (families/<id>/expenses) and Personal (users/<uid>/expenses).
+                val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                var family: List<Rec>? = null
+                var personal: List<Rec> = emptyList()
+                fun publish() { family?.let { f -> (f + personal).takeIf { it.isNotEmpty() }?.let { value = it } } }
+                val familyListener = db.collection("families").document(DemoData.FAMILY).collection("expenses")
+                    .addSnapshotListener { snapshot, _ ->
+                        snapshot?.documents?.let { docs ->
+                            family = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = false) }
+                            publish()
+                        }
+                    }
+                val personalListener = db.collection("users").document(DemoData.UID).collection("expenses")
+                    .addSnapshotListener { snapshot, _ ->
+                        snapshot?.documents?.let { docs ->
+                            personal = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = true) }
+                            publish()
+                        }
+                    }
+                awaitDispose { familyListener.remove(); personalListener.remove() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -1,0 +1,1091 @@
+#!/usr/bin/env python3
+"""Module end-to-end scenarios on the emulator: real UI actions, real saves, results verified in a test database.
+
+    e2e.py --out e2e-results [--only name,name] [--pkg com.familyhub.app]
+
+Isolation: the app opens DemoActivity (debug build only) with --es store emulator, which points Firestore at the
+local test database (Firestore emulator on the runner, project demo-familyhub, family demo-family). No real account,
+Google project or record is reachable; the database is empty at start and discarded with the runner.
+
+Each scenario returns PASS/FAIL with evidence printed to the job log (labels seen, UI nodes on failure, a thumbnail).
+Results: OUT/e2e-results.jsonl, one line per scenario: {name, area, status, steps, detail}.
+"""
+import argparse, base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request, pathlib, xml.etree.ElementTree as ET
+
+PKG = "com.familyhub.app"
+FAMILY = "demo-family"
+UID = "demo-user"
+def _project():
+    """The emulator keeps data per project id: use the one the debug app was built with."""
+    try:
+        return json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "app", "google-services.json")))["project_info"]["project_id"]
+    except Exception as e:
+        sys.exit(f"e2e: cannot read the app's project id from app/google-services.json ({e}); the test database could not be checked")
+
+
+DB_PORT = os.environ.get("E2E_DB_PORT", "8080")   # direct to the database; the app reaches it through the QA network proxy on 8080
+FS = f"http://localhost:{DB_PORT}/v1/projects/{_project()}/databases/(default)/documents"
+MODE_FILE = os.environ.get("QA_PROXY_MODE_FILE", "/tmp/qa-proxy-mode")
+OWNER = {"Authorization": "Bearer owner"}  # the emulator's admin bypass (test database only)
+
+
+def adb(*a, timeout=60, binary=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=timeout)
+    return r.stdout if binary else r.stdout.decode("utf-8", "replace")
+
+
+def clear_system_dialogs():
+    """Dismiss 'isn't responding' system dialogs so they cannot hide the app under test."""
+    for _ in range(2):
+        t = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+        if re.search(r"isn't responding|has stopped|keeps stopping", t):
+            m = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
+            if m:
+                x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+            else:
+                adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(2)
+        else:
+            return
+
+
+class Screen:
+    def __init__(self):
+        clear_system_dialogs()
+        for _ in range(3):
+            adb("shell", "uiautomator", "dump", "/sdcard/e2e.xml")
+            try:
+                root = ET.fromstring(adb("exec-out", "cat", "/sdcard/e2e.xml"))
+                break
+            except Exception:
+                root = None
+                time.sleep(1)
+        self.nodes = []
+        for n in (root.iter("node") if root is not None else []):
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            if m:
+                self.nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "cls": n.get("class", "").rsplit(".", 1)[-1],
+                                   "click": n.get("clickable") == "true", "b": tuple(map(int, m.groups())), "pkg": n.get("package", "")})
+
+    def find(self, label, exact=False, clickable=None):
+        lo = label.lower()
+        out = []
+        for n in self.nodes:
+            for v in (n["text"], n["desc"]):
+                if v and ((v.lower() == lo) if exact else (lo in v.lower())):
+                    if clickable is None or n["click"] == clickable:
+                        out.append(n); break
+        return out
+
+    def has(self, label, exact=False):
+        return bool(self.find(label, exact))
+
+    def center(self, n):
+        return (n["b"][0] + n["b"][2]) // 2, (n["b"][1] + n["b"][3]) // 2
+
+    def dump(self, limit=70):
+        return [f"{n['cls']} t={n['text'][:40]!r} d={n['desc'][:40]!r} {'CLICK ' if n['click'] else ''}{n['b']}" for n in self.nodes if n["pkg"].startswith("com.familyhub")][:limit]
+
+
+class Fail(Exception):
+    pass
+
+
+class Ctx:
+    def __init__(self, name):
+        self.name, self.steps, self.warnings = name, [], []
+
+    def net(self, mode):
+        """Put the app's network in a known state through the QA proxy: forward | stall_ack | down."""
+        if not os.path.exists(MODE_FILE):
+            raise Fail(f"harness: QA network proxy is not running (no {MODE_FILE})")
+        open(MODE_FILE, "w").write(mode); time.sleep(0.6)
+        self.step(f"network: {mode}")
+
+    def warn(self, msg):
+        """A finding that is not (yet) a confirmed defect: recorded and reported, never hidden, never a pass."""
+        self.warnings.append(msg); self.step("WARNING: " + msg)
+
+    def wait_stable(self, label, timeout=6):
+        """Wait until the node labelled `label` has the same bounds in two dumps 0.7 s apart (dialog animation finished)."""
+        end, last = time.time() + timeout, None
+        while time.time() < end:
+            n = self.screen().find(label, True)
+            b = n[-1]["b"] if n else None
+            if b and b == last:
+                return b
+            last = b; time.sleep(0.7)
+        return last
+
+    def rest(self, method, path, fields=None, owner=True):
+        """Direct test-database write (owner = emulator admin; owner=False goes through the QA rules)."""
+        body = None
+        if fields is not None:
+            def enc(v):
+                if isinstance(v, dict) and "ts" in v:
+                    return {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["ts"] / 1000))}
+                if isinstance(v, list):
+                    return {"arrayValue": {"values": [enc(x) for x in v]}}
+                if isinstance(v, bool): return {"booleanValue": v}
+                if isinstance(v, int): return {"integerValue": str(v)}
+                if isinstance(v, float): return {"doubleValue": v}
+                return {"stringValue": str(v)}
+            body = json.dumps({"fields": {k: enc(v) for k, v in fields.items()}}).encode()
+        req = urllib.request.Request(f"{FS}/{path}", data=body, method=method,
+                                     headers={"Content-Type": "application/json", **(OWNER if owner else {})})
+        try:
+            return urllib.request.urlopen(req, timeout=10).status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def step(self, msg):
+        self.steps.append(msg); print(f"  - {msg}", flush=True)
+
+    def launch(self, route, store="emulator", extra=()):
+        adb("shell", "am", "force-stop", PKG); adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", route, "--es", "store", store, *extra, timeout=90)
+        time.sleep(5)
+        self.step(f"opened {route} (store={store})")
+
+    def screen(self):
+        return Screen()
+
+    def tap(self, label, exact=False, wait=1.5, nth=0):
+        s = self.screen()
+        c = [n for n in s.find(label, exact, True)] or s.find(label, exact)
+        if not c or len(c) <= nth:
+            raise Fail(f"cannot find '{label}' to tap", s)
+        x, y = s.center(c[nth]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(wait)
+        self.step(f"tapped '{label}'")
+
+    def tap_scrolling(self, label, exact=True, swipes=5, wait=1.5):
+        """Tap `label`, scrolling the sheet or list up until it is on screen."""
+        for _ in range(swipes + 1):
+            s = self.screen()
+            if s.find(label, exact, True) or s.find(label, exact):
+                return self.tap(label, exact, wait)
+            w, h = s.size if hasattr(s, "size") else (1080, 2400)
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.8)), str(w // 2), str(int(h * 0.35)), "400"); time.sleep(0.8)
+        raise Fail(f"cannot find '{label}' even after scrolling", self.screen())
+
+    def find_scrolling(self, pattern, swipes=6):
+        """Scroll the page down until a node's text fully matches the regex `pattern`. Returns (screen, matching nodes);
+        nodes is empty if it never appeared. Lists sort by date, so a just-made entry can sit below the fold."""
+        s = self.screen()
+        for i in range(swipes + 1):
+            hits = [n for n in s.nodes if n["text"] and re.fullmatch(pattern, n["text"])]
+            if hits or i == swipes:
+                return s, hits
+            w, h = s.size if hasattr(s, "size") else (1080, 2400)
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.75)), str(w // 2), str(int(h * 0.4)), "400"); time.sleep(0.8)
+            s = self.screen()
+        return s, []
+
+    def space(self, family):
+        """Finance home: choose Personal or Family (shared) explicitly. The choice is saved on the phone, so a scenario
+        must never inherit it from the previous one."""
+        want = "Family (shared)" if family else "Personal"
+        self.expect(want, wait=10)
+        self.tap(want, exact=True, wait=2)
+
+    def snap(self, note=""):
+        """Print the visible labels so the log shows what each step produced."""
+        s = self.screen()
+        labels = [n["text"] or n["desc"] for n in s.nodes if (n["text"] or n["desc"]) and n["pkg"].startswith("com.familyhub")]
+        print(f"    [screen{(' ' + note) if note else ''}] " + " | ".join(dict.fromkeys(labels))[:600], flush=True)
+        return s
+
+    def keyboard_up(self):
+        return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
+    def fill(self, label, value, clear=False):
+        """Type into the input whose caption (a text node drawn inside the field) starts with `label`.
+        clear=True empties the field first (for edits)."""
+        s = self.screen()
+        caps = [n for n in s.nodes if n["text"].lower().startswith(label.lower()) and n["cls"] == "TextView"]
+        field = None
+        for cap in caps:
+            cx, cy = s.center(cap)
+            inside = [n for n in s.nodes if n["cls"] == "EditText" and n["b"][0] <= cx <= n["b"][2] and n["b"][1] <= cy <= n["b"][3]]
+            if inside:
+                field = inside[0]; break
+        if field is None:
+            raise Fail(f"no input field captioned '{label}'", s)
+        x, y = s.center(field); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+        if clear:
+            adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+            adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 40)); time.sleep(0.4)
+        adb("shell", "input", "text", value.replace(" ", "%s")); time.sleep(0.6)
+        if self.keyboard_up():
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(0.6)
+        self.step(f"typed '{value}' into '{label}'")
+
+    def expect(self, label, present=True, wait=3):
+        end = time.time() + wait
+        while True:
+            s = self.screen()
+            if s.has(label) == present:
+                self.step(f"saw '{label}'" if present else f"'{label}' is gone"); return s
+            if time.time() > end:
+                raise Fail(f"expected '{label}' to be {'visible' if present else 'absent'}", s)
+            time.sleep(1)
+
+    def db_path(self, path):
+        """Documents under any collection path of the test database."""
+        try:
+            d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}?pageSize=200", headers=OWNER), timeout=10))
+        except Exception as e:
+            print(f"  [db] read of {path} failed: {e}"); return []
+        out = []
+        for doc in d.get("documents", []):
+            f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
+            f["_id"] = doc["name"].rsplit("/", 1)[-1]; out.append(f)
+        return out
+
+    def db(self, collection, scope=None):
+        """Documents of a collection in the test database (the persisted truth, independent of the UI).
+        Each document carries _scope: 'family' (families/<id>/<c>) or 'private' (users/<uid>/<c>, the Personal space)."""
+        paths = {"family": f"families/{FAMILY}/{collection}", "private": f"users/{UID}/{collection}"}
+        out = []
+        for sc, path in paths.items():
+            if scope and sc != scope:
+                continue
+            try:
+                d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}?pageSize=200", headers=OWNER), timeout=10))
+            except Exception as e:
+                print(f"  [db] read of {path} failed: {e}")
+                continue
+            for doc in d.get("documents", []):
+                f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
+                f["_id"] = doc["name"].rsplit("/", 1)[-1]; f["_scope"] = sc; out.append(f)
+        return out
+
+
+# ---------------- scenarios ----------------
+
+def dump_db():
+    """Diagnostic: what the test database holds under each project id (names only), plus the app's own database log lines."""
+    for proj in sorted({_project(), "demo-familyhub", "family-hub-1465f"}):
+        base = f"http://localhost:{DB_PORT}/v1/projects/{proj}/databases/(default)/documents"
+        try:
+            d = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/families?pageSize=20&showMissing=true", headers=OWNER), timeout=10))
+            print(f"  [db] {proj}: families =", [x["name"].rsplit("/", 1)[-1] for x in d.get("documents", [])])
+        except Exception as e:
+            print(f"  [db] {proj}: {e}")
+    base = FS
+    for doc in (f"families/{FAMILY}", f"users/{UID}"):
+        try:
+            req = urllib.request.Request(f"{base}/{doc}:listCollectionIds", data=b"{}", headers={"Content-Type": "application/json", **OWNER})
+            print(f"  [db] collections under {doc}:", " ".join(urllib.request.urlopen(req, timeout=10).read().decode().split()))
+        except Exception as e:
+            print(f"  [db] collections under {doc}: {e}")
+    try:
+        print("  [db] raw expenses:", urllib.request.urlopen(urllib.request.Request(f"{base}/families/{FAMILY}/expenses?pageSize=3", headers=OWNER), timeout=10).read().decode()[:300].replace("\n", " "))
+    except Exception as e:
+        print("  [db] raw expenses:", e)
+    for proj in sorted({_project(), "demo-familyhub"}):
+        for cg in ("items", "expenses", "tasks", "events"):
+            try:
+                body = json.dumps({"structuredQuery": {"from": [{"collectionId": cg, "allDescendants": True}], "limit": 50}}).encode()
+                req = urllib.request.Request(f"http://localhost:{DB_PORT}/v1/projects/{proj}/databases/(default)/documents:runQuery", data=body, headers={"Content-Type": "application/json", **OWNER})
+                docs = [r["document"]["name"].split("/documents/", 1)[1] for r in json.load(urllib.request.urlopen(req, timeout=10)) if "document" in r]
+                print(f"  [db] {proj} any '{cg}': {len(docs)} {sorted({d.rsplit('/', 1)[0] for d in docs})}")
+            except Exception as e:
+                print(f"  [db] {proj} any '{cg}': {e}")
+    out = adb("logcat", "-d", "-v", "brief")
+    keep = [ln for ln in out.splitlines() if re.search(r"^[VDIWEF]/(Firestore|DemoStore|DemoActivity|RecordRepo\w*|GrpcCallProvider|ManagedChannel\w*)\b|PERMISSION_DENIED|UNAVAILABLE|[Cc]leartext", ln)]
+    for ln in keep[-30:]:
+        print("  [log]", ln[:220])
+
+
+def crud(route, collection, fields, key, area, add_label="Add", ui_list=False):
+    """UI create -> saved to the database -> (Finance only: appears in the live list and survives a cold restart).
+    The demo harness feeds every module except Finance from static sample data, so for the others the saved
+    document in the test database is the verified result."""
+    def run(c):
+        c.launch(route)
+        before = len(c.db(collection))
+        c.snap("list before")
+        c.tap(add_label, exact=True)
+        c.snap("add form")
+        for label, value in fields:
+            c.fill(label, value)
+        c.tap("Save", exact=True, wait=3)
+        c.snap("after save")
+        end = time.time() + 8
+        rows = []
+        while time.time() < end and not rows:
+            rows = [d for d in c.db(collection) if key in json.dumps(d)]
+            time.sleep(1)
+        if not rows:
+            dump_db()
+            raise Fail(f"'{key}' was not saved to the database ({before} -> {len(c.db(collection))} documents)", c.screen())
+        c.step(f"record persisted in the test database, scope={rows[0]['_scope']} ({len(c.db(collection))} documents; fields: {sorted(k for k in rows[0] if not k.startswith('_'))[:10]})")
+        if ui_list:
+            c.expect(key)
+            c.launch(route)
+            c.expect(key)
+            c.step("record retrieved after a cold restart")
+            c.tap(key)
+            c.snap("opened record")
+    return run
+
+
+def calendar_targets(c):
+    """Regression: every day cell in the month grid is a tap target >= 44dp tall as drawn on this phone (was 33dp).
+    The app renders compact phones (<420dp wide) at 0.92x on purpose (Theme.kt: touch targets stay >= 44dp), so a 48dp cell is ~44dp."""
+    c.launch("calendar", store="none")
+    s = c.screen()
+    dens = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1])
+    digits = [n for n in s.nodes if n["cls"] == "TextView" and re.fullmatch(r"\d{1,2}", n["text"])]
+    days = []
+    for t in digits:  # the tappable cell is the clickable View that contains the day number
+        cx, cy = s.center(t)
+        cell = [n for n in s.nodes if n["click"] and n["b"][0] <= cx <= n["b"][2] and n["b"][1] <= cy <= n["b"][3]]
+        if cell:
+            days.append({**cell[0], "text": t["text"]})
+    if len(days) < 20:
+        raise Fail(f"expected the month grid to expose >=20 tappable days, found {len(days)}", s)
+    small = [(n["text"], round((n["b"][3] - n["b"][1]) * 160 / dens)) for n in days if (n["b"][3] - n["b"][1]) * 160 / dens < 43.5]
+    if small:
+        raise Fail(f"{len(small)} day cells shorter than 44dp: {small[:5]}", s)
+    c.step(f"{len(days)} day cells, all >= 44dp tall as drawn")
+    c.tap(days[10]["text"], exact=True)
+    c.step("tapped a day; screen still alive")
+
+
+def finance_edit_delete(c):
+    """Finance: create -> edit the amount -> delete, each verified in the test database and in the live list
+    (after a cold restart), so a change is only accepted once the server holds it."""
+    key = "QA Taxi"
+    def rows():
+        return [d for d in c.db("expenses") if d.get("title") == key or key in str(d.get("notes", ""))]
+    def wait_for(pred, what):
+        end = time.time() + 10
+        while time.time() < end:
+            r = rows()
+            if pred(r):
+                return r
+            time.sleep(1)
+        dump_db(); raise Fail(f"{what} (database now: {[(d.get('title'), d.get('amountInr'), d.get('isDeleted')) for d in rows()]})", c.screen())
+    c.launch("finance")
+    c.tap("Add transaction", exact=True)
+    c.fill("Amount", "200"); c.fill("Description", key)
+    c.tap("Save", exact=True, wait=3)
+    r = wait_for(lambda r: any(float(d.get("amountInr") or 0) == 200 for d in r), "new entry not saved with ₹200")
+    c.step(f"created: {len(r)} document(s), amountInr=200")
+    # Edit
+    c.launch("finance"); c.expect(key); c.tap(key, exact=True, wait=2)
+    c.tap_scrolling("Edit details"); c.snap("edit form")
+    c.fill("Amount", "250", clear=True)
+    c.tap("Save", exact=True, wait=3)
+    wait_for(lambda r: len(r) == 1 and float(r[0].get("amountInr") or 0) == 250, "edited amount ₹250 not in the database (or the edit made a duplicate)")
+    c.step("edit persisted: amountInr=250, still one document")
+    c.launch("finance"); c.expect("₹250"); c.step("edited amount shown after a cold restart")
+    # Delete
+    c.tap(key, exact=True, wait=2)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?")
+    b = c.wait_stable("Delete")  # W1: tap only once the dialog has stopped moving
+    verdict, scr = press_delete(c)
+    if verdict == "ignored":
+        # W1 regression: the double confirmation is fixed, so one tap on the (single) confirm dialog must act.
+        raise Fail(f"W1 regression: one tap on the confirm dialog's Delete (bounds {b}, settled) did nothing", scr)
+    wait_for(lambda r: bool(r) and all(d.get("isDeleted") in (True, "true") for d in r), "deleted entry not soft-deleted in the database")
+    c.step("delete persisted (removed or marked deleted)")
+    c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
+
+
+def finance_delete_refused(c):
+    """W2 regression: when the server refuses a delete, the user sees why and can retry; nothing is removed silently.
+    The QA rules (tools/android-qa/firestore.rules) refuse updates to an entry titled 'QA Locked'."""
+    doc = "families/demo-family/expenses/qa-locked-w2"
+    now = int(time.time() * 1000)
+    st = c.rest("PATCH", doc, {"type": "EXPENSE", "title": "QA Locked", "category": "Other", "amountInr": 77.0, "dateMillis": now,
+                               "paymentMethod": "UPI", "memberName": "Demo User", "memberUid": UID, "isPaid": True, "isDeleted": False,
+                               "familyId": FAMILY, "createdByUid": UID, "createdAt": now, "updatedAt": now})
+    if st != 200:
+        raise Fail(f"harness: could not create the locked entry (HTTP {st})")
+    refused = c.rest("PATCH", doc + "?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False)
+    if refused != 403:
+        raise Fail(f"harness: QA rules not active (an update to the locked entry returned HTTP {refused}, expected 403)")
+    c.step("locked entry created; the test database refuses updates to it (403)")
+    c.launch("finance"); c.expect("QA Locked", wait=8); c.tap("QA Locked", exact=True, wait=2)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
+    c.tap("Delete", exact=True, nth=-1, wait=1)
+    s = c.expect("Delete failed", wait=12)
+    c.expect("Retry"); c.snap("refusal shown")
+    if not s.has("Could not delete"):
+        raise Fail("refusal shown without the reason", s)
+    rows = [d for d in c.db("expenses", "family") if d["_id"] == "qa-locked-w2"]
+    if not rows or rows[0].get("isDeleted") not in (False, "false", None):
+        raise Fail(f"entry changed although the delete was refused: {rows}")
+    c.step("entry untouched in the database")
+    c.rest("PATCH", doc + "?updateMask.fieldPaths=title", {"title": "QA Unlocked"})
+    c.step("server now accepts the change (entry renamed by the test database admin)")
+    c.tap("Retry", exact=True, wait=3)
+    end = time.time() + 10
+    while time.time() < end:
+        rows = [d for d in c.db("expenses", "family") if d["_id"] == "qa-locked-w2"]
+        if rows and rows[0].get("isDeleted") in (True, "true"):
+            break
+        time.sleep(1)
+    else:
+        raise Fail(f"Retry did not delete the entry: {rows}", c.screen())
+    c.expect("Delete failed", present=False); c.step("Retry deleted it and the dialog closed")
+
+
+def all_expenses(c):
+    return c.db("expenses")
+
+
+def sms_import_dedupe(c):
+    """Bank SMS (DemoData.SAMPLE_SMS, made up) -> parsed -> added to Finance with the right amounts; importing the same
+    messages again adds nothing (duplicate prevention)."""
+    before_rows = all_expenses(c)
+    before = len(before_rows)
+    before_ids = {d["_id"] for d in before_rows}       # earlier scenarios leave their own documents (some with source keys)
+    # Import needs a signed-in account: the synthetic demo user is signed into the local Auth emulator (no real account).
+    if c.rest("PATCH", f"users/{UID}", {"activeFamilyId": FAMILY}) != 200:
+        raise Fail("harness: could not seed the user's active family")
+    c.launch("import", extra=AUTH); time.sleep(4)
+    s = c.snap("import found")
+    tab = [nd for nd in s.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+    if not tab:
+        raise Fail("no 'Transactions (N)' section after parsing the sample bank SMS", s)
+    c.tap(tab[0]["text"], exact=True, wait=2)             # the screen opens on Bills & renewals
+    s, hits = c.find_scrolling(r"Add \d+ to Finance")
+    if not hits:
+        raise Fail("no 'Add N to Finance' in the Transactions section after parsing the sample bank SMS", s)
+    n = int(re.findall(r"\d+", hits[0]["text"])[0]); c.step(f"{tab[0]['text']}: parsed {n} transaction(s) from the sample SMS")
+    time.sleep(1.5)                                       # let the scroll settle so the tap lands on the button
+    c.tap(f"Add {n} to Finance", exact=True, wait=3)
+    end = time.time() + 20
+    while time.time() < end and len(all_expenses(c)) < before + n:
+        time.sleep(1)
+    rows = all_expenses(c)
+    if len(rows) != before + n:
+        for _ in range(6):                                # the result line is at the top of the list
+            adb("shell", "input", "swipe", "540", "700", "540", "1900", "300"); time.sleep(0.5)
+        s = c.screen()
+        said = [nd["text"] for nd in s.nodes if re.search(r"\d+ added", nd["text"] or "")]
+        log = [l for l in adb("logcat", "-d", "-v", "brief").splitlines()
+               if re.search(r"DemoActivity|FirebaseAuth|Firestore.*(denied|PERMISSION|FAILED|rror)|Transaction", l)][-25:]
+        print("    [logcat] " + "\n    [logcat] ".join(log), flush=True)
+        for proj in (_project(), "demo-familyhub"):
+            try:
+                acc = json.load(urllib.request.urlopen(f"http://127.0.0.1:9099/emulator/v1/projects/{proj}/accounts", timeout=5))
+                print(f"    [auth emulator {proj}] {[u.get('localId') for u in acc.get('userInfo', [])]}", flush=True)
+            except Exception as e:
+                print(f"    [auth emulator {proj}] {e}", flush=True)
+        raise Fail(f"expected {n} new entries in the database, found {len(rows) - before}; the app said: {said or 'nothing'}"
+                   f"; still offered: {s.has(f'Add {n} to Finance')}", s)
+    amounts = {float(d.get("amountInr") or 0) for d in rows}
+    for want in (450.0, 2199.0):
+        if want not in amounts:
+            raise Fail(f"imported amount ₹{want:g} missing from the database", c.screen())
+    new = [d for d in rows if d["_id"] not in before_ids]
+    new_keys = [d.get("sourceKey") for d in new]
+    if len(new) != n or len(set(new_keys)) != n or not all(new_keys):
+        raise Fail(f"the {n} different messages must be {n} different transactions: {len(new)} new documents, {len(set(new_keys))} distinct source keys")
+    if not all(d["_id"].startswith("android_import_") for d in new):
+        raise Fail(f"imported documents must carry the source-key based id: {[d['_id'] for d in new]}")
+    total_new = round(sum(float(d.get("amountInr") or 0) for d in new), 2)
+    # The 6 importable sample messages: 450 + 2,199 + 25,000 (credit) + 3,804 (card payment) + 120 + 1,840 = 33,413 in all.
+    # The importer's "₹4,609 spent" headline counts only the spending (450 + 2,199 + 120 + 1,840).
+    if abs(total_new - 33413.0) > 0.01:
+        raise Fail(f"imported amounts add up to {total_new:g}, the 6 sample messages total 33413")
+    by_type = {}
+    for d in new:
+        by_type[d.get("type")] = round(by_type.get(d.get("type"), 0) + float(d.get("amountInr") or 0), 2)
+    ids_after_first = {d["_id"] for d in all_expenses(c)}
+    c.step(f"{n} entries saved as {n} documents with distinct source keys and ids (android_import_*), amounts ₹450 and ₹2,199 present, total ₹33,413 ({by_type})")
+    c.launch("import", extra=AUTH); time.sleep(4)
+    s = c.snap("import again")
+    def offered():
+        sc = c.screen()
+        t = [nd for nd in sc.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+        if t:
+            c.tap(t[0]["text"], exact=True, wait=2)
+        sc, hits = c.find_scrolling(r"Add \d+ to Finance")
+        return sc, (int(re.findall(r"\d+", hits[0]["text"])[0]) if hits else 0)
+    # Give the screen time to learn what is already saved (it follows the live database), then look again.
+    s, again = offered()
+    for _ in range(4):
+        if again == 0:
+            break
+        time.sleep(5); c.launch("import", extra=AUTH); time.sleep(4); s, again = offered()
+    if again == 0:
+        if not (s.has("already in Finance") or s.has("Everything found is already")):
+            c.warn("re-import offered nothing new but did not say the messages are already in Finance")
+        c.step("re-import: nothing offered again")
+    else:
+        # The screen still lists them. The requirement is that importing them again adds nothing: press Add and check
+        # the database. A visible warning records that the list did not hide what was already saved.
+        c.warn(f"re-import: the screen still offered {again} already-imported entries after settling (the database check follows)")
+        c.tap(f"Add {again} to Finance", exact=True, wait=4)
+        time.sleep(6)
+    if len(all_expenses(c)) != before + n:
+        raise Fail(f"duplicates created on re-import: {len(all_expenses(c)) - before} entries, expected {n}", c.screen())
+    keys = [d.get("sourceKey") for d in all_expenses(c) if d.get("sourceKey")]
+    if len(keys) != len(set(keys)):
+        raise Fail("two documents share one source key after re-import", c.screen())
+    final = all_expenses(c)
+    if {d["_id"] for d in final} != ids_after_first:
+        raise Fail("the set of stored documents changed after re-import")
+    new_final = [d for d in final if d["_id"] not in before_ids]
+    if abs(sum(float(d.get("amountInr") or 0) for d in new_final) - total_new) > 0.01:
+        raise Fail(f"financial total of the imported entries changed after re-import: {total_new:g}")
+    c.step(f"re-import added nothing: {n} entries, each source key once, total unchanged (duplicates prevented)")
+
+
+def finance_private_isolation(c):
+    """Personal vs Family: an 'Only me' entry is stored privately (users/<uid>/expenses), never in the family path,
+    and appears only in the Personal view."""
+    key = "QA Private Chai"
+    c.launch("finance"); c.space(True)
+    c.tap("Add transaction", exact=True)
+    c.fill("Amount", "60"); c.fill("Description", key)
+    c.tap_scrolling("Only me", wait=1)
+    c.tap("Save", exact=True, wait=3)
+    end = time.time() + 10
+    while time.time() < end and not [d for d in c.db("expenses") if d.get("title") == key]:
+        time.sleep(1)
+    rows = [d for d in c.db("expenses") if d.get("title") == key]
+    if not rows:
+        raise Fail("private entry not saved", c.screen())
+    scopes = sorted({d["_scope"] for d in rows})
+    if scopes != ["private"]:
+        raise Fail(f"'Only me' entry stored in {scopes}, expected only the private path")
+    c.step("stored only under users/demo-user/expenses")
+    c.launch("finance")
+    if c.screen().has("Family (shared)"):
+        c.tap("Family (shared)", exact=True, wait=2)
+    c.expect(key, present=False); c.step("not visible in Family (shared)")
+    c.tap("Personal", exact=True, wait=2)
+    # The dashboard lists only the latest few; the full list is the Transactions screen, which opens in the view just
+    # saved (Personal).
+    c.launch("transactions"); time.sleep(3)
+    s, hits = c.find_scrolling(re.escape(key), swipes=15)
+    if len(hits) != 1:
+        raise Fail(f"'{key}' listed {len(hits)} times in Personal (expected once)", s)
+    c.step("visible in Personal (once)")
+
+
+def finance_view_only(c):
+    """Permissions: a member a Family Admin limited to view-only Finance cannot add an entry."""
+    before_family = len(c.db("expenses", "family")); before_private = len(c.db("expenses", "private"))
+    c.launch("limited:finance"); c.space(True)              # the Family view: new entries default to Family
+    s = c.snap("view-only finance")
+    if s.find("Add transaction", True):
+        c.tap("Add transaction", exact=True, wait=2)
+        s = c.snap("after tapping add")
+        if s.has("Save") and not s.has("view-only"):
+            c.fill("Amount", "11"); c.fill("Description", "QA Should Not Save")
+            c.tap("Save", exact=True, wait=3)
+    time.sleep(3)
+    fam = [d for d in c.db("expenses", "family") if d.get("title") == "QA Should Not Save"]
+    if fam or len(c.db("expenses", "family")) != before_family:
+        raise Fail("a view-only member added to FAMILY Finance from the Family view (production rules would refuse it; "
+                   "the app must not offer it)", c.screen())
+    priv = len(c.db("expenses", "private")) - before_private
+    c.step("no change reached Family Finance as a view-only member" + (f"; {priv} Personal entry saved (own space, allowed)" if priv else ""))
+
+
+def w3_row_icon_touch(c):
+    """W3 measurement: the module row Delete icon is declared 36 dp. Measure its *effective* touch area on the device:
+    tap its centre, then points 4 dp and 6 dp outside its drawn edge (inside the 48 dp minimum). Records evidence;
+    a confirmed undersized target is a WARNING here until the UI is fixed, then this becomes a regression check."""
+    c.launch("reminders", store="none")
+    s = c.screen()
+    dens = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]); dp = dens / 160
+    icons = [n for n in s.nodes if n["desc"] == "Delete"]
+    if not icons:
+        raise Fail("no row Delete icon on the Reminders list", s)
+    n = icons[0]; (x1, y1, x2, y2) = n["b"]
+    wd, hd = (x2 - x1) / dp, (y2 - y1) / dp
+    c.step(f"Delete icon drawn {wd:.0f} x {hd:.0f} dp at {n['b']} (density {dens})")
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    def probe(x, y, name):
+        adb("shell", "input", "tap", str(int(x)), str(int(y))); time.sleep(1.5)
+        sc = c.screen()
+        hit = "delete" if sc.has("Delete this entry?") else ("other" if not sc.find("Delete", True) or sc.has("Save") else "nothing")
+        c.step(f"tap {name}: {hit}")
+        if hit != "nothing":
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+            if not c.screen().find("Delete", True):
+                c.launch("reminders", store="none")
+        return hit
+    if probe(cx, cy, "centre") != "delete":
+        raise Fail("tapping the centre of the Delete icon did not ask to delete", c.screen())
+    res = {}
+    for off in (4, 6):
+        res[f"{off}dp above"] = probe(cx, y1 - off * dp, f"{off} dp above the drawn edge")
+        res[f"{off}dp left"] = probe(x1 - off * dp, cy, f"{off} dp left of the drawn edge")
+    misses = [k for k, v in res.items() if v != "delete"]
+    if min(wd, hd) < 44 and misses:
+        c.warn(f"W3 confirmed: Delete icon drawn {wd:.0f}x{hd:.0f} dp and taps {', '.join(misses)} (inside the 48 dp minimum) "
+               f"do not reach it ({res})")
+    else:
+        c.step(f"effective touch area covers the probes ({res})")
+
+
+def chat_send(c):
+    """Chat: typing a message and pressing Send shows it in the thread, last, and empties the box.
+    Demo chats are in memory (no account), so persistence and delivery to another phone are owner-device checks."""
+    c.launch("chat:dm_asha_demo-user", store="none"); time.sleep(2)
+    s = c.screen()
+    box = [n for n in s.nodes if n["cls"] == "EditText"]
+    if not box:
+        raise Fail("no message box in the chat", s)
+    x, y = s.center(box[-1]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+    adb("shell", "input", "text", "QA%shello%sfrom%sthe%semulator"); time.sleep(0.8)
+    c.tap("Send", exact=True, wait=2)
+    s = c.expect("QA hello from the emulator", wait=5)
+    msgs = [n for n in s.nodes if n["text"] == "QA hello from the emulator" and n["cls"] == "TextView"]
+    if not msgs:
+        raise Fail("sent text is only in the box, not in the thread", s)
+    others = [n for n in s.nodes if n["cls"] == "TextView" and n["b"][1] > msgs[-1]["b"][3] + 20 and n["text"] and n["b"][1] < box[-1]["b"][1] - 20]
+    # Status lines are not messages: the demo's "<name> is typing…", the "Sent" receipt and the box hint "Message".
+    others = [o for o in others if not re.fullmatch(r".* is typing…?|Sent|Delivered|Seen|Read|Message", o["text"])]
+    if [o for o in others if len(o["text"]) > 12]:
+        c.warn(f"sent message is not the last in the thread (below it: {[o['text'][:30] for o in others][:3]})")
+    if [n for n in c.screen().nodes if n["cls"] == "EditText" and "QA hello" in n["text"]]:
+        raise Fail("message box was not cleared after sending", c.screen())
+    c.step("message shown in the thread, box cleared")
+
+
+# ---- Finance delete: shared helpers -------------------------------------------------------------------------
+
+def seed_expense(c, doc_id, title, amount=55.0):
+    now = int(time.time() * 1000)
+    st = c.rest("PATCH", f"families/{FAMILY}/expenses/{doc_id}",
+                {"type": "EXPENSE", "title": title, "category": "Other", "amountInr": float(amount), "dateMillis": now,
+                 "paymentMethod": "UPI", "memberName": "Demo User", "memberUid": UID, "isPaid": True, "isDeleted": False,
+                 "familyId": FAMILY, "createdByUid": UID, "createdAt": now, "updatedAt": now})
+    if st != 200:
+        raise Fail(f"harness: could not seed '{title}' (HTTP {st})")
+
+
+def doc_state(c, doc_id):
+    rows = [d for d in c.db("expenses", "family") if d["_id"] == doc_id]
+    return rows[0] if rows else None
+
+
+def server_deleted(c, doc_id):
+    d = doc_state(c, doc_id)
+    return bool(d) and d.get("isDeleted") in (True, "true")
+
+
+def wait_until(fn, seconds, what, c=None):
+    end = time.time() + seconds
+    while time.time() < end:
+        if fn():
+            return
+        time.sleep(1)
+    raise Fail(what, c.screen() if c else None)
+
+
+def open_delete_dialog(c, title):
+    c.launch("finance"); c.space(True); c.tap_scrolling(title, wait=2)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
+
+
+def press_delete(c):
+    """One tap on the dialog's Delete, then classify what the app did (never retried here):
+    'accepted' = the app reacted (Deleting…, Waiting to sync, Delete failed, or the sheet closed);
+    'ignored'  = the dialog is exactly as before (the tap did nothing)."""
+    c.tap("Delete", exact=True, nth=-1, wait=1.2)
+    s = c.screen()
+    if s.has("Deleting…") or s.has("Waiting to sync") or s.has("Delete failed") or not s.has("Delete this entry?"):
+        return "accepted", s
+    return "ignored", s
+
+
+# ---- Finance delete: network states (delayed acknowledgement, offline, rejection after the 8 s timeout) --------
+
+def delete_ack_delayed(c):
+    """The server receives the delete but its answer is held back. The app must say 'Waiting to sync' (not 'deleted'),
+    offer no second Delete, and finish cleanly (one document, soft-deleted) once the answer arrives."""
+    seed_expense(c, "qa-del-delay", "QA Delay Entry")
+    open_delete_dialog(c, "QA Delay Entry")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored (dialog unchanged) before any network effect", s)
+    # Unanswered: the dialog must stay and say so ("Deleting…" first, "Waiting to sync" after 8 s; a slow UI dump can
+    # miss the first). A closed dialog here would claim a deletion the server never confirmed.
+    wait_until(lambda: (lambda x: x.has("Deleting…") or x.has("Waiting to sync"))(c.screen()), 5,
+               "the dialog closed (or showed no progress) although the server had not answered", c)
+    c.expect("Waiting to sync", wait=14)
+    s = c.snap("pending state")
+    if s.has("Cancel") or s.has("Retry"):
+        raise Fail("second delete offered while the first is still unconfirmed (duplicate retry possible)", s)
+    if not s.has("Close"):
+        raise Fail("pending state has no way to close the dialog", s)
+    end = time.time() + 10
+    while time.time() < end and not server_deleted(c, "qa-del-delay"):
+        time.sleep(1)
+    if server_deleted(c, "qa-del-delay"):
+        c.step("pending: the server already holds the change, the app has not been told yet and does not claim success")
+    else:
+        # Firestore opens its write stream on the first write; if that handshake fell inside the stall, the write is
+        # still queued on the phone. Same requirement for the app (pending, no success claimed); checked the same way.
+        c.step("pending: the write is still queued on the phone (its connection opened during the stall); no success claimed")
+    c.net("forward")
+    wait_until(lambda: not c.screen().has("Waiting to sync"), 20, "app stayed in 'Waiting to sync' after the answer arrived", c)
+    s = c.screen()
+    if s.has("Delete failed"):
+        raise Fail("a delete the server accepted was reported as failed", s)
+    c.step("answer arrived: pending state cleared without an error")
+    c.launch("finance"); time.sleep(2)
+    if c.screen().has("QA Delay Entry"):
+        raise Fail("deleted entry still listed after a cold restart", c.screen())
+    n = len([d for d in c.db("expenses", "family") if d.get("title") == "QA Delay Entry"])
+    if n != 1:
+        raise Fail(f"expected exactly one document for the entry, found {n}")
+    c.step("gone from the list after a restart; exactly one document, soft-deleted")
+
+
+def delete_offline_recovery(c):
+    """Delete while offline: pending (never 'deleted'), nothing reaches the server, survives an app restart, and completes
+    exactly once when the network returns."""
+    seed_expense(c, "qa-del-off", "QA Offline Delete")
+    open_delete_dialog(c, "QA Offline Delete")
+    c.net("down")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored while offline", s)
+    c.expect("Waiting to sync", wait=15)
+    if server_deleted(c, "qa-del-off"):
+        raise Fail("server shows the entry deleted although the phone was offline (test setup wrong)")
+    c.step("offline: app says 'Waiting to sync'; the server still holds the entry as live")
+    c.launch("finance")                       # app restart while still offline (pending change must survive)
+    time.sleep(3)
+    if server_deleted(c, "qa-del-off"):
+        raise Fail("server deleted the entry although the network is down")
+    c.step("restarted offline; server unchanged")
+    c.net("forward")
+    c.launch("finance")                       # restart so the app reconnects at once
+    wait_until(lambda: server_deleted(c, "qa-del-off"), 40,
+               "the pending delete never reached the server after the network returned (change lost)", c)
+    rows = [d for d in c.db("expenses", "family") if d.get("title") == "QA Offline Delete"]
+    if len(rows) != 1:
+        raise Fail(f"expected one document, found {len(rows)} (duplicate or lost)")
+    time.sleep(2)
+    if c.screen().has("QA Offline Delete"):
+        raise Fail("entry still listed after the delete completed", c.screen())
+    c.step("after reconnect the delete reached the server exactly once and the entry is gone")
+
+
+def delete_rejected_after_timeout(c):
+    """The server refuses a delete, but only after the app has already been waiting past its 8 s timeout. The refusal must
+    still reach the user (dialog with reason + Retry; or a notice if the sheet was closed) and nothing is removed."""
+    # Variant A: dialog still open
+    seed_expense(c, "qa-lock-a", "QA Locked A", 31)
+    refused = c.rest("PATCH", f"families/{FAMILY}/expenses/qa-lock-a?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False)
+    if refused != 403:
+        raise Fail(f"harness: QA rules not active (HTTP {refused}, expected 403)")
+    open_delete_dialog(c, "QA Locked A")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored", s)
+    c.expect("Waiting to sync", wait=14)
+    c.net("forward")
+    s = c.expect("Delete failed", wait=20)
+    if not s.has("Could not delete") or not s.has("Retry"):
+        raise Fail("late refusal shown without the reason or without Retry", s)
+    if server_deleted(c, "qa-lock-a"):
+        raise Fail("entry deleted although the server refused it")
+    c.step("late refusal after the timeout: reason + Retry shown; server entry untouched")
+    c.tap("Cancel", exact=True, wait=1)
+    # Variant B: user closed the pending dialog before the refusal arrives
+    seed_expense(c, "qa-lock-b", "QA Locked B", 32)
+    open_delete_dialog(c, "QA Locked B")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored (variant B)", s)
+    c.expect("Waiting to sync", wait=14)
+    c.tap("Close", exact=True, wait=1.5)
+    c.net("forward")
+    end = time.time() + 20; seen = False
+    while time.time() < end:
+        if c.screen().has("Delete was not accepted"):
+            seen = True; break
+        time.sleep(1)
+    if seen:
+        c.step("sheet closed before the refusal: the app showed a 'Delete was not accepted' notice")
+    else:
+        c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
+    c.expect("QA Locked B", wait=10)
+    c.step("the refused entry is back in the list")
+
+
+def delete_rejected_after_restart(c):
+    """The server's refusal arrives only after the app PROCESS was killed and restarted. The pending delete must be
+    recoverable and the refusal must reach the user as a persistent dialog from the next start (not a toast, not the
+    original screen's coroutine), exactly once, with the entry back and the server untouched."""
+    seed_expense(c, "qa-lock-r", "QA Locked Restart", 33)
+    if c.rest("PATCH", f"families/{FAMILY}/expenses/qa-lock-r?updateMask.fieldPaths=isDeleted", {"isDeleted": True}, owner=False) != 403:
+        raise Fail("harness: QA rules not active (expected 403)")
+    open_delete_dialog(c, "QA Locked Restart")
+    c.net("stall_ack")
+    verdict, s = press_delete(c)
+    if verdict != "accepted":
+        raise Fail("W1: the Delete tap was ignored", s)
+    c.expect("Waiting to sync", wait=14)
+    adb("shell", "am", "force-stop", PKG)               # process killed while the delete is unanswered
+    c.step("process killed while the delete was pending (server answer never delivered)")
+    c.net("forward")
+    c.launch("finance")                                  # restart: Firestore resends, the server refuses, the marker is reconciled
+    s = c.expect("Delete not completed", wait=45)
+    if not s.has("QA Locked Restart") or not s.has("not deleted"):
+        raise Fail("the refusal notice does not say which entry was not deleted", s)
+    c.step("after restart: persistent 'Delete not completed' dialog names the entry")
+    if server_deleted(c, "qa-lock-r"):
+        raise Fail("entry deleted on the server although it refused the change")
+    c.tap("OK", exact=True, wait=1.5)
+    s, hits = c.find_scrolling(r"QA Locked Restart")
+    if len(hits) != 1:
+        raise Fail(f"the refused entry is listed {len(hits)} times after the notice (expected once)", s)
+    c.step("acknowledged; the entry is back in the list and the server copy is untouched")
+    c.launch("finance"); time.sleep(8)
+    if c.screen().has("Delete not completed"):
+        raise Fail("the same refusal was announced again on a later start (marker not cleared)", c.screen())
+    c.step("a further restart does not repeat the notice")
+
+
+def w1_delete_tap_probe(c):
+    """W1 investigation, no concealment: five fresh dialogs, ONE tap each on a settled dialog, no retries.
+    Classifies every tap as accepted or ignored and reports the counts. All ignored = FAIL; some ignored = WARNING."""
+    results = []
+    for i in range(5):
+        seed_expense(c, f"qa-w1-{i}", f"QA W1 Probe {i}")
+        open_delete_dialog(c, f"QA W1 Probe {i}")
+        b = c.wait_stable("Delete")
+        verdict, s = press_delete(c)
+        results.append(verdict)
+        c.step(f"probe {i + 1}/5: {verdict} (Delete button bounds {b})")
+        if verdict == "ignored":
+            print("    [ignored tap, screen] " + " | ".join(n["text"] for n in s.nodes if n["text"])[:300], flush=True)
+    n_ign = results.count("ignored")
+    c.step(f"W1 result: {5 - n_ign} accepted, {n_ign} ignored of 5")
+    if n_ign == 5:
+        raise Fail("W1 confirmed: the Delete button ignored every tap (5/5)")
+    if n_ign:
+        raise Fail(f"W1 regression: {n_ign} of 5 single taps on a settled Delete dialog were ignored (never retried)")
+
+
+def offline_recovery(c):
+    """Offline add: the specific transaction must end up (a) in the database exactly once after the network returns, even
+    across an app restart, or (b) be explicitly reported as not saved. Generic 'offline' wording is not evidence."""
+    key = "QA Offline Tea"
+    c.launch("finance"); c.space(True); time.sleep(2)   # Family view (saved choice); loads the live list, then the network drops
+    c.net("down")
+    c.tap("Add transaction", exact=True)
+    c.fill("Amount", "99"); c.fill("Description", key)
+    c.tap("Save", exact=True, wait=4)
+    s = c.snap("after offline save")
+    not_saved = [n["text"] for n in s.nodes if re.search(r"not saved|could not save|couldn.t save|failed to save|save failed", n["text"], re.I)]
+    if [d for d in c.db("expenses") if d.get("title") == key]:
+        raise Fail("the entry reached the server while the network was down (test setup wrong)")
+    c.step(f"offline save: not on the server; explicit not-saved message: {not_saved or 'none'}; entry visible in the list: {s.has(key)}")
+    c.launch("finance")                           # app restart while still offline
+    time.sleep(3)
+    c.step("restarted while offline")
+    c.net("forward")
+    c.launch("finance")
+    end = time.time() + 45; rows = []
+    while time.time() < end:
+        rows = [d for d in c.db("expenses") if d.get("title") == key]
+        if rows:
+            break
+        time.sleep(1)
+    time.sleep(4)
+    rows = [d for d in c.db("expenses") if d.get("title") == key]
+    if len(rows) > 1:
+        raise Fail(f"duplicated on recovery: {len(rows)} copies of '{key}'", c.screen())
+    if len(rows) == 1:
+        r = rows[0]
+        problems = []
+        try:
+            if abs(float(r.get("amountInr")) - 99.0) > 0.001: problems.append(f"amount {r.get('amountInr')} != 99")
+        except (TypeError, ValueError):
+            problems.append(f"amount unreadable: {r.get('amountInr')!r}")
+        if UID not in (r.get("createdByUid"), r.get("memberUid")): problems.append(f"identity wrong: createdByUid={r.get('createdByUid')} memberUid={r.get('memberUid')}")
+        if r["_scope"] != "family": problems.append(f"storage scope {r['_scope']} (saved from the family form)")
+        if r.get("isDeleted") in (True, "true"): problems.append("saved as deleted")
+        if len([d for d in c.db("expenses") if d["_id"] == r["_id"]]) != 1: problems.append("same document in more than one scope")
+        if problems:
+            raise Fail("recovered entry is wrong: " + "; ".join(problems), c.screen())
+        # the visible truth after reconnection AND after another restart (the database alone is not enough)
+        shown = []
+        for phase in ("after reconnection", "after restart"):
+            c.launch("finance"); time.sleep(4)
+            s, shown = c.find_scrolling(re.escape(key))
+            if len(shown) != 1:
+                raise Fail(f"'{key}' is listed {len(shown)} times {phase} (expected exactly once)", s)
+            if not any(re.search(r"₹\s?99(\.00)?$", n["text"] or "") for n in s.nodes):
+                raise Fail(f"the amount 99 is not shown for '{key}' {phase}", s)
+        c.step(f"recovered: one document (amountInr=99, uid={UID}, scope=family, not deleted) and exactly one visible row with the amount, after reconnection and after a restart")
+        return
+    if not_saved:
+        c.step(f"never reached the database, and the app had told the user so: {not_saved[0][:80]}")
+        return
+    raise Fail(f"'{key}' was lost: not in the database after the network returned and the app never said it was not saved", c.screen())
+
+
+LIVE_CHAT = ("--es", "live_chat", "1")
+AUTH = ("--es", "auth", "emulator")   # debug-only: sign the synthetic demo user into the Auth emulator
+
+
+def chat_live(c):
+    """Chat against the REAL chat code and the test database (not the in-memory demo): a message from another person is
+    delivered and listed; a message I send is stored with my identity, shown once, survives a restart; a new message from
+    someone else appears live; and a direct chat between two OTHER people is never listed for me."""
+    now = int(time.time() * 1000)
+    def put(path, fields): 
+        st = c.rest("PATCH", path, fields)
+        if st != 200: raise Fail(f"harness: seeding {path} failed (HTTP {st})")
+    put(f"families/{FAMILY}/chats/family", {"type": "group", "title": "Family", "createdByUid": "asha", "lastText": "QA hello from Asha",
+                                           "lastSenderUid": "asha", "lastAt": {"ts": now}})
+    put(f"families/{FAMILY}/chats/family/messages/qa-m1", {"senderUid": "asha", "senderName": "Asha", "text": "QA hello from Asha", "at": {"ts": now}, "clientAt": now})
+    put(f"families/{FAMILY}/chats/dm_asha_demo-user", {"type": "direct", "memberUids": ["asha", UID], "createdByUid": "asha",
+                                                       "lastText": "QA dm to me", "lastSenderUid": "asha", "lastAt": {"ts": now}})
+    put(f"families/{FAMILY}/chats/dm_asha_ravi", {"type": "direct", "memberUids": ["asha", "ravi"], "createdByUid": "asha",
+                                                  "lastText": "QA SECRET between Asha and Ravi", "lastSenderUid": "ravi", "lastAt": {"ts": now}})
+    put(f"families/{FAMILY}/chats/dm_asha_ravi/messages/qa-secret", {"senderUid": "ravi", "senderName": "Ravi", "text": "QA SECRET between Asha and Ravi", "at": {"ts": now}, "clientAt": now})
+    c.step("seeded: family chat (1 message from Asha), my chat with Asha, and a chat between Asha and Ravi")
+    # list: who sees which chat
+    c.launch("chat_list", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
+    s = c.snap("chat list")
+    if s.has("QA SECRET"):
+        raise Fail("a direct chat between two other people is listed for me (isolation)", s)
+    if not s.has("QA dm to me"):
+        raise Fail("my own direct chat is missing from my chat list", s)
+    c.step("list shows the family chat and my direct chat; the chat between Asha and Ravi is not listed")
+    # open the family chat: delivered message from another person, then send
+    c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
+    s = c.screen()
+    box = [n for n in s.nodes if n["cls"] == "EditText"]
+    if not box:
+        raise Fail("no message box in the live chat", s)
+    x, y = s.center(box[-1]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
+    adb("shell", "input", "text", "QA%slive%sreply"); time.sleep(0.8)
+    c.tap("Send", exact=True, wait=3)
+    def mine():
+        return [d for d in c.db_path(f"families/{FAMILY}/chats/family/messages") if d.get("text") == "QA live reply"]
+    wait_until(lambda: len(mine()) >= 1, 12, "sent message never reached the database", c)
+    rows = mine()
+    if len(rows) != 1 or rows[0].get("senderUid") != UID:
+        raise Fail(f"sent message stored wrongly: {[(r.get('senderUid'), r.get('text')) for r in rows]}", c.screen())
+    c.step("sent message stored once, with my identity")
+    s = c.screen()
+    if len([n for n in s.nodes if n["text"] == "QA live reply"]) != 1:
+        raise Fail("sent message not shown exactly once in the thread", s)
+    chat_doc = [d for d in c.db_path(f"families/{FAMILY}/chats") if d["_id"] == "family"]
+    if not chat_doc or chat_doc[0].get("lastText") != "QA live reply":
+        raise Fail(f"chat summary not updated: {chat_doc}", c.screen())
+    c.step("shown once; the chat's last-message summary is updated")
+    # persistence: cold restart
+    c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA live reply", wait=15); c.expect("QA hello from Asha", wait=5)
+    c.step("both messages still there after a cold restart")
+    # live delivery from another person while the chat is open
+    put(f"families/{FAMILY}/chats/family/messages/qa-m2", {"senderUid": "asha", "senderName": "Asha", "text": "QA live from Asha", "at": {"ts": int(time.time() * 1000)}, "clientAt": int(time.time() * 1000)})
+    c.expect("QA live from Asha", wait=15)
+    c.step("a message sent by someone else while the chat is open appears without reopening")
+
+
+SCENARIOS = [
+    ("calendar_tap_targets", "Life", calendar_targets),
+    ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
+    ("crud_wishlist", "Life", crud("wishlist", "items", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
+    ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money", add_label="Add transaction", ui_list=True)),
+    ("finance_edit_delete", "Money", finance_edit_delete),
+    ("finance_delete_refused", "Money", finance_delete_refused),
+    ("sms_import_dedupe", "Money", sms_import_dedupe),
+    ("finance_private_isolation", "Money", finance_private_isolation),
+    ("finance_view_only", "Settings & You", finance_view_only),
+    ("w3_row_icon_touch", "Life", w3_row_icon_touch),
+    ("chat_send", "Family", chat_send),
+    ("chat_live", "Family", chat_live),
+    ("offline_recovery", "Money", offline_recovery),
+    ("delete_ack_delayed", "Money", delete_ack_delayed),
+    ("delete_offline_recovery", "Money", delete_offline_recovery),
+    ("delete_rejected_after_timeout", "Money", delete_rejected_after_timeout),
+    ("delete_rejected_after_restart", "Money", delete_rejected_after_restart),
+    ("w1_delete_tap_probe", "Money", w1_delete_tap_probe),
+]
+
+
+def thumb(name):
+    try:
+        p = f"/tmp/e2e-{name}.png"
+        pathlib.Path(p).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        subprocess.run(["convert", p, "-resize", "320x", "-quality", "45", p + ".jpg"], check=True, timeout=30)
+        return f"SHOT_e2e_{name}:" + base64.b64encode(pathlib.Path(p + ".jpg").read_bytes()).decode()
+    except Exception as e:
+        return f"(no thumbnail: {e})"
+
+
+# Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
+# scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
+WARNABLE = {"delete_rejected_after_timeout", "sms_import_dedupe",
+            "chat_send", "w3_row_icon_touch"}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="e2e-results")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--areas", default="", help="comma-separated areas to run (empty = every scenario); --list honours it, so the gate compares against the same set")
+    ap.add_argument("--list", action="store_true", help="print the expected scenarios (name, area, warnable|strict) and exit")
+    a = ap.parse_args()
+    areas = set(filter(None, (x.strip() for x in a.areas.split(","))))
+    if a.list:
+        for name, area, _ in SCENARIOS:
+            if areas and area not in areas:
+                continue
+            print(f"{name}\t{area}\t{'warnable' if name in WARNABLE else 'strict'}")
+        return
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+    out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    only = set(filter(None, a.only.split(",")))
+    results = open(out / "e2e-results.jsonl", "w")
+    fails = 0
+    for name, area, fn in SCENARIOS:
+        if (only and name not in only) or (areas and area not in areas):
+            continue
+        print(f"::group::E2E {name}", flush=True)
+        if os.path.exists(MODE_FILE):
+            open(MODE_FILE, "w").write("forward")      # every scenario starts with a normal network
+        c = Ctx(name); status, detail = "pass", ""
+        try:
+            fn(c)
+        except Fail as e:
+            status, detail = "fail", str(e.args[0])
+            if len(e.args) > 1:
+                print("UI nodes at failure:"); [print("   ", l) for l in e.args[1].dump()]
+            print(thumb(name))
+        except Exception as e:  # harness errors are failures, never silent passes
+            status, detail = "fail", f"harness error: {type(e).__name__}: {e}"
+            print(thumb(name))
+        if status == "pass" and c.warnings:
+            status, detail = "warn", "; ".join(c.warnings)
+        if os.path.exists(MODE_FILE):
+            open(MODE_FILE, "w").write("forward")
+        fails += status == "fail"
+        print(f"E2E {name}: {status.upper()} {detail}")
+        print("::endgroup::")
+        if status == "fail":
+            print(f"::error title=E2E {name}::{detail[:300]}")
+        elif status == "warn":
+            print(f"::warning title=E2E {name}::{detail[:300]}")
+        results.write(json.dumps({"name": name, "area": area, "status": status, "steps": c.steps, "detail": detail}) + "\n"); results.flush()
+    adb("logcat", "-d", "-b", "crash") and (out / "crash-logcat.txt").write_text(adb("logcat", "-d", "-b", "crash")[-20000:])
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

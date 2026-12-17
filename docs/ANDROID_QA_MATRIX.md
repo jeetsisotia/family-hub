@@ -1,0 +1,209 @@
+# Android QA matrix (single Android testing inventory)
+
+Owner requirement 2026-12-11 (roadmap #172, A02 / A03 / A11): functional testing of the Android app entirely on cloud
+infrastructure, ₹0, no software or configuration on the company laptop, no bypass of laptop security restrictions.
+Android only; no website work. This file is the one place that says what is tested, how, and with what result.
+Owner of this file: the QA work package (WP-QA, see the coordination note on #172). The release owner publishes APKs;
+QA never publishes.
+
+## Status vocabulary
+| Status | Meaning |
+|---|---|
+| **PASS** | Ran on the stated evidence and met every check. |
+| **FAIL** | Ran and a check failed (a confirmed defect, or a harness defect still being fixed: the row says which). |
+| **WARNING** | Ran; a heuristic flagged something not yet confirmed as a defect. Never used as a reason to change UI on its own. |
+| **BLOCKED** | Could not be judged: the environment prevented it (system dialog over the app, missing service, needs credentials). |
+| **NOT TESTED** | No automated or manual check exists yet. |
+
+## Four separate dimensions (never merged)
+| Dimension | Question | Evidence source |
+|---|---|---|
+| Screen availability | Does every route open, render real content, survive scroll and taps, with no crash/ANR? | `android-qa.yml` crawl (`crawl.py`), 195 routes |
+| Functional acceptance | Does the feature produce the right result (saved, read back, calculated, refused)? | `android-qa.yml` e2e (`e2e.py`) on the emulator + JVM suites in `tools/*-test` (`unit-tests.yml`) + release smoke checks (`build-apk.yml`, release owner) |
+| Visual inspection | Does it look right (layout, clipping, tap-target size, dark mode)? | crawl heuristics + screenshots, inspected from log thumbnails (`fetch_evidence.py`) |
+| Physical-device acceptance | Does it work on the owner's real phone with real accounts? | Owner only, `docs/PHONE_TEST_CHECKLIST.md` |
+
+## How it runs
+`.github/workflows/android-qa.yml` + `tools/android-qa/` (see its README). It reuses the release workflow's emulator stack
+(KVM, `reactivecircus/android-emulator-runner`, google_apis x86_64, pinned action SHAs) and the debug-only `DemoActivity`
+synthetic routes. It is **not** part of the APK release path and never re-runs the release smoke checks.
+
+| When | Mode | Scope | Android |
+|---|---|---|---|
+| PR / branch push touching `app/**` or QA tooling | targeted | affected workspace group(s) + 10-route smoke set (shared code widens to full) + e2e | 14 |
+| Weekly (Mon 02:41 UTC) and manual at milestones (A02/A03/A11 completion, release candidates) | full | all 195 routes, light + dark, e2e | 14 (gate) + 16 (informational) |
+| Release (`build-apk.yml`, release owner) | candidate | smoke shards ×5, smoke-gate, signed upgrade, Android 16 call check | 14 (+16 call) |
+
+## Evidence without downloads
+Artifact downloads are blocked from the agent environment and the owner must not download screenshots. Every run therefore
+prints structured evidence into the job log: per-route `EVIDENCE` blocks (status, findings, taps, visible labels),
+`::error`/`::warning` annotations, the e2e step log, and small JPEG thumbnails of every non-pass screen
+(`SHOT_<id>:<base64>`). `python3 tools/android-qa/fetch_evidence.py RUN_ID OUT_DIR` turns a run's logs into
+`evidence.txt` + `shots/*.jpg`. Only synthetic data is ever on screen; no credentials, tokens or personal data are logged.
+Full-resolution screenshots, UI hierarchies and logcat stay in the artifacts (1–7 day retention).
+
+## Test data and isolation
+Synthetic only: `DemoData` family `demo-family`, user `demo-user`, `DemoChats`. Saves go to a Firestore **emulator on the
+runner** (`--es store emulator`, debug builds only, project id taken from `app/google-services.json` but served locally by the
+emulator); nothing reaches production. No real account, Google sign-in, SMS or family record is touched. Personal-space saves
+land in `users/demo-user/<collection>`, Family saves in `families/demo-family/<collection>`; e2e reads both and records which.
+
+## Screen availability (crawl)
+Full run **[48779851743](https://github.com/jeetsisotia/family-hub/actions/runs/48779851743)**, commit `46fc2756`
+(`[qa-full] [qa-shards=12]`): every one of the 195 routes ran on Android 14 and Android 16, in light and dark.
+Counts are read from the job logs with `count_run.py` (one EVIDENCE line per route-run).
+
+| Android | Appearance | Covered | PASS | FAIL | WARNING | BLOCKED | NOT TESTED |
+|---|---|---|---|---|---|---|---|
+| 14 | light | 195/195 | 164 | 2 | 29 | 0 | 0 |
+| 14 | dark | 195/195 | 162 | 2 | 31 | 0 | 0 |
+| 16 | light | 195/195 | 163 | 2 | 30 | 0 | 0 |
+| 16 | dark | 195/195 | 161 | 2 | 32 | 0 | 0 |
+
+- The 2 FAILs per combination are both harness or environment issues, not app defects (H3, H4 below). Each is fixed in the
+  harness: `version_notes` will PASS and `assistant_voice` will be reported as BLOCKED (needs a microphone, so it
+  moves to the physical-device list).
+- Every WARNING is a "tappable control smaller than 48 dp" heuristic candidate (mostly top-bar chips and text fields).
+  None is confirmed yet; each needs its screenshot before any UI change (rule from the owner, 11 Dec).
+- From now on a full run is only labelled FULL PASS by the completeness gate in `report.py`. Missing mandatory routes,
+  duplicate results, unknown statuses or missing shard reports make it INCOMPLETE. Blocked routes are listed separately.
+  A run with any FAIL or BLOCKED is never a full PASS.
+
+Route inventory is generated (`tools/android-qa/matrix.json`, checked against the source on every run: no route can be
+added without appearing here). The per-route table of the latest run is the `qa-matrix.md` in the run summary/`qa-report`.
+
+## Functional acceptance (emulator e2e, Android 14)
+Gate: every expected scenario must report exactly once. A missing, duplicate or unknown status, or any FAIL, fails the job.
+Only the scenarios marked *warnable* may end as WARNING, and every warning is printed in the summary.
+
+| Scenario | What is verified (database = Firestore emulator on the runner) | `09c7dc8` [48786198940](https://github.com/jeetsisotia/family-hub/actions/runs/48786198940) | `3f7fe0f7` [48793117234](https://github.com/jeetsisotia/family-hub/actions/runs/48793117234) |
+|---|---|---|---|
+| calendar_tap_targets | D1 regression: every day cell ≥ 44 dp as drawn, tap selects | PASS | PASS |
+| crud_notes / crud_wishlist / crud_finance | create → stored in the right scope → read back → listed after restart | PASS | PASS |
+| finance_edit_delete | ₹200 → edit ₹250 (one document) → delete (soft-deleted) → gone after restart | WARN (W1) | PASS |
+| finance_delete_refused | server refuses → "Delete failed" + reason + Retry, nothing removed | FAIL (W1) | PASS |
+| sms_import_dedupe | sample bank SMS → N entries with exact amounts → re-import adds nothing | FAIL (harness: section tabs) | FAIL (under investigation) |
+| finance_private_isolation | "Only me" stored only in `users/<uid>`, not in the Family view, listed once in Personal | FAIL (harness: below the fold) | FAIL (harness: Latest list is short) |
+| finance_view_only | view-only member cannot add to Family Finance | FAIL (harness: saved view) | FAIL: **confirmed defect D3** |
+| w3_row_icon_touch | effective touch area of 36 dp row icons | PASS (measured) | PASS |
+| chat_send | in-memory demo chat: send shows once | WARN (harness: status lines) | WARN (same) |
+| chat_live | real chat code + database: isolation, send stored once with my uid, restart, live delivery | — | PASS |
+| offline_recovery | offline add → restart offline → reconnect → **one** document: ₹99, my uid, Family scope, not deleted; exactly one visible row with the amount after reconnection and after restart | PASS (old checks) | PASS (strict checks) |
+| delete_ack_delayed | server answer withheld → "Deleting…"/"Waiting to sync", no Cancel/Retry, resolves once | FAIL (W1) | FAIL (harness timing) |
+| delete_offline_recovery | offline delete → pending → restart offline → reconnect → deleted exactly once | FAIL (W1) | PASS |
+| delete_rejected_after_timeout | refusal after the 8 s timeout: dialog open → reason + Retry; sheet closed → notice, entry back | FAIL (W1) | WARN (toast not in UI tree; entry back verified) |
+| delete_rejected_after_restart | refusal arrives after the **process was killed**: persistent "Delete not completed" dialog on next start, names the entry, shown once, server untouched | — | PASS |
+| w1_delete_tap_probe | 5 single taps on settled dialogs, never retried | FAIL 0/5 accepted | PASS 5/5 |
+
+Latest fixes (`ae9d6c19`) are being retested; results go here.
+
+### Other functional evidence
+| Capability | Emulator | JVM suites (`unit-tests.yml`) | Production rules | Release smoke (`build-apk.yml`) | Physical device |
+|---|---|---|---|---|---|
+| Financial calculations, reconciliation | amounts asserted in e2e | ledger-test (268 checks), split-test: PASS | — | Finance rows | — |
+| SMS processing, duplicate prevention | sms_import_dedupe (above) | import-test, autosms-test: PASS | — | SMS receiver checks (Build 339) | **owner: real bank SMS, reboot catch-up** |
+| Personal/Family isolation, permissions | private_isolation, view_only | perms-test, security-test: PASS | **`prod-rules` job: 11 tests, isolated synthetic accounts, real `firebase/firestore.rules`** (Personal owner-only; view-only, pending, other family, signed-out rejected; mutation check proved the tests can fail) | — | owner (second account) |
+| Health sync | crawl only | health-test, fitness-test: PASS | — | — | owner (Health Connect) |
+| SARAH AI | crawl only | ai-test, agent-test (175), memory-test: PASS | — | ai_recat confirm → server confirmed | owner (real key) |
+| Chat | see note below | chat-test, call-test: PASS | send in the app's write shape, delivery read, spoofed sender, other family, pending, admins kept out of direct chats | Android 16 call check | **owner: two real accounts, calls, camera, mic, attachments** |
+
+**Chat: what is and is not proven.** `chat_send` runs the in-memory demo. `chat_live` runs the real chat code
+against the test database, but with the QA rules (open, no sign-in). Neither proves authenticated multi-user delivery
+or security. The authorization half is covered separately by `prod-rules`: authenticated synthetic accounts against
+the production rules, replaying the app's own send batch. What remains NOT TESTED on the emulator is UI-level delivery
+between two signed-in devices, voice/video calls and attachments. That needs two real accounts and stays on the
+physical-device list.
+
+## Visual inspection
+| Check | Status | Notes |
+|---|---|---|
+| Tap targets ≥ 44 dp as drawn | PASS after D1 fix; ~30 WARNING candidates per combination | candidates unconfirmed; W3 measured by `w3_row_icon_touch` |
+| Clipped / nearly empty screens | PASS except H3/H4 (harness) | |
+| Dark mode | covered 195/195 on Android 14 and 16 (run 48779851743) | same candidate list as light |
+
+## CI optimisation and benchmark
+| Shards | Run | Wall time | Runner minutes | Longest job | Status |
+|---|---|---|---|---|---|
+| 12 | [48779851743](https://github.com/jeetsisotia/family-hub/actions/runs/48779851743) | 71.2 min | 780 | 37.9 min | **contaminated**: PR runs competed for runners; 24 emulator jobs exceed the 20-job concurrency limit |
+| 12 | [48823940255](https://github.com/jeetsisotia/family-hub/actions/runs/48823940255) | 67.0 min | 780 | 36.1 min | complete, 0 FAIL / 1 BLOCKED per combination; up to ~32 min queueing (24 jobs > 20 limit) |
+| 8 | [48838460284](https://github.com/jeetsisotia/family-hub/actions/runs/48838460284) (50-min job ceiling) | 50.7 min | 768 | 50.7 min | **unreliable**: 6 of 16 emulator jobs hit the ceiling, routes NOT TESTED, report correctly INCOMPLETE |
+| 8 | [48854546404](https://github.com/jeetsisotia/family-hub/actions/runs/48854546404) (90-min ceiling) | **57.1 min** | 796 | 49.9 min | complete: 195/195 in all 4 combinations, 0 FAIL, 1 BLOCKED (`assistant_voice`, no microphone), e2e + report success |
+| 6 | [48864861918](https://github.com/jeetsisotia/family-hub/actions/runs/48864861918) (90-min ceiling) | 76.1 min | 781 | 65.3 min | complete: 195/195, 0 FAIL, 1 BLOCKED; slowest |
+
+Equivalent workload each time: 195 routes x light+dark x Android 14+16, plus the e2e scenarios. Runner minutes are
+within 2% of each other (736-796 emulator + overhead), so the choice is by wall time and reliability.
+**Selected: 8 shards** (default for full runs): fastest complete run (57 min), fits the 20-job limit (16 emulator jobs, no
+queueing), 0 timeouts under the 90-min ceiling. 12 shards queue; 6 shards add ~19 min for no saving. The 90-min emulator
+job ceiling stays (8 shards peaked at 49.9 min, right at the old 50-min limit).
+
+### Final full regression on the PR head (emulator verification, not physical device)
+Run [49903140386](https://github.com/jeetsisotia/family-hub/actions/runs/49903140386), commit d7521a9a (merged with `main`, incl. A02 live records #258), 8 shards, dispatched once with nothing else running.
+
+| Android | Appearance | Covered | PASS | FAIL | WARNING | BLOCKED | NOT TESTED |
+|---|---|---|---|---|---|---|---|
+| 14 | light | 195/195 | 163 | 0 | 31 | 1 | 0 |
+| 14 | dark | 195/195 | 165 | 0 | 29 | 1 | 0 |
+| 16 | light | 195/195 | 163 | 0 | 31 | 1 | 0 |
+| 16 | dark | 195/195 | 162 | 0 | 32 | 1 | 0 |
+
+e2e: 18 scenarios, 16 pass, 2 recorded warnings (`sms_import_dedupe` wording, `delete_rejected_after_timeout` toast not in UI tree), 0 fail.
+Blocked: `assistant_voice` (Google speech recogniser needs a microphone: physical device). Warnings are the tap-target (<48 dp)
+heuristic candidates, unconfirmed (see Open items). Runner minutes 758 (first attempt 711 + one re-run of one shard),
+longest job 57.4 min.
+
+**Runner infrastructure flake (not a product result):** twice (PR run 49885781506 shard 4; this run, shard 7 / Android 16 dark)
+a job died at "Install Android emulator: Premature EOF" before any test ran. The strict gate reported Android 16 as INCOMPLETE
+(24 routes NOT TESTED) while the run stayed green, and a targeted run with a missing shard also passed. Fixed: targeted runs now
+fail on a missing shard or planned route without a result (d7521a9a); Android 16 is a strict gate in full runs (d5712b0f); the
+emulator package is pre-installed with 3 bounded attempts (4a6bf2e8). The lost shard was re-run once (one job), giving the complete result above.
+
+### SMS duplicate-prevention evidence (emulator, synthetic data)
+`sms_import_dedupe` reads the persisted documents (not the screen): importing the 6 sample bank messages must create exactly
+6 new documents with distinct source keys and distinct ids (`android_import_<hash of source key>`), amounts summing to
+33,413 (450 + 2,199 + 25,000 credit + 3,804 card payment + 120 + 1,840; the importer's "₹4,609 spent" headline counts only the
+spending), and a second import must leave the set of stored documents and that total unchanged. Real dedupe is the
+key-derived document id: identical messages collide on one id, different messages cannot. The demo fixture now uses a
+stable timestamp, so identical messages produce identical keys (before, every launch minted a new minute and re-import
+looked like a duplicate-creation bug). Run history: 23cc33d2 failed my own first version of the check (counted other
+scenarios' keyed documents), 881b648f failed the expected total (headline vs sum of 6); both were harness assertions,
+fixed without weakening the checks (stricter now: documents scoped by id, id format, per-type totals).
+
+### Change-based selection (permanent)
+`scope.py targeted` uses `impact.py`, which derives from the app source which routes a changed file can reach: a screen
+file selects its own routes, a helper selects the screens that use it, new or rewired routes (compared with `main`) are
+always selected, foundation code (theme, data layer, resources, build, QA tooling) selects the smoke set plus one route per
+group, unreachable code selects the smoke set, docs/unit-test-only changes select nothing. e2e scenarios follow the affected
+areas (all for shared code, skipped when none). The plan regenerates `matrix.json` from the source each run, so new roadmap
+routes are tested automatically. `selftest.py` (plan job) guards the rules: an identical route table selects nothing, a rewired or new route is always selected, no base widens, screen files stay narrow, foundation files widen, e2e areas follow. First real targeted run (23cc33d2, QA-tooling change = shared): 40 of 195 routes, 4 shards, Android 14 light, e2e all. Full runs (weekly, `[qa-full]`, release gates) are unchanged and keep the strict gate.
+
+Targeted PR runs use 4 shards. Ordinary pushes skip QA. The PR run on a `[qa-full]` commit is skipped, so the full push
+run is not duplicated. Ordinary pushes cannot cancel a running full run.
+
+## Cost and usage
+Public repository: standard Linux runners and artifacts are free. `usage.py` records estimated monthly minutes in every run
+summary and halts emulator jobs at 1,800 min/month if the repository is ever private (GitHub Free allowance 2,000).
+No paid runner, device cloud or API is used.
+
+**Firebase Test Lab: not enabled.** It needs a Google Cloud service-account credential and a Firebase project whose plan could
+be switched to billing; the free (Spark) quota is small and unverifiable from CI. It adds no coverage the emulator job lacks.
+Revisit only with explicit owner approval and a hard-capped no-billing project.
+
+## Defect log
+| # | Found | Screen | Defect | Evidence | Fix | Re-test |
+|---|---|---|---|---|---|---|
+| D1 | run 48745816417 | Calendar month grid | **Confirmed**: day was a 36 dp circle (~33 dp as drawn) | bounds + screenshot | whole 48 dp cell is the tap target (`Phase2Screens.kt`) | `calendar_tap_targets` PASS |
+| W1 → D2 | runs 48776530494, 48786198940 | Finance → entry → Delete | **Confirmed app defect**: two near-identical "Delete this entry?" dialogs in a row (`TransactionSheet`'s, then `TransactionDetails`'), so the first confirmation looked ignored (5/5) | e2e UI dumps + screenshot | one confirmation: the sheet's dialog starts the delete; the second dialog only reports the outcome (`FinanceHome.kt`, `3f7fe0f7`) | probe 5/5 accepted, `finance_edit_delete` PASS (run 48793117234) |
+| W2 | code review 11 Dec | Finance delete | **Confirmed**: failed delete swallowed silently | source | distinct accepted / pending / refused states; refusal after a process kill reported on the next start (`PendingDeletes.kt`) | `finance_delete_refused`, `delete_rejected_after_restart` PASS |
+| D3 | run 48793117234 | Finance add (view-only member) | **Confirmed**: the form offered a Family save to a view-only member (the production rules refuse it) | e2e database check | new entries are saved for the member only, with a note (`TransactionForm`, `ae9d6c19`) | pending |
+| W3 | code review 11 Dec | Module rows | 36 dp row icons; measured by `w3_row_icon_touch`; unchanged until confirmed on screenshot | e2e measurement | — | WARNING |
+| H1 | 11 Dec | harness | wrong project / scope / collection | job logs | fixed | PASS |
+| H2 | run 48770715374 | `call_keyboard` | test hook flagged as empty | screenshot | hooks exempt | PASS |
+| H3 | run 48779851743 | `version_notes` | QA APK built with number 1 → "What's new" empty | labels | QA build uses the newest number in `whats-new.json` | next full run |
+| H4 | run 48779851743 | `assistant_voice` | opens Google's speech dialog; emulator has no microphone | screenshot | reported BLOCKED → physical device | next full run |
+| H5 | run 48786198940 | e2e | list checks did not scroll; saved Personal/Family view leaked between scenarios; SMS import now opens on Bills | UI dumps | scroll-aware checks, explicit view, Transactions section | run 48793117234 |
+
+## Physical-device acceptance (only these need the owner)
+Google sign-in and real family data; real SMS ingestion, background notifications and reboot catch-up on OnePlus (Android 16);
+voice/video calls, camera, microphone (including SARAH voice input, `assistant_voice`), biometrics; chat delivery between
+two signed-in accounts on two devices, with attachments; Health Connect permission flow; Play Protect install prompt.
+Checklist: `docs/PHONE_TEST_CHECKLIST.md`.

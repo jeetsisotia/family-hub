@@ -1,0 +1,1371 @@
+{
+ "generated_from": "app sources",
+ "count": 195,
+ "routes": [
+  {
+   "id": "access_sheet",
+   "route": "access_sheet",
+   "group": "Family",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "accounts",
+   "route": "accounts",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "accounts_home",
+   "route": "accounts_home",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "accuracy",
+   "route": "accuracy",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "activity",
+   "route": "activity",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "agent",
+   "route": "agent",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "agent_cab",
+   "route": "agent_cab",
+   "group": "Travel & Vehicles",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "agent_hub",
+   "route": "agent_hub",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "agent_jobs",
+   "route": "agent_jobs",
+   "group": "Work & Learning",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "agent_tasks",
+   "route": "agent_tasks",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "agent_trip",
+   "route": "agent_trip",
+   "group": "Travel & Vehicles",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "ai_home",
+   "route": "ai_home",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "ai_memory",
+   "route": "ai_memory",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "ai_providers",
+   "route": "ai_providers",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "ai_recat",
+   "route": "ai_recat",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "ai_settings",
+   "route": "ai_settings",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "alerts",
+   "route": "alerts",
+   "group": "Life",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "app_design",
+   "route": "app_design",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "appearance",
+   "route": "appearance",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "approvals",
+   "route": "approvals",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "apps_hub",
+   "route": "apps_hub",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "arrange",
+   "route": "arrange",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "arrange_home",
+   "route": "arrange_home",
+   "group": "Home & Living",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "ask",
+   "route": "ask",
+   "group": "SARAH & Search",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "assistant",
+   "route": "assistant",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "assistant_family",
+   "route": "assistant_family",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "assistant_new",
+   "route": "assistant_new",
+   "group": "SARAH & Search",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "assistant_tidy",
+   "route": "assistant_tidy",
+   "group": "SARAH & Search",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "assistant_voice",
+   "route": "assistant_voice",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "automations",
+   "route": "automations",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "birthdays",
+   "route": "birthdays",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "browser",
+   "route": "browser",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "budget_planner",
+   "route": "budget_planner",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "calendar",
+   "route": "calendar",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "call_keyboard",
+   "route": "call_keyboard",
+   "group": "Family",
+   "source": "DemoActivity.kt",
+   "kind": "hook"
+  },
+  {
+   "id": "calls",
+   "route": "calls",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "capture_inbox",
+   "route": "capture_inbox",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "card_list",
+   "route": "card_list",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "cards",
+   "route": "cards",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "career_profile",
+   "route": "career_profile",
+   "group": "Work & Learning",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "categories",
+   "route": "categories",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "challenges",
+   "route": "challenges",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "chat_list",
+   "route": "chat_list",
+   "group": "Family",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "children",
+   "route": "children",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "chores",
+   "route": "chores",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "command_centre",
+   "route": "command_centre",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "connectors",
+   "route": "connectors",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "data_tools",
+   "route": "data_tools",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "debit_cards",
+   "route": "debit_cards",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "decisions",
+   "route": "decisions",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "documents",
+   "route": "documents",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "due_calendar",
+   "route": "due_calendar",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "duplicates",
+   "route": "duplicates",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "emergency",
+   "route": "emergency",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "families",
+   "route": "families",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "family_inbox",
+   "route": "family_inbox",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "family_tab",
+   "route": "family_tab",
+   "group": "Family",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "finance",
+   "route": "finance",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "flashcards",
+   "route": "flashcards",
+   "group": "Work & Learning",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "food",
+   "route": "food",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_accounts",
+   "route": "form:accounts",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_birthdays",
+   "route": "form:birthdays",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_calendar",
+   "route": "form:calendar",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_card_list",
+   "route": "form:card_list",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_categories",
+   "route": "form:categories",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_challenges",
+   "route": "form:challenges",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_chores",
+   "route": "form:chores",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_debit_cards",
+   "route": "form:debit_cards",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_documents",
+   "route": "form:documents",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_emergency",
+   "route": "form:emergency",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_finance",
+   "route": "form:finance",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_flashcards",
+   "route": "form:flashcards",
+   "group": "Work & Learning",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_food",
+   "route": "form:food",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_goals",
+   "route": "form:goals",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_habits",
+   "route": "form:habits",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_health",
+   "route": "form:health",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_home_vault",
+   "route": "form:home_vault",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_household",
+   "route": "form:household",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_knowledge",
+   "route": "form:knowledge",
+   "group": "Work & Learning",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_loans",
+   "route": "form:loans",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_maintenance",
+   "route": "form:maintenance",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_meals",
+   "route": "form:meals",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_medicines",
+   "route": "form:medicines",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_meeting_notes",
+   "route": "form:meeting_notes",
+   "group": "Life",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_memories",
+   "route": "form:memories",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_notes",
+   "route": "form:notes",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_notices",
+   "route": "form:notices",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_orders",
+   "route": "form:orders",
+   "group": "Money",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_pets",
+   "route": "form:pets",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_places",
+   "route": "form:places",
+   "group": "Home & Living",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_policies",
+   "route": "form:policies",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_projects",
+   "route": "form:projects",
+   "group": "Work & Learning",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_property",
+   "route": "form:property",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_reminders",
+   "route": "form:reminders",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_school",
+   "route": "form:school",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_settle",
+   "route": "form:settle",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_shopping",
+   "route": "form:shopping",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_staff",
+   "route": "form:staff",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_subscriptions",
+   "route": "form:subscriptions",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_travel",
+   "route": "form:travel",
+   "group": "Travel & Vehicles",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_vehicles",
+   "route": "form:vehicles",
+   "group": "Travel & Vehicles",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_vitals",
+   "route": "form:vitals",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_wishlist",
+   "route": "form:wishlist",
+   "group": "Life",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_workouts",
+   "route": "form:workouts",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_edit_expense",
+   "route": "form_edit_expense",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "form_expense",
+   "route": "form_expense",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "goals",
+   "route": "goals",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "group_call",
+   "route": "group_call",
+   "group": "Family",
+   "source": "DemoActivity.kt",
+   "kind": "hook"
+  },
+  {
+   "id": "group_ringing",
+   "route": "group_ringing",
+   "group": "Family",
+   "source": "DemoActivity.kt",
+   "kind": "hook"
+  },
+  {
+   "id": "gym",
+   "route": "gym",
+   "group": "Health",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "habits",
+   "route": "habits",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "health",
+   "route": "health",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "health_hub",
+   "route": "health_hub",
+   "group": "Health",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "home",
+   "route": "home",
+   "group": "Home & Living",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "home_hub",
+   "route": "home_hub",
+   "group": "Home & Living",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "home_scrolled",
+   "route": "home_scrolled",
+   "group": "Life",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "home_vault",
+   "route": "home_vault",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "household",
+   "route": "household",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "import",
+   "route": "import",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "import_shared",
+   "route": "import_shared",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "insights",
+   "route": "insights",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "knowledge",
+   "route": "knowledge",
+   "group": "Work & Learning",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "life_hub",
+   "route": "life_hub",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "loans",
+   "route": "loans",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "loans_home",
+   "route": "loans_home",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "maintenance",
+   "route": "maintenance",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "meals",
+   "route": "meals",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "medicines",
+   "route": "medicines",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "meeting_notes",
+   "route": "meeting_notes",
+   "group": "Life",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "memories",
+   "route": "memories",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "model_lab",
+   "route": "model_lab",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "money_intel",
+   "route": "money_intel",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "more",
+   "route": "more",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "notes",
+   "route": "notes",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "notices",
+   "route": "notices",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "notifications",
+   "route": "notifications",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "omni",
+   "route": "omni",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "orders",
+   "route": "orders",
+   "group": "Money",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "periods",
+   "route": "periods",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "pets",
+   "route": "pets",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "places",
+   "route": "places",
+   "group": "Home & Living",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "planner",
+   "route": "planner",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "plugins",
+   "route": "plugins",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "policies",
+   "route": "policies",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "privacy",
+   "route": "privacy",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "profile",
+   "route": "profile",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "profile_hub",
+   "route": "profile_hub",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "projects",
+   "route": "projects",
+   "group": "Work & Learning",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "property",
+   "route": "property",
+   "group": "Home & Living",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "recurring",
+   "route": "recurring",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "reminders",
+   "route": "reminders",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "reminders_hub",
+   "route": "reminders_hub",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "reports",
+   "route": "reports",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "research",
+   "route": "research",
+   "group": "Work & Learning",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "safety",
+   "route": "safety",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "school",
+   "route": "school",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "search",
+   "route": "search",
+   "group": "SARAH & Search",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "search_q",
+   "route": "search_q",
+   "group": "SARAH & Search",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "services",
+   "route": "services",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "settings",
+   "route": "settings",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "settle",
+   "route": "settle",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "shared_with_me",
+   "route": "shared_with_me",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "sheet_transaction",
+   "route": "sheet_transaction",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "shopping",
+   "route": "shopping",
+   "group": "Life",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "sos",
+   "route": "sos",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "space_sharing",
+   "route": "space_sharing",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "spaces",
+   "route": "spaces",
+   "group": "Family",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "staff",
+   "route": "staff",
+   "group": "Family",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "statement_import",
+   "route": "statement_import",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "study",
+   "route": "study",
+   "group": "Work & Learning",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "subscriptions",
+   "route": "subscriptions",
+   "group": "Money",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "sync_offline",
+   "route": "sync_offline",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "hook"
+  },
+  {
+   "id": "sync_saved",
+   "route": "sync_saved",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "hook"
+  },
+  {
+   "id": "tools",
+   "route": "tools",
+   "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "tour",
+   "route": "tour",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "transactions",
+   "route": "transactions",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "transactions_emi_doubles",
+   "route": "transactions_emi_doubles",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "transactions_other",
+   "route": "transactions_other",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "transactions_uncategorised",
+   "route": "transactions_uncategorised",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "transactions_untagged",
+   "route": "transactions_untagged",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "transfer",
+   "route": "transfer",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "travel",
+   "route": "travel",
+   "group": "Travel & Vehicles",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "txn_select",
+   "route": "txn_select",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "txn_sheet",
+   "route": "txn_sheet",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "universal",
+   "route": "universal",
+   "group": "SARAH & Search",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "universal_connected",
+   "route": "universal_connected",
+   "group": "SARAH & Search",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "update_available",
+   "route": "update_available",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "update_current",
+   "route": "update_current",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "vehicles",
+   "route": "vehicles",
+   "group": "Travel & Vehicles",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "version_notes",
+   "route": "version_notes",
+   "group": "Settings & You",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "vitals",
+   "route": "vitals",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "weekly_brief",
+   "route": "weekly_brief",
+   "group": "Life",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "wishlist",
+   "route": "wishlist",
+   "group": "Life",
+   "source": "modules/SuperModules.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "workouts",
+   "route": "workouts",
+   "group": "Health",
+   "source": "modules/ModuleDefs.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "you",
+   "route": "you",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  }
+ ]
+}
