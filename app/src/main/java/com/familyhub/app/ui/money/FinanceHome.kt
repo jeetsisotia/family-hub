@@ -603,7 +603,9 @@ fun TransactionsScreen(
     // Opened from a notification: show that exact record once it has synced, only if this account can see it.
     var opened by rememberSaveable(openId) { mutableStateOf(false) }
     val target = if (openId.isBlank() || opened) null else env.data["expenses"].orEmpty().firstOrNull { it["id"] == openId && it["isDeleted"] != true }
-    LaunchedEffect(target) { if (target != null) { open = target; opened = true } }
+    // The list behind follows the opened record's space, so it still shows the record once the sheet is closed
+    // (an "Only me" SMS import opens Personal even when Family was the last space used).
+    LaunchedEffect(target) { if (target != null) { open = target; opened = true; familyView = LiveRecords.familyViewFor(target) } }
     // If the record has not reached the on-screen list yet, read just that record (this account's own "Only me"
     // first, then the family's) so the notification still opens it. Nothing outside this account's access is read.
     LaunchedEffect(openId) {
@@ -613,7 +615,7 @@ fun TransactionsScreen(
         val rec = listOf(true, false).firstNotNullOfOrNull { private ->
             runCatching { env.repo.fetchOneFromServer(env.familyId, env.uid, "expenses", mapOf("id" to openId, com.familyhub.app.data.remote.PRIVATE_FLAG to private)) }.getOrNull()
         }
-        if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true }
+        if (!opened && rec != null && rec["isDeleted"] != true) { open = rec; opened = true; familyView = LiveRecords.familyViewFor(rec) }
     }
     if (openId.isNotBlank() && com.familyhub.app.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect {
         android.util.Log.d("TxnOpen", "screen: expenses=${env.data["expenses"]?.size} opened=$opened open=${open != null}")

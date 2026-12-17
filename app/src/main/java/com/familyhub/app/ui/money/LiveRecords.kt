@@ -9,4 +9,11 @@ package com.familyhub.app.ui.money
  */
 object LiveRecords {
     fun <T> effective(fromRoute: List<T>, live: List<T>?): List<T> = live ?: fromRoute
+
+    /**
+     * The space a list should show when it opens one record (a notification tap): the record's own space, so that after
+     * the record is closed the list behind it contains it. An "Only me" record (the private flag, as RecordRepository
+     * sets it) opens Personal; a shared record opens Family. Returns true for the Family view.
+     */
+    fun familyViewFor(record: Map<String, Any?>): Boolean = record["_private"] != true
 }

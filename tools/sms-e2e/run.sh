@@ -75,6 +75,13 @@ if [ -n "$B" ]; then set -- $B; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2
   grep -q '1,234' t.xml && r=PASS || r=FAIL
 else r=FAIL; fi
 check "tapping the notification opens that transaction" $r
+# Closing the opened transaction leaves the Transactions list in that record's space (Personal for an "Only me" import),
+# so the list behind it shows the record (owner checklist: "the Transactions list shows it").
+adb shell input keyevent KEYCODE_BACK; sleep 3
+adb shell uiautomator dump /sdcard/l.xml >/dev/null 2>&1; adb pull /sdcard/l.xml l.xml >/dev/null 2>&1
+grep -q 'text="Transactions"' l.xml && grep -q '1,234' l.xml && ! grep -q '0 entries' l.xml && r=PASS || r=FAIL
+check "after closing the opened transaction the Transactions list behind it shows that record" $r
+grep -o 'text="[^"]\+"' l.xml 2>/dev/null | sort -u | head -20 | sed 's/^/INFO list-behind: /'
 # Without the 4 s fallback: the screen itself must receive the record (it follows the records while it opens).
 adb logcat -d | grep -q "TxnOpen.*screen: expenses=1" && r=PASS || r=FAIL
 check "the opened Transactions screen follows the records without the fallback" $r
