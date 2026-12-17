@@ -79,6 +79,10 @@ check "tapping the notification opens that transaction" $r
 # so the list behind it shows the record (owner checklist: "the Transactions list shows it").
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb shell uiautomator dump /sdcard/l.xml >/dev/null 2>&1; adb pull /sdcard/l.xml l.xml >/dev/null 2>&1
+# A brand-new account's welcome tour can sit under the opened transaction; skip it as a person would.
+S=$(grep -o 'text="Skip"[^>]*bounds="[^"]*"' l.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+if [ -n "$S" ]; then set -- $S; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 4
+  adb shell uiautomator dump /sdcard/l.xml >/dev/null 2>&1; adb pull /sdcard/l.xml l.xml >/dev/null 2>&1; fi
 grep -q 'text="Transactions"' l.xml && grep -q '1,234' l.xml && ! grep -q '0 entries' l.xml && r=PASS || r=FAIL
 check "after closing the opened transaction the Transactions list behind it shows that record" $r
 grep -o 'text="[^"]\+"' l.xml 2>/dev/null | sort -u | head -20 | sed 's/^/INFO list-behind: /'
