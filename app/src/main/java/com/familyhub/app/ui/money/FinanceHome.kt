@@ -597,6 +597,8 @@ fun TransactionsScreen(
     var onlyUncat by rememberSaveable { mutableStateOf(preset == "uncategorised") }
     // D08: from the Accuracy check, only bank debits that may repeat an EMI saved here.
     var onlyEmiDoubles by rememberSaveable { mutableStateOf(preset == "emi_doubles") }
+    // 2.2 drill-down: only the money back not yet linked to a purchase (it lowers "Total spent"), to open and link.
+    var onlyBack by rememberSaveable { mutableStateOf(false) }
     var showBreakdown by rememberSaveable { mutableStateOf(true) }
     var open by remember { mutableStateOf<Rec?>(null) }
     var editing by remember { mutableStateOf<Rec?>(null) }
@@ -679,7 +681,8 @@ fun TransactionsScreen(
     }
     // UAT build 244 (D02): one filtered set feeds the total, the entry count, the breakdown and the list, so the
     // breakdown never shows categories the filter has left out. The category tap narrows the list only.
-    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds, tag, tagged) {
+    val scoped = remember(expenses, kind, range, query, source, onlyUncat, items, doubleIds, tag, tagged, onlyBack) {
+        if (onlyBack) FinanceMonth.moneyBack(expenses, range.from, range.to) else
         FinanceMonth.list(expenses, kind, range.from, range.to, query)
             .filter { source.isBlank() || (if (source == UNTAGGED) isUntagged(it)
                 else com.familyhub.app.money.Recategorize.sourceOf(it).equals(source, true)) }
@@ -694,7 +697,9 @@ fun TransactionsScreen(
             else FinanceMonth.normName(label) == FinanceMonth.normName(category)
         }
     }
-    val breakdown = remember(scoped, kind) { FinanceMonth.breakdown(scoped, kind) }
+    // Money back is counted as the amount received; everything else as the tab (spending after own refunds, or income).
+    val shownKind = if (onlyBack) FinanceMonth.Kind.INCOME else kind
+    val breakdown = remember(scoped, shownKind) { FinanceMonth.breakdown(scoped, shownKind) }
     val days = remember(list) { FinanceMonth.byDay(list) }
     val fmtDay = remember { SimpleDateFormat("EEE, d MMM", Locale.getDefault()) }
     val fmtShort = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
@@ -726,7 +731,7 @@ fun TransactionsScreen(
         ) {
             item {
                 SegmentedControl(listOf("Expenses", "Income"), if (kind == FinanceMonth.Kind.EXPENSE) "Expenses" else "Income", {
-                    kind = if (it == "Income") FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE
+                    kind = if (it == "Income") FinanceMonth.Kind.INCOME else FinanceMonth.Kind.EXPENSE; onlyBack = false
                     category = ""
                 })
             }
@@ -747,17 +752,18 @@ fun TransactionsScreen(
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(if (kind == FinanceMonth.Kind.EXPENSE) "Total spent" else "Total income", style = MaterialTheme.typography.labelMedium)
+                            Text(if (onlyBack) "Money back not yet linked" else if (kind == FinanceMonth.Kind.EXPENSE) "Total spent" else "Total income", style = MaterialTheme.typography.labelMedium)
                             // Unfiltered spending matches Finance home: money back not yet linked to its purchase lowers it.
-                            val whole = kind == FinanceMonth.Kind.EXPENSE && category.isBlank() && query.isBlank() && source.isBlank() &&
+                            val whole = !onlyBack && kind == FinanceMonth.Kind.EXPENSE && category.isBlank() && query.isBlank() && source.isBlank() &&
                                 !onlyUncat && !onlyEmiDoubles && tag.isBlank()
                             val spent = if (whole) FinanceMonth.spent(list, expenses, range.from, range.to) else null
-                            Text(rupees(spent?.net ?: FinanceMonth.total(list, kind)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                                color = if (kind == FinanceMonth.Kind.INCOME) Green else Color.Unspecified)
+                            Text(rupees(spent?.net ?: FinanceMonth.total(list, shownKind)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                                color = if (shownKind == FinanceMonth.Kind.INCOME) Green else Color.Unspecified)
                             Text("${list.size} " + if (list.size == 1) "entry" else "entries", style = MaterialTheme.typography.bodySmall)
                             if (spent != null && spent.unlinkedRefunds > 0) Text(
-                                "${rupees(spent.gross)} spent − ${rupees(spent.unlinkedRefunds)} money back not yet linked to a purchase",
-                                style = MaterialTheme.typography.bodySmall
+                                "${rupees(spent.gross)} spent − ${rupees(spent.unlinkedRefunds)} money back not yet linked to a purchase. Show it",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable(onClickLabel = "Show money back not yet linked") { onlyBack = true; category = "" }
                             )
                         }
                         TextButton(onClick = { showBreakdown = !showBreakdown }) { Text(if (showBreakdown) "Hide breakdown" else "Breakdown") }
@@ -784,6 +790,13 @@ fun TransactionsScreen(
                     }) { Text("Rename or merge tag") }
                 }
                 if (tagStatus.value.isNotBlank()) Text(tagStatus.value, style = MaterialTheme.typography.bodySmall)
+            }
+            if (onlyBack) item {
+                Column {
+                    GlassFilterChip(selected = true, onClick = { onlyBack = false }, label = { Text("Money back not yet linked  ✕") })
+                    Text("Open an entry and link it to its purchase: the purchase then shows its refund and this list gets shorter. Total spent already counts it.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
             if (onlyUncat || uncatCount > 0 || onlyEmiDoubles) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -866,7 +879,7 @@ fun TransactionsScreen(
                     Row(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 6.dp)) {
                         Text(fmtDay.format(Date(day)), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
-                        Text(rupees(FinanceMonth.total(rows, kind)), style = MaterialTheme.typography.labelMedium,
+                        Text(rupees(FinanceMonth.total(rows, shownKind)), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
                     }
                 }

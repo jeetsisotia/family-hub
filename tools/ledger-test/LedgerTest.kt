@@ -1064,4 +1064,14 @@ fun emiLinkChecks() {
         sp.net == 75000L && sp.gross == 100000L && sp.unlinkedRefunds == 25000L, sp)
     check("exact totals: money back larger than spending never shows below zero",
         FinanceMonth.spent(emptyList(), moneyBack, mo12.from, mo12.to).net == 0L)
+    val backMix = moneyBack + listOf(
+        mapOf("id" to "merged", "type" to "INCOME", "isRefund" to true, "refundOf" to "p", "amountInr" to 40.0, "dateMillis" to at(2026, 12, 10), "isDeleted" to false),
+        mapOf("id" to "salary", "type" to "INCOME", "amountInr" to 900.0, "dateMillis" to at(2026, 12, 11), "isDeleted" to false),
+        mapOf("id" to "old", "type" to "INCOME", "isRefund" to true, "amountInr" to 60.0, "dateMillis" to at(2026, 11, 20), "isDeleted" to false)
+    )
+    check("drill-down: money back not yet linked lists only this month's unlinked refunds (not merged ones, salary or last month)",
+        FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).map { it["id"] } == listOf("b"), FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).map { it["id"] })
+    check("drill-down: the listed money back adds up to the amount taken off Total spent",
+        FinanceMonth.moneyBack(backMix, mo12.from, mo12.to).sumOf { Ledger.paiseOf(it) } ==
+            FinanceMonth.spent(FinanceMonth.list(backMix, FinanceMonth.Kind.EXPENSE, mo12.from, mo12.to), backMix, mo12.from, mo12.to).unlinkedRefunds)
 }
