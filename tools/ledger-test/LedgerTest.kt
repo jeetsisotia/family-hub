@@ -4,6 +4,7 @@ import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.LoanPrepay
 import com.familyhub.app.money.Xirr
 import com.familyhub.app.money.Investments
+import com.familyhub.app.money.MoneyPlans
 import java.util.Calendar
 
 var failures = 0
@@ -1167,5 +1168,64 @@ fun emiLinkChecks() {
         val alloc = Investments.allocation(listOf(h, mapOf("id" to "fd", "type" to "investment", "kind" to "Fixed deposit", "currentValueInr" to 200000.0), mapOf("id" to "z", "type" to "investment", "kind" to "Gold")))
         check("investments: allocation by kind from entered values, largest first, holdings without a value left out",
             alloc == listOf("Fixed deposit" to 2_00_000_00L, "Mutual fund / SIP" to 1_26_000_00L), alloc)
+    }
+    // 2.2 reimbursements, lending, sinking funds, yearly / financial-year summaries.
+    run {
+        val travel = mapOf("id" to "t1", "type" to "EXPENSE", "title" to "Client visit cab", "amountInr" to 1200.0, "dateMillis" to at(2026, 5, 10),
+            "reimbursable" to true, "reimburseFrom" to "Employer", "isDeleted" to false)
+        val hotel = mapOf("id" to "t2", "type" to "EXPENSE", "title" to "Hotel", "amountInr" to 4500.0, "dateMillis" to at(2026, 6, 2),
+            "reimbursable" to true, "reimburseFrom" to "Employer", "refundAmount" to 4500.0, "isDeleted" to false)
+        val part = mapOf("id" to "t3", "type" to "EXPENSE", "title" to "Medical", "amountInr" to 3000.0, "dateMillis" to at(2026, 7, 1),
+            "reimbursable" to true, "reimburseFrom" to "Insurer", "refundAmount" to 1000.0, "isDeleted" to false)
+        val rs = MoneyPlans.reimbursements(listOf(travel, hotel, part, travel + ("id" to "t4") + ("isDeleted" to true)))
+        val rt = MoneyPlans.reimbursementTotals(rs)
+        check("reimbursements: outstanding = amount − money back linked (₹1,200 + ₹2,000), deleted ignored",
+            rs.size == 3 && rt.outstandingPaise == 3_200_00L && rt.openCount == 2, rt)
+        check("reimbursements: a fully reimbursed spend is settled and counts as no spending", rs.single { it.id == "t2" }.settled &&
+            Ledger.paise(Ledger.spendAmount(hotel)) == 0L)
+        check("reimbursements: grouped by who pays back, largest first", rt.byPayer == listOf("Insurer" to 2_000_00L, "Employer" to 1_200_00L), rt.byPayer)
+        check("reimbursements: oldest open claim date is reported", rt.oldestOpenMillis == at(2026, 5, 10))
+
+        val lend = listOf(
+            MoneyPlans.lendingEntry("Ravi", MoneyPlans.LENT, 5000.0, at(2026, 3, 1), "u", "Me", 0L),
+            MoneyPlans.lendingEntry("ravi ", MoneyPlans.REPAID_TO_ME, 2000.0, at(2026, 4, 1), "u", "Me", 0L),
+            MoneyPlans.lendingEntry("Asha", MoneyPlans.BORROWED, 800.0, at(2026, 3, 5), "u", "Me", 0L),
+            MoneyPlans.lendingEntry("Neha", MoneyPlans.LENT, 300.0, at(2026, 3, 5), "u", "Me", 0L),
+            MoneyPlans.lendingEntry("Neha", MoneyPlans.REPAID_TO_ME, 300.0, at(2026, 3, 9), "u", "Me", 0L))
+        val lb = MoneyPlans.lendingBalances(lend)
+        check("lending: Ravi owes ₹3,000 (names matched ignoring case/spaces), you owe Asha ₹800, Neha settled and hidden",
+            lb.map { it.person to it.owedToMePaise } == listOf("Ravi" to 3_000_00L, "Asha" to -800_00L), lb)
+        check("lending: entries are moves, never spending or income", lend.none { Ledger.isSpend(it) || Ledger.isIncome(it) })
+
+        val now = at(2026, 12, 17)
+        val sk = MoneyPlans.sinking(24000.0, 6000.0, at(2026, 6, 17), at(2027, 6, 17), now)
+        check("sinking fund: ₹18,000 left over 6 months is ₹3,000 a month", sk.monthsLeft == 6 && sk.monthlyPaise == 3_000_00L, sk)
+        check("sinking fund: half the time gone expects ₹12,000 saved, so ₹6,000 is behind", sk.expectedByNowPaise == 12_000_00L && sk.onTrack == false, sk)
+        check("sinking fund: a reached target needs nothing more", MoneyPlans.sinking(5000.0, 5000.0, null, at(2027, 1, 1), now).let { it.reached && it.monthlyPaise == 0L })
+        check("sinking fund: a past date with money left is overdue and asks for the rest now",
+            MoneyPlans.sinking(5000.0, 1000.0, null, at(2026, 11, 1), now).let { it.overdue && it.monthlyPaise == 4_000_00L })
+        check("sinking fund: an uneven amount is rounded up to the paisa (₹100 over 3 months = ₹33.34)",
+            MoneyPlans.sinking(100.0, 0.0, null, at(2027, 3, 17), now).monthlyPaise == 33_34L)
+
+        val fy = MoneyPlans.financialYear(2026)
+        check("financial year: FY 2026-27 runs 1 Apr 2026 to 31 Mar 2027", fy.label == "FY 2026-27" && fy.from == at(2026, 4, 1) - 12 * 3_600_000L &&
+            MoneyPlans.financialYearOf(at(2027, 3, 31)).label == "FY 2026-27" && MoneyPlans.financialYearOf(at(2027, 4, 1)).label == "FY 2027-28", fy)
+        check("financial year: FY 2009-10 label keeps two digits", MoneyPlans.financialYear(2009).label == "FY 2009-10")
+        val yearLedger = listOf(
+            mapOf("id" to "a", "type" to "EXPENSE", "category" to "Insurance", "amountInr" to 24500.0, "dateMillis" to at(2026, 5, 1), "isDeleted" to false),
+            mapOf("id" to "b", "type" to "EXPENSE", "category" to "Dining", "amountInr" to 500.0, "dateMillis" to at(2026, 5, 2), "isDeleted" to false),
+            mapOf("id" to "c", "type" to "INCOME", "category" to "Salary", "amountInr" to 100000.0, "dateMillis" to at(2026, 5, 1), "isDeleted" to false),
+            mapOf("id" to "d", "type" to "SAVING", "category" to "Investments", "amountInr" to 10000.0, "dateMillis" to at(2026, 6, 5), "isDeleted" to false,
+                "investmentId" to "mf1", "investmentFlow" to "contribution"),
+            mapOf("id" to "e", "type" to "EXPENSE", "category" to "Dining", "amountInr" to 900.0, "dateMillis" to at(2027, 4, 2), "isDeleted" to false),
+            travel, hotel)
+        val sum = MoneyPlans.summary(yearLedger, fy)
+        val monthSum = sum.byMonth.sumOf { it.second }
+        check("year summary: income, spending (reimbursed hotel net of money back), investments and saving for FY 2026-27",
+            sum.incomePaise == 1_00_000_00L && sum.spentPaise == 26_200_00L && sum.investedPaise == 10_000_00L && sum.savedPaise == 10_000_00L, sum)
+        check("year summary: twelve months, and the months add up to the year's spending", sum.byMonth.size == 12 && monthSum == sum.spentPaise, monthSum)
+        check("year summary: biggest spend and tax-time record categories (Insurance, Investments) are listed; next year left out",
+            sum.biggest?.get("id") == "a" && sum.records == listOf("Insurance" to 24_500_00L, "Investments" to 10_000_00L), sum.records)
+        check("calendar year: 2026 runs 1 Jan to 31 Dec", MoneyPlans.calendarYear(2026).let { it.from == at(2026, 1, 1) - 12 * 3_600_000L && it.label == "2026" })
     }
 }

@@ -45,6 +45,18 @@ jobs:
       - name: Enforce zero-cost release gate before tag reservation
         run: python3 tools/cost-audit/check.py
 
+      # People must be told what changed: notes for this build (shared with the web copy) before a tag is reserved.
+      - name: Enforce release-notes gate before tag reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          prev="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name | sed -n 's/^build-\([0-9]*\)$/\1/p')"
+          if [ -z "$prev" ]; then echo "::error::Could not read the previous published build."; exit 1; fi
+          git fetch --no-tags origin "refs/tags/build-$prev:refs/tags/build-$prev"
+          python3 tools/release-notes/check.py --build "$N" --previous "$prev"
+
       - name: Reserve release tag on the current main commit
         env:
           N: ${{ github.run_number }}

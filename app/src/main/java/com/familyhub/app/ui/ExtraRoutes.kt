@@ -59,7 +59,7 @@ fun Rec.stringList(key: String): List<String> = (this[key] as? List<*>)?.mapNotN
 val ExtraRouteIds: Set<String> = setOf(
     "profile", "families", "arrange", "assistant", "assistant_voice", "health_hub", "periods", "insights", "cards", "import", "sos",
     "home_hub", "life_hub", "reminders_hub", "arrange_home",
-    "accounts_home", "loans_home", "investments_home", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
+    "accounts_home", "loans_home", "investments_home", "money_plans", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
     "transactions", "transactions_untagged", "transactions_uncategorised", "transactions_other", "transactions_emi_doubles", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
     "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
@@ -197,6 +197,7 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "accounts_home" -> AccountsScreen(env)
         "loans_home" -> LoansScreen(env)
         "investments_home" -> InvestmentsScreen(env)
+        "money_plans" -> com.familyhub.app.ui.money.MoneyPlansScreen(env)
         "due_calendar" -> DueCalendarScreen(env)
         "transfer" -> TransferScreen(env)
         "statement_import" -> com.familyhub.app.ui.money.StatementImportScreen(env)
