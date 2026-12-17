@@ -530,8 +530,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                         )
                                     }
                                     val stock = d.med.num("stock")
-                                    if (stock != null && stock <= 5) {
-                                        Text("${stock.toInt()} left", color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall)
+                                    val supplyLabel = stock?.let { st ->
+                                        val perDay = parseTimes(d.med.str("times")).distinct().size
+                                        com.familyhub.app.health.MedicineSupply.label(
+                                            com.familyhub.app.health.MedicineSupply.supply(st, perDay, d.med.lng("endMillis"), System.currentTimeMillis()))
+                                            ?: if (perDay == 0 && st <= 5) "${st.toInt()} left" else null
+                                    }
+                                    if (supplyLabel != null) {
+                                        Text(supplyLabel, color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall)
                                     } else if (late) {
                                         Text("Missed?", color = Color(0xFFFF3B30), style = MaterialTheme.typography.labelSmall)
                                     }

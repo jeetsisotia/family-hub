@@ -175,6 +175,8 @@ jobs:
           run "Health and AI limits (health-test)" $W/health.jar
           (cd tools/health-test && kotlinc $A/health/DoseRules.kt DoseRulesTest.kt -include-runtime -d $W/dose.jar 2>&1 | grep -v warning || true)
           run "Medicine doses: one completion and one stock change per dose (health-test)" $W/dose.jar
+          (cd tools/health-test && kotlinc $A/health/MedicineSupply.kt MedicineSupplyTest.kt -include-runtime -d $W/supply.jar 2>&1 | grep -v warning || true)
+          run "Medicine days of supply from the dose schedule (health-test)" $W/supply.jar
           (cd tools/health-test && kotlinc $A/health/PeriodRules.kt PeriodRulesTest.kt -include-runtime -d $W/period.jar 2>&1 | grep -v warning || true)
           run "Period dates: no duplicates or overlaps (health-test)" $W/period.jar
           (cd tools/capture-test && kotlinc $A/ui/platform/CaptureRules.kt CaptureRulesTest.kt -include-runtime -d $W/capture.jar 2>&1 | grep -v warning || true)
