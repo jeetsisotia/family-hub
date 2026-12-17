@@ -18,7 +18,8 @@
       {"emoji": "✅", "text": "A balance adjustment is saved only after you see its amount, date, reason and the balance before and after. Statement matching now asks for the statement date."},
       {"emoji": "📥", "text": "Things you share into SARAH stay with your account, older ones are never dropped to make room, and files over 20 MB are refused instead of being saved incomplete."},
       {"emoji": "🛒", "text": "Shopping prices keep paise when you edit an item, and the bought history can show all past items."},
-      {"emoji": "⚠️", "text": "Votes, decisions, flashcard reviews and research saves now tell you if they could not be saved."}
+      {"emoji": "⚠️", "text": "Votes, decisions, flashcard reviews and research saves now tell you if they could not be saved."},
+      {"emoji": "💬", "text": "Saved AI conversations are no longer cut at 100 conversations or 200 messages, the limits are shown in Conversations, and a deleted conversation stays deleted if you turn sync on later."}
     ]},
     {"id": 25, "build": 347, "web": false, "date": "Dec 2026", "title": "Plans, reimbursements and year reviews", "items": [
       {"emoji": "🧾", "text": "New in the Money hub: Plans & reviews. See a year review for the financial year (April to March) or the calendar year: income, spending, saving, investing, months and top categories."},

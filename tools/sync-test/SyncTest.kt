@@ -40,6 +40,9 @@ fun main() {
     check("chat sync: edited after the delete on this device is kept and sent", C.plan(listOf(st("x", 9)), listOf(st("x", 5, true))).push == listOf("x"))
     check("chat sync: messages only in the older copy are kept", C.extraFromOlder(listOf("me:hi", "ai:hello", "me:q2", "ai:a2"), listOf("me:hi", "ai:hello", "me:q3")) == listOf(2))
     check("chat sync: repeated messages counted, not merged away", C.extraFromOlder(listOf("me:ok"), listOf("me:ok", "me:ok")) == listOf(1))
+    check("chat sync: earlier messages missing from a trimmed copy stay first",
+        C.extraFromOlder(listOf("ai:a2", "me:q3"), listOf("me:q1", "ai:a1", "me:q2", "ai:a2")).let { it == listOf(0, 1, 2) && C.leadingRun(it) == 3 })
+    check("chat sync: later offline messages still go last", C.leadingRun(listOf(2)) == 0 && C.leadingRun(listOf(0, 3)) == 1 && C.leadingRun(emptyList()) == 0)
     check("chat sync: trims oldest to fit", C.trimToBytes(listOf(400_000, 300_000, 300_000)) == 1 && C.trimToBytes(listOf(10, 10)) == 0)
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
