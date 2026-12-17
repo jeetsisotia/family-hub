@@ -1,6 +1,7 @@
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.MerchantRules
 import com.familyhub.app.money.FinanceMonth
+import com.familyhub.app.money.LoanPrepay
 import java.util.Calendar
 
 var failures = 0
@@ -1087,4 +1088,25 @@ fun emiLinkChecks() {
     check("utilisation: combined = total outstanding ÷ total limit over cards with a limit (₹3,000 of ₹30,000 = 10%, 2 cards)",
         tu != null && tu.pct == 10 && tu.usedPaise == 300000L && tu.limitPaise == 3000000L && tu.cards == 2, tu)
     check("utilisation: none when no card has a limit", Ledger.totalUtilization(listOf(st1.copy(limit = null))) == null)
+    // 2.2 prepayment simulation (whole paise, month by month; bank charges not included).
+    run {
+        val bal = 10_00_000_00L; val rate = 9.0; val emi = Ledger.paise(Ledger.emi(1000000.0, 9.0, 120))   // ₹10 lakh, 9 %, 10 years
+        val base = LoanPrepay.payoff(bal, rate, emi)
+        check("prepay: a 10-year EMI repays ₹10 lakh at 9% in 120 months", base?.months == 120, base)
+        check("prepay: total interest over 10 years is about ₹5.2 lakh", base != null && kotlin.math.abs(base.interestPaise - 52_000_000L) < 1_000_000L, base)
+        val t = LoanPrepay.effect(bal, rate, emi, 2_00_000_00L, LoanPrepay.Mode.REDUCE_TENURE)
+        check("prepay: ₹2 lakh now, keep the EMI: the loan ends sooner and interest falls", t != null && t.monthsSaved > 0 && t.interestSavedPaise > 0 && t.emiAfterPaise == emi, t)
+        check("prepay: interest saved equals interest before minus interest after", t != null && t.interestSavedPaise == t.before.interestPaise - t.after.interestPaise)
+        val e = LoanPrepay.effect(bal, rate, emi, 2_00_000_00L, LoanPrepay.Mode.REDUCE_EMI)
+        check("prepay: ₹2 lakh now, keep the months: the EMI falls and the months stay", e != null && e.emiAfterPaise < emi && e.monthsSaved == 0 && e.interestSavedPaise > 0, e)
+        check("prepay: reducing tenure saves more interest than reducing the EMI", t != null && e != null && t.interestSavedPaise > e.interestSavedPaise)
+        val f = LoanPrepay.effect(bal, rate, emi, bal, LoanPrepay.Mode.REDUCE_TENURE)
+        check("prepay: paying the whole outstanding principal closes the loan and saves all remaining interest",
+            f != null && f.closes && f.after.months == 0 && f.interestSavedPaise == base!!.interestPaise, f)
+        check("prepay: more than the outstanding counts as closing it (only the outstanding is used)",
+            LoanPrepay.effect(bal, rate, emi, bal + 5_000_00L, LoanPrepay.Mode.REDUCE_EMI)?.let { it.closes && it.prepayPaise == bal } == true)
+        check("prepay: an EMI that does not cover the interest is not simulated", LoanPrepay.effect(bal, rate, 1_000_00L, 50_000_00L, LoanPrepay.Mode.REDUCE_TENURE) == null)
+        check("prepay: a zero-rate loan saves no interest but ends sooner",
+            LoanPrepay.effect(1_20_000_00L, 0.0, 10_000_00L, 30_000_00L, LoanPrepay.Mode.REDUCE_TENURE)?.let { it.interestSavedPaise == 0L && it.monthsSaved == 3 } == true)
+    }
 }

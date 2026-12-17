@@ -941,6 +941,8 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                     }
                 }
             }
+            // 2.2: what a part-prepayment or closing the loan now would do (calculation only; nothing is recorded).
+            if (l.outstandingPrincipal > 0 && l.emi > 0) item { PrepayCard(l) }
             item { Text("EMI CALENDAR • tap an EMI to link its bank payment or record one", style = MaterialTheme.typography.labelMedium) }
             items(l.schedule, key = { it.no }) { s ->
                 Row(
@@ -1033,6 +1035,51 @@ fun TransferScreen(env: AppEnv) {
                 enabled = !saving && from != null && to != null && (amount.toDoubleOrNull() ?: 0.0) > 0,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (to?.str("type") == "card") "Pay card" else "Transfer") }
+        }
+    }
+}
+
+/** "What if I prepay?" on a loan: interest and months saved, from this loan's own figures; bank charges not included. */
+@Composable
+private fun PrepayCard(l: Ledger.LoanStatus) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("What if I prepay?", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Calculate") }
+            }
+            if (open) {
+                val balance = Ledger.paise(l.outstandingPrincipal)
+                val emi = Ledger.paise(l.emi)
+                GlassInputField(
+                    value = amountText, onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' }.take(12) },
+                    singleLine = true, label = { Text("Prepayment amount (₹)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { amountText = Ledger.round2(l.outstandingPrincipal).toString() }) { Text("Close the loan") }
+                }
+                val prepay = amountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let(Ledger::paise)
+                if (prepay != null) {
+                    val tenure = com.familyhub.app.money.LoanPrepay.effect(balance, l.rate, emi, prepay, com.familyhub.app.money.LoanPrepay.Mode.REDUCE_TENURE)
+                    val lower = com.familyhub.app.money.LoanPrepay.effect(balance, l.rate, emi, prepay, com.familyhub.app.money.LoanPrepay.Mode.REDUCE_EMI)
+                    when {
+                        tenure == null -> Text("These loan figures cannot be simulated (check the rate, EMI and principal left).", style = MaterialTheme.typography.bodySmall)
+                        tenure.closes -> Text("Paying ${inr(Ledger.rupees(tenure.prepayPaise))} (the principal left) closes the loan now and saves ${inr(Ledger.rupees(tenure.interestSavedPaise))} of interest still to come.",
+                            style = MaterialTheme.typography.bodyMedium)
+                        else -> {
+                            Text("Keep the EMI: the loan ends ${tenure.monthsSaved} month${if (tenure.monthsSaved == 1) "" else "s"} sooner (${tenure.after.months} EMIs left) and you save ${inr(Ledger.rupees(tenure.interestSavedPaise))} of interest.",
+                                style = MaterialTheme.typography.bodyMedium)
+                            lower?.let { Text("Keep the months: the EMI becomes ${inr(Ledger.rupees(it.emiAfterPaise))} and you save ${inr(Ledger.rupees(it.interestSavedPaise))} of interest.",
+                                style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                }
+                Text("From this loan's principal left, rate and EMI. Your bank's prepayment or foreclosure charges, and which option it allows, are not included. Nothing is recorded.",
+                    style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
