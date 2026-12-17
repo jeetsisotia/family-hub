@@ -19,6 +19,10 @@ on:
         type: choice
         options: ["8", "12", "6"]
         default: "8"
+      e2e_modules:
+        description: Also run the generic create scenario of every supported module form (validation of new e2e scenarios; adds ~25 scenarios)
+        type: boolean
+        default: false
   pull_request:
     branches: [main, integration/sarah-next]
     paths: ["app/**", "build.gradle.kts", "gradle/**", "firebase/firestore.rules", "tools/android-qa/**", ".github/workflows/android-qa.yml"]
@@ -168,8 +172,8 @@ jobs:
       - name: Production-rules authorization tests (Personal / Family / permissions)
         working-directory: firebase/rules-test
         run: |
-          cp ../../tools/android-qa/rules/qa-personal-family.test.mjs .
-          npx firebase emulators:exec --only firestore --project demo-familyhub "node --test qa-personal-family.test.mjs" | tee ../../rules.out
+          cp ../../tools/android-qa/rules/*.test.mjs .
+          npx firebase emulators:exec --only firestore --project demo-familyhub "node --test qa-personal-family.test.mjs qa-sections-documents-location.test.mjs qa-restore-scope.test.mjs" | tee ../../rules.out
           { echo "### Production-rules authorization tests (emulator, synthetic accounts)"; echo; grep -E "^# (tests|pass|fail)" ../../rules.out | sed 's/^# /- /'; } >> "$GITHUB_STEP_SUMMARY"
 
   build:
@@ -296,6 +300,7 @@ jobs:
     timeout-minutes: 40
     env:
       E2E_AREAS: ${{ needs.plan.outputs.e2e == 'all' && ' ' || needs.plan.outputs.e2e }}
+      E2E_MODULES: ${{ inputs.e2e_modules && '--modules' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -357,11 +362,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r -g apk/smsE2e/app-smsE2e.apk
-            python3 tools/android-qa/e2e.py --out e2e-results --areas "$E2E_AREAS"
+            python3 tools/android-qa/e2e.py --out e2e-results --areas "$E2E_AREAS" $E2E_MODULES
       - name: Gate on scenario results
         if: ${{ !cancelled() }}
         run: |
-          python3 tools/android-qa/e2e.py --list --areas "$E2E_AREAS" > e2e-results/expected.tsv
+          python3 tools/android-qa/e2e.py --list --areas "$E2E_AREAS" $E2E_MODULES > e2e-results/expected.tsv
           test -s e2e-results/e2e-results.jsonl || { echo "::error::No e2e results"; exit 1; }
           python3 - <<'PY'
           import collections, json, os
