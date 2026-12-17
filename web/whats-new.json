@@ -9,6 +9,23 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 26, "build": 348, "web": false, "date": "Dec 2026", "title": "Safer medicines, direct editing, smarter categories and balance checks", "items": [
+      {"emoji": "💊", "text": "Marking a medicine dose as taken now counts it once, from Health, the notification or SARAH, and Undo puts back exactly one."},
+      {"emoji": "✏️", "text": "Edit on a card, account, loan or memory now opens only that item, and you return to it after saving."},
+      {"emoji": "🏷️", "text": "Changing a category, from the category list or Edit details, shows every transaction from that merchant: choose only this one, the uncategorised ones, all, or pick them yourself, then apply with Undo."},
+      {"emoji": "🔤", "text": "Merchant names that your bank cuts short now match the full name."},
+      {"emoji": "⚖️", "text": "When your bank or card shows a different balance or available limit, Review the difference shows both figures for the same date and the likely causes, with the entries behind them."},
+      {"emoji": "✅", "text": "A balance adjustment is saved only after you see its amount, date, reason and the balance before and after. Statement matching now asks for the statement date."},
+      {"emoji": "📥", "text": "Things you share into SARAH stay with your account, older ones are never dropped to make room, and files over 20 MB are refused instead of being saved incomplete."},
+      {"emoji": "🛒", "text": "Shopping prices keep paise when you edit an item, and the bought history can show all past items."},
+      {"emoji": "⚠️", "text": "Votes, decisions, flashcard reviews and research saves now tell you if they could not be saved."},
+      {"emoji": "💬", "text": "Saved AI conversations are no longer cut at 100 conversations or 200 messages, the limits are shown in Conversations, and a deleted conversation stays deleted if you turn sync on later."},
+      {"emoji": "💼", "text": "Tracked jobs can be edited, removing one asks first, Prepare application no longer makes a second task for the same job, and deleting your career profile asks first."},
+      {"emoji": "📨", "text": "In chats, a message that fails again after Retry stays marked as not sent, and reactions or pins that cannot be saved now tell you."},
+      {"emoji": "🧾", "text": "Edit on a subscription or insurance bill opens that subscription or policy, not the whole list."},
+      {"emoji": "🏋️", "text": "A gym workout is saved once even if you tap Finish twice or retry after a failure, and a workout in progress survives rotating the phone."},
+      {"emoji": "🗓️", "text": "Logged periods can have their dates edited, the same period cannot be added twice or overlap another, and a delete that fails now tells you."}
+    ]},
     {"id": 25, "build": 347, "web": false, "date": "Dec 2026", "title": "Plans, reimbursements and year reviews", "items": [
       {"emoji": "🧾", "text": "New in the Money hub: Plans & reviews. See a year review for the financial year (April to March) or the calendar year: income, spending, saving, investing, months and top categories."},
       {"emoji": "💼", "text": "Reimbursements: mark a spend that someone will pay you back, then link the money when it arrives; it stops counting as your spending."},

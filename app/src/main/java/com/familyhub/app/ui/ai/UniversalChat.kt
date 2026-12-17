@@ -129,14 +129,48 @@ object ChatStore {
 
     fun toJson(c: Conversation): JSONObject {
         val ms = JSONArray()
-        c.messages.takeLast(200).forEach { ms.put(messageJson(it)) }
+        c.messages.takeLast(MAX_MESSAGES).forEach { ms.put(messageJson(it)) }
         return JSONObject().put("id", c.id).put("t", c.title).put("u", c.updatedAt).put("p", c.pinned).put("ar", c.archived).put("m", ms)
     }
 
-    fun save(ctx: Context, uid: String, all: List<Conversation>) {
+    /** Kept on this phone (stated in AI settings): pinned conversations always, others up to this many, newest first. */
+    const val MAX_CONVERSATIONS = 1000
+    const val MAX_MESSAGES = 2000
+    /** True after a save to this phone failed; the chat screen says so instead of losing history quietly. */
+    val saveFailed = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    fun keep(all: List<Conversation>): List<Conversation> {
+        val (pinned, rest) = all.sortedByDescending { it.updatedAt }.partition { it.pinned }
+        return pinned + rest.take((MAX_CONVERSATIONS - pinned.size).coerceAtLeast(0))
+    }
+
+    fun save(ctx: Context, uid: String, all: List<Conversation>): Boolean {
         val arr = JSONArray()
-        all.sortedByDescending { it.updatedAt }.take(100).forEach { arr.put(toJson(it)) }
-        try { file(ctx, uid)?.writeText(arr.toString()) } catch (_: Exception) { }
+        keep(all).forEach { arr.put(toJson(it)) }
+        val ok = try {
+            val f = file(ctx, uid) ?: return false
+            // Written whole to a temporary file first, then swapped in, so a failure never leaves a half-written history.
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(arr.toString())
+            tmp.renameTo(f) || run { f.writeText(arr.toString()); tmp.delete(); true }
+        } catch (e: Exception) { false }
+        saveFailed.value = !ok
+        return ok
+    }
+
+    private fun deletedFile(ctx: Context, uid: String): File? =
+        com.familyhub.app.core.security.AccountScope.key(uid)?.let { owner -> File(File(ctx.filesDir, "ai_chats").apply { mkdirs() }, "$owner.deleted.json") }
+
+    /** Conversations deleted on this phone (id → time), kept even with cloud sync off, so a later sync cannot bring them back. */
+    fun loadDeleted(ctx: Context, uid: String): Map<String, Long> = try {
+        val o = JSONObject(deletedFile(ctx, uid)?.takeIf { it.exists() }?.readText() ?: "{}")
+        o.keys().asSequence().associateWith { o.getLong(it) }
+    } catch (e: Exception) { emptyMap() }
+
+    fun markDeleted(ctx: Context, uid: String, ids: Collection<String>, at: Long) {
+        val all = (loadDeleted(ctx, uid) + ids.associateWith { at }).entries.sortedByDescending { it.value }.take(5000)
+        val o = JSONObject(); all.forEach { o.put(it.key, it.value) }
+        try { deletedFile(ctx, uid)?.writeText(o.toString()) } catch (_: Exception) { }
     }
 
     fun clear(ctx: Context, uid: String) {
@@ -297,7 +331,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
     var current by remember { mutableStateOf<Conversation?>(null) }
     var syncOn by remember { mutableStateOf(ChatStore.syncOn(context, env.uid)) }
     // Deleted on this device in this session: keeps a late cloud copy from bringing them back.
-    val deletedHere = remember { mutableStateMapOf<String, Long>() }
+    val deletedHere = remember(env.uid) { mutableStateMapOf<String, Long>().also { it.putAll(ChatStore.loadDeleted(context, env.uid)) } }
     var cloudState by remember { mutableStateOf("") }
     var input by remember { mutableStateOf(AiDraft.takeText().orEmpty()) }
     var busy by remember { mutableStateOf(false) }
@@ -402,7 +436,10 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         conversations = conversations.filter { it.id !in ids }
         if (current?.id in ids) current = null
         ChatStore.save(context, env.uid, conversations)
-        if (syncOn) ids.forEach { deletedHere[it] = now; try { ChatCloud.delete(env.uid, it, now) } catch (_: Exception) { } }
+        // Remembered on this phone whatever the sync setting, so turning sync on later cannot restore them.
+        ChatStore.markDeleted(context, env.uid, ids, now)
+        ids.forEach { deletedHere[it] = now }
+        if (syncOn) ids.forEach { try { ChatCloud.delete(env.uid, it, now) } catch (_: Exception) { } }
     }
     // Live sync with the person's account: conversations from the web or another phone appear here, and continue.
     DisposableEffect(env.uid, syncOn) {
@@ -854,6 +891,12 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                         if (it) conversations.forEach { c -> try { ChatCloud.push(env.uid, c) } catch (_: Exception) { } }
                     })
                 }
+                val failedSave by ChatStore.saveFailed.collectAsState()
+                if (failedSave) Text("The last change could not be saved on this phone. It is still shown here; keep the app open and try again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("Saved on this phone: pinned conversations and your ${ChatStore.MAX_CONVERSATIONS} most recent ones, up to ${ChatStore.MAX_MESSAGES} messages each. " +
+                    "The synced copy keeps the latest part of very long conversations. Deleted conversations stay deleted on all your devices.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 var find by remember { mutableStateOf("") }
                 var showArchived by remember { mutableStateOf(false) }
                 if (conversations.size > 4) GlassInputField(value = find, onValueChange = { find = it }, label = { Text("Search conversations") }, singleLine = true, modifier = Modifier.fillMaxWidth())

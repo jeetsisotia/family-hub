@@ -115,6 +115,17 @@ object ChatSyncMath {
         return out
     }
 
+    /**
+     * How many of [extraFromOlder]'s indices are the older copy's opening messages (0, 1, 2, …). Those are earlier
+     * messages that the newer copy no longer carries (a synced copy keeps only the latest part of a long
+     * conversation), so they go before the newer copy's messages, not after, keeping the conversation in order.
+     */
+    fun leadingRun(extra: List<Int>): Int {
+        var n = 0
+        while (n < extra.size && extra[n] == n) n++
+        return n
+    }
+
     /** Keeps the newest messages so one conversation stays well under Firestore's 1 MiB document limit. */
     fun trimToBytes(sizes: List<Int>, maxBytes: Int = 700_000): Int {
         var total = 0

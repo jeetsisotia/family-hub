@@ -71,7 +71,11 @@ object ChatCloud {
                 // Both changed: keep the newer copy, and add messages only this device had.
                 val extra = ChatSyncMath.extraFromOlder(r.messages.map(::key), mine.messages.map(::key))
                 if (extra.isEmpty()) r
-                else r.copy(messages = r.messages + extra.map { mine.messages[it] }, updatedAt = maxOf(r.updatedAt, mine.updatedAt) + 1)
+                else {
+                    val lead = ChatSyncMath.leadingRun(extra)
+                    r.copy(messages = extra.take(lead).map { mine.messages[it] } + r.messages + extra.drop(lead).map { mine.messages[it] },
+                        updatedAt = maxOf(r.updatedAt, mine.updatedAt) + 1)
+                }
                     .also { push(uid, it) }
             }
         }

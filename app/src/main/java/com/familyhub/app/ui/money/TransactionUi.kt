@@ -236,6 +236,8 @@ fun TransactionSheet(
     categoryItems: List<Rec> = sources,
     /** Writes several records in one batch (EMI link and unlink). Without it the EMI link action is hidden. */
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
+    /** Writes one batch and returns when it is saved (or throws): enables the full merchant categorisation review. */
+    writeMany: (suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
     onUnlinkRenewal: ((Rec) -> Unit)? = null,
@@ -252,6 +254,15 @@ fun TransactionSheet(
     val kind = if (type == "INCOME") com.familyhub.app.money.FinanceMonth.Kind.INCOME else com.familyhub.app.money.FinanceMonth.Kind.EXPENSE
     // After a category change: offer the same category for this merchant (like Axio).
     var askMerchant by remember { mutableStateOf<Pair<String, List<Rec>>?>(null) }
+    // The shared merchant review (MerchantReview.kt): nothing is written until Review and apply.
+    var reviewCategory by remember { mutableStateOf<String?>(null) }
+    reviewCategory?.let { c ->
+        if (writeMany != null) MerchantCategoryReview(
+            original = rec, originalSaved = false, category = c, all = all, categoryItems = categoryItems,
+            canRemember = onRemember != null, onRemember = { m, cat -> onRemember?.invoke(m, cat) },
+            write = writeMany, onDone = { reviewCategory = null }
+        )
+    }
     var newCategory by remember { mutableStateOf("") }
     var rememberRule by remember { mutableStateOf(true) }
     askMerchant?.let { (merchant, others) ->
@@ -352,8 +363,12 @@ fun TransactionSheet(
             current = rec.str("category"), recentFrom = all, onDismiss = { showCategories = false }
         ) { c ->
             val changed = !rec.str("category").equals(c, true) || com.familyhub.app.money.Recategorize.autoOther(rec)
-            onSet(rec, com.familyhub.app.money.Recategorize.chosen(c))
             showCategories = false
+            if (changed && writeMany != null && com.familyhub.app.money.MerchantRecategorize.eligible(rec)) {
+                reviewCategory = c
+                return@CategoryPickerSheet
+            }
+            onSet(rec, com.familyhub.app.money.Recategorize.chosen(c))
             val merchant = com.familyhub.app.money.MerchantRules.merchantOf(rec)
             if (changed && type != "TRANSFER" && type != "CARD_PAYMENT" &&
                 com.familyhub.app.money.MerchantRules.key(merchant).isNotBlank()

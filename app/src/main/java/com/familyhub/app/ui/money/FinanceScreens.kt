@@ -358,8 +358,12 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                             "card" -> Ledger.scopedRecord(items, cardId, d.personal)?.takeIf { it.str("type") == "card" }
                                 ?.let { "ccard:" + Ledger.instrumentRouteKey(it) } ?: "cards"
                             "emi" -> detailRoute("loan", loanId, "loan", "finance")
-                            "subscription" -> "subscriptions"
-                            "policy" -> "policies"
+                            // Selected-record editing: open that subscription's or policy's own editor, not the list.
+                            "subscription", "policy" -> {
+                                val module = if (d.kind == "subscription") "subscriptions" else "policies"
+                                val rec = Ledger.scopedRecord(items, d.sourceId, d.personal)?.takeIf { it.str("type") == d.kind }
+                                rec?.let { "edit:$module:" + Ledger.instrumentRouteKey(it) } ?: module
+                            }
                             else -> "finance"
                         }
                     )
@@ -448,7 +452,7 @@ fun AccountsScreen(env: AppEnv) {
     val balances = remember(env.data, accounts, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Accounts", onBack = env.onBack, compact = true) {
-            TextButton(onClick = { env.navigate("accounts") }) { Text("Add / edit") }
+            TextButton(onClick = { env.navigate("accounts") }) { Text("Manage all") }
         }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -551,29 +555,54 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
     }
     var reconcile by remember { mutableStateOf(false) }
     var stmt by remember { mutableStateOf("") }
+    var stmtDate by remember { mutableLongStateOf(Ledger.startOfDay(System.currentTimeMillis()) + 12 * 3_600_000L) }
+    // Guided reconciliation: reported amount and date to explain (from the bank alert, or a statement typed in).
+    var review by remember { mutableStateOf<Pair<Double, Long>?>(null) }
+    review?.let { (amount, at) ->
+        val rep = remember(env.data, amount, at) { com.familyhub.app.money.Reconciliation.account(account, tx, debit, amount, at) }
+        ReconcileSheet(
+            env, title = "Check ${account.str("title")}", what = "balance", report = rep,
+            actions = listOf(
+                ReconcileAction("Set the opening balance and date", "edit:accounts:" + Ledger.instrumentRouteKey(account)),
+                ReconcileAction("Import a statement for missing months", "statement_import"),
+                ReconcileAction("Review possible duplicates", "duplicates"),
+                ReconcileAction("Set the account on entries without one", "transactions_untagged")
+            ),
+            preview = runCatching { com.familyhub.app.money.Reconciliation.adjustmentPreview(account, rep, System.currentTimeMillis()) }.getOrNull(),
+            onAdjust = { _ -> scope.launch { reconcileWithFeedback(env, account, amount, at, context) } },
+            onDismiss = { review = null }
+        )
+    }
     if (reconcile) {
         GlassDialog(
             onDismissRequest = { reconcile = false },
             title = { Text("Match statement balance") },
             text = {
                 Column {
-                    Text("Sarah AI shows ${inr(b.balance)}. Enter the balance on your bank statement or app; the difference is saved as an adjustment, not spending.")
+                    Text("Enter the balance from your bank statement or app and the date it is for. SARAH then compares it with its own balance for that date and explains any difference; nothing is saved until you confirm.")
                     GlassInputField(stmt, { s -> stmt = s.filter { it.isDigit() || it == '.' || it == '-' } }, label = { Text("Statement balance (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    TextButton(onClick = {
+                        val c = Calendar.getInstance().apply { timeInMillis = stmtDate }
+                        DatePickerDialog(context, { _, y, m, d -> stmtDate = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0, 0) }.timeInMillis },
+                            c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+                    }) { Text("Balance at the end of " + formatDate(stmtDate)) }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val v = stmt.toDoubleOrNull()
                     reconcile = false
-                    if (v != null) scope.launch { reconcileWithFeedback(env, account, v, null, context) }
-                }) { Text("Save") }
+                    if (v != null) review = v to Ledger.endOfDay(stmtDate)
+                }) { Text("Compare") }
             },
             dismissButton = { TextButton(onClick = { reconcile = false }) { Text("Cancel") } }
         )
     }
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenTopBar(title = account.str("title"), onBack = env.onBack, compact = true)
+        ScreenTopBar(title = account.str("title"), onBack = env.onBack, compact = true) {
+            TextButton(onClick = { env.navigate("edit:accounts:" + Ledger.instrumentRouteKey(account)) }) { Text("Edit") }
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
@@ -595,9 +624,7 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
                             Text("Bank ${account.str("lastSeenBalanceFrom").ifBlank { "alert" }.lowercase()} reported ${inr(seen)} on ${formatDate(seenAt)}$difference",
                                 style = MaterialTheme.typography.labelMedium)
                             if (off != null && off != 0.0) {
-                                TextButton(onClick = { scope.launch { reconcileWithFeedback(env, account, seen, seenAt, context) } }) {
-                                    Text("Match to ${inr(seen)} (saves a ${inr(off)} adjustment)")
-                                }
+                                TextButton(onClick = { review = seen to seenAt }) { Text("Review the ${inr(kotlin.math.abs(off))} difference") }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -674,7 +701,7 @@ fun CreditCardsScreen(env: AppEnv) {
     val cards = env.itemsInSpace().filter { it.str("type") == "card" && Ledger.live(it) }.sortedBy { it.str("title") }
     val status = remember(env.data, cards) { cards.map { Ledger.cardStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Add / edit") } }
+        ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Manage all") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row { Stat("Total outstanding", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.amountDue }), Modifier.weight(1f), Red) }
@@ -756,6 +783,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
     val issuerDue = remember(env.data, cardId) { DueActions.savedBillForCard(env, card, c, now) }
     val issuerOpen = issuerDue?.takeUnless { it.status == "PAID" }
     var pay by remember { mutableStateOf(false) }
+    var cardReview by remember { mutableStateOf<com.familyhub.app.money.Reconciliation.Report?>(null) }
     val history = c.history.asReversed()
     var selectedStatement by remember(env.uid, env.familyId, cardId) { mutableStateOf<Long?>(null) }
     val selectedCycle = history.firstOrNull { it.statementMillis == selectedStatement } ?: history.lastOrNull()
@@ -769,12 +797,23 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
         tx.filter { Ledger.isSpend(it) && Ledger.touchesCard(it, card) && ((it["dateMillis"] as? Number)?.toLong() ?: 0L) > c.lastStatementMillis - 90 * Ledger.DAY }
     }
     val byCat = spends.groupBy { it.str("category").ifBlank { "Other" } }.mapValues { (_, l) -> l.sumOf { Ledger.paise(Ledger.spendAmount(it)) }.let(Ledger::rupees) }.toList().sortedByDescending { it.second }
+    cardReview?.let { cr ->
+        ReconcileSheet(
+            env, title = "Check ${c.title}", what = "available limit", report = cr,
+            actions = listOf(
+                ReconcileAction("Set the card on entries without one", "transactions_untagged"),
+                ReconcileAction("Edit this card (limit, dates)", "edit:card_list:" + Ledger.instrumentRouteKey(card)),
+                ReconcileAction("Import a card statement", "statement_import")
+            ),
+            preview = null, onAdjust = null, onDismiss = { cardReview = null }
+        )
+    }
     if (pay) {
         val d = issuerOpen ?: Ledger.Due("card:${card.str("id")}:pay", "card", c.title + " bill", c.amountDue.takeIf { it > 0 } ?: c.outstanding, c.minDue, c.dueMillis, "UNPAID", null, "items", card.str("id"), null, "Credit card", Ledger.isPersonal(card))
         DueSheet(env, d) { pay = false }
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = c.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Edit") } }
+        ScreenTopBar(title = c.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("edit:card_list:" + Ledger.instrumentRouteKey(card)) }) { Text("Edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { CardFace(c, card, 1) {} }
             item {
@@ -784,6 +823,12 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
                         Row { Stat("Statement", formatDate(c.lastStatementMillis), Modifier.weight(1f)); Stat("Due date", formatDate(c.dueMillis), Modifier.weight(1f)); Stat("Unbilled", inr(c.unbilled), Modifier.weight(1f)) }
                         Row { Stat("Paid since bill", inr(c.paidSinceStatement), Modifier.weight(1f), Green); Stat("Rewards", (card["rewardPoints"] as? Number)?.toLong()?.toString() ?: "—", Modifier.weight(1f)); Stat("Next statement", formatDate(c.nextStatementMillis), Modifier.weight(1f)) }
                         CardReports(card, now)
+                        Ledger.reportedCardCredit(card, now)?.let { r ->
+                            val cr = remember(env.data, r) { com.familyhub.app.money.Reconciliation.cardAvailable(card, env.data["expenses"].orEmpty(), r.available, r.seenAt) }
+                            if (cr != null && !cr.matches) TextButton(onClick = { cardReview = cr }) {
+                                Text("Review the ${inr(Ledger.rupees(kotlin.math.abs(cr.differencePaise)))} difference in available limit")
+                            }
+                        }
                         if (c.creditBalance > 0) Text("Excess credit ${inr(c.creditBalance)}", style = MaterialTheme.typography.bodySmall)
                         issuerOpen?.let {
                             Text("Issuer bill remaining ${inr(DueActions.payableAmount(env, it))}", style = MaterialTheme.typography.bodySmall)
@@ -853,7 +898,7 @@ fun LoansScreen(env: AppEnv) {
     val loans = env.itemsInSpace().filter { it.str("type") == "loan" && Ledger.live(it) }
     val status = remember(env.data, loans) { loans.map { Ledger.loanStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "Loans & EMI", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Add / edit") } }
+        ScreenTopBar(title = "Loans & EMI", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Manage all") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Row { Stat("Principal left", inr(status.sumOf { it.outstandingPrincipal }), Modifier.weight(1f)); Stat("Interest still to pay", inr(status.sumOf { it.interestPayable }), Modifier.weight(1f), Amber); Stat("Monthly EMIs", inr(status.sumOf { it.emi }), Modifier.weight(1f)) } }
             if (loans.isEmpty()) item { Text("Add a loan with its amount, interest rate, months and first EMI date to get the full EMI calendar.", style = MaterialTheme.typography.bodySmall) }
@@ -904,7 +949,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     }
     var fixing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = l.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Edit") } }
+        ScreenTopBar(title = l.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("edit:loans:" + Ledger.instrumentRouteKey(loan)) }) { Text("Edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // D08: "EMIs already paid" that cannot be a count of past EMIs is never applied; the person confirms instead.
             l.historyProblem?.let { problem ->

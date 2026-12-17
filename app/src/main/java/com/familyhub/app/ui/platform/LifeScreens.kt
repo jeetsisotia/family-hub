@@ -186,7 +186,7 @@ private fun DecisionCard(env: AppEnv, d: Rec) {
         if (d.str("details").isNotBlank()) Text(d.str("details"), style = MaterialTheme.typography.bodyMedium)
         Decisions.tally(options, votes).forEach { (o, n) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(mine == o, { if (!decided) env.scope.launch { runCatching { env.repo.setFieldsScoped(env.familyId, env.uid, "items", d, mapOf("votes.${env.uid}" to o)) } } }, enabled = !decided)
+                RadioButton(mine == o, { if (!decided) env.scope.launch { runCatching { env.repo.setFieldsScoped(env.familyId, env.uid, "items", d, mapOf("votes.${env.uid}" to o)) }.onFailure { Toast.makeText(ctx, "Vote not saved: " + (it.message ?: "try again"), Toast.LENGTH_LONG).show() } } }, enabled = !decided)
                 Text(o, Modifier.weight(1f)); Text("$n")
             }
         }
@@ -194,6 +194,7 @@ private fun DecisionCard(env: AppEnv, d: Rec) {
             env.scope.launch {
                 runCatching { env.repo.setFieldsScoped(env.familyId, env.uid, "items", d, mapOf("status" to "Decided", "decidedOption" to leader, "decidedAt" to System.currentTimeMillis())) }
                     .onSuccess { AuditLog.add(ctx, "You", "Decided \"${d.str("title")}\": $leader", "Recorded") }
+                    .onFailure { Toast.makeText(ctx, "Decision not saved: " + (it.message ?: "try again"), Toast.LENGTH_LONG).show() }
             }
         }) { Text(if (leader == null) "Tie or no votes yet" else "Record decision: $leader") }
     } }
@@ -203,6 +204,7 @@ private fun DecisionCard(env: AppEnv, d: Rec) {
 
 @Composable
 fun StudyScreen(env: AppEnv) {
+    val ctx = LocalContext.current
     val cards = env.data["items"].orEmpty().filter { it.str("type") == "flashcard" && !it.bool("isDeleted") }
     val decks = cards.map { it.str("deck") }.distinct().sorted()
     var deck by remember { mutableStateOf<String?>(null) }
@@ -234,7 +236,7 @@ fun StudyScreen(env: AppEnv) {
                         Button(onClick = {
                             val c = Learning.review(Learning.Card(current.str("id"), (current["box"] as? Number)?.toInt() ?: 1, current.lng("nextReview") ?: 0L), knew, System.currentTimeMillis())
                             showBack = false
-                            env.scope.launch { runCatching { env.repo.setFieldsScoped(env.familyId, env.uid, "items", current, mapOf("box" to c.box, "nextReview" to c.nextReview)) } }
+                            env.scope.launch { runCatching { env.repo.setFieldsScoped(env.familyId, env.uid, "items", current, mapOf("box" to c.box, "nextReview" to c.nextReview)) }.onFailure { Toast.makeText(ctx, "Review not saved: " + (it.message ?: "try again"), Toast.LENGTH_LONG).show() } }
                         }, modifier = Modifier.weight(1f)) { Text(label) }
                     }
                 }
@@ -283,9 +285,13 @@ fun ResearchScreen(env: AppEnv) {
                 Button(onClick = {
                     val content = r.text + if (r.sources.isEmpty()) "" else "\n\nSources:\n" + r.sources.joinToString("\n") { "- ${it.title}: ${it.url}" }
                     env.scope.launch {
-                        runCatching { env.repo.saveScoped(env.familyId, env.uid, "items", null, mapOf("type" to "knowledge", "title" to topic.take(80), "kind" to "Research",
+                        // Same research saved twice = one record (id from its content), not a duplicate.
+                        val researchId = "research_" + java.security.MessageDigest.getInstance("SHA-256").digest((topic + "\u0000" + content).toByteArray())
+                            .take(12).joinToString("") { "%02x".format(it) }
+                        runCatching { env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to researchId, com.familyhub.app.data.remote.PRIVATE_FLAG to true), mapOf("type" to "knowledge", "title" to topic.take(80), "kind" to "Research",
                             "content" to content, "tags" to "research", "createdAt" to System.currentTimeMillis(), "createdByUid" to env.uid), true) }
                             .onSuccess { Toast.makeText(ctx, "Saved to Knowledge vault", Toast.LENGTH_SHORT).show() }
+                            .onFailure { Toast.makeText(ctx, "Not saved: " + (it.message ?: "try again"), Toast.LENGTH_LONG).show() }
                     }
                 }) { Text("Save to Knowledge vault") }
             }
@@ -297,34 +303,40 @@ fun ResearchScreen(env: AppEnv) {
 
 /** Things shared to ALZÉRA from other apps, waiting to be filed. Kept on this phone. */
 object CaptureInbox {
-    data class Item(val id: String, val text: String, val file: String, val mime: String, val at: Long)
+    /** [owner]: the account signed in when it was shared ("" for captures made before owners were recorded). */
+    data class Item(val id: String, val text: String, val file: String, val mime: String, val at: Long, val owner: String = "", val note: String = "")
     private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("fh_capture", Context.MODE_PRIVATE)
     fun all(ctx: Context): List<Item> = runCatching {
         val a = JSONArray(p(ctx).getString("q", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.optString("id"), it.optString("t"), it.optString("f"), it.optString("m"), it.optLong("a")) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.optString("id"), it.optString("t"), it.optString("f"), it.optString("m"), it.optLong("a"), it.optString("o"), it.optString("n")) }
     }.getOrDefault(emptyList())
     private fun save(ctx: Context, l: List<Item>) {
-        val a = JSONArray(); l.forEach { a.put(JSONObject().put("id", it.id).put("t", it.text).put("f", it.file).put("m", it.mime).put("a", it.at)) }
-        p(ctx).edit().putString("q", a.toString()).apply()
+        val a = JSONArray(); l.forEach { a.put(JSONObject().put("id", it.id).put("t", it.text).put("f", it.file).put("m", it.mime).put("a", it.at).put("o", it.owner).put("n", it.note)) }
+        // commit (not apply): a capture is written before the share screen closes, so it cannot be lost.
+        p(ctx).edit().putString("q", a.toString()).commit()
     }
-    fun add(ctx: Context, i: Item) = save(ctx, (all(ctx) + i).takeLast(50))
+    /** False when the inbox is full: nothing older is dropped to make room (the person is told instead). */
+    fun add(ctx: Context, i: Item): Boolean { val cur = all(ctx); if (!CaptureRules.hasRoom(cur.size)) return false; save(ctx, cur + i); return true }
+    fun mine(ctx: Context, uid: String): List<Item> = all(ctx).filter { CaptureRules.visibleTo(it.owner, uid) }
     fun remove(ctx: Context, id: String) = save(ctx, all(ctx).filterNot { it.id == id })
 }
 
 @Composable
 fun CaptureInboxScreen(env: AppEnv) {
     val ctx = LocalContext.current
-    var items by remember { mutableStateOf(CaptureInbox.all(ctx)) }
+    // Only this account's captures (and older ones saved before owners were recorded).
+    var items by remember(env.uid) { mutableStateOf(CaptureInbox.mine(ctx, env.uid)) }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Captured", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Share text, links, pictures or PDFs from any app to \"Save to SARAH AI\". File them here.", style = MaterialTheme.typography.bodySmall) }
+            item { Text("Share text, links, pictures or PDFs from any app to \"Save to SARAH AI\". File them here. Kept on this phone until filed or discarded: up to ${CaptureRules.MAX_ITEMS} items, files up to 20 MB.", style = MaterialTheme.typography.bodySmall) }
             if (items.isEmpty()) item { Text("Nothing captured.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(items, key = { it.id }) { c ->
                 var title by remember(c.id) { mutableStateOf(c.text.lines().firstOrNull().orEmpty().take(60).ifBlank { File(c.file).name.ifBlank { "Captured item" } }) }
                 GlassCard { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(DAYF.format(Date(c.at)) + if (c.file.isNotBlank()) " · " + File(c.file).name else "", style = MaterialTheme.typography.labelSmall)
                     if (c.text.isNotBlank()) Text(c.text.take(400))
+                    if (c.note.isNotBlank()) Text(c.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
@@ -334,11 +346,11 @@ fun CaptureInboxScreen(env: AppEnv) {
                                     "kind" to when { c.file.isNotBlank() -> "File"; url.isNotBlank() -> "Link"; else -> "Note" }, "url" to url,
                                     "content" to c.text + if (c.file.isNotBlank()) "\n[File on this phone: ${File(c.file).name}]" else "", "localFile" to c.file,
                                     "createdAt" to System.currentTimeMillis(), "createdByUid" to env.uid), true) }
-                                    .onSuccess { CaptureInbox.remove(ctx, c.id); items = CaptureInbox.all(ctx); Toast.makeText(ctx, "Saved to Knowledge vault", Toast.LENGTH_SHORT).show() }
+                                    .onSuccess { CaptureInbox.remove(ctx, c.id); items = CaptureInbox.mine(ctx, env.uid); Toast.makeText(ctx, "Saved to Knowledge vault", Toast.LENGTH_SHORT).show() }
                                     .onFailure { Toast.makeText(ctx, "Not saved: ${it.message}", Toast.LENGTH_LONG).show() }
                             }
                         }) { Text("Knowledge vault") }
-                        OutlinedButton(onClick = { CaptureInbox.remove(ctx, c.id); if (c.file.isNotBlank()) File(c.file).delete(); items = CaptureInbox.all(ctx) }) { Text("Discard") }
+                        OutlinedButton(onClick = { CaptureInbox.remove(ctx, c.id); if (c.file.isNotBlank()) File(c.file).delete(); items = CaptureInbox.mine(ctx, env.uid) }) { Text("Discard") }
                     }
                 } }
             }

@@ -248,6 +248,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             ) { family, personal -> family + personal }
         }
 
+    /** The exact document of a record in its own scope (family or this person's "Only me"), or null without an id. */
+    fun docRef(familyId: String, uid: String, collection: String, rec: Rec): com.google.firebase.firestore.DocumentReference? =
+        (rec["id"] as? String)?.takeIf { it.isNotBlank() }?.let { target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(it) }
+
     private fun target(familyId: String, uid: String, collection: String, private: Boolean): CollectionReference =
         if (private) privateCol(uid, collection) else col(familyId, collection)
 
