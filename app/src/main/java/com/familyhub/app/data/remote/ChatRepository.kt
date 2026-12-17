@@ -325,8 +325,11 @@ object ChatRepository {
     }
 
     /** Sends again a message the server refused; the old copy is left as it was. */
-    fun resend(familyId: String, chatId: String, uid: String, name: String, m: Message) =
-        send(familyId, chatId, uid, name, m.text, pollOptions = m.pollOptions)
+    /** Sends a message that did not go through again, keeping what it replied to; [onFailed] if it fails again. */
+    fun resend(familyId: String, chatId: String, uid: String, name: String, m: Message, onFailed: ((String) -> Unit)? = null) =
+        send(familyId, chatId, uid, name, m.text,
+            replyTo = m.takeIf { it.replyToId.isNotBlank() }?.copy(id = m.replyToId, text = m.replyToText, senderName = m.replyToName),
+            forwarded = m.forwarded, pollOptions = m.pollOptions, onFailed = onFailed)
 
     /** Votes for answer [option] of a poll, or clears my vote when null. Only my own vote can change. */
     suspend fun vote(familyId: String, chatId: String, id: String, uid: String, option: Int?) {

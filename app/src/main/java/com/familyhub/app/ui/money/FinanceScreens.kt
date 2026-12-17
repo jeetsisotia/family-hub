@@ -358,8 +358,12 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
                             "card" -> Ledger.scopedRecord(items, cardId, d.personal)?.takeIf { it.str("type") == "card" }
                                 ?.let { "ccard:" + Ledger.instrumentRouteKey(it) } ?: "cards"
                             "emi" -> detailRoute("loan", loanId, "loan", "finance")
-                            "subscription" -> "subscriptions"
-                            "policy" -> "policies"
+                            // Selected-record editing: open that subscription's or policy's own editor, not the list.
+                            "subscription", "policy" -> {
+                                val module = if (d.kind == "subscription") "subscriptions" else "policies"
+                                val rec = Ledger.scopedRecord(items, d.sourceId, d.personal)?.takeIf { it.str("type") == d.kind }
+                                rec?.let { "edit:$module:" + Ledger.instrumentRouteKey(it) } ?: module
+                            }
                             else -> "finance"
                         }
                     )
