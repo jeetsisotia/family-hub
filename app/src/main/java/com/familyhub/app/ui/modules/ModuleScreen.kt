@@ -138,7 +138,12 @@ fun ModuleScreen(
     overview: (@Composable () -> Unit)? = null,
     /** Test screens only: show these records instead of the saved ones, and start in a given state. */
     preview: List<Rec>? = null,
-    previewState: String? = null
+    previewState: String? = null,
+    /**
+     * Edit one record only: its exact scoped key ("private:<id>" or "family:<id>", as Ledger.instrumentRouteKey). Only
+     * that record's editor opens; Cancel and a successful Save both return to the screen that opened it.
+     */
+    editOnly: String? = null
 ) {
     // Section access set by a Family Admin (the security rules enforce the same levels).
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
@@ -325,6 +330,56 @@ fun ModuleScreen(
 
     fun selectedRecs(): List<Rec> = records.filter { com.familyhub.app.ui.money.recKey(it) in selected }
 
+    if (editOnly != null) {
+        val target = records.firstOrNull { com.familyhub.app.money.Ledger.instrumentRouteKey(it) == editOnly }
+            ?: if (':' in editOnly) null else records.filter { it.str("id") == editOnly }.singleOrNull()
+        var waited by remember(editOnly) { mutableStateOf(false) }
+        LaunchedEffect(editOnly) { kotlinx.coroutines.delay(4000); waited = true }
+        val back = { onBack?.invoke(); Unit }
+        when {
+            target == null -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (waited) "This record is not available to edit (it may have been deleted or moved)." else "Opening…")
+                if (waited) TextButton(onClick = back) { Text("Back") }
+            }
+            !mayChange(target) -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(VIEW_ONLY_TEXT); TextButton(onClick = back) { Text("Back") }
+            }
+            conflict == null -> key(editOnly) {
+                RecordForm(
+                    def = def, initial = target, memberNames = memberNames, userName = userName,
+                    settleMembers = settlementRoster, extraOptions = extraOptions,
+                    families = if (def.kind == "settle") emptyList() else families, currentFamilyId = familyId,
+                    onDismiss = back,
+                    onSave = { m -> save(m, target); if (conflict == null) back() }
+                )
+            }
+        }
+        conflict?.let { c ->
+            val who = c.live.str("updatedByName").ifBlank { "Someone" }
+            com.familyhub.app.core.theme.GlassDialog(
+                onDismissRequest = { conflict = null },
+                title = { Text("Changed while you were editing") },
+                text = { Text("$who saved this entry after you opened it. Saving yours as it is would undo their change.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        conflict = null
+                        val merged = com.familyhub.app.data.remote.SyncMath.merge(c.opened, c.mine, c.live)
+                            .filterKeys { it != "id" && it != com.familyhub.app.data.remote.PRIVATE_FLAG }
+                        save(merged, c.live, force = true); back()
+                    }) { Text("Keep both changes") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { conflict = null; save(c.mine, c.live, force = true); back() }) { Text("Use mine") }
+                        TextButton(onClick = { conflict = null }) { Text("Cancel") }
+                    }
+                }
+            )
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(24.dp)) }
+        return
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isFinance && selected.isNotEmpty()) {
@@ -485,7 +540,7 @@ fun ModuleScreen(
                         first = index == 0,
                         last = index == shown.lastIndex,
                         onClick = {
-                            if (def.typeValue == "memory" && onOpen != null) onOpen("memory:" + rec.str("id"))
+                            if (def.typeValue == "memory" && onOpen != null) onOpen("memory:" + com.familyhub.app.money.Ledger.instrumentRouteKey(rec))
                             else if (mayChange(rec)) { editing = rec; showForm = true } else error = VIEW_ONLY_TEXT
                         },
                         onToggle = { checked -> if (mayChange(rec)) toggle(rec, checked) else error = VIEW_ONLY_TEXT },

@@ -578,7 +578,11 @@ class MainActivity : FragmentActivity() {
                                 label = "screen"
                             ) { (shownTab, route) ->
                             // "finance_all" is the full Finance list (bills, EMIs, transfers and more) behind the new dashboard.
-                            val moduleDef = route?.let { if (it == "finance_all") FinanceModule else ModuleByRoute[it] }
+                            // "edit:<module>:<scope>:<id>" opens only that record's editor (selected-record editing).
+                            val editParts = route?.takeIf { it.startsWith("edit:") }?.removePrefix("edit:")?.split(":", limit = 2)
+                            val editKey = editParts?.getOrNull(1)
+                            val moduleDef = if (editParts != null) ModuleByRoute[editParts[0]]
+                                else route?.let { if (it == "finance_all") FinanceModule else ModuleByRoute[it] }
                             val openPageAi: (String) -> Unit = { title -> askAi(title, "") }
                             val pageAi: ((String) -> Unit)? = if (route?.startsWith("assistant") == true) null else openPageAi
                             androidx.compose.runtime.CompositionLocalProvider(com.familyhub.app.ui.ai.LocalPageAi provides pageAi) {
@@ -620,8 +624,9 @@ class MainActivity : FragmentActivity() {
                                 ExtraRoute(route = route, env = envFor(currentFamily))
                             } else if (moduleDef != null) {
                                 val financeOverview: @Composable () -> Unit = { com.familyhub.app.ui.money.FinanceOverview(envFor(currentFamily)) }
-                                key(moduleDef.route) {
+                                key(moduleDef.route, editKey) {
                                     ModuleScreen(
+                                        editOnly = editKey,
                                         overview = if (moduleDef.kind == "finance") financeOverview
                                             else if (moduleDef.route in com.familyhub.app.ui.family.ModuleOverviewRoutes) ({ com.familyhub.app.ui.family.ModuleOverview(moduleDef.route, envFor(currentFamily)) }) else null,
                                         def = moduleDef,

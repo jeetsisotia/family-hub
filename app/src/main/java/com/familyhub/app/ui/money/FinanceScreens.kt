@@ -448,7 +448,7 @@ fun AccountsScreen(env: AppEnv) {
     val balances = remember(env.data, accounts, through) { accounts.map { it to Ledger.accountBalance(it, env.data["expenses"].orEmpty(), debit, through) } }
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Accounts", onBack = env.onBack, compact = true) {
-            TextButton(onClick = { env.navigate("accounts") }) { Text("Add / edit") }
+            TextButton(onClick = { env.navigate("accounts") }) { Text("Manage all") }
         }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -573,7 +573,9 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
         )
     }
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenTopBar(title = account.str("title"), onBack = env.onBack, compact = true)
+        ScreenTopBar(title = account.str("title"), onBack = env.onBack, compact = true) {
+            TextButton(onClick = { env.navigate("edit:accounts:" + Ledger.instrumentRouteKey(account)) }) { Text("Edit") }
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
@@ -674,7 +676,7 @@ fun CreditCardsScreen(env: AppEnv) {
     val cards = env.itemsInSpace().filter { it.str("type") == "card" && Ledger.live(it) }.sortedBy { it.str("title") }
     val status = remember(env.data, cards) { cards.map { Ledger.cardStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Add / edit") } }
+        ScreenTopBar(title = "Credit cards", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Manage all") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row { Stat("Total outstanding", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.outstanding }), Modifier.weight(1f), Amber); Stat("Due now", inr(com.familyhub.app.money.Ledger.sumRupees(status) { it.amountDue }), Modifier.weight(1f), Red) }
@@ -774,7 +776,7 @@ fun CardDetailScreen(env: AppEnv, cardId: String) {
         DueSheet(env, d) { pay = false }
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = c.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("card_list") }) { Text("Edit") } }
+        ScreenTopBar(title = c.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("edit:card_list:" + Ledger.instrumentRouteKey(card)) }) { Text("Edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { CardFace(c, card, 1) {} }
             item {
@@ -853,7 +855,7 @@ fun LoansScreen(env: AppEnv) {
     val loans = env.itemsInSpace().filter { it.str("type") == "loan" && Ledger.live(it) }
     val status = remember(env.data, loans) { loans.map { Ledger.loanStatus(it, env.data["expenses"].orEmpty(), now) } }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "Loans & EMI", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Add / edit") } }
+        ScreenTopBar(title = "Loans & EMI", onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Manage all") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Row { Stat("Principal left", inr(status.sumOf { it.outstandingPrincipal }), Modifier.weight(1f)); Stat("Interest still to pay", inr(status.sumOf { it.interestPayable }), Modifier.weight(1f), Amber); Stat("Monthly EMIs", inr(status.sumOf { it.emi }), Modifier.weight(1f)) } }
             if (loans.isEmpty()) item { Text("Add a loan with its amount, interest rate, months and first EMI date to get the full EMI calendar.", style = MaterialTheme.typography.bodySmall) }
@@ -904,7 +906,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     }
     var fixing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = l.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("loans") }) { Text("Edit") } }
+        ScreenTopBar(title = l.title, onBack = env.onBack, compact = true) { TextButton(onClick = { env.navigate("edit:loans:" + Ledger.instrumentRouteKey(loan)) }) { Text("Edit") } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // D08: "EMIs already paid" that cannot be a count of past EMIs is never applied; the person confirms instead.
             l.historyProblem?.let { problem ->
