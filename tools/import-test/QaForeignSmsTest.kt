@@ -5,7 +5,9 @@ import com.familyhub.app.money.TxnParser
 var failures = 0
 var findings = 0
 fun check(name: String, ok: Boolean, detail: Any? = null) { println((if (ok) "PASS " else "FAIL ") + name + if (!ok && detail != null) " -> $detail" else ""); if (!ok) failures++ }
-fun finding(name: String, holds: Boolean, detail: Any? = null) { if (holds) println("PASS $name") else { findings++; println("FINDING $name ${detail ?: ""}") } }
+// QA_STRICT=1 (set once the owner has fixed the findings) turns every FINDING into a failure, so a fixed defect cannot return.
+val strict = System.getenv("QA_STRICT") == "1"
+fun finding(name: String, holds: Boolean, detail: Any? = null) { if (holds) println("PASS $name") else { findings++; if (strict) failures++; println((if (strict) "FAIL " else "FINDING ") + "$name ${detail ?: ""}") } }
 
 fun main() {
     val now = 1_764_000_000_000L
