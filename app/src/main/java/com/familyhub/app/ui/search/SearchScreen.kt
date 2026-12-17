@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
+import com.familyhub.app.core.search.SearchPrivacy as P
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -176,7 +177,6 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
         // A02 search privacy: typing searches only this phone. Connected apps and Wikipedia get the words only when the
         // person taps that choice below (SearchPrivacy), and a result is dropped as soon as the words change.
         val searchScope = rememberCoroutineScope()
-        val P = com.familyhub.app.core.search.SearchPrivacy
         val connectedApps = remember(env.uid) { com.familyhub.app.core.connectors.TokenConnectors.ALL.count { com.familyhub.app.core.connectors.TokenConnectors.connected(ctx, it.id) } }
         var remoteFor by remember(env.uid) { mutableStateOf("") }
         var remote by remember(env.uid) { mutableStateOf<List<Pair<String, com.familyhub.app.core.connectors.TokenConnectors.Item>>>(emptyList()) }
@@ -187,7 +187,7 @@ fun UniversalSearchScreen(env: AppEnv, initialQuery: String = "") {
             if (!P.stillValid(remoteFor, query)) { remote = emptyList(); remoteFor = "" }
             if (!P.stillValid(wikiFor, query)) { wiki = null; wikiFor = "" }
         }
-        fun searchOutside(dest: com.familyhub.app.core.search.SearchPrivacy.Dest) {
+        fun searchOutside(dest: P.Dest) {
             val q = query.trim()
             if (dest !in P.allowed(q, dest, connectedApps)) return
             remoteBusy = true
