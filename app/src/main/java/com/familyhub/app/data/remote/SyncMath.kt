@@ -19,9 +19,13 @@ object SyncMath {
         else -> runCatching { (v?.javaClass?.getMethod("toDate")?.invoke(v) as? java.util.Date)?.time }.getOrNull() ?: 0L
     }
 
+    /** Equal by value: a whole number stored as Long (100) and returned by a form as Double (100.0) is the same amount. */
+    internal fun same(a: Any?, b: Any?): Boolean =
+        if (a is Number && b is Number) a.toDouble() == b.toDouble() else a == b
+
     /** Field names whose values differ between two versions of a record (metadata ignored). */
     fun changedFields(a: Map<String, Any?>, b: Map<String, Any?>): List<String> =
-        (a.keys + b.keys).filter { it !in META && a[it] != b[it] }.distinct().sorted()
+        (a.keys + b.keys).filter { it !in META && !same(a[it], b[it]) }.distinct().sorted()
 
     /**
      * While a form was open, did someone else save this record? Then saving would overwrite their change.
@@ -38,7 +42,7 @@ object SyncMath {
     /** The other person's change kept, then the fields this person edited in the form put on top. */
     fun merge(opened: Map<String, Any?>, mine: Map<String, Any?>, live: Map<String, Any?>): Map<String, Any?> {
         val out = HashMap(live)
-        for (k in mine.keys) if (opened[k] != mine[k]) out[k] = mine[k]
+        for (k in mine.keys) if (!same(opened[k], mine[k])) out[k] = mine[k]
         return out
     }
 

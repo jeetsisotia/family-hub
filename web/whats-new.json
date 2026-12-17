@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 32, "build": 354, "web": false, "date": "Dec 2026", "title": "Safer edits and dose reminders", "items": [
+      {"emoji": "✏️", "text": "If two people edit the same record, an amount you did not change can no longer overwrite the other person's newer amount."},
+      {"emoji": "💊", "text": "Tapping Taken on a medicine notification now clears it only after the dose is saved. If saving fails, the notification stays and a message tells you."}
+    ]},
     {"id": 31, "build": 353, "web": false, "date": "Dec 2026", "title": "Medicine supply in days", "items": [
       {"emoji": "💊", "text": "Medicine refill warnings now count days of doses left from the times you set, instead of a fixed number of tablets. A medicine taken three times a day warns sooner than one taken once."},
       {"emoji": "📅", "text": "A course that ends before your stock does no longer asks for a refill. These are plain counts from the numbers you entered, assuming one unit per dose, not medical advice."}
