@@ -131,6 +131,26 @@ object Recategorize {
         return Plan(changes, 0)
     }
 
+    /**
+     * Records that name a category and must follow when it is renamed, merged or deleted, so nothing keeps pointing at a
+     * name that no longer exists: merchant rules (they would keep filing new transactions under it) and subcategories
+     * (their "Inside category"). [newName] null means deleted without a replacement: its rules are turned off (kept, so
+     * the person can see and fix them) and its subcategories become main categories. Returns (record, fields) pairs.
+     */
+    fun dependents(items: List<Map<String, Any?>>, oldName: String, newName: String?, now: Long = System.currentTimeMillis()): List<Pair<Map<String, Any?>, Map<String, Any?>>> {
+        val o = FinanceMonth.normName(oldName)
+        val n = newName?.trim()
+        if (o.isEmpty() || (n != null && (n.isEmpty() || n == oldName.trim()))) return emptyList()
+        val live = items.filter { it["isDeleted"] != true && it["id"] is String }
+        val rules = live.filter { it["type"] == MerchantRules.TYPE && FinanceMonth.normName((it["category"] as? String).orEmpty()) == o }
+            .map { it to (if (n == null) mapOf("disabled" to true, "updatedAt" to now) else mapOf("category" to n, "updatedAt" to now)) }
+        val children = live.filter { it["type"] == "category" && FinanceMonth.normName((it["parent"] as? String).orEmpty()) == o }
+            // A subcategory is never moved inside itself (merging a main category into one of its own subcategories).
+            .filter { n == null || FinanceMonth.normName((it["title"] as? String).orEmpty()) != FinanceMonth.normName(n) }
+            .map { it to mapOf("parent" to (n ?: "None"), "updatedAt" to now) }
+        return rules + children
+    }
+
     /** Deleting a category: its entries move to [moveTo] (for example "Other"). */
     fun moveAll(records: List<Map<String, Any?>>, fromName: String, moveTo: String, now: Long = System.currentTimeMillis()): Plan =
         rename(records, fromName, moveTo, now)

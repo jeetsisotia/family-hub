@@ -90,13 +90,33 @@ object MerchantRules {
     fun categoryFor(merchant: String, items: List<Map<String, Any?>>): String? {
         val mw = words(merchant).take(4)
         if (mw.isEmpty()) return null
-        val rules = items.filter { it["type"] == TYPE && it["isDeleted"] != true && !(it["category"] as? String).isNullOrBlank() }
+        val rules = active(items)
         fun ruleWords(r: Map<String, Any?>) = words((r["merchant"] as? String).orEmpty()).take(4)
         val inside = rules.filter { r -> ruleWords(r).let { rw -> rw.isNotEmpty() && rw.size <= mw.size && same(merchant, (r["merchant"] as? String).orEmpty()) } }
         if (inside.isNotEmpty()) return inside.maxByOrNull { ruleWords(it).size }?.get("category") as? String
         val wider = rules.filter { r -> same(merchant, (r["merchant"] as? String).orEmpty()) }
             .map { it["category"] as String }.distinct()
         return wider.singleOrNull()
+    }
+
+    /** Rules in use: not deleted, not turned off, with a category. Turned-off rules are kept but categorise nothing. */
+    fun active(items: List<Map<String, Any?>>): List<Map<String, Any?>> = all(items).filter { it["disabled"] != true }
+
+    /** Every rule the person can manage, turned off ones included, by merchant name. */
+    fun all(items: List<Map<String, Any?>>): List<Map<String, Any?>> =
+        items.filter { it["type"] == TYPE && it["isDeleted"] != true && !(it["category"] as? String).isNullOrBlank() }
+            .sortedBy { ((it["title"] as? String) ?: (it["merchant"] as? String).orEmpty()).lowercase() }
+
+    /** Entries from this rule's merchant (live, not split parents): what Reapply would review. */
+    fun covered(rule: Map<String, Any?>, txns: List<Map<String, Any?>>): List<Map<String, Any?>> {
+        val m = (rule["merchant"] as? String).orEmpty()
+        val rw = words(m).take(4)
+        if (rw.isEmpty()) return emptyList()
+        // As in [categoryFor]: a "Swiggy Instamart" rule covers "Swiggy Instamart Bangalore", not plain "Swiggy".
+        return txns.filter { t ->
+            val name = merchantOf(t)
+            t["isDeleted"] != true && name.isNotBlank() && rw.size <= words(name).take(4).size && same(name, m)
+        }
     }
 
     /** Same id for the same merchant, so changing the category again updates the rule instead of adding one. */

@@ -76,6 +76,7 @@ object Hubs {
             HubItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
             HubItem("investments_home", "Investments", Icons.Outlined.ShowChart),
             HubItem("money_plans", "Plans & reviews", Icons.Outlined.EventNote),
+            HubItem("merchant_rules", "Category rules", Icons.Outlined.Rule),
             HubItem("due_calendar", "Bills due", Icons.Outlined.EventNote),
             HubItem("transfer", "Transfer", Icons.Outlined.SwapHoriz),
             HubItem("settle", "Settle up", Icons.Outlined.Groups),

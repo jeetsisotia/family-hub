@@ -1463,9 +1463,19 @@ fun CategoriesScreen(env: AppEnv) {
         }
     }
     if (adding) CategoryDialog(env, null, tab, { adding = false }) { adding = false }
+    // Merchant rules and subcategories that name the category follow it, so none keeps pointing at an old name.
+    fun followCategory(old: String, new: String?) {
+        val deps = com.familyhub.app.money.Recategorize.dependents(env.data["items"].orEmpty(), old, new)
+        if (deps.isEmpty()) return
+        env.scope.launch {
+            try { env.repo.setFieldsMany(env.familyId, env.uid, "items", deps) }
+            catch (e: Exception) { android.widget.Toast.makeText(ctx, "Rules and subcategories for \"$old\" were not updated: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     editing?.let { c ->
         CategoryDialog(env, c, c.kind, { editing = null }) { newName ->
             editing = null
+            if (newName != c.name) followCategory(c.name, newName)
             if (newName != c.name && com.familyhub.app.money.Recategorize.usage(expenses, c.name) > 0) renamed = c.name to newName
         }
     }
@@ -1505,6 +1515,7 @@ fun CategoriesScreen(env: AppEnv) {
                         val p = com.familyhub.app.money.Recategorize.moveAll(expenses, c.name, moveTo)
                         applyCategoryPlan(env, ctx, p, "${p.count} from ${c.name} to $moveTo") { changesTick++ }
                     }
+                    followCategory(c.name, if (n > 0) moveTo else null)
                     env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                 }) { Text(if (n > 0) "Move $n and delete" else "Delete", color = Red) }
             },
@@ -1512,6 +1523,7 @@ fun CategoriesScreen(env: AppEnv) {
                 Row {
                     if (n > 0) TextButton(onClick = {
                         deleting = null
+                        followCategory(c.name, null)
                         env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                     }) { Text("Delete only") }
                     TextButton(onClick = { deleting = null }) { Text("Cancel") }
@@ -1536,6 +1548,7 @@ fun CategoriesScreen(env: AppEnv) {
                         merging = null; mergeInto = null
                         if (plan != null) {
                             if (plan.count > 0) applyCategoryPlan(env, ctx, plan, "${plan.count} from ${c.name} to $into (merge)") { changesTick++ }
+                            followCategory(c.name, into)
                             env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                         }
                     }) { Text("Merge", fontWeight = FontWeight.Bold) }
