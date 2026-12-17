@@ -2,6 +2,7 @@ import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.MerchantRules
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.LoanPrepay
+import com.familyhub.app.money.Xirr
 import java.util.Calendar
 
 var failures = 0
@@ -1108,5 +1109,25 @@ fun emiLinkChecks() {
         check("prepay: an EMI that does not cover the interest is not simulated", LoanPrepay.effect(bal, rate, 1_000_00L, 50_000_00L, LoanPrepay.Mode.REDUCE_TENURE) == null)
         check("prepay: a zero-rate loan saves no interest but ends sooner",
             LoanPrepay.effect(1_20_000_00L, 0.0, 10_000_00L, 30_000_00L, LoanPrepay.Mode.REDUCE_TENURE)?.let { it.interestSavedPaise == 0L && it.monthsSaved == 3 } == true)
+    }
+    // 2.2 investments: XIRR from real dated flows only.
+    run {
+        fun d(y: Int, m: Int, dd: Int) = at(y, m, dd)
+        val one = Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -1_00_000_00L), Xirr.Flow(d(2026, 1, 1), 1_10_000_00L)))
+        check("xirr: ₹1 lakh grown to ₹1.1 lakh in one year is 10% a year", one != null && kotlin.math.abs(one - 0.10) < 0.0005, one)
+        val two = Xirr.xirr(listOf(Xirr.Flow(d(2024, 1, 1), -1_00_000_00L), Xirr.Flow(d(2026, 1, 1), 1_21_000_00L)))
+        check("xirr: ₹1 lakh to ₹1.21 lakh in two years is 10% a year (compounded)", two != null && kotlin.math.abs(two - 0.10) < 0.0005, two)
+        val loss = Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -1_00_000_00L), Xirr.Flow(d(2026, 1, 1), 90_000_00L)))
+        check("xirr: a fall to ₹90,000 in a year is −10% a year", loss != null && kotlin.math.abs(loss + 0.10) < 0.0005, loss)
+        // 12 monthly SIPs of ₹10,000 and a value of ₹1,26,000 a month after the last: about 9–10 % a year.
+        val sip = (1..12).map { Xirr.Flow(d(2025, it, 5), -10_000_00L) } + Xirr.Flow(d(2026, 1, 5), 1_26_000_00L)
+        val r = Xirr.xirr(sip)
+        check("xirr: 12 monthly ₹10,000 SIPs worth ₹1,26,000 give about 9.8% a year", r != null && r in 0.09..0.11, r)
+        check("xirr: the rate found makes the net present value zero (to the paisa)",
+            r != null && kotlin.math.abs(Xirr.npv(r, sip, sip.first().atMillis)) < 1.0)
+        check("xirr: no return without both money in and value out", Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -100L), Xirr.Flow(d(2025, 6, 1), -100L))) == null)
+        check("xirr: no return on less than a day of history", Xirr.xirr(listOf(Xirr.Flow(d(2025, 1, 1), -100L), Xirr.Flow(d(2025, 1, 1), 110L))) == null)
+        val s = Xirr.summary(sip)
+        check("xirr: summary invested ₹1,20,000, value ₹1,26,000, gain ₹6,000", s.investedPaise == 1_20_000_00L && s.receivedPaise == 1_26_000_00L && s.gainPaise == 6_000_00L, s)
     }
 }
