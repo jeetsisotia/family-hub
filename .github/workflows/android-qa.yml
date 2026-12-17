@@ -173,7 +173,7 @@ jobs:
         working-directory: firebase/rules-test
         run: |
           cp ../../tools/android-qa/rules/*.test.mjs .
-          npx firebase emulators:exec --only firestore --project demo-familyhub "node --test qa-personal-family.test.mjs qa-sections-documents-location.test.mjs" | tee ../../rules.out
+          npx firebase emulators:exec --only firestore --project demo-familyhub "node --test qa-personal-family.test.mjs qa-sections-documents-location.test.mjs qa-restore-scope.test.mjs" | tee ../../rules.out
           { echo "### Production-rules authorization tests (emulator, synthetic accounts)"; echo; grep -E "^# (tests|pass|fail)" ../../rules.out | sed 's/^# /- /'; } >> "$GITHUB_STEP_SUMMARY"
 
   build:
