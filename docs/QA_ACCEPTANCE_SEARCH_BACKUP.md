@@ -38,3 +38,8 @@ specified in `docs/ANDROID_QA_MATRIX.md`; activate with the milestone. Recurring
 ## Wiring
 - `qa-restore-scope.test.mjs` is run by the existing QA `prod-rules` job (QA-owned workflow, one extra file, no extra job or runner minute worth noting).
 - The 44 local Kotlin checks (`tools/ledger-test/QaIntegrityTest.kt`, `tools/health-test/QaHealthIntegrityTest.kt`) need two lines in `unit-tests.yml` (a shared file owned by Primary Claude); proposed on #118.
+
+
+## Status after #267 / Build 350 (logic level, source reviewed)
+`tools/restore-test/QaRestorePlanTest.kt` (35 checks, PASS) now activates the logic-level part of S1, S2, S4, S5, S6, R6, R7, R8, R9: no network destination without an explicit tap (any query length), connected apps not contacted when none connected, blank words never sent, results dropped when words change, per-account recent-search slot (none signed out, legacy device-wide slot never reused), search seeds dropped for another account, same id in Personal/Family and across collections kept as separate scoped entries, cross-family backup refused even when confirmed, other-scope id never duplicated, a deleted-here entry never revived, newer local edit kept as CONFLICT, retry plans no new writes, verification by scoped key. `SearchScreen.kt` and `DataToolsScreen.kt` call these functions (reviewed).
+Still gated on the emulator (needs an agreed CI window): S1/S2 request-log proof, S3 web search regression, S4/S5 account switch UI, R6-R9 persisted-record proof from a synthetic backup file, R10 safe cancel, R11 missing-attachment reporting, R12 encrypted backup (not yet implemented, planned 2.1/6.1).
