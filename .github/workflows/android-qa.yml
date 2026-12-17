@@ -19,6 +19,10 @@ on:
         type: choice
         options: ["8", "12", "6"]
         default: "8"
+      e2e_fixtures:
+        description: Run ONLY the independent investigation fixtures (F6 assistant retry, S1 concurrent edit) in an agreed CI window
+        type: boolean
+        default: false
       e2e_modules:
         description: Also run the generic create scenario of every supported module form (validation of new e2e scenarios; adds ~25 scenarios)
         type: boolean
@@ -300,7 +304,7 @@ jobs:
     timeout-minutes: 40
     env:
       E2E_AREAS: ${{ needs.plan.outputs.e2e == 'all' && ' ' || needs.plan.outputs.e2e }}
-      E2E_MODULES: ${{ inputs.e2e_modules && '--modules' || '' }}
+      E2E_MODULES: ${{ inputs.e2e_fixtures && '--fixtures' || (inputs.e2e_modules && '--modules' || '') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

@@ -1085,6 +1085,87 @@ def module_scenarios():
     return out
 
 
+# ---------------- independent investigation fixtures (opt-in: --fixtures) ----------------
+# Reproduce suspected defects from the QA findings register on the emulator with synthetic data and judge them by the
+# persisted records, never by the screen alone. They run only on request (workflow input e2e_fixtures) in an agreed window.
+
+def tap_any(c, labels, wait=2):
+    for lb in labels:
+        if c.screen().find(lb, True):
+            c.tap(lb, exact=True, wait=wait)
+            return lb
+    raise Fail(f"none of {labels} is on the screen", c.screen())
+
+
+def f6_assistant_retry(c):
+    """F6: an assistant action card whose first save is not acknowledged (stalled ack) is retried. Exactly ONE record may exist
+    afterwards, and the live EXPENSE total must be the card's amount once (₹40.00 = 4000 paise)."""
+    def mine():
+        return [d for d in c.db("expenses") if "Rajesh" in json.dumps(d) or str(d.get("amountInr", "")).startswith("40")]
+    before = len(c.db("expenses")); c.net("stall_ack")
+    c.launch("assistant")   # the demo route asks its four fixed prompts itself; the first is the Rs. 40 expense
+    c.snap("assistant with cards")
+    lb = tap_any(c, ["Add", "Save", "Confirm", "Add expense", "Log"])
+    c.step(f"tapped the card button '{lb}' with the server acknowledgement stalled")
+    time.sleep(12); c.snap("after stalled save")
+    c.net("forward")
+    s = c.screen()
+    if s.find("Retry", True):
+        c.tap("Retry", exact=True, wait=4); c.step("tapped Retry")
+    else:
+        c.warn("the card did not show Retry after the stalled save (it may have confirmed or still be saving)")
+    time.sleep(6)
+    rows = mine(); ids = sorted(d["_id"] for d in rows)
+    live = [d for d in rows if d.get("isDeleted") not in (True, "true")]
+    total = sum(round(float(d.get("amountInr") or 0) * 100) for d in live)
+    c.step(f"persisted after Retry: {len(live)} live record(s) {ids}, total {total} paise (documents before: {before})")
+    if len(live) != 1:
+        dump_db(); raise Fail(f"F6 reproduced: {len(live)} live records after Retry (expected exactly 1): {ids}", c.screen())
+    if total != 4000:
+        raise Fail(f"F6: live total is {total} paise, expected 4000", c.screen())
+    if not str(live[0]["_id"]).startswith("ai"):
+        c.warn(f"record id '{live[0]['_id']}' does not start with 'ai' (the stable per-card id of Build 352+)")
+
+
+def s1_concurrent_edit(c):
+    """S1: a person opens a record, someone else saves a new number, then the first person saves an unrelated edit and keeps
+    both changes. The newer number must survive. The record is seeded with a whole number (stored as an integer, as older data is)."""
+    wid, path = "qa_s1_wish", f"users/{UID}/items/qa_s1_wish"
+    now = int(time.time() * 1000)
+    base = {"type": "product", "title": "QA S1 Wish", "price": 100, "notes": "a", "isDeleted": False, "updatedAt": now - 120000, "updatedByUid": "someone-else", "updatedByName": "Asha"}
+    if c.rest("PATCH", path, base) != 200:
+        raise Fail("harness: could not seed the S1 record")
+    c.launch("wishlist"); c.expect("QA S1 Wish"); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
+    try:
+        c.tap_scrolling("Edit")
+    except Exception:
+        c.step("no Edit button; the tap on the row may have opened the form directly")
+    c.snap("editor"); c.fill("Notes", "b by me", clear=True)
+    c.rest("PATCH", path, {**base, "price": 150, "updatedAt": now, "updatedByUid": "someone-else"})
+    c.step("another person saved price 150 while the form was open"); time.sleep(4)
+    c.tap("Save", exact=True, wait=3); c.snap("after save")
+    if c.screen().find("Keep both changes", True):
+        c.step("conflict dialog shown"); c.tap("Keep both changes", exact=True, wait=3)
+    else:
+        c.warn("no 'Changed while you were editing' dialog appeared after the other person's save")
+    time.sleep(3)
+    row = [d for d in c.db("items", "private") if d["_id"] == wid]
+    if not row:
+        raise Fail("S1: the record vanished", c.screen())
+    price = float(row[0].get("price") or 0); notes = row[0].get("notes")
+    c.step(f"persisted: price={price}, notes={notes!r}")
+    if price != 150.0:
+        raise Fail(f"S1 reproduced on the emulator: the other person's newer price 150 was overwritten by {price}", c.screen())
+    if notes != "b by me":
+        raise Fail(f"S1: my notes edit was lost (notes={notes!r})", c.screen())
+
+
+FIXTURES = [
+    ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
+    ("fixture_s1_concurrent_edit", "Life", s1_concurrent_edit),
+]
+
+
 def thumb(name):
     try:
         p = f"/tmp/e2e-{name}.png"
@@ -1106,11 +1187,12 @@ def main():
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--only", default="")
     ap.add_argument("--modules", action="store_true", help="also run the generic create scenario of every supported module form (opt-in until validated)")
+    ap.add_argument("--fixtures", action="store_true", help="run ONLY the independent investigation fixtures (opt-in, agreed CI window)")
     ap.add_argument("--areas", default="", help="comma-separated areas to run (empty = every scenario); --list honours it, so the gate compares against the same set")
     ap.add_argument("--list", action="store_true", help="print the expected scenarios (name, area, warnable|strict) and exit")
     a = ap.parse_args()
     areas = set(filter(None, (x.strip() for x in a.areas.split(","))))
-    scenarios = SCENARIOS + (module_scenarios() if a.modules else [])
+    scenarios = FIXTURES if a.fixtures else SCENARIOS + (module_scenarios() if a.modules else [])
     if a.list:
         for name, area, _ in scenarios:
             if areas and area not in areas:
