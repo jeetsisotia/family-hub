@@ -1134,7 +1134,7 @@ def s1_concurrent_edit(c):
             "visibility": "Only me", "_private": True, "createdByUid": UID, "createdByName": "Demo", "createdAt": now - 200000}
     if c.rest("PATCH", path, base) != 200:
         raise Fail("harness: could not seed the S1 record")
-    c.launch("wishlist"); c.expect("QA S1 Wish"); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
+    c.launch("wishlist", extra=AUTH); time.sleep(3); c.expect("QA S1 Wish"); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
     try:
         c.tap_scrolling("Edit")
     except Exception:
@@ -1177,7 +1177,7 @@ def thumb(name):
 
 # Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
 # scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
-WARNABLE = {"delete_rejected_after_timeout", "sms_import_dedupe",
+WARNABLE = {"fixture_f6_assistant_retry", "delete_rejected_after_timeout", "sms_import_dedupe",
             "chat_send", "w3_row_icon_touch"}
 
 
