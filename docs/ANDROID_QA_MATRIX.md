@@ -296,3 +296,10 @@ Acceptance for F6 (gated on a fix or an agreed CI window): run the same card twi
 | S2 | Same cause in `changedFields`/`conflict`: `100` vs `100.0` is listed as a changed field (spurious conflict warning) | confirmed logic-level, low | 2.1/A02 |
 | S3 | A field removed in my copy is kept from the other person's copy (merge cannot express a removal) | suspected, low (forms usually blank a value rather than remove it) | 2.1/A02 |
 | S4 | Captures saved before owners were recorded stay visible to every account on the phone | documented limit in `CaptureRules` ("nothing disappears"); owner decision on legacy captures belongs to A11 | 2.1/A11 |
+
+### Goal contribution history (logic level, main 2c54a6cb, offline)
+`tools/phase3-test/QaGoalHistoryTest.kt` (4 checks PASS + 2 findings; `QA_STRICT=1` makes findings fail): running total exact in paise, newest first, withdrawals clamp at zero, completion recorded once.
+| # | Behaviour reproduced | Classification | Milestone |
+|---|---|---|---|
+| G1 | `Goals.contributionFields` keeps only the newest 200 contributions in the goal record (`take(200)`) while `savedInr` keeps counting. With 250 synthetic contributions of ₹100.01–₹102.50 the saved total is ₹25,313.75 but the history holds 200 entries and the per-member breakdown adds up to only ₹20,301.00, so the screen's per-person totals no longer add up to the total | confirmed logic-level defect (data completeness; needs 200+ contributions to a single goal, so low frequency); fits the roadmap's "accessible complete history" | 2.2 goals / 2.1 A02 |
+| G2 | `AgentRouting.save` keeps only 60 agent tasks (`list.take(60)`) in phone storage, so the 61st task silently drops the oldest | suspected source-level risk (Android SharedPreferences; not run locally) | 2.4/A06 |
