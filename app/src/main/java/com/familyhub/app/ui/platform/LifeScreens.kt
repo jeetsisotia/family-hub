@@ -204,6 +204,7 @@ private fun DecisionCard(env: AppEnv, d: Rec) {
 
 @Composable
 fun StudyScreen(env: AppEnv) {
+    val ctx = LocalContext.current
     val cards = env.data["items"].orEmpty().filter { it.str("type") == "flashcard" && !it.bool("isDeleted") }
     val decks = cards.map { it.str("deck") }.distinct().sorted()
     var deck by remember { mutableStateOf<String?>(null) }
