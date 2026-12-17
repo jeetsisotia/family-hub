@@ -340,7 +340,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         all = all,
         onDismiss = onDismiss,
         onEdit = { onDismiss(); onEdit(rec) },
-        onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (_: Exception) { } } },
+        onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } } },
         // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
         onSetMany = { changes ->
             env.scope.launch {
@@ -392,7 +392,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                         mapOf("id" to MerchantRules.ruleId(merchant), PRIVATE_FLAG to true),
                         MerchantRules.ruleData(merchant, category, System.currentTimeMillis()), true
                     )
-                } catch (_: Exception) { }
+                } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Rule not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         }
     )
@@ -1298,13 +1298,13 @@ fun CategoryDialog(env: AppEnv, existing: CustomCategory?, defaultKind: String, 
 }
 
 /** Saves a new order for the family's categories after an up/down tap; only moved categories are written. */
-private fun reorderOwn(env: AppEnv, own: List<CustomCategory>, index: Int, delta: Int) {
+private fun reorderOwn(env: AppEnv, ctx: android.content.Context, own: List<CustomCategory>, index: Int, delta: Int) {
     val changes = com.familyhub.app.money.Recategorize.reorder(own.map { it.name }, index, delta)
     if (changes.isEmpty()) return
     env.scope.launch {
         changes.forEach { (name, order) ->
             own.firstOrNull { it.name == name }?.let { c ->
-                try { env.repo.setFieldsScoped(env.familyId, env.uid, "items", c.rec, mapOf("order" to order, "updatedAt" to System.currentTimeMillis())) } catch (_: Exception) { }
+                try { env.repo.setFieldsScoped(env.familyId, env.uid, "items", c.rec, mapOf("order" to order, "updatedAt" to System.currentTimeMillis())) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Order not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show(); return@launch }
             }
         }
     }
@@ -1372,9 +1372,9 @@ fun CategoriesScreen(env: AppEnv) {
                                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More for ${c.name}: move up, move down, merge") }
                                     com.familyhub.app.core.theme.GlassDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         DropdownMenuItem(text = { Text("Move up") }, enabled = pos > 0, leadingIcon = { Icon(Icons.Outlined.KeyboardArrowUp, null) },
-                                            onClick = { menu = false; reorderOwn(env, own, pos, -1) })
+                                            onClick = { menu = false; reorderOwn(env, ctx, own, pos, -1) })
                                         DropdownMenuItem(text = { Text("Move down") }, enabled = pos < own.size - 1, leadingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, null) },
-                                            onClick = { menu = false; reorderOwn(env, own, pos, 1) })
+                                            onClick = { menu = false; reorderOwn(env, ctx, own, pos, 1) })
                                         DropdownMenuItem(text = { Text("Merge into…") }, leadingIcon = { Icon(Icons.Outlined.CallMerge, null) },
                                             onClick = { menu = false; merging = c; pickMerge = true })
                                     }
@@ -1458,14 +1458,14 @@ fun CategoriesScreen(env: AppEnv) {
                         val p = com.familyhub.app.money.Recategorize.moveAll(expenses, c.name, moveTo)
                         applyCategoryPlan(env, ctx, p, "${p.count} from ${c.name} to $moveTo") { changesTick++ }
                     }
-                    env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                    env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                 }) { Text(if (n > 0) "Move $n and delete" else "Delete", color = Red) }
             },
             dismissButton = {
                 Row {
                     if (n > 0) TextButton(onClick = {
                         deleting = null
-                        env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                        env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                     }) { Text("Delete only") }
                     TextButton(onClick = { deleting = null }) { Text("Cancel") }
                 }
@@ -1489,7 +1489,7 @@ fun CategoriesScreen(env: AppEnv) {
                         merging = null; mergeInto = null
                         if (plan != null) {
                             if (plan.count > 0) applyCategoryPlan(env, ctx, plan, "${plan.count} from ${c.name} to $into (merge)") { changesTick++ }
-                            env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (_: Exception) { } }
+                            env.scope.launch { try { env.repo.setFieldScoped(env.familyId, env.uid, "items", c.rec, "isDeleted", true) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Category not deleted: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                         }
                     }) { Text("Merge", fontWeight = FontWeight.Bold) }
                 },
