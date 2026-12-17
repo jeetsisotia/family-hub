@@ -23,6 +23,19 @@ fun FinHealthScreen(env: AppEnv) {
     val r by produceState<FinHealth.Result?>(null, env.data) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FinHealth.compute(env.data, now, budget) }
     }
+    // Net-worth history: this month's private snapshot, written only when missing or changed (about once a month).
+    val NW = com.familyhub.app.money.NetWorthHistory
+    LaunchedEffect(r) {
+        val res = r ?: return@LaunchedEffect
+        if (res.assets <= 0.0 && res.debts <= 0.0) return@LaunchedEffect
+        val fresh = NW.data(res.assets, res.debts, now)
+        val id = NW.id(now)
+        val existing = env.data["items"].orEmpty().firstOrNull { it["id"] == id && it[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }
+        if (NW.needsWrite(existing, fresh)) try {
+            env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to id, com.familyhub.app.data.remote.PRIVATE_FLAG to true), fresh, true)
+        } catch (_: Exception) { /* retried the next time the screen opens; the figures above are unaffected */ }
+    }
+    val history = remember(env.data) { NW.series(env.data["items"].orEmpty().filter { it[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }) }
     var extraText by remember { mutableStateOf("2000") }
     var cardRateText by remember { mutableStateOf("42") }
     var cut by remember { mutableStateOf(10) }
@@ -70,6 +83,17 @@ fun FinHealthScreen(env: AppEnv) {
                         Row2("Bank, cash and savings goals", inr(res.assets))
                         Row2("Card balances and loans", "− " + inr(res.debts))
                         Text("Property, gold and investments are not counted unless saved as accounts or goals.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (history.size >= 2) {
+                            Text("By month (recorded when you open this screen, kept only for you)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                            val names = java.text.DateFormatSymbols(java.util.Locale.ENGLISH).shortMonths
+                            history.takeLast(12).reversed().forEachIndexed { i, p ->
+                                val prev = history.takeLast(12).reversed().getOrNull(i + 1)
+                                val delta = prev?.let { p.netPaise - it.netPaise }
+                                Row2("${names[p.month]} ${p.year}", inr(com.familyhub.app.money.Ledger.rupees(p.netPaise)) +
+                                    (delta?.takeIf { it != 0L }?.let { (if (it > 0) "  ▲ " else "  ▼ ") + inr(com.familyhub.app.money.Ledger.rupees(kotlin.math.abs(it))) } ?: ""))
+                            }
+                        } else Text("A month-by-month history builds up from this month, one figure each month.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

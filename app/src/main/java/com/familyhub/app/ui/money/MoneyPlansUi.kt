@@ -56,12 +56,13 @@ fun MoneyPlansScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Plans & reviews", onBack = env.onBack, compact = true) {}
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("year" to "Year review", "claims" to "Reimbursements", "lending" to "Lending", "sinking" to "Sinking funds").forEach { (k, l) ->
+            listOf("year" to "Year review", "salary" to "Salary", "claims" to "Reimbursements", "lending" to "Lending", "sinking" to "Sinking funds").forEach { (k, l) ->
                 GlassFilterChip(selected = tab == k, onClick = { tab = k }, label = { Text(l, maxLines = 1) })
             }
         }
         when (tab) {
             "year" -> YearReview(ledger, now)
+            "salary" -> SalaryTab(ledger, now)
             "claims" -> Reimbursements(env, ledger, now)
             "lending" -> Lending(env, ledger)
             else -> SinkingFunds(env, now)
@@ -164,8 +165,20 @@ private fun Reimbursements(env: AppEnv, ledger: List<Map<String, Any?>>, now: Lo
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row { Text(r.title.ifBlank { "Spend" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(prs(r.amountPaise)) }
-                    Text("${formatDate(r.atMillis)} • from ${r.from}", style = MaterialTheme.typography.labelSmall, color = PMuted)
-                    if (r.settled) Text("Paid back in full", color = PGain, style = MaterialTheme.typography.labelMedium)
+                    Text("${formatDate(r.atMillis)} • from ${r.from}" + (if (r.claimNumber.isNotBlank()) " • claim ${r.claimNumber}" else ""), style = MaterialTheme.typography.labelSmall, color = PMuted)
+                    if (r.isInsurance) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        MoneyPlans.CLAIM_STATUSES.forEach { st ->
+                            GlassFilterChip(selected = r.claimStatus == st, onClick = {
+                                val spend = rec(r.id) ?: return@GlassFilterChip
+                                scope.launch {
+                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", spend, mapOf("claimStatus" to st, "updatedAt" to System.currentTimeMillis())) }
+                                    catch (e: Exception) { toast("Not saved: " + (e.message ?: "try again")) }
+                                }
+                            }, label = { Text(st) })
+                        }
+                    }
+                    if (r.rejected) Text("Claim rejected: no longer counted as money to come" + (if (r.receivedPaise > 0) " (${prs(r.receivedPaise)} received stays linked)" else ""), color = PMuted, style = MaterialTheme.typography.labelMedium)
+                    else if (r.settled) Text("Paid back in full", color = PGain, style = MaterialTheme.typography.labelMedium)
                     else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Waiting for ${prs(r.outstandingPaise)}" + (if (r.receivedPaise > 0) " (${prs(r.receivedPaise)} received)" else ""), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                         TextButton(onClick = { receiving = r }) { Text("Link money received") }
@@ -176,6 +189,10 @@ private fun Reimbursements(env: AppEnv, ledger: List<Map<String, Any?>>, now: Lo
     }
     if (marking) {
         var from by rememberSaveable { mutableStateOf("Employer") }
+        // Insurance claims: pick a saved policy, then the bill; the claim is tracked like any other money owed back.
+        val policies = remember(env.data) { env.data["items"].orEmpty().filter { it.str("type") == "policy" && Ledger.live(it) } }
+        var policy by remember { mutableStateOf<Map<String, Any?>?>(null) }
+        var claimNo by rememberSaveable { mutableStateOf("") }
         val spends = remember(ledger) {
             ledger.filter { Ledger.isSpend(it) && it["reimbursable"] != true && (it.lng("dateMillis") ?: 0L) > now - 365L * 86_400_000L }
                 .sortedByDescending { it.lng("dateMillis") ?: 0L }.take(40)
@@ -183,14 +200,22 @@ private fun Reimbursements(env: AppEnv, ledger: List<Map<String, Any?>>, now: Lo
         AlertDialog(onDismissRequest = { marking = false }, title = { Text("Who pays you back?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassInputField(value = from, onValueChange = { from = it.take(40) }, singleLine = true, label = { Text("For example Employer, Insurer, Asha") }, modifier = Modifier.fillMaxWidth())
+                    if (policy == null) GlassInputField(value = from, onValueChange = { from = it.take(40) }, singleLine = true, label = { Text("For example Employer, Insurer, Asha") }, modifier = Modifier.fillMaxWidth())
+                    if (policies.isNotEmpty()) {
+                        Text("Or an insurance claim on:", style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            policies.forEach { p -> GlassFilterChip(selected = policy === p, onClick = { policy = if (policy === p) null else p }, label = { Text(p.str("title").ifBlank { "Policy" }, maxLines = 1) }) }
+                        }
+                        if (policy != null) GlassInputField(value = claimNo, onValueChange = { claimNo = it.take(40) }, singleLine = true, label = { Text("Claim number (optional)") }, modifier = Modifier.fillMaxWidth())
+                    }
                     Text("Then tap the spend:", style = MaterialTheme.typography.labelMedium)
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(spends) { r ->
                             Column(Modifier.fillMaxWidth().clickable {
                                 marking = false
                                 scope.launch {
-                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, mapOf("reimbursable" to true, "reimburseFrom" to from.trim().ifBlank { "Not set" }, "updatedAt" to System.currentTimeMillis())) }
+                                    val pol = policy
+                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, if (pol != null) MoneyPlans.insuranceClaim(Ledger.instrumentRouteKey(pol), pol.str("title"), claimNo, System.currentTimeMillis()) else mapOf("reimbursable" to true, "reimburseFrom" to from.trim().ifBlank { "Not set" }, "updatedAt" to System.currentTimeMillis())) }
                                     catch (e: Exception) { toast("Not saved: " + (e.message ?: "try again")) }
                                 }
                             }.padding(vertical = 6.dp)) {
@@ -335,3 +360,40 @@ private fun SinkingFunds(env: AppEnv, now: Long) {
         }
     }
 }
+
+/** Money 2.2 salary tracking: salary credits by month from the ledger, the usual pay day and changes; nothing estimated. */
+@Composable
+private fun SalaryTab(ledger: List<Map<String, Any?>>, now: Long) {
+    val s = remember(ledger, now) { MoneyPlans.salary(ledger, now) }
+    val monthName = remember { java.text.DateFormatSymbols(java.util.Locale.ENGLISH).shortMonths }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Income entries in the Salary category, or with salary words such as \"SAL CR\" in the bank message. " +
+                "Change an entry's category to Salary to include it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (s.months.isEmpty()) item { Text("No salary credits found yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    s.usualDay?.let { Text("Usually arrives by day $it of the month") }
+                    s.changePaise?.let { c -> if (c != 0L) Text((if (c > 0) "Up " else "Down ") + inr(Ledger.rupees(kotlin.math.abs(c))) + " from the month before",
+                        color = if (c > 0) Color(0xFF34C759) else MaterialTheme.colorScheme.error) }
+                    if (s.lateThisMonth) Text("This month's salary has not been recorded yet. If it has arrived, check the bank message was imported.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        items(s.months.take(24), key = { it.year * 12 + it.month }) { m ->
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${monthName[m.month]} ${m.year}", fontWeight = FontWeight.SemiBold)
+                        Text(if (m.credits > 1) "${m.credits} credits, last on day ${m.lastDay}" else "On day ${m.lastDay}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(inr(Ledger.rupees(m.paise)), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+

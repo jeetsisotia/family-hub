@@ -49,6 +49,13 @@ fun main() {
     instrumentChecks()
     inboxChecks()
     statementChecks()
+    // A foreign-currency spend never takes a later rupee limit or balance as its amount.
+    val fx = TxnParser.parse("USD 25.00 spent on ICICI Bank Card XX4321 on 23-Nov-26 at NETFLIX.COM. Avl Lmt: INR 1,23,456.00. If not you, call 1800 2662", "AD-ICICIB", now, "SMS")
+    check("foreign spend not read as the rupee limit", fx == null, fx)
+    val fx2 = TxnParser.parse("Txn of EUR 120.50 on HDFC Card XX9988 at BOOKING.COM on 20-11-26. Avl bal Rs 45,000", "VM-HDFCBK", now, "SMS")
+    check("foreign spend (EUR) not read as the rupee balance", fx2 == null, fx2)
+    val inrFirst = TxnParser.parse("INR 2,199.00 spent on ICICI Bank Card XX4321 on 23-Nov-26 at AMAZON (USD 26.40). Avl Lmt: INR 97,801.00", "AD-ICICIB", now, "SMS")
+    check("rupee amount first still parsed, foreign mention after it ignored", inrFirst != null && inrFirst.amount == 2199.0, inrFirst)
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }

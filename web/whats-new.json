@@ -9,6 +9,14 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 29, "build": 351, "web": false, "date": "Dec 2026", "title": "Budgets, salary, net worth and claims", "items": [
+      {"emoji": "📊", "text": "Each budget in Insights now shows how much you can still spend per day this month, and warns early when your pace would take you over."},
+      {"emoji": "🔁", "text": "Turn on Carry over for a category and what you did not spend last month is added to this month, shown on the budget. Overspending is never carried."},
+      {"emoji": "💼", "text": "Plans & reviews has a Salary tab: salary credits month by month, the day it usually arrives, how it changed, and a note if this month's salary has not been recorded yet."},
+      {"emoji": "📈", "text": "Financial health now keeps a month-by-month record of your net worth, starting this month, so you can see how it changes. It is kept only for you."},
+      {"emoji": "💱", "text": "A bank message for a spend in another currency (for example USD) is no longer imported with your rupee card limit or balance as the amount."},
+      {"emoji": "🩺", "text": "Insurance claims: in Plans & reviews → Reimbursements, link a medical or repair bill to one of your policies, add the claim number, and track it as Filed, Approved, Paid or Rejected."}
+    ]},
     {"id": 28, "build": 350, "web": false, "date": "Dec 2026", "title": "Private search and safer restore", "items": [
       {"emoji": "🔒", "text": "Search looks only through what is on your phone. Your words go to connected apps or Wikipedia only when you tap that button, and recent searches are kept separately for each account."},
       {"emoji": "🗄️", "text": "Restoring a backup checks which family it is from: a backup of another family is refused, and someone else's Only me entries are never copied into yours."},

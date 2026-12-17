@@ -31,6 +31,7 @@ import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.*
 import com.familyhub.app.ui.modules.DAY_MS
+import com.familyhub.app.money.BudgetPace as B
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import java.io.File
@@ -65,6 +66,7 @@ fun InsightsScreen(env: AppEnv) {
     var showSettings by remember { mutableStateOf(false) }
     val startDay = monthStartDay(env.userDoc)
     val budgets = categoryBudgets(env.userDoc)
+    val rollover = (env.userDoc["budgetRollover"] as? List<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
     fun bms(add: Int): Long = budgetMonthStart(now, startDay, add)
 
     // The period being looked at.
@@ -159,10 +161,11 @@ fun InsightsScreen(env: AppEnv) {
         BudgetSettingsDialog(
             startDay = startDay,
             budgets = budgets,
+            rollover = rollover,
             categories = categoriesFor(env.data["items"].orEmpty(), FinanceMonth.Kind.EXPENSE),
             onDismiss = { showSettings = false },
-            onSave = { d, map ->
-                env.repo.updateUserDoc(env.uid, mapOf("monthStartDay" to d, "categoryBudgets" to map))
+            onSave = { d, map, carry ->
+                env.repo.updateUserDoc(env.uid, mapOf("monthStartDay" to d, "categoryBudgets" to map, "budgetRollover" to carry.sorted()))
                 showSettings = false
                 monthOffset = 0
             }
@@ -316,18 +319,40 @@ fun InsightsScreen(env: AppEnv) {
                 }
                 if (budgets.isNotEmpty()) {
                     item {
+                        // 2.2: rollover from last budget month (only categories it is on for) and pace for this one.
+                        val prevByCat = remember(allExpenses, from, scope, mode, card, startDay) {
+                            val prevFrom = budgetMonthStart(from + DAY_MS, startDay, -1)
+                            L.totals(allExpenses, prevFrom, from - 1) { inScope(it) && cardFilter(it) }.byCategory.toMap()
+                        }
+                        val spentP = totals.byCategory.toMap()
+                        val isCurrent = from <= now && now <= to
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val spentBy = byCategory.toMap()
-                                budgets.entries.sortedByDescending { (spentBy[it.key] ?: 0.0) / it.value }.forEachIndexed { i, (cat, limit) ->
-                                    val used = spentBy[cat] ?: 0.0
-                                    val over = used > limit
-                                    HBar(
-                                        cat + if (over) "  • over by ${inr(used - limit)}" else "",
-                                        used, limit,
-                                        "${inr(used)} of ${inr(limit)}",
-                                        if (over) Color(0xFFFF3B30) else if (used > limit * 0.8) Color(0xFFFF9500) else chartColor(i)
-                                    )
+                                budgets.entries.map { (cat, limit) ->
+                                    val lp = L.paise(limit)
+                                    val carried = B.carried(lp, prevByCat[cat] ?: 0L, cat in rollover)
+                                    cat to B.pace(lp, carried, spentP[cat] ?: 0L, from, to, if (isCurrent) now else to)
+                                }.sortedByDescending { (_, p) -> p.spentPaise.toDouble() / p.limitPaise.coerceAtLeast(1) }.forEachIndexed { i, (cat, p) ->
+                                    val used = rs(p.spentPaise); val limit = rs(p.limitPaise)
+                                    val over = p.status == B.Status.OVER
+                                    Column {
+                                        HBar(
+                                            cat + if (over) "  • over by ${inr(used - limit)}" else "",
+                                            used, limit,
+                                            "${inr(used)} of ${inr(limit)}",
+                                            if (over) Color(0xFFFF3B30) else if (p.status == B.Status.FAST || used > limit * 0.8) Color(0xFFFF9500) else chartColor(i)
+                                        )
+                                        val notes = listOfNotNull(
+                                            p.carriedPaise.takeIf { it > 0 }?.let { "includes ${inr(rs(it))} unspent last month" },
+                                            if (isCurrent && !over) when {
+                                                p.status == B.Status.FAST -> p.projectedPaise?.let { "at this pace about ${inr(rs(it))} by month end" }
+                                                p.daysLeft > 0 -> "${inr(rs(p.perDayLeftPaise))} a day left for ${com.familyhub.app.ui.common.plural(p.daysLeft, "day")}"
+                                                else -> null
+                                            } else null
+                                        )
+                                        if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
+                                            color = if (p.status == B.Status.FAST) Color(0xFFFF9500) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                                    }
                                 }
                             }
                         }
@@ -453,12 +478,14 @@ fun InsightsScreen(env: AppEnv) {
 private fun BudgetSettingsDialog(
     startDay: Int,
     budgets: Map<String, Double>,
+    rollover: Set<String>,
     /** Spending categories, built-in and the family's own (D01: custom categories can have budgets too). */
     categories: List<String>,
     onDismiss: () -> Unit,
-    onSave: (Int, Map<String, Double>) -> Unit
+    onSave: (Int, Map<String, Double>, Set<String>) -> Unit
 ) {
     var day by remember { mutableStateOf(startDay) }
+    val carry = remember { mutableStateListOf<String>().also { it.addAll(rollover) } }
     val values = remember {
         mutableStateMapOf<String, String>().also { m ->
             budgets.forEach { (k, v) -> m[k] = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString() }
@@ -479,11 +506,17 @@ private fun BudgetSettingsDialog(
                 )
                 ChoiceChips(listOf("1", "5", "7", "10", "15", "20", "25", "28"), day.toString(), { d -> d.toIntOrNull()?.let { day = it } })
                 Text("Monthly budget per category (₹)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                Text("Carry over: what is left unspent this month is added to next month's budget for that category (one month only; overspending is not carried).",
+                    style = MaterialTheme.typography.bodySmall)
                 categories.forEach { c ->
                     TextInput(
                         c, values[c].orEmpty(), { v -> values[c] = v.filter { ch -> ch.isDigit() || ch == '.' } },
                         keyboard = androidx.compose.ui.text.input.KeyboardType.Number
                     )
+                    if ((parseNumber(values[c].orEmpty()) ?: 0.0) > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(c in carry, { on -> if (on) carry.add(c) else carry.remove(c) })
+                        Text("Carry over unspent", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         },
@@ -493,7 +526,7 @@ private fun BudgetSettingsDialog(
                 categories.forEach { c -> map[c] = parseNumber(values[c].orEmpty()) ?: 0.0 }
                 // Budgets for categories no longer listed (renamed or removed) are kept as they were.
                 budgets.forEach { (k, v) -> if (k !in map) map[k] = v }
-                onSave(day, map)
+                onSave(day, map, carry.filter { (map[it] ?: 0.0) > 0 }.toSet())
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
