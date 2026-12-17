@@ -287,3 +287,12 @@ New local suites (all PASS; FINDING lines are reproduced behaviours, not failure
 | F6 | AI create actions (`applyAction` → `saveScoped(..., existing = null)`) get a random new document id each run, so a retry of a failed card whose first write did reach the server would create a duplicate; double tap while saving is already blocked, and categories are guarded by an exists check | suspected source-level risk awaiting reproduction (needs a failed-after-commit emulator fixture) | 2.4/A06 AI actions |
 Planned improvement already on the roadmap and not a defect: recording foreign-currency spends with their currency (named by the release owner as still open in 2.2).
 Acceptance for F6 (gated on a fix or an agreed CI window): run the same card twice after a simulated failure and assert exactly one persisted record per intended action, by stable id, with the card showing done only once.
+
+### Edit-conflict merge and shared-capture rules (logic level, main 2c54a6cb, offline)
+`tools/sync-test/QaSyncCaptureTest.kt` (16 checks PASS + 4 findings; strict mode `QA_STRICT=1` turns findings into failures): conflict detection lists exactly the fields another person changed, own saves and older copies are not conflicts, scope and id come from the path (forged `_private` or `id` cannot cross scopes), 20 MB boundary, mismatched copy sizes refused, inbox full refuses instead of dropping.
+| # | Behaviour reproduced | Classification | Milestone |
+|---|---|---|---|
+| S1 | `SyncMath.merge` compares values with `!=`: an amount that is `100` (Long) when the form opened and `100.0` (Double) when saved counts as "edited by me", so my unchanged amount silently overwrites the other person's newer `150` | confirmed logic-level defect; practical reach depends on whether a stored value comes back as Long while the form returns Double (needs an emulator fixture: edit the same expense on two phones) | 2.1/A02 offline and conflict rules |
+| S2 | Same cause in `changedFields`/`conflict`: `100` vs `100.0` is listed as a changed field (spurious conflict warning) | confirmed logic-level, low | 2.1/A02 |
+| S3 | A field removed in my copy is kept from the other person's copy (merge cannot express a removal) | suspected, low (forms usually blank a value rather than remove it) | 2.1/A02 |
+| S4 | Captures saved before owners were recorded stay visible to every account on the phone | documented limit in `CaptureRules` ("nothing disappears"); owner decision on legacy captures belongs to A11 | 2.1/A11 |
