@@ -72,3 +72,16 @@ Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emula
 | DEV-4 | Health calc | `health/calc/HealthChecks.kt`: impossible-value limits, exact unit conversion, mixed-unit ranges, known-zero vs unknown kcal (V-1, V-2, N-1) + `QaHealthChecksTest` | proposed, not wired |
 | DEV-5 | Notifications | `notify/policy/NotificationPolicy.kt`: category policy where system/user/DND only make alerts quieter, safety never bypasses DND, privacy default, burst control, plain reasons + `QaNotificationPolicyTest` | proposed, not wired |
 | CI-4 | CI | `tools/ci-analysis/shard_calibrate.py` (+ tests) and `test_release_gates.py` (GATE-1 call-android16 not required for publish, GATE-2 continue-on-error; `QA_STRICT_GATES=1`) | proposal / regression, not wired |
+
+### ChatGPT source review of 74ddc009 — revised packages (18 Dec 2026). NOTE: MEDENG-1..7 below are the REVIEWER's ids and supersede the MEDENG-1..4 ids I used earlier in this file.
+| ID | Finding | Revision |
+|---|---|---|
+| MEDENG-1/2 | Undo must reference the original take id; clock/stale/replay/retake safety; snapshot idempotent for all event kinds | Undo(takeId), pending undo applied when its take arrives, `processed` id+payload map; `QaMedicineEngineReviewTest` |
+| MEDENG-3 | Stable occurrence identity; same-day edit must not detach doses; concurrent identical-timestamp edits | id `yyyyMMdd/rowId`; total order incl. `canonicalKey()`; explicit legacy mapping `20261217_0800 -> 20261217/t0800` |
+| MEDENG-4 | Forecast actual dated occurrences | `MedicineSchedule.forecast` (alternate days, weekdays, course end, later versions, PRN reported, units never converted) |
+| MEDENG-5 | Validate construction and replay | all events validate on construction; replay rejects unit mismatch, conflicting ids (quarantined and reported) |
+| MEDENG-6 | Undo corrects adherence without stock effects | restore only if stock was deducted and no later Adjust; untracked medicines supported |
+| MEDENG-7 | Legacy course dates | end<start: no doses (as today) + review; unusable date: rows HELD, review; nothing extended |
+| DST | documented contract vs behaviour | gap time now fires at the END of the gap (was +gap length); half-hour zone tested |
+| H-VIT | vitals units/plausibility | Valid / Unusual (confirm, kept as typed) / Invalid; all-same-unsupported-unit window gives no range |
+| NOTIF | vibration + safety privacy | SOUND_ONLY/VIBRATE_ONLY from channel, system, user vibration inputs; safety alerts private by default and always private when the text has health/location data |

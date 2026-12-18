@@ -6,8 +6,14 @@ import java.math.RoundingMode
 // Isolated Health calculation helpers (QA-developed package, pure Kotlin, no Android/Firebase/network). Not wired into any screen: integration with
 // VitalsTrend / HealthMath / entry forms is owned by the release owner. They address findings V-1 (mixed units), V-2 (impossible values), N-1 (known zero).
 //
-// Scope and limits: the bounds below reject only what is PHYSICALLY impossible or clearly a typing slip (for example SpO2 150 %, weight 99999 kg). They are not
-// clinical ranges: nothing here says a reading is normal, high or low, and no reading inside the bounds is judged. Bounds are named constants for the owner to tune.
+// SOURCE CONTRACT (revision 2, after independent review of 74ddc009)
+//  H1  Three outcomes, never a silent discard: INVALID (mathematically meaningless: not a plain number, zero/negative, a percentage above 100, an unsupported or
+//      wrong-kind unit); UNUSUAL (a real number outside what is usually possible or a swapped blood-pressure pair: it is NOT stored until the person confirms, then
+//      it is stored exactly as typed with the flag [Entry.confirmedUnusual]); VALID. The original text and unit are always kept in [Entry].
+//  H2  The "usual" limits are entry-confirmation prompts, not clinical ranges: nothing here says a reading is normal, high or low, there is no classification or
+//      colour, and nothing inside the limits is judged. Limits are named constants for the owner to tune.
+//  H3  Units are validated for EVERY reading, including a window where every reading uses the same unsupported unit (no range is produced; the window says so).
+//  H4  Mixed supported units are converted with exact factors only for display of a range and flagged as mixed; unknown units never mix with known ones.
 
 enum class VitalKind { WEIGHT, HEIGHT, PULSE, SPO2, TEMPERATURE, GLUCOSE, BP_SYSTOLIC, BP_DIASTOLIC, RESP_RATE }
 
@@ -18,7 +24,7 @@ object Vitals {
     /** Canonical unit per kind (lower-case): kg, cm, bpm, %, °C, glucose in mg/dL, mmHg, breaths per minute. */
     val CANONICAL = mapOf(VitalKind.WEIGHT to "kg", VitalKind.HEIGHT to "cm", VitalKind.PULSE to "bpm", VitalKind.SPO2 to "%", VitalKind.TEMPERATURE to "c",
         VitalKind.GLUCOSE to "mg/dl", VitalKind.BP_SYSTOLIC to "mmhg", VitalKind.BP_DIASTOLIC to "mmhg", VitalKind.RESP_RATE to "/min")
-    /** Entry sanity limits in the CANONICAL unit (physically impossible / typing-slip filter, not clinical ranges). */
+    /** Entry-confirmation limits in the CANONICAL unit (usual-possibility prompt, not clinical ranges). Outside them the reading needs confirmation. */
     val LIMITS = mapOf(VitalKind.WEIGHT to b("0.2", "700"), VitalKind.HEIGHT to b("20", "275"), VitalKind.PULSE to b("10", "350"), VitalKind.SPO2 to b("30", "100"),
         VitalKind.TEMPERATURE to b("20", "45"), VitalKind.GLUCOSE to b("5", "2000"), VitalKind.BP_SYSTOLIC to b("30", "350"), VitalKind.BP_DIASTOLIC to b("10", "250"),
         VitalKind.RESP_RATE to b("1", "120"))
@@ -54,40 +60,77 @@ object Vitals {
         return Conv.Ok(v.setScale(4, RoundingMode.HALF_UP))
     }
 
-    sealed class Check { data class Valid(val canonical: BigDecimal) : Check(); data class Invalid(val reason: String) : Check() }
+    /** Mathematical impossibility regardless of confirmation: percentages above 100, temperatures below absolute zero. */
+    private fun mathematicallyImpossible(kind: VitalKind, canonical: BigDecimal): String? = when {
+        kind == VitalKind.SPO2 && canonical > BigDecimal(100) -> "a percentage cannot be above 100"
+        kind == VitalKind.TEMPERATURE && canonical < BigDecimal("-273.15") -> "below absolute zero"
+        else -> null
+    }
+
+    sealed class Check {
+        data class Valid(val canonical: BigDecimal) : Check()
+        /** A real number that is outside the usual limits (or a swapped pair): store only after confirmation, as typed. */
+        data class Unusual(val canonical: BigDecimal, val reason: String) : Check()
+        data class Invalid(val reason: String) : Check()
+    }
 
     fun validate(kind: VitalKind, text: String?, unit: String?): Check {
         val v = parse(text) ?: return Check.Invalid("not a plain positive number")
+        if (v.signum() <= 0) return Check.Invalid("must be above zero")
         val c = when (val r = toCanonical(kind, v, unit)) { is Conv.Ok -> r.value; is Conv.Bad -> return Check.Invalid(r.reason) }
+        mathematicallyImpossible(kind, c)?.let { return Check.Invalid(it) }
         val lim = LIMITS.getValue(kind)
-        if (c < lim.min || c > lim.max) return Check.Invalid("outside what is physically possible (${lim.min.toPlainString()}..${lim.max.toPlainString()} ${CANONICAL[kind]})")
+        if (c < lim.min || c > lim.max) return Check.Unusual(c, "outside the usual ${lim.min.toPlainString()}..${lim.max.toPlainString()} ${CANONICAL[kind]}: please check the number and unit, then confirm to keep it as typed")
         return Check.Valid(c)
     }
 
-    /** Blood pressure needs both numbers valid and the top number above the bottom one. */
+    /** Blood pressure needs both numbers; a bottom number not below the top one is UNUSUAL (likely swapped) and needs confirmation, never silently reordered or dropped. */
     fun validateBp(systolic: String?, diastolic: String?, unit: String? = "mmHg"): Check {
         val s = validate(VitalKind.BP_SYSTOLIC, systolic, unit); val d = validate(VitalKind.BP_DIASTOLIC, diastolic, unit)
         if (s is Check.Invalid) return Check.Invalid("top number: " + s.reason)
         if (d is Check.Invalid) return Check.Invalid("bottom number: " + d.reason)
-        return if ((s as Check.Valid).canonical > (d as Check.Valid).canonical) s else Check.Invalid("the top number must be higher than the bottom number")
+        val sc = canonicalOf(s)!!; val dc = canonicalOf(d)!!
+        if (sc <= dc) return Check.Unusual(sc, "the top number is not above the bottom number: they may be swapped; confirm to keep as typed")
+        if (s is Check.Unusual) return s
+        if (d is Check.Unusual) return d
+        return s
+    }
+    private fun canonicalOf(c: Check) = when (c) { is Check.Valid -> c.canonical; is Check.Unusual -> c.canonical; is Check.Invalid -> null }
+
+    /** What is stored: always the original text and unit; [confirmedUnusual] only when the person confirmed an UNUSUAL reading. */
+    data class Entry(val kind: VitalKind, val originalText: String, val originalUnit: String?, val canonical: BigDecimal, val confirmedUnusual: Boolean)
+    sealed class Outcome { data class Stored(val entry: Entry) : Outcome(); data class NeedsConfirmation(val reason: String) : Outcome(); data class Rejected(val reason: String) : Outcome() }
+
+    fun accept(kind: VitalKind, text: String?, unit: String?, confirmedUnusual: Boolean = false): Outcome = when (val c = validate(kind, text, unit)) {
+        is Check.Invalid -> Outcome.Rejected(c.reason)
+        is Check.Valid -> Outcome.Stored(Entry(kind, text!!.trim(), unit, c.canonical, false))
+        is Check.Unusual -> if (confirmedUnusual) Outcome.Stored(Entry(kind, text!!.trim(), unit, c.canonical, true)) else Outcome.NeedsConfirmation(c.reason)
+    }
+
+    fun acceptBp(systolic: String?, diastolic: String?, unit: String? = "mmHg", confirmedUnusual: Boolean = false): Outcome = when (val c = validateBp(systolic, diastolic, unit)) {
+        is Check.Invalid -> Outcome.Rejected(c.reason)
+        is Check.Valid -> Outcome.Stored(Entry(VitalKind.BP_SYSTOLIC, "${systolic!!.trim()}/${diastolic!!.trim()}", unit, c.canonical, false))
+        is Check.Unusual -> if (confirmedUnusual) Outcome.Stored(Entry(VitalKind.BP_SYSTOLIC, "${systolic!!.trim()}/${diastolic!!.trim()}", unit, c.canonical, true)) else Outcome.NeedsConfirmation(c.reason)
     }
 
     data class Reading(val value: BigDecimal, val unit: String?)
-    data class Range(val min: BigDecimal?, val max: BigDecimal?, val mixedUnits: Boolean, val unit: String?)
+    data class Range(val min: BigDecimal?, val max: BigDecimal?, val mixedUnits: Boolean, val unit: String?, val unsupportedUnit: Boolean = false, val unusualCount: Int = 0)
 
     /**
-     * Range of a window of readings. If every reading uses one unit, min/max are in that unit. If units are mixed, values are converted to the canonical unit
-     * ONLY when every unit is a known convertible one, and the result says so (unit = canonical); an unknown unit anywhere makes the range null (never a
-     * min/max across unlike numbers: fixes V-1).
+     * Range of a window of readings (H3, H4). Every unit is checked: if any reading's unit is not a supported unit for [kind] (including a window where ALL readings
+     * share one unsupported unit) there is no range and [Range.unsupportedUnit] is true. One supported unit: min/max in that unit. Several supported units: exact
+     * conversion to the canonical unit, flagged mixed. Unusual readings are NOT dropped: they stay in the range and are counted in [Range.unusualCount].
      */
     fun range(kind: VitalKind, readings: List<Reading>): Range {
         if (readings.isEmpty()) return Range(null, null, false, null)
-        val units = readings.map { normUnit(it.unit).ifEmpty { CANONICAL.getValue(kind) } }.distinct()
-        if (units.size == 1) return Range(readings.minOf { it.value }, readings.maxOf { it.value }, false, readings.first().unit)
         val conv = readings.map { toCanonical(kind, it.value, it.unit) }
-        if (conv.any { it is Conv.Bad }) return Range(null, null, true, null)
-        val vals = conv.map { (it as Conv.Ok).value }
-        return Range(vals.min(), vals.max(), true, CANONICAL[kind])
+        if (conv.any { it is Conv.Bad }) return Range(null, null, readings.map { normUnit(it.unit) }.distinct().size > 1, null, unsupportedUnit = true)
+        val units = readings.map { normUnit(it.unit).ifEmpty { CANONICAL.getValue(kind) } }.distinct()
+        val lim = LIMITS.getValue(kind)
+        val canon = conv.map { (it as Conv.Ok).value }
+        val unusual = canon.count { it < lim.min || it > lim.max }
+        if (units.size == 1) return Range(readings.minOf { it.value }, readings.maxOf { it.value }, false, readings.first().unit, false, unusual)
+        return Range(canon.min(), canon.max(), true, CANONICAL[kind], false, unusual)
     }
 }
 
