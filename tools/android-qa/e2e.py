@@ -1326,7 +1326,17 @@ def release_inert(c):
         raise Fail("BLOCKED (not a product defect): QA_RELEASE_APK not provided")
     snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k in ("expenses", "items") for sc in ("family", "private")])
     before = snap()
-    adb("install", "-r", "-d", apk, timeout=180)
+    # The debug test build and the published release build share the package name but not the signing key, so the test build is removed first
+    # (its data is local to the emulator; the emulator database is separate and is what this check compares).
+    adb("shell", "am", "force-stop", PKG)
+    adb("uninstall", PKG, timeout=120)
+    inst = adb("install", "-d", apk, timeout=240)
+    c.step(f"release install: {inst.strip()[:120]!r}")
+    if "Success" not in inst:
+        raise Fail(f"BLOCKED (not a product defect): the published release APK did not install: {inst.strip()[:200]}")
+    flags = adb("shell", "dumpsys", "package", PKG)
+    if "DEBUGGABLE" in flags:
+        raise Fail("BLOCKED (not a product defect): the installed package is debuggable, so it is not the published release build")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
               "--es", "restore_fixture", "same", timeout=60)

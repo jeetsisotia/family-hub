@@ -310,6 +310,7 @@ jobs:
     env:
       E2E_AREAS: ${{ needs.plan.outputs.e2e == 'all' && ' ' || needs.plan.outputs.e2e }}
       E2E_MODULES: ${{ inputs.e2e_fixtures && '--fixtures' || (inputs.e2e_modules && '--modules' || '') }}
+      QA_RELEASE_APK: ${{ inputs.e2e_fixtures && format('{0}/release/SARAH-AI-2.1.357-sms.apk', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -356,6 +357,14 @@ jobs:
           curl -s localhost:9099 >/dev/null && echo "Auth emulator is up" || { echo "Auth emulator did not start"; tail -30 ../fsemu.log; exit 1; }
           (cd .. && nohup python3 tools/android-qa/netproxy.py > netproxy.log 2>&1 &)
           sleep 2; cat ../netproxy.log; curl -s localhost:8080 >/dev/null && echo "QA network proxy is up"
+      # Release-inert check (fixtures run only): the PUBLISHED Build 357 release APK, verified against the release's own SHA-256 before use.
+      - name: Download the published Build 357 release APK (fixtures run only)
+        if: ${{ inputs.e2e_fixtures }}
+        run: |
+          mkdir -p release
+          curl -sSL --retry 3 -o release/SARAH-AI-2.1.357-sms.apk https://github.com/jeetsisotia/family-hub/releases/download/build-357/SARAH-AI-2.1.357-sms.apk
+          echo "fda48ddd60504ad610a95183334622566127c84620708553b66e441cfa8d6d99  release/SARAH-AI-2.1.357-sms.apk" | sha256sum -c -
+          ls -l release
       - name: Run module scenarios on the emulator
         env:
           E2E_DB_PORT: "8081"
