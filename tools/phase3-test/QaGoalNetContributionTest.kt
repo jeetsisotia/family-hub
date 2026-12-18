@@ -31,6 +31,12 @@ class RefBreakdown {
         return if (n >= 0) "$by: added ${g / 100.0}, taken out ${w / 100.0}, net ${n / 100.0}" else "$by: added ${g / 100.0}, taken out ${w / 100.0} (${-n / 100.0} more taken out than added)" }
 }
 
+/** The goal dialog's save handler: from the contribution being built (old or new shape) up to the confirmation toast. */
+private fun writerSegment(screen: String): String {
+    val start = listOf("val fields = Goals.contributionFields(", "val contribution = Goals.Contribution(").map { screen.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: return ""
+    return screen.substring(start).substringBefore("Toast.makeText")
+}
+
 /** The screen may delegate the write to a repository function (`RecordRepository.contributeToGoal`); accept that only if the function's own body runs a transaction or an increment. */
 private fun repoWritesInTransaction(root: File, writer: String): Boolean {
     val m = Regex("""(\w+)\.contributeToGoal\(""").find(writer) ?: Regex("""\bcontributeToGoal\(""").find(writer) ?: return false
@@ -41,7 +47,7 @@ private fun repoWritesInTransaction(root: File, writer: String): Boolean {
 }
 
 private fun appRoot(): File? = listOf("app/src/main/java/com/familyhub/app", "../../app/src/main/java/com/familyhub/app").map(::File).firstOrNull { it.isDirectory }
-private fun contributionWriter(root: File): String = File(root, "ui/family/Phase3Screens.kt").readText().substringAfter("val fields = Goals.contributionFields(", "").substringBefore("Toast.makeText")
+private fun contributionWriter(root: File): String = writerSegment(File(root, "ui/family/Phase3Screens.kt").readText())
 /** True when the saved write is atomic: the screen (or the repository function it calls) runs a transaction or increments, so a second phone re-reads the latest record. */
 private fun writeIsAtomic(root: File): Boolean { val w = contributionWriter(root); return w.contains("runTransaction") || w.contains("increment") || repoWritesInTransaction(root, w) }
 
@@ -80,7 +86,7 @@ fun main() {
         val shown = screen.lines().filter { "Added by:" in it }
         finding("G-NET-3", "a negative net is never presented as a negative share or balance on the goal card (no minus amount after 'Added by')", shown.none { Regex("""inr\(it\.second\)""").containsMatchIn(it) },
             "goal card prints `Added by: <name> \${inr(net)}` for every member, so Alice shows as -₹40")
-        val writer = screen.substringAfter("val fields = Goals.contributionFields(").substringBefore("Toast.makeText")
+        val writer = writerSegment(screen)
         finding("G-NET-5", "the contribution is saved in a transaction or with increments (protects a concurrent withdrawal)", writer.contains("runTransaction") || writer.contains("increment") || repoWritesInTransaction(root, writer),
             "saved with setFieldsScoped(...) = update(fields), absolute values computed from the phone's copy")
         val rules = File(listOf("firebase/firestore.rules", "../../firebase/firestore.rules").first { File(it).exists() }).readText()

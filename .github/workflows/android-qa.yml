@@ -393,6 +393,7 @@ jobs:
           echo "$RSHA  release/$NAME" | sha256sum -c -
           [ -z "$DIG" ] || [ "$DIG" = "sha256:$RSHA" ] || { echo "::error::release digest $DIG differs from release_sha256"; exit 1; }
           echo "QA_RELEASE_APK=$PWD/release/$NAME" >> "$GITHUB_ENV"
+          echo "QA_RELEASE_SHA256=$RSHA" >> "$GITHUB_ENV"
           ls -l release
       - name: Run module scenarios on the emulator
         env:

@@ -126,6 +126,8 @@ class Ctx:
                     return {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["ts"] / 1000))}
                 if isinstance(v, list):
                     return {"arrayValue": {"values": [enc(x) for x in v]}}
+                if isinstance(v, dict):
+                    return {"mapValue": {"fields": {k: enc(x) for k, x in v.items()}}}
                 if isinstance(v, bool): return {"booleanValue": v}
                 if isinstance(v, int): return {"integerValue": str(v)}
                 if isinstance(v, float): return {"doubleValue": v}
@@ -1327,6 +1329,60 @@ def restore_fixture(kind):
     return run
 
 
+# ---- published-APK installation preflight (pure parsing here, so it is unit-tested without a device: tools/android-qa/test_install_preflight.py) ----
+
+INSTALL_HINTS = {
+    "INSTALL_FAILED_UPDATE_INCOMPATIBLE": "a package with this name and a different signing key is still installed (the uninstall did not take effect)",
+    "INSTALL_FAILED_VERSION_DOWNGRADE": "an installed build has a higher version code",
+    "INSTALL_FAILED_ALREADY_EXISTS": "the package is still installed",
+    "INSTALL_FAILED_INSUFFICIENT_STORAGE": "the emulator is out of storage",
+    "INSTALL_FAILED_OLDER_SDK": "the emulator's Android version is older than the app's minSdk",
+    "INSTALL_FAILED_NO_MATCHING_ABIS": "the APK has no native library for this emulator's CPU",
+    "INSTALL_FAILED_TEST_ONLY": "the APK is marked testOnly",
+    "INSTALL_FAILED_VERIFICATION_FAILURE": "package verification refused the APK",
+    "INSTALL_PARSE_FAILED_NOT_APK": "the file is not a readable APK (truncated or corrupt download?)",
+    "INSTALL_PARSE_FAILED_NO_CERTIFICATES": "the APK carries no valid signature",
+    "INSTALL_PARSE_FAILED_MANIFEST_MALFORMED": "the APK's manifest cannot be parsed",
+}
+RETRY_AFTER_UNINSTALL = {"INSTALL_FAILED_UPDATE_INCOMPATIBLE", "INSTALL_FAILED_ALREADY_EXISTS", "INSTALL_FAILED_VERSION_DOWNGRADE"}
+RETRY_VIA_PUSH = ("broken pipe", "timed out", "timeout", "closed", "protocol fault", "no space left on device")
+
+
+def classify_install(returncode, output):
+    """('ok', None, '') | ('fail', 'INSTALL_FAILED_X' or 'NO_DEVICE'/'UNKNOWN', plain reason). 'Success' alone is trusted only with exit code 0."""
+    text = output or ""
+    m = re.search(r"\b(INSTALL_[A-Z_]+|DELETE_[A-Z_]+)\b", text)
+    if re.search(r"^\s*Success\s*$", text, re.M) and returncode == 0 and not m:
+        return ("ok", None, "")
+    if m:
+        return ("fail", m.group(1), INSTALL_HINTS.get(m.group(1), "the package installer refused the APK"))
+    low = text.lower()
+    if "no devices" in low or "device offline" in low or "device not found" in low:
+        return ("fail", "NO_DEVICE", "adb has no usable device")
+    return ("fail", "UNKNOWN", f"no 'Success' with exit code {returncode}")
+
+
+def parse_dumpsys_package(text, pkg):
+    """What `dumpsys package <pkg>` says about the installed build; installed=False when the package is absent."""
+    if not text or f"Package [{pkg}]" not in text:
+        return {"installed": False}
+    g = lambda pat: (re.search(pat, text) or [None, None])[1]
+    flags = g(r"\n\s*flags=\[ ([^\]]*)\]") or ""
+    return {"installed": True, "versionName": g(r"versionName=(\S+)"), "versionCode": g(r"versionCode=(\d+)"),
+            "installer": g(r"installerPackageName=(\S+)"), "flags": flags.split(), "debuggable": "DEBUGGABLE" in flags.split(),
+            "testOnly": "TEST_ONLY" in flags.split(), "lastUpdate": g(r"lastUpdateTime=(.+)")}
+
+
+def apk_identity(path):
+    """Size and SHA-256 of the file about to be installed (compared with $QA_RELEASE_SHA256 when the workflow provides it)."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return os.path.getsize(path), h.hexdigest()
+
+
 def release_inert(c):
     """Production check on the PUBLISHED release APK (path in $QA_RELEASE_APK): the debug flags must do nothing. The release build is
     installed, started with every fixture flag, and the emulator database must stay unchanged. Not run without the APK."""
@@ -1335,20 +1391,52 @@ def release_inert(c):
         raise Fail("BLOCKED (not a product defect): QA_RELEASE_APK not provided")
     snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k in ("expenses", "items") for sc in ("family", "private")])
     before = snap()
-    # The debug test build and the published release build share the package name but not the signing key, so the test build is removed first
+    # --- preflight: the file itself, then the emulator's state, then the install with its exit code and stderr kept ---
+    size, digest = apk_identity(apk)
+    want = (os.environ.get("QA_RELEASE_SHA256") or "").lower()
+    c.step(f"preflight: file {os.path.basename(apk)} {size} bytes sha256 {digest[:16]}…" + (f" (expected {want[:16]}…)" if want else ""))
+    if want and want != digest:
+        raise Fail(f"BLOCKED (not a product defect): the APK on disk is not the announced build (sha256 {digest} != {want})")
+    c.step(f"preflight: device sdk {adb('shell', 'getprop', 'ro.build.version.sdk').strip()}, abi {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}, "
+           f"free /data: {adb('shell', 'df', '/data').strip().splitlines()[-1][:80] if adb('shell', 'df', '/data').strip() else '?'}")
+    before = parse_dumpsys_package(adb("shell", "dumpsys", "package", PKG), PKG)
+    c.step(f"preflight: installed before: {before}")
+    # The debug test build and the published release build share the package name and the signing key, but the test build is debuggable: remove it first
     # (its data is local to the emulator; the emulator database is separate and is what this check compares).
     adb("shell", "am", "force-stop", PKG)
-    adb("uninstall", PKG, timeout=120)
-    # adb() keeps stdout only; an install failure is reported on stderr (run 50320001527 lost it), so read both here.
-    r = subprocess.run(["adb", "install", "-d", apk], capture_output=True, timeout=240)
-    inst = (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace")
-    c.step(f"release install (exit {r.returncode}): {' | '.join(x.strip() for x in inst.splitlines() if x.strip())[:400]!r}")
-    c.step("device: sdk " + adb("shell", "getprop", "ro.build.version.sdk").strip() + ", package list: " + adb("shell", "pm", "list", "packages", PKG).strip()[:120])
-    if "Success" not in inst:
-        raise Fail(f"BLOCKED (not a product defect): the published release APK did not install: {inst.strip()[:200]}")
-    flags = adb("shell", "dumpsys", "package", PKG)
-    if "DEBUGGABLE" in flags:
-        raise Fail("BLOCKED (not a product defect): the installed package is debuggable, so it is not the published release build")
+    un = subprocess.run(["adb", "uninstall", PKG], capture_output=True, timeout=120)
+    c.step(f"uninstall (exit {un.returncode}): {(un.stdout + un.stderr).decode('utf-8', 'replace').strip()[:160]!r}")
+    c.step("package list after uninstall: " + repr(adb("shell", "pm", "list", "packages", PKG).strip()[:120]))
+
+    def install(label, argv, timeout=240):
+        try:
+            r = subprocess.run(argv, capture_output=True, timeout=timeout); rc, out = r.returncode, (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            rc, out = 124, f"timed out after {timeout}s"
+        verdict = classify_install(rc, out)
+        c.step(f"{label} (exit {rc}): {' | '.join(x.strip() for x in out.splitlines() if x.strip())[:400]!r} -> {verdict[0]}" + (f" {verdict[1]}: {verdict[2]}" if verdict[0] != "ok" else ""))
+        return verdict, out
+    verdict, inst = install("adb install -d", ["adb", "install", "-d", apk])
+    if verdict[0] != "ok" and verdict[1] in RETRY_AFTER_UNINSTALL:
+        c.step("retry: uninstall for all users, then install again once")
+        adb("shell", "pm", "uninstall", "--user", "0", PKG); adb("uninstall", PKG, timeout=120)
+        verdict, inst = install("adb install -d (retry)", ["adb", "install", "-d", apk])
+    if verdict[0] != "ok" and any(w in inst.lower() for w in RETRY_VIA_PUSH):
+        c.step("retry: push the file, then install it on the device (the streamed install broke)")
+        subprocess.run(["adb", "push", apk, "/data/local/tmp/qa-release.apk"], capture_output=True, timeout=240)
+        verdict, inst = install("pm install -d (from file)", ["adb", "shell", "pm", "install", "-d", "/data/local/tmp/qa-release.apk"])
+        adb("shell", "rm", "-f", "/data/local/tmp/qa-release.apk")
+    after = parse_dumpsys_package(adb("shell", "dumpsys", "package", PKG), PKG)
+    c.step(f"package list: {adb('shell', 'pm', 'list', 'packages', PKG).strip()[:120]!r}; installed after: {after}")
+    if verdict[0] != "ok":
+        raise Fail(f"BLOCKED (not a product defect): the published release APK did not install ({verdict[1]}: {verdict[2]}): {inst.strip()[:200]}")
+    if not after["installed"]:
+        raise Fail("BLOCKED (not a product defect): the installer said Success but the package is not installed")
+    if after["debuggable"] or after["testOnly"]:
+        raise Fail(f"BLOCKED (not a product defect): the installed package is debuggable or test-only (flags {after['flags']}), so it is not the published release build")
+    name = re.search(r"-(\d+\.\d+\.\d+)-", os.path.basename(apk))
+    if name and after.get("versionName") and not after["versionName"].startswith(name.group(1)):
+        c.warn(f"installed versionName {after['versionName']} differs from the file name's {name.group(1)} (informational; the SHA-256 identifies the build)")
     # REL-1 closure on the real production APK: a non-debuggable app must refuse run-as (debuggable ones allow shell access to private data).
     ra = adb("shell", "run-as", PKG, "id").strip()
     c.step(f"run-as on the published APK: {ra[:120]!r}")
@@ -1366,6 +1454,43 @@ def release_inert(c):
     if snap() != before:
         raise Fail("release build wrote to the emulator database through a debug flag")
 
+def two_account_safety(c):
+    """S-ISO (docs/QA_TWO_ACCOUNT_SAFETY_FIXTURE.md), the part reachable with the integrated debug flag. Emulator only, synthetic data only.
+    Account A (demo-user) and account B (qa-user-b) each own a private safety record. The real Family safety screen is opened as A:
+    it must restore A's own card and contacts and must never show or change anything of B's. LIMIT (reported, not hidden): DemoActivity
+    keeps env.uid = demo-user whatever auth_uid says, so the screen cannot be opened AS B and the in-app switch A -> B (S-ISO-1/3/6)
+    stays BLOCKED until DemoData.env takes the uid; this scenario proves only the A-side restore and that B's record is untouched."""
+    A, B = "demo-user", "qa-user-b"
+    card = lambda blood, allergy, cname, phone: {"card": {"enabled": True, "bloodGroup": blood, "allergies": allergy, "notes": "", "includeInSms": True},
+        "contacts": [{"id": "c1", "name": cname, "phone": phone, "relation": "Friend", "lowBattery": True, "sos": True, "arrival": True}],
+        "lowBatteryOn": False, "threshold": 20}
+    for uid, f in ((A, card("O+", "QA-Penicillin", "QA Contact A", "9000000001")), (B, card("AB-", "QA-Peanut", "QA Contact B", "9000000002"))):
+        st = c.rest("PATCH", f"users/{uid}/safety/settings", f)
+        if st != 200:
+            raise Fail(f"BLOCKED (not a product defect): could not seed the synthetic safety record of {uid} (HTTP {st})")
+    snap = lambda uid: json.dumps(c.db_path(f"users/{uid}/safety"), sort_keys=True, default=str)
+    before_b = snap(B)
+    if "QA-Peanut" not in before_b:
+        raise Fail("BLOCKED (not a product defect): the seeded record of B cannot be read back")
+    adb("shell", "pm", "clear", PKG)   # a clean phone: no leftover safety preferences from an earlier scenario
+    c.launch("safety", extra=AUTH + ("--es", "auth_uid", A)); time.sleep(6)
+    s = c.screen(); seen = []
+    for i in range(4):   # the card and contacts can sit below the fold: read the page, then scroll and read again
+        seen += [v for n in s.nodes for v in (n["text"], n["desc"]) if v]
+        adb("shell", "input", "swipe", "540", "1900", "540", "700", "400"); time.sleep(1); s = c.screen()
+    texts = " | ".join(seen)
+    if not texts:
+        raise Fail("BLOCKED (not a product defect): the Family safety screen could not be read", s)
+    seen_a = "QA Contact A" in texts or "QA-Penicillin" in texts
+    c.step(f"A's own data on screen: {seen_a}")
+    if "QA-Peanut" in texts or "QA Contact B" in texts or "9000000002" in texts:
+        raise Fail("ISOLATION: account B's emergency data is visible while the phone is signed in as A", s)
+    if snap(B) != before_b:
+        raise Fail("ISOLATION: B's private safety record changed during A's session")
+    if not seen_a:
+        raise Fail("BLOCKED (not a product defect): A's own restored card/contact was not found on the screen (locator or restore timing); no isolation breach seen", s)
+    c.step("A sees only A's data; B's record unchanged (A-side only; the A->B in-app switch is BLOCKED, see docstring)")
+
 
 FIXTURES = [
     ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
@@ -1375,6 +1500,7 @@ FIXTURES = [
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_two_account_safety", "Safety", two_account_safety),
 ]
 
 if os.environ.get("QA_RELEASE_APK"):
