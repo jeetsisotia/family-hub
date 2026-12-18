@@ -86,6 +86,7 @@ object Hubs {
             HubItem("fin_health", "Financial health", Icons.Outlined.MonitorHeart),
             HubItem("budget_planner", "Budgets", Icons.Outlined.AccountBalanceWallet),
             HubItem("reports", "Reports (PDF, CSV)", Icons.Outlined.Description),
+            HubItem("fx_report", "Foreign currency", Icons.Outlined.SwapHoriz),
             HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
             HubItem("recurring", "Recurring payments", Icons.Outlined.EventRepeat),
             HubItem("goals", "Savings goals", Icons.Outlined.Savings),

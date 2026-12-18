@@ -68,6 +68,26 @@ fun main() {
     check("FX-1c: 1,2,3 and 1,0000 are refused", ForeignMoney.number("1,2,3") == null && ForeignMoney.number("1,0000") == null)
     // FX-4a: exact totals
     check("FX-4a: ten entries of 0.10 total exactly 1.0", ForeignMoney.perCurrency(List(10) { mapOf<String, Any?>("foreignCurrency" to "USD", "foreignAmount" to 0.10) })["USD"] == 1.0)
+    // FX-4 report
+    fun sp(c: String, f: Double, inr: Double?, rate: Double? = null, fee: Double? = null, refund: Boolean = false, missing: Boolean = false) =
+        HashMap<String, Any?>().apply { put("foreignCurrency", c); put("foreignAmount", f); if (inr != null) put("amountInr", inr); if (rate != null) put("fxRate", rate); if (fee != null) put("fxFeeInr", fee); if (refund) put("isRefund", true); if (missing) put("rupeeAmountMissing", true) }
+    val rep = ForeignMoney.report(listOf(
+        sp("USD", 10.0, 842.0, 83.0, 15.0), sp("USD", 5.5, 460.0, 83.0), sp("USD", 2.0, 170.0, refund = true),
+        sp("EUR", 7.0, 700.0, 100.0), sp("EUR", 4.0, 25.0, missing = true), sp("GBP", 3.0, null)
+    ) + listOf(HashMap<String, Any?>(sp("USD", 99.0, 1.0)).also { it["isDeleted"] = true }))
+    val usd = rep.lines.first { it.currency == "USD" }; val eur = rep.lines.first { it.currency == "EUR" }
+    check("FX-4: one line per currency, deleted ignored", rep.lines.map { it.currency } == listOf("EUR", "GBP", "USD"))
+    check("FX-4: original total exact, refund subtracts (10 + 5.5 - 2 = 13.5)", usd.foreignTotal == 13.5 && usd.entries == 3)
+    check("FX-4: rupees settled sums only known amounts, refund subtracts (842 + 460 - 170 = 1132)", usd.settledPaise == 113_200L)
+    check("FX-4: markup = settled minus original x your rate (842-830 + 460-456.5 = 15.50)", usd.markupPaise == 1_550L && usd.markupEntries == 2)
+    check("FX-4: fees are summed as entered", usd.feesPaise == 1_500L)
+    check("FX-4: an entry without a rupee amount is counted, never estimated", eur.missingRupee == 1 && eur.settledPaise == 70_000L)
+    check("FX-4: a currency with no rupee amount at all reports zero settled and one missing", rep.lines.first { it.currency == "GBP" }.let { it.settledPaise == 0L && it.missingRupee == 1 })
+    check("FX-4: consolidated rupees equal the sum of the lines (1132 + 700 = 1832)", rep.settledPaise == 183_200L && rep.missingRupee == 2)
+    val csv = ForeignMoney.csv(rep)
+    check("FX-4: CSV has header, one row per currency and the consolidated row", csv.trim().lines().size == 5 && csv.contains("USD,3,13.50,1132.00,0,2,15.50,15.00") && csv.contains("All currencies (rupees settled),"))
+    val feeF = ForeignMoney.fields("USD", "10", "", null, "", "15")
+    check("FX-4: bank fee is stored when entered and refused when negative", feeF.fields["fxFeeInr"] == 15.0 && ForeignMoney.fields("USD", "10", "", null, "", "-1").error != null)
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)

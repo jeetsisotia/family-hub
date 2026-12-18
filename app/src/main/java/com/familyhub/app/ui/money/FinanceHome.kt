@@ -1012,6 +1012,7 @@ fun TransactionForm(
     var fxRate by remember { mutableStateOf(existing?.num("fxRate")?.toString().orEmpty()) }
     var fxRateDate by remember { mutableStateOf(existing?.num("fxRateDateMillis")?.let { fxDateFmt.format(Date(it.toLong())) }.orEmpty()) }
     var fxSource by remember { mutableStateOf(existing?.str("fxRateSource").orEmpty()) }
+    var fxFee by remember { mutableStateOf(existing?.num("fxFeeInr")?.toString().orEmpty()) }
     var dateMillis by remember { mutableLongStateOf(existing?.lng("dateMillis") ?: noonToday()) }
     // A member a Family Admin set to view-only Finance may still keep their own (Personal) entries, but must not be
     // offered a Family save the security rules will refuse (QA e2e finance_view_only, run 48793117234).
@@ -1052,7 +1053,7 @@ fun TransactionForm(
         data["amountInr"] = amt
         run {
             val rd = fxRateDate.trim().takeIf { it.isNotEmpty() }?.let { runCatching { fxDateFmt.parse(it)?.time }.getOrNull() ?: run { error = "Write the rate date as yyyy-mm-dd."; return } }
-            val fx = com.familyhub.app.money.ForeignMoney.fields(if (fxOpen) fxCurrency else "", if (fxOpen) fxAmount else "", if (fxOpen) fxRate else "", rd, fxSource)
+            val fx = com.familyhub.app.money.ForeignMoney.fields(if (fxOpen) fxCurrency else "", if (fxOpen) fxAmount else "", if (fxOpen) fxRate else "", rd, fxSource, if (fxOpen) fxFee else "")
             if (fx.error != null) { error = fx.error; return }
             // Cleared foreign fields are removed from the stored record explicitly: a merge save keeps any key that is merely absent.
             com.familyhub.app.money.ForeignMoney.KEYS.forEach { data.remove(it) }
@@ -1242,6 +1243,8 @@ fun TransactionForm(
                 }
                 GlassInputField(value = fxSource, onValueChange = { fxSource = it.take(60) },
                     label = { Text("Rate from (statement, bank, app)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassInputField(value = fxFee, onValueChange = { v -> fxFee = v.asciiDigits().filter { it.isDigit() || it == '.' } },
+                    label = { Text("Bank fee or markup charged (₹, optional)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 val hint = fxAmount.replace(",", "").toDoubleOrNull()?.let { fa -> fxRate.replace(",", "").toDoubleOrNull()?.let { r -> com.familyhub.app.money.ForeignMoney.impliedInr(fa, r) } }
                 Text(if (hint != null) "At this rate the charge is about ${inr(hint)}. The rupee amount above is what is saved; enter what your statement shows." else
                     "The rupee amount above stays what your statement shows. No rate is added unless you enter one.", style = MaterialTheme.typography.bodySmall)
