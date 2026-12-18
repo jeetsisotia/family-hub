@@ -17,10 +17,16 @@ fun med(stock: Double?, vararg taken: String, used: Map<String, Boolean> = empty
     mapOf("type" to "medicine", "title" to "QA Syrup", "stock" to stock, "taken" to taken.associateWith { true }, "stockUsed" to used)
 fun apply(doc: Map<String, Any?>, slot: String, take: Boolean): Map<String, Any?> {
     val c = DoseRules.change(doc, slot, take) ?: return doc
+    // Apply exactly what the app writes (DoseRules.updates): dotted keys such as "taken.<slot>", "stockUsed.<slot>" and, since the H12 fix,
+    // "stockShort.<slot>" become nested maps like a Firestore update does; "stock" is a plain field. Works with and without the H12 field.
     val m = HashMap(doc)
-    val tk = HashMap((doc["taken"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap<String, Any?>()); tk[slot] = c.taken
-    val su = HashMap((doc["stockUsed"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap<String, Any?>()); su[slot] = c.stockUsed
-    m["taken"] = tk; m["stockUsed"] = su; if (c.stock != null) m["stock"] = c.stock
+    for ((k, v) in DoseRules.updates(slot, c)) {
+        val dot = k.indexOf('.')
+        if (dot < 0) { m[k] = v; continue }
+        val field = k.substring(0, dot); val sub = k.substring(dot + 1)
+        val cur = HashMap((m[field] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap<String, Any?>()); cur[sub] = v
+        m[field] = cur
+    }
     return m
 }
 fun stockOf(d: Map<String, Any?>) = (d["stock"] as? Number)?.toDouble()
