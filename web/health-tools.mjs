@@ -49,11 +49,30 @@ export function medicineDoseMicros(medicine, time) {
   return micros > 0 ? micros : 1_000_000;
 }
 
+/**
+ * Is this medicine due on the day of [dayMillis]? Same repeat patterns and course dates as Android (MedicineModel.recurrence):
+ * every day, every other day (counting from the start date), weekdays, weekends, once a week (the start date's weekday), course
+ * start and end. Paused, stopped and as-needed medicines are never due. An unknown or blank pattern means every day.
+ */
+export function medicineDueOn(medicine, dayMillis) {
+  if (!medicineScheduled(medicine)) return false;
+  const today = startOfDay(dayMillis);
+  if (finite(medicine.startMillis) && today < startOfDay(medicine.startMillis)) return false;
+  if (finite(medicine.endMillis) && today > startOfDay(medicine.endMillis)) return false;
+  const frequency = String(medicine?.frequency ?? "").trim().toLowerCase();
+  const anchor = finite(medicine.startMillis) ? calendarDay(medicine.startMillis) : 4;   // 5 Jan 1970, a Monday, like Android
+  const weekday = new Date(today).getDay();   // 0 Sunday
+  if (frequency === "every other day") { const diff = calendarDay(today) - anchor; return diff >= 0 && diff % 2 === 0; }
+  if (frequency.startsWith("weekdays")) return weekday >= 1 && weekday <= 5;
+  if (frequency === "weekends") return weekday === 0 || weekday === 6;
+  if (frequency === "once a week") return weekday === (finite(medicine.startMillis) ? new Date(medicine.startMillis).getDay() : 1);
+  return true;
+}
+
 export function medicineDoses(items, now = Date.now()) {
   const day = healthDayKey(now), today = startOfDay(now), out = [];
   for (const medicine of items.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row))) {
-    if ((finite(medicine.startMillis) && today < startOfDay(medicine.startMillis)) ||
-        (finite(medicine.endMillis) && today > startOfDay(medicine.endMillis))) continue;
+    if (!medicineDueOn(medicine, today)) continue;
     for (const time of medicineTimes(medicine.times)) {
       const [hour, minute] = time.split(":").map(Number), due = new Date(today);
       due.setHours(hour, minute, 0, 0);

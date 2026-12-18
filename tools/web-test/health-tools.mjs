@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  medicineInactive, medicineAsNeeded, asNeededMedicines, medicineNeedsReview, canonicalMedicineTimes,
+  medicineInactive, medicineAsNeeded, medicineDueOn, asNeededMedicines, medicineNeedsReview, canonicalMedicineTimes,
   healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
   habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
   gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
@@ -315,4 +315,28 @@ test("WEB-2b: undoing a short dose with no recorded amount gives back nothing, a
   assert.equal(undo(short).stock, 0.5, "no amount was recorded, so none is invented");
   const withAmount = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true }, stockDeducted: { [slot]: 1.5 } });
   assert.equal(undo(withAmount).stock, 2, "with the amount Android recorded, the undo gives back exactly 1.5");
+
+test("WEB-RECUR: repeat patterns and course dates match Android", () => {
+  const d = (day) => at(2026, 12, day);   // 1 Dec 2026 is a Tuesday; 19 Dec is a Saturday
+  const m = (extra) => ({ id: "m", type: "medicine", title: "M", times: "08:00", ...extra });
+  assert.equal(medicineDueOn(m({}), d(19)), true, "no pattern: every day");
+  assert.equal(medicineDueOn(m({ frequency: "Every day" }), d(5)), true);
+  const alt = m({ frequency: "Every other day", startMillis: d(1) });
+  assert.deepEqual([1, 2, 3, 4, 5].map((day) => medicineDueOn(alt, d(day))), [true, false, true, false, true]);
+  assert.equal(medicineDueOn(alt, at(2026, 11, 30)), false, "before the start date");
+  const wk = m({ frequency: "Weekdays (Mon\u2013Fri)" });
+  assert.deepEqual([18, 19, 20, 21].map((day) => medicineDueOn(wk, d(day))), [true, false, false, true]);
+  const we = m({ frequency: "Weekends" });
+  assert.deepEqual([18, 19, 20, 21].map((day) => medicineDueOn(we, d(day))), [false, true, true, false]);
+  const once = m({ frequency: "Once a week", startMillis: d(1) });   // a Tuesday
+  assert.deepEqual([1, 2, 8, 9, 15].map((day) => medicineDueOn(once, d(day))), [true, false, true, false, true]);
+  assert.equal(medicineDueOn(m({ frequency: "Once a week" }), d(21)), true, "no start date: Monday, like Android");
+  assert.equal(medicineDueOn(m({ endMillis: d(10) }), d(11)), false, "after the course ends");
+  assert.equal(medicineDueOn(m({ endMillis: d(10) }), d(10)), true, "the last course day still counts");
+  assert.equal(medicineDueOn(m({ status: "Paused" }), d(19)), false);
+  assert.equal(medicineDueOn(m({ frequency: "As needed" }), d(19)), false);
+  // the dose list and adherence follow the same answer
+  const weekdayOnly = [m({ id: "w", frequency: "Weekdays (Mon\u2013Fri)", _private: true })];
+  assert.equal(medicineDoses(weekdayOnly, at(2026, 12, 19, 7)).length, 0, "no Saturday dose");
+  assert.equal(medicineDoses(weekdayOnly, at(2026, 12, 18, 7)).length, 1, "a Friday dose");
 });
