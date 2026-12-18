@@ -87,7 +87,7 @@ check("failing aapt2 command is rejected (GATE-4)", raises(run_aapt2_xmltree, fa
 
 # ---- the gate end to end on synthetic APKs
 def gate(apk):
-    env = dict(os.environ); env.pop("AAPT2", None)
+    env = dict(os.environ); env.pop("AAPT2", None); env.pop("REQUIRE_AAPT2", None)
     return subprocess.run([sys.executable, str(HERE / "prod_gate.py"), apk], capture_output=True, text=True, env=env, cwd=HERE.parent.parent)
 r = gate(apk_with(build_axml(app_attrs=[boolattr("debuggable", True)])))
 check("gate exits 1 for a debuggable APK", r.returncode == 1 and "DEBUGGABLE" in r.stdout, r.stdout[-300:])
@@ -137,7 +137,7 @@ if real:
     else: print("PASS fuzz real manifest: every 7th-byte truncation fails closed")
 # the gate must require aapt2 when REQUIRE_AAPT2=1
 def gate_env(apk, **extra):
-    env = dict(os.environ); env.pop("AAPT2", None); env.update(extra); env["PATH"] = "/usr/bin:/bin"
+    env = dict(os.environ); env.pop("AAPT2", None); env.pop("REQUIRE_AAPT2", None); env.update(extra); env["PATH"] = "/usr/bin:/bin"
     return subprocess.run([sys.executable, str(HERE / "prod_gate.py"), apk], capture_output=True, text=True, env=env, cwd=HERE.parent.parent)
 r = gate_env(apk_with(build_axml(app_attrs=[boolattr("debuggable", False)])), REQUIRE_AAPT2="1")
 check("GATE-7: gate fails when aapt2 is mandatory but missing", r.returncode == 1 and "mandatory" in r.stdout, r.stdout[-200:])
