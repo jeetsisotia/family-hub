@@ -1,0 +1,86 @@
+package com.familyhub.app.money
+
+/**
+ * Insurance claims linked to a policy (v2.2). A claim belongs to exactly one policy and one insured person. Its status history
+ * is append-only and dated. Claimed, approved, deducted and settled amounts are kept apart (paise). Money received from the
+ * insurer links to the claim and never counts as income. Nothing here gives advice on whether a claim should be paid.
+ */
+object InsuranceClaims {
+    enum class Kind { CASHLESS, REIMBURSEMENT }
+    enum class Status(val label: String) {
+        FILED("Filed"), DOCUMENTS_REQUESTED("Documents requested"), UNDER_REVIEW("Under review"),
+        APPROVED("Approved"), PART_APPROVED("Partly approved"), REJECTED("Rejected"),
+        RECONSIDERATION("Reconsideration requested"), PAID("Paid"), CLOSED("Closed")
+    }
+
+    class Event(val status: Status, val atMillis: Long, val note: String = "")
+    class Amounts(val claimedPaise: Long = 0, val approvedPaise: Long = 0, val deductedPaise: Long = 0, val settledPaise: Long = 0)
+    class Claim(
+        val id: String, val policyId: String, val insuredPerson: String, val kind: Kind,
+        val insurer: String = "", val tpa: String = "", val claimRef: String = "", val grievanceRef: String = "",
+        val documents: List<String> = emptyList(), val amounts: Amounts = Amounts(), val history: List<Event> = emptyList()
+    ) {
+        val status: Status? get() = history.maxByOrNull { it.atMillis }?.status
+    }
+
+    /** Allowed next statuses. Nothing goes back: a rejected claim can only move to reconsideration, a paid one only to closed. */
+    fun next(from: Status?): Set<Status> = when (from) {
+        null -> setOf(Status.FILED)
+        Status.FILED -> setOf(Status.DOCUMENTS_REQUESTED, Status.UNDER_REVIEW, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
+        Status.DOCUMENTS_REQUESTED -> setOf(Status.UNDER_REVIEW, Status.REJECTED)
+        Status.UNDER_REVIEW -> setOf(Status.DOCUMENTS_REQUESTED, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
+        Status.APPROVED, Status.PART_APPROVED -> setOf(Status.PAID, Status.RECONSIDERATION)
+        Status.REJECTED -> setOf(Status.RECONSIDERATION, Status.CLOSED)
+        Status.RECONSIDERATION -> setOf(Status.UNDER_REVIEW, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
+        Status.PAID -> setOf(Status.CLOSED)
+        Status.CLOSED -> emptySet()
+    }
+
+    /** Appends one status event, or says why not. The old history is never edited. */
+    fun advance(claim: Claim, to: Status, atMillis: Long, note: String = ""): Pair<Claim?, String?> {
+        val last = claim.history.maxByOrNull { it.atMillis }
+        if (last != null && atMillis < last.atMillis) return null to "That date is before the last update (${last.status.label}). Dates only move forward."
+        if (to !in next(claim.status)) return null to "A claim that is ${claim.status?.label?.lowercase() ?: "new"} cannot move to ${to.label.lowercase()}."
+        return Claim(claim.id, claim.policyId, claim.insuredPerson, claim.kind, claim.insurer, claim.tpa, claim.claimRef, claim.grievanceRef,
+            claim.documents, claim.amounts, claim.history + Event(to, atMillis, note)) to null
+    }
+
+    /** Problems with a claim as entered; empty means it can be saved. */
+    fun problems(c: Claim, policyIds: Set<String>, insured: Set<String>): List<String> {
+        val out = ArrayList<String>()
+        if (c.policyId.isBlank() || c.policyId !in policyIds) out += "Choose the policy this claim is for."
+        if (c.insuredPerson.isBlank() || (insured.isNotEmpty() && c.insuredPerson !in insured)) out += "Choose who is insured on this claim."
+        val a = c.amounts
+        if (a.claimedPaise < 0 || a.approvedPaise < 0 || a.deductedPaise < 0 || a.settledPaise < 0) out += "Amounts cannot be negative."
+        if (a.approvedPaise > a.claimedPaise && a.claimedPaise > 0) out += "The approved amount is more than the amount claimed. Check it against the insurer's letter."
+        if (a.deductedPaise > a.approvedPaise) out += "The deduction is more than the approved amount."
+        if (a.settledPaise > a.approvedPaise - a.deductedPaise && a.approvedPaise > 0) out += "The amount received is more than approved minus deductions."
+        if (c.kind == Kind.CASHLESS && c.tpa.isBlank() && c.insurer.isBlank()) out += "Enter the insurer or TPA for a cashless claim."
+        return out
+    }
+
+    /** What the insurer still owes: approved minus deductions minus what has been received. Zero until something is approved. */
+    fun pendingPaise(c: Claim): Long = (c.amounts.approvedPaise - c.amounts.deductedPaise - c.amounts.settledPaise).coerceAtLeast(0L)
+
+    /** Claimed money not coming back: claimed minus approved (plus nothing is guessed). Null until a decision exists. */
+    fun notCoveredPaise(c: Claim): Long? = if (c.status in setOf(Status.APPROVED, Status.PART_APPROVED, Status.PAID, Status.CLOSED, Status.REJECTED))
+        (c.amounts.claimedPaise - c.amounts.approvedPaise).coerceAtLeast(0L) else null
+
+    /** A bank credit that is an insurer payment: linked to its claim, left out of income. */
+    fun markSettlement(txn: Map<String, Any?>, claimId: String): Map<String, Any?> = txn + mapOf("claimId" to claimId, "notExpense" to true, "isClaimSettlement" to true)
+
+    /** Received money per claim from linked bank credits, each counted once even if linked twice. */
+    fun receivedPaise(claimId: String, txns: List<Map<String, Any?>>): Long =
+        txns.filter { it["isDeleted"] != true && it["claimId"] == claimId && it["isClaimSettlement"] == true }
+            .distinctBy { it["id"] }.sumOf { Ledger.paise((it["amountInr"] as? Number)?.toDouble() ?: 0.0) }
+
+    /** Open claims that need attention: documents requested, or approved and still unpaid for [days] days. */
+    fun needsAction(claims: List<Claim>, now: Long, days: Int = 30): List<Claim> = claims.filter { c ->
+        val last = c.history.maxByOrNull { it.atMillis } ?: return@filter false
+        when (last.status) {
+            Status.DOCUMENTS_REQUESTED -> true
+            Status.APPROVED, Status.PART_APPROVED -> pendingPaise(c) > 0 && now - last.atMillis > days * 86_400_000L
+            else -> false
+        }
+    }
+}
