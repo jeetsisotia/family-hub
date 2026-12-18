@@ -6,7 +6,7 @@ Columns: ID | requirement | evidence so far | severity of any gap | expected beh
 
 ## Method and first-pass result (19 Dec, SOURCE only)
 1. **Engine-to-screen integration (done, whole `money/` package):** every engine object in `app/.../money/*.kt` has at least one caller outside its own file. My first grep missed aliased imports (`BudgetPace as B`, `val NW = ...NetWorthHistory`); after checking by name, **no orphan engine found.** Screens for Insights, Financial health, Budget planner, Goals and Money plans are registered routes (`ExtraRoutes.kt` "insights", "fin_health", "budget_planner"; `Phase2Screens.kt` "goals"). `MoneyPlansScreen` was checked and is reachable (see AUD-1).
-2. **Keyword presence scan for 2.2 items (very weak evidence, only says "a file mentions it")**: FX/currency 20 files, tax 19, reimbursement 2, sinking funds 2, emergency fund 3, financial calendar 2, anomaly/unusual 7, insurance claim 16, PPF/NPS/FD 4, XLSX 3, CSV 10, salary 15, refund 34, tags 26, receipt/proof 21, foreclosure 2, billing cycle/cashback 11. **"Annual review": no file mentions it** (FY/CY summary exists in `MoneyPlans`; a narrative annual review was not found).
+2. **Keyword presence scan for 2.2 items (very weak evidence, only says "a file mentions it")**: FX/currency 20 files, tax 19, reimbursement 2, sinking funds 2, emergency fund 3, financial calendar 2, anomaly/unusual 7, insurance claim 16, PPF/NPS/FD 4, XLSX 3, CSV 10, salary 15, refund 34, tags 26, receipt/proof 21, foreclosure 2, billing cycle/cashback 11. "Annual review" exists as "Year review" in Plans & reviews (see AUD-2); the keyword scan missed it because of the different wording, which shows how weak this scan is.
 
 ## 2.2 Money Intelligence checklist (each row to be closed with SOURCE + UNIT + EMULATOR evidence)
 | ID | Requirement (abridged) | Status | Next audit step |
@@ -24,7 +24,7 @@ Columns: ID | requirement | evidence so far | severity of any gap | expected beh
 | M22-11 | Manual investments/SIP/FD/PPF/NPS, XIRR | UNIT: XIRR passes; FD/PPF/NPS: 4 files mention them, depth unknown | |
 | M22-12 | Net worth, salary, reimbursements/lending | PARTIAL: net worth history routed; reimbursements 2 files only | confirm a user-facing reimbursement flow exists |
 | M22-13 | Budgets, sinking funds, emergency funds, debt, cash-flow | UNIT: BudgetPace covered by existing tests; sinking/emergency: 2-3 files | |
-| M22-14 | FX, tax records, reports/annual review | FX/tax: files exist; annual review: none found | **GAP candidate: annual review** (Medium) |
+| M22-14 | FX, tax records, reports/annual review | Year review exists (SOURCE); FX/tax depth NOT AUDITED | verify FY/CY boundaries (1 Apr), math probe |
 | M22-15 | Family split/settle, financial calendar, unusual spending | UNIT: split/settle verified; calendar/anomaly: few files | |
 | M22-16 | Import/export of money data (backup/restore) | EMULATOR: same-family and other-family restore passed earlier | |
 
@@ -44,6 +44,6 @@ Columns: ID | requirement | evidence so far | severity of any gap | expected beh
 
 ## Findings to date from this audit
 - **AUD-1 (CLOSED, not a gap):** `MoneyPlansScreen` is routed as "money_plans" (`ExtraRoutes.kt:200`) and listed in the Money hub as "Plans & reviews" (`Hubs.kt:78`). My name-based grep only missed it because the file is `MoneyPlansUi.kt`.
-- **AUD-2 (Medium, candidate):** no "annual review" text found while the roadmap lists "reports/annual review"; FY/CY summary exists under "Plans & reviews" (the hub name suggests reviews exist): read `MoneyPlansUi.kt` to confirm.
-- **AUD-3 (Low):** reimbursement and lending appear in only two files; confirm a complete user-facing flow, not only a field.
+- **AUD-2 (CLOSED, not a gap):** "Plans & reviews" (`MoneyPlansUi.kt:60`) has tabs Year review (financial or calendar year), Salary, Reimbursements, Lending, Sinking funds. SOURCE only: the calculations behind these tabs are NOT yet independently tested (next: property probe of `MoneyPlans`).
+- **AUD-3 (CLOSED, not a gap):** reimbursements and lending are user-facing tabs of "Plans & reviews"; correctness of their math is NOT yet verified.
 Severity and ownership will be revised after verification. Next steps: close AUD-1/2/3 by reading navigation and screens, then take M22 rows in the order above.
