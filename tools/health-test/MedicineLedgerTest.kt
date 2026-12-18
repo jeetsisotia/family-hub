@@ -212,6 +212,18 @@ fun main() {
         check("WEB-3 concurrent browser and phone doses: both counted once", MedicineLedger.stockOf(both) == 7.0 || MedicineLedger.stockOf(both) == 8.0 && false)
     }
 
+    // QA M-2: fractional quantities, 1,000 take/undo pairs, no drift
+    run {
+        var f: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00", "doseQty" to "0.25", "stock" to 10.0, "unit" to "tablet")
+        for (i in 0 until 1000) {
+            f = applyUpdates(f, MedicineLedger.take(f, "20261218_0800", 10_000L + i * 2, "tk$i")!!.updates)
+            f = applyUpdates(f, MedicineLedger.undo(f, "20261218_0800", 10_001L + i * 2, "ud$i")!!.updates)
+        }
+        check("M-2 1,000 take/undo pairs of 0.25 leave exactly 10", MedicineLedger.stockOf(f) == 10.0)
+        val g = applyUpdates(f, MedicineLedger.take(f, "20261218_0800", 50_000L, "last")!!.updates)
+        check("M-2 one more 0.25 take leaves exactly 9.75", MedicineLedger.stockOf(g) == 9.75)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
