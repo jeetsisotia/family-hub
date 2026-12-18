@@ -147,3 +147,29 @@ A01 -> 2.1 (checked inventory); A02 -> 2.1/continuous; A03 -> permanent (checked
 
 ## Owner-approved Health Intelligence addendum — 2026-12-18
 Consolidated, not new scope: see [HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md](HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md) (mapping to 2.3, 2.4, 2.7, 6.1, 6.2, 7.1, status, binding safety rules, sequence) and [MEDICINE_MANAGEMENT_REDESIGN.md](MEDICINE_MANAGEMENT_REDESIGN.md) (Health 2.3 medicine redesign: multiple dose schedules, quantities and units, stock ledger, future-only edits, idempotent offline reconciliation, migration). The 48 milestones, 12 shared engines and nine version families are unchanged; original history is retained.
+
+## Owner-approved premium UI/UX, Settings and AI-agent direction — 2026-12-19
+Placed under existing milestones; no new families, milestones or engines (still 9 families, 48 milestones, 12 engines). Android first; Web at 3.x.
+
+**Premium design direction (2.5.0–2.5.9).** Goal: Uber-style simplicity, intuitive service discovery, premium category-specific design, one consistent navigation. Home = Uber + Apple Fitness; Money = Revolut + Apple Wallet; Health = Apple Health + Oura; Family = Life360 + Find My; More = searchable service catalogue (Uber-style); AI = ChatGPT/Claude/Gemini-style conversation. Inspiration only, no copied assets. SARAH identity and circuit-S logo preserved.
+- 2.5.0 UX audit, feature-placement map, shared components and standards (first, unblocks the rest).
+- 2.5.1 original icons, branding, typography, colours, themes. 2.5.2 Home, navigation, shortcuts, Smart Inbox, Quick Add. 2.5.3 Money. 2.5.4 Health, medicines, fitness. 2.5.5 Family, safety, remaining services. 2.5.6 AI, chat, browser, media. 2.5.7 Live Island. 2.5.8 Settings, notifications, search, personalisation. 2.5.9 consistency, accessibility, real-device acceptance.
+- Navigation: five destinations (Home, Money, Health, Family, More) are evaluated against the existing four-tab proposal in 2.5.0. Decision only after real app previews; no broad navigation change before that. AI stays reachable from every screen.
+- Applied progressively: current Medicine/Health work follows the new placement rules (contextual controls, no oversized edit dialogs). No global redesign inside Build 367.
+
+**Settings restructure (2.5.8, groundwork in 2.5.0).** Searchable sections: Account & Profile; Family & Sharing; Notifications & Sounds; Appearance & Display; Home & Navigation; Privacy & Security; AI Preferences; Language & Region; Data & Backup; Background & Battery; Help & Support; About SARAH AI. Notifications & Sounds is dedicated: per-category controls, diagnostics, test sound, vibration, quiet hours, lock-screen privacy, Android settings shortcuts. Rule: every new feature has a parent module and contextual controls.
+
+**AI personal agent and embedded browser (v2.4 foundation, 2.5.6 UI, 2.7 tasks, 4.x/5.x workflows).**
+- Available now: chat with free routing, attachments, task centre, in-app browser. Planned: voice, images, documents, research with citations, contextual memory, interactive clarification questions (select, multi-select, dates, amounts, custom).
+- Planned: live browser inside the conversation (expand, minimise, pause, resume, stop, manual takeover); isolated persistent sessions; user-controlled password and OTP entry; progress and resumable tasks.
+- Planned workflows: jobs and resume tailoring, cab comparison and booking help, travel, shopping, appointments, email, documents; background monitoring and authorised scheduled tasks.
+- Hard rules: explicit review and approval before submitting, booking, buying, paying or sending; never bypass CAPTCHA or authentication; respect site restrictions and provider terms; no paid service without approval.
+- Dependency-blocked (not promised): booking/payment integrations need provider APIs or partnerships; background agents need a cost-free execution path (₹0 rule); real-site reliability needs physical-device and live-site acceptance.
+
+**Parked engineering items placed under milestones.** R11, R12, alarm cap 80, agent task cap 60 → 2.7 (reminders and tasks). CI shard balancing → continuous CI track (measured timings now emitted per section). Notification reliability on real manufacturers → 2.9 physical acceptance, diagnostics in 2.5.8.
+
+**Rollout estimates (estimates only; dependencies in brackets).**
+- First visible premium step in an APK (design tokens, icons, Notifications & Sounds): about two consolidated releases after 367, subject to approved previews [2.5.0 previews, owner sign-off].
+- Complete 2.5 redesign: several consolidated releases across 2.5.1–2.5.9, ending with physical-device acceptance [real-device access, QA windows].
+- Embedded AI browser usable end to end for a first supervised workflow (for example job search with review before submit): after 2.5.6 and the 2.7 task engine; independent of the visual redesign finishing [CAPTCHA/login handled by the user, ₹0 execution path].
+- Calendar dates are not committed; each milestone ships only with acceptance evidence.

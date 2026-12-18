@@ -50,3 +50,5 @@ The original SUPER_APP_FREE_BLUEPRINT.md is still missing and is **not** claimed
 | R8 advanced | Communication, browser, travel, health, family, shopping, creative, developer | Chat/calls/GIFs (picker animates, #148), browser, trips, health, family, shopping (web parity #133/#134) | Partial | Per-area audit |
 | R9 optimisation/release | Parity, performance, a11y, security, signed upgrade | Upgrade over 214 automated (API 34/28); contrast/keyboard suites; CodeQL | In Progress | Performance baseline (startup, Web Vitals) |
 | Security & cost | §I | ₹0 cost gate, CodeQL, rules tests (audit fixed #139), #117 PostHog on hold (owner) | Ongoing | Keep gates green |
+
+| 2.5 premium UI/UX (19 Dec) | Owner-approved direction: 2.5.0–2.5.9, five-vs-four navigation evaluation, Settings restructure (12 sections), AI agent + embedded browser requirements | Direction recorded in SARAH_AI_VERSION_ROADMAP.md; nothing implemented | Planned | 2.5.0 audit and app previews before any navigation change; Build 367 not delayed |
