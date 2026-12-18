@@ -1133,10 +1133,10 @@ jobs:
           set -euo pipefail
           test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
           cat identity.txt upgrade/checks.txt
-          # Three identity, eleven install/retention and two permission checks.
-          expected=16
+          # Three identity, thirteen install/retention (incl. not-debuggable and run-as refused) and two permission checks.
+          expected=18
           # Historical Build 269 additionally exercises synthetic legacy preferences.
-          if [ "${{ matrix.baseline }}" = 269 ]; then expected=18; fi
+          if [ "${{ matrix.baseline }}" = 269 ]; then expected=20; fi
           pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
           echo "Upgrade from Build ${{ matrix.baseline }} on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }
