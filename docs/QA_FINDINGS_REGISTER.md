@@ -29,3 +29,20 @@ Emulator fixtures prepared, to run in ONE coordinated e2e-only window approved b
 - F4/F5: fixed in the Build 354 candidate (#272, head cc711411): shape battery `QaParserShapesTest.kt` 13/14 pass there, 6/14 on main. Logic level only.
 - F7 (low, new): the F4 fix makes a compact currency code + digits in a reference (`Ref SAR1234 Rs 500`) a foreign spend tagged SAR 1,234 with HIGH confidence; the rupee amount is still right. Suggested: require two decimals for the compact form.
 - S1 emulator fixture: cannot display seeded records because the debug demo's generic module screen uses static `preview` data (`DemoActivity.kt`); needs an opt-in debug flag in Primary's file (proposed on #118). F6 total needs a scripted assistant card for the same reason.
+
+## Health 2.3 audit — 18 Dec 2026 (QA, main `614891c6`, Build 356)
+Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emulator, **D** physical device. No E or D evidence exists for any row below. Test files are QA-owned; fixes are Primary-owned unless assigned.
+
+| ID | Sev | Affected | Finding | Expected | Evidence | Test | Status |
+|---|---|---|---|---|---|---|---|
+| S-ISO-1..4,6 | P1 (privacy) | Build 356 `SafetyStore` | One non-account-keyed preferences file; sign-out does not clear it; `restoreFromCloud` skips on any `editedAt`; `saveToCloud(uid)` uploads whatever the phone holds | Per-account data; account B never sees or uploads account A's contacts, emergency card or settings | S (conclusive: no reference to SafetyStore in sign-out/auth code, `myUid` never read) | `tools/safety-test/QaSafetyAccountIsolationTest.kt` (`QA_STRICT_SAFETY=1`) | OPEN, reported on #118; emulator two-account proof BLOCKED |
+| S-ISO-5 | P3 | `restoreFromCloud` | Contacts saved first, card second; `editedAt` is set by the first write, so an interrupted restore never restores the card | Restore all-or-nothing | S | same | OPEN |
+| H7 | P3 | `DoseRules.change` | Stock 0.5, take one dose → stock −0.5 (documented "never below zero") | stock ≥ 0 | L | `QaMedicineMatrixTest` | OPEN |
+| H8/H8b/H8c | P2 (requirement gap) | schema + `MedicineSupply` | Stock moves by 1 per reminder slot; one free-text dose/times/food for all times; forecast = stock ÷ number of times (10/5/10 ml, 100 ml → 33 "days", expected 25 ml/day = 4 days) | quantity-aware per-schedule inventory | L + S | `QaMedicineMatrixTest`, `QaMedicineQuantitySpec` (reference model) | OPEN (needs owner/roadmap decision) |
+| H9 | P2 (gap) | scheduler/schema | Only "every day"; `times` required so as-needed medicines cannot exist without reminders | alternate-day, weekday, weekly, interval, as-needed | S | matrix | OPEN |
+| H10/H13 | P3 (gap) | doses/status | No skipped/partial state; no pause/discontinue/archive (only start/end dates, delete) | explicit states, history kept | S | matrix | OPEN |
+| H11 | P2 | `HealthMath.adherence` | Editing times re-judges past days with the new times (3 taken doses become missed) | history of what was due then is kept | L | matrix | OPEN |
+| H12 | P3 | `DoseRules` | A dose taken with no stock is a normal "taken" (no "not deducted" mark) | visible | L | matrix | OPEN |
+| H4 | P2 | `MedicineDoses` offline | Two phones offline marking the same dose: stock −2 | one deduction | L (model of documented limit) | matrix | OPEN (documented limit) |
+| H14/H15 | P3 | Web | Web medicines are read-only (no Taken, no stock change); stock 0 shows no text | parity with Android | S | matrix | OPEN |
+| B-1..5 | owner decision applied | BMI | Three screens, three different cut-offs and clinical words, family table colours, four inline formulas | neutral number only, one `HealthMath.bmi` | S | `QaBmiConsistencyTest` | OPEN (awaiting `HealthMath.bmi`) |
