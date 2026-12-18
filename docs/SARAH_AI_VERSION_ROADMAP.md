@@ -143,3 +143,7 @@ For every owner observation, check this blueprint, #172 and retained historical 
 
 ## Traceability
 A01 -> 2.1 (checked inventory); A02 -> 2.1/continuous; A03 -> permanent (checked infrastructure, ongoing gates); A04/A05 -> 2.1 primitives/2.5/3.x; A06 -> 2.4/4.x; A07 -> 2.2; A08 -> 2.3; A09 -> 2.6–2.7; A10 -> 2.7–2.8/5.x; A11 -> continuous/2.9/3.4; A12 -> 2.4/2.8/4.x; A13 -> 2.5/2.8/5.x/9.x; A14 -> feasible Android scope/7.x conditional. R0–R9, v9, UAT, owner observations and archived requirements retain their IDs and evidence. Tracker consolidation is not proof of exhaustive per-feature source verification; reconcile incrementally as active milestones start. No feature is certified by this approval.
+
+
+## Owner-approved Health Intelligence addendum — 2026-12-18
+Consolidated, not new scope: see [HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md](HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md) (mapping to 2.3, 2.4, 2.7, 6.1, 6.2, 7.1, status, binding safety rules, sequence) and [MEDICINE_MANAGEMENT_REDESIGN.md](MEDICINE_MANAGEMENT_REDESIGN.md) (Health 2.3 medicine redesign: multiple dose schedules, quantities and units, stock ledger, future-only edits, idempotent offline reconciliation, migration). The 48 milestones, 12 shared engines and nine version families are unchanged; original history is retained.

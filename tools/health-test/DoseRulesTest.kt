@@ -42,6 +42,16 @@ fun main() {
     check("SARAH picks my medicine when two people take one of the same name", DoseRules.pickMedicine(meds, "Metformin", "Ravi")?.get("memberName") == "Ravi")
     check("SARAH asks instead of guessing when the name matches several and none is mine", DoseRules.pickMedicine(meds, "Metformin", "Neha") == null)
     check("SARAH does not match a similar but different name", DoseRules.pickMedicine(listOf(mapOf("title" to "Metformin XR")), "Metformin", "Ravi") == null)
+    // H7 / H12: less than one whole unit left never makes stock negative, and the dose is marked "not counted".
+    val slotH = "20261218_0800"
+    val half = DoseRules.change(mapOf("stock" to 0.5), slotH, true)!!
+    check("H7 stock 0.5 and one dose: stock is not changed and never negative", half.stock == null && !half.stockUsed && half.short)
+    val none = DoseRules.change(mapOf("stock" to 0.0), slotH, true)!!
+    check("H12 no stock left: the dose is recorded and marked not counted", none.taken && none.short && DoseRules.updates(slotH, none)["stockShort.$slotH"] == true)
+    val plain = DoseRules.change(mapOf("stock" to 5.0), slotH, true)!!
+    check("a normal dose is counted and not marked short", plain.stock == 4.0 && plain.stockUsed && !plain.short)
+    check("a medicine without a stock count is never marked short", DoseRules.change(mapOf("title" to "x"), slotH, true)!!.short.not())
+    check("undoing a short dose does not invent a unit", DoseRules.change(mapOf("stock" to 0.0, "taken" to mapOf(slotH to true), "stockUsed" to mapOf(slotH to false)), slotH, false)!!.stock == null)
     if (failed > 0) { println("FAILED $failed"); System.exit(1) }
     println("ALL PASSED (medicine doses)")
 }

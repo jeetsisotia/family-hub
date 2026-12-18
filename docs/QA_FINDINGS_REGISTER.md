@@ -29,3 +29,59 @@ Emulator fixtures prepared, to run in ONE coordinated e2e-only window approved b
 - F4/F5: fixed in the Build 354 candidate (#272, head cc711411): shape battery `QaParserShapesTest.kt` 13/14 pass there, 6/14 on main. Logic level only.
 - F7 (low, new): the F4 fix makes a compact currency code + digits in a reference (`Ref SAR1234 Rs 500`) a foreign spend tagged SAR 1,234 with HIGH confidence; the rupee amount is still right. Suggested: require two decimals for the compact form.
 - S1 emulator fixture: cannot display seeded records because the debug demo's generic module screen uses static `preview` data (`DemoActivity.kt`); needs an opt-in debug flag in Primary's file (proposed on #118). F6 total needs a scripted assistant card for the same reason.
+
+## Health 2.3 audit — 18 Dec 2026 (QA, main `614891c6`, Build 356)
+Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emulator, **D** physical device. No E or D evidence exists for any row below. Test files are QA-owned; fixes are Primary-owned unless assigned.
+
+| ID | Sev | Affected | Finding | Expected | Evidence | Test | Status |
+|---|---|---|---|---|---|---|---|
+| S-ISO-1..4,6 | P1 (privacy) | Build 356 `SafetyStore` | One non-account-keyed preferences file; sign-out does not clear it; `restoreFromCloud` skips on any `editedAt`; `saveToCloud(uid)` uploads whatever the phone holds | Per-account data; account B never sees or uploads account A's contacts, emergency card or settings | S (conclusive: no reference to SafetyStore in sign-out/auth code, `myUid` never read) | `tools/safety-test/QaSafetyAccountIsolationTest.kt` (`QA_STRICT_SAFETY=1`) | OPEN, reported on #118; emulator two-account proof BLOCKED |
+| S-ISO-5 | P3 | `restoreFromCloud` | Contacts saved first, card second; `editedAt` is set by the first write, so an interrupted restore never restores the card | Restore all-or-nothing | S | same | OPEN |
+| H7 | P3 | `DoseRules.change` | Stock 0.5, take one dose → stock −0.5 (documented "never below zero") | stock ≥ 0 | L | `QaMedicineMatrixTest` | OPEN |
+| H8/H8b/H8c | P2 (requirement gap) | schema + `MedicineSupply` | Stock moves by 1 per reminder slot; one free-text dose/times/food for all times; forecast = stock ÷ number of times (10/5/10 ml, 100 ml → 33 "days", expected 25 ml/day = 4 days) | quantity-aware per-schedule inventory | L + S | `QaMedicineMatrixTest`, `QaMedicineQuantitySpec` (reference model) | OPEN (needs owner/roadmap decision) |
+| H9 | P2 (gap) | scheduler/schema | Only "every day"; `times` required so as-needed medicines cannot exist without reminders | alternate-day, weekday, weekly, interval, as-needed | S | matrix | OPEN |
+| H10/H13 | P3 (gap) | doses/status | No skipped/partial state; no pause/discontinue/archive (only start/end dates, delete) | explicit states, history kept | S | matrix | OPEN |
+| H11 | P2 | `HealthMath.adherence` | Editing times re-judges past days with the new times (3 taken doses become missed) | history of what was due then is kept | L | matrix | OPEN |
+| H12 | P3 | `DoseRules` | A dose taken with no stock is a normal "taken" (no "not deducted" mark) | visible | L | matrix | OPEN |
+| H4 | P2 | `MedicineDoses` offline | Two phones offline marking the same dose: stock −2 | one deduction | L (model of documented limit) | matrix | OPEN (documented limit) |
+| H14/H15 | P3 | Web | Web medicines are read-only (no Taken, no stock change); stock 0 shows no text | parity with Android | S | matrix | OPEN |
+| B-1..5 | owner decision applied | BMI | Three screens, three different cut-offs and clinical words, family table colours, four inline formulas | neutral number only, one `HealthMath.bmi` | S | `QaBmiConsistencyTest` | OPEN (awaiting `HealthMath.bmi`) |
+| N-1 | P3 | `HealthMath.foodSummary` | An explicit 0 kcal entry is counted as "without calories" (3 of 4 test entries; expected 2: unknown + invalid) | known zero ≠ unknown | L | `QaHealthEnginesAuditTest` | OPEN |
+| V-1 | P3 | `VitalsTrend` | Mixed units in a window still return min/max across kg and lb (70–154) while `mixedUnits=true` | no numeric range for incomparable units | L | same | OPEN |
+| V-2 | P3 | `VitalsTrend`/Vitals form | 99999 kg, SpO2 150 %, BP 20/200, heart rate 0.001 are accepted as readings | impossible values rejected or flagged unusable (no medical labels) | L | same | OPEN |
+| G-NET-2..5 | P2 (Money 2.2 improvement, owner decision 18 Dec) | goals (`Goals`, `Phase3Screens`) | Owner: withdrawals are NOT limited to the member's own contribution (total-savings clamp stays); record gross, withdrawals and net per member separately; a negative net is valid but never shown as a negative share/balance. Today: only a net map is stored (G-NET-2); the goal card prints `Added by: Alice -₹40` (G-NET-3); two phones writing at once lose one entry because the save is `update(fields)` with absolute values from the phone's copy (G-NET-4/5): the "concurrent withdrawal protection" the decision says to preserve does not exist at sync level | gross/withdrawn/net recorded separately; wording without minus sign; transactional or increment-based save | L + S | `tools/phase3-test/QaGoalNetContributionTest.kt` (`QA_STRICT_GOALNET=1`) + reference model | OPEN, assigned to Primary (coordinated on #118) |
+
+### Parallel development + CI / notification review — 18 Dec 2026 (source/CI-history evidence only; no device evidence)
+| ID | Area | Finding | Status |
+|---|---|---|---|
+| DEV-1 | Medicine | Isolated, pure-Kotlin package `health/inventory/InventoryEngine.kt` (exact decimal quantities, units, take/undo/skip/refill/adjust, insufficient stock recorded, idempotent + order-independent event replay, forecast) with `QaInventoryEngineTest` (all pass). Not wired; closes H8/H8b/H8c and the H4 class once integrated | proposed to Primary |
+| DEV-2 | Medicine | Isolated package `health/schedule/MedicineSchedule.kt` (independent rows, versions with effectiveFrom, recurrence, course end, PRN, DST-safe alarm instants, past days never rewritten) with `QaMedicineScheduleTest` (all pass). Closes H11 once integrated | proposed to Primary |
+| N-CH-3 | Notifications | No channel declares an explicit sound/vibration policy and there is no category policy or in-app channel diagnostic (roadmap 2.1/2.5.8). The reported "no tone" is NOT reproduced and its cause is UNCONFIRMED: channels default to the platform sound for DEFAULT/HIGH; candidate causes to check on the device are the channel's current importance/sound as changed by the user, DND/volume, OEM per-app sound settings and Android 15+ notification cooldown on bursts | open, needs affected device data |
+| CI-1 | CI | `call-android16` is `continue-on-error: true` and is not in `publish-release` `needs:`; the last runs passed (205 s, 188 s) but a failure would not block publication | for Primary/owner decision |
+| CI-2 | CI | smoke shards are unbalanced: 627 / 771 / 792 / 866 / 985 s (run 50225841837); wall time is set by the slowest shard, ideal balance ~812 s (~170 s saved, same runner minutes) | proposal |
+| CI-3 | CI | 83 fixed `sleep` calls (478 s static, more inside loops) in the smoke script; savings from condition-based waits are NOT measured | proposal, needs benchmark |
+
+### Independent review of the medicine engines + further isolated packages — 18 Dec 2026
+| ID | Area | Finding | Status |
+|---|---|---|---|
+| MEDENG-1 | Inventory engine | An Undo stamped earlier than its Take (device clock behind) is ignored and the dose stays deducted; the replay order depends on `at`. Needs a trusted/server or hybrid logical clock for `at`, or Undo carrying the id of the Take it reverses | open, integration contract for Primary (`QA_STRICT_MEDENG=1`) |
+| MEDENG-2 | Inventory engine | Refill/adjust ids were not remembered across a stored snapshot (double count if replayed) | FIXED in package (`balanceIds`), tested |
+| MEDENG-3 | Schedule engine | Two edits starting the same day depended on storage order | FIXED (`createdAt` + total order), tested |
+| MEDENG-4 | Schedule engine | A backdated row at the same minute would change an old row's slot suffix and detach recorded takes | GUARDED by `validateAppend` (integration must call it), tested |
+| DEV-3 | Medicine migration | `LegacyMigration` (pure read of today's documents: times parsed as the app does, 1 unit/dose, taken/stockUsed slots kept, invalid stock = unknown) + `QaMedicineMigrationTest` | proposed |
+| DEV-4 | Health calc | `health/calc/HealthChecks.kt`: impossible-value limits, exact unit conversion, mixed-unit ranges, known-zero vs unknown kcal (V-1, V-2, N-1) + `QaHealthChecksTest` | proposed, not wired |
+| DEV-5 | Notifications | `notify/policy/NotificationPolicy.kt`: category policy where system/user/DND only make alerts quieter, safety never bypasses DND, privacy default, burst control, plain reasons + `QaNotificationPolicyTest` | proposed, not wired |
+| CI-4 | CI | `tools/ci-analysis/shard_calibrate.py` (+ tests) and `test_release_gates.py` (GATE-1 call-android16 not required for publish, GATE-2 continue-on-error; `QA_STRICT_GATES=1`) | proposal / regression, not wired |
+
+### ChatGPT source review of 74ddc009 — revised packages (18 Dec 2026). NOTE: MEDENG-1..7 below are the REVIEWER's ids and supersede the MEDENG-1..4 ids I used earlier in this file.
+| ID | Finding | Revision |
+|---|---|---|
+| MEDENG-1/2 | Undo must reference the original take id; clock/stale/replay/retake safety; snapshot idempotent for all event kinds | Undo(takeId), pending undo applied when its take arrives, `processed` id+payload map; `QaMedicineEngineReviewTest` |
+| MEDENG-3 | Stable occurrence identity; same-day edit must not detach doses; concurrent identical-timestamp edits | id `yyyyMMdd/rowId`; total order incl. `canonicalKey()`; explicit legacy mapping `20261217_0800 -> 20261217/t0800` |
+| MEDENG-4 | Forecast actual dated occurrences | `MedicineSchedule.forecast` (alternate days, weekdays, course end, later versions, PRN reported, units never converted) |
+| MEDENG-5 | Validate construction and replay | all events validate on construction; replay rejects unit mismatch, conflicting ids (quarantined and reported) |
+| MEDENG-6 | Undo corrects adherence without stock effects | restore only if stock was deducted and no later Adjust; untracked medicines supported |
+| MEDENG-7 | Legacy course dates | end<start: no doses (as today) + review; unusable date: rows HELD, review; nothing extended |
+| DST | documented contract vs behaviour | gap time now fires at the END of the gap (was +gap length); half-hour zone tested |
+| H-VIT | vitals units/plausibility | Valid / Unusual (confirm, kept as typed) / Invalid; all-same-unsupported-unit window gives no range |
+| NOTIF | vibration + safety privacy | SOUND_ONLY/VIBRATE_ONLY from channel, system, user vibration inputs; safety alerts private by default and always private when the text has health/location data |

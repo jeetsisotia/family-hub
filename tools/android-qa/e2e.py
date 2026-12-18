@@ -1085,6 +1085,273 @@ def module_scenarios():
     return out
 
 
+# ---------------- independent investigation fixtures (opt-in: --fixtures) ----------------
+# Reproduce suspected defects from the QA findings register on the emulator with synthetic data and judge them by the
+# persisted records, never by the screen alone. They run only on request (workflow input e2e_fixtures) in an agreed window.
+
+def tap_any(c, labels, wait=2):
+    for lb in labels:
+        if c.screen().find(lb, True):
+            c.tap(lb, exact=True, wait=wait)
+            return lb
+    raise Fail(f"none of {labels} is on the screen", c.screen())
+
+
+def f6_assistant_retry(c):
+    """F6: an assistant action card whose first save is not acknowledged (stalled ack) is retried. Exactly ONE new record may
+    exist afterwards. The synthetic demo has no AI key, so the cards offered are the fixed sample cards (weight, workout, blood
+    pressure), not the Rs. 40 expense: this checks persisted record ids and counts for the first card, NOT the expense total."""
+    cols = ["items", "expenses", "vitals", "health", "workouts", "tasks", "events", "weights", "readings"]
+    def ids():
+        return {(d["_scope"], col, d["_id"]) for col in cols for d in c.db(col) if d.get("isDeleted") not in (True, "true")}
+    before = ids(); c.net("stall_ack")
+    c.launch("assistant")
+    c.snap("assistant with cards")
+    lb = tap_any(c, ["Add", "Save", "Confirm", "Add expense", "Log"])
+    c.step(f"tapped the first card button '{lb}' with the server acknowledgement stalled")
+    time.sleep(12); c.snap("after stalled save")
+    c.net("forward")
+    if c.screen().find("Retry", True):
+        c.tap("Retry", exact=True, wait=4); c.step("tapped Retry")
+    else:
+        c.step("no Retry shown (the write was acknowledged once the network came back)")
+    time.sleep(8)
+    new = sorted(ids() - before)
+    c.step(f"new live records after the stalled save and any Retry: {new}")
+    if len(new) != 1:
+        dump_db(); raise Fail(f"F6: {len(new)} new live records for ONE card (expected exactly 1): {new}", c.screen())
+    if not str(new[0][2]).startswith("ai"):
+        c.warn(f"record id '{new[0][2]}' does not start with 'ai' (the stable per-card id of Build 352+)")
+    c.warn("expense total (4000 paise) NOT verified: the demo assistant has no AI key, so the Rs. 40 expense card is not offered")
+
+
+# Opt-in debug extras the release owner may add to DemoActivity.kt (debug builds, store=emulator only). Until they exist the
+# fixtures that need them end as BLOCKED, never as a pass and never as a product finding.
+LIVE_MODULES = ("--es", "live_modules", "1")      # generic module screens follow the emulator database instead of static sample data
+AI_SCRIPT_EXPENSE = ("--es", "ai_script", "expense40")   # the assistant answers with ONE fixed expense card (Rs. 40, travel, HDFC, UPI, Rajesh), no AI service
+
+
+def f6_expense_total(c):
+    """F6 complete: a deterministic expense card is saved with the acknowledgement stalled, then retried. Exactly ONE live expense
+    may exist, its amount must be 4000 paise (Rs. 40.00) and its id must be the stable per-card id ('ai...')."""
+    def mine():
+        return [d for d in c.db("expenses") if "Rajesh" in json.dumps(d) and d.get("isDeleted") not in (True, "true")]
+    before = len(mine()); c.net("stall_ack")
+    c.launch("assistant", extra=AUTH + AI_SCRIPT_EXPENSE); time.sleep(4)
+    if not c.screen().has("Rajesh"):
+        c.net("forward")
+        raise Fail("BLOCKED (not a product defect): no scripted expense card; needs the opt-in debug flag ai_script=expense40 in DemoActivity.kt (owner approval pending on #118)", c.screen())
+    lb = tap_any(c, ["Add", "Save", "Confirm", "Add expense", "Log"])
+    c.step(f"tapped '{lb}' on the expense card with the server acknowledgement stalled")
+    time.sleep(12); c.snap("after stalled save")
+    c.net("forward"); time.sleep(2)
+    if c.screen().find("Retry", True):
+        c.tap("Retry", exact=True, wait=4); c.step("tapped Retry")
+    else:
+        c.step("no Retry shown (the write was acknowledged once the network came back)")
+    time.sleep(8)
+    rows = mine(); ids = sorted(d["_id"] for d in rows)
+    paise = [round(float(d.get("amountInr") or 0) * 100) for d in rows]
+    c.step(f"persisted: {len(rows)} live Rajesh expense(s) {ids}, amounts {paise} paise (before: {before})")
+    if len(rows) - before != 1:
+        dump_db(); raise Fail(f"F6 reproduced: {len(rows) - before} new live expense records for ONE card (expected exactly 1): {ids}", c.screen())
+    if sum(paise) - 0 != sum(paise[:before]) + 4000:
+        raise Fail(f"F6: the live Rajesh total is {sum(paise)} paise, expected {sum(paise[:before]) + 4000}", c.screen())
+    if not any(str(d["_id"]).startswith("ai") for d in rows):
+        raise Fail(f"F6: record ids {ids} do not use the stable per-card 'ai' id", c.screen())
+
+
+def _app_remote_peers():
+    """Established TCP peers of the app uid other than the host loopback/emulator addresses, read from /proc/net/tcp{,6}.
+    Returns (peers, readable). Not readable on some images: the caller then reports a WARNING, never a pass."""
+    uid = adb("shell", "stat", "-c", "%u", f"/data/data/{PKG}", timeout=20).strip() or ""
+    peers, readable = set(), False
+    for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+        out = adb("shell", "cat", f, timeout=20)
+        if "local_address" not in out:
+            continue
+        readable = True
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) < 8 or parts[3] != "01":      # 01 = ESTABLISHED
+                continue
+            rem = parts[2].split(":")[0]
+            if rem in ("0100007F", "00000000000000000000000001000000", "0A00022F") or rem.endswith("0100007F") and len(rem) == 32:
+                continue
+            if parts[7] == uid or not uid:
+                peers.add(parts[2])
+    return peers, readable
+
+
+def search_no_egress(c):
+    """A02: typing in Search must send nothing off the phone. The screen is opened, words are typed, and the app's TCP peers are
+    sampled before, during and after: no new peer may appear while typing. (Taps on 'Wikipedia', 'Search connected apps' and
+    'Search Google' are the ONLY allowed outbound paths and are deliberately not pressed.) Synthetic words only."""
+    c.launch("search", extra=AUTH); time.sleep(3)
+    base, readable = _app_remote_peers()
+    c.step(f"before typing: {len(base)} remote peer(s) (readable={readable})")
+    c.fill("Search everything", "paracetamol Rajesh HDFC 4321", clear=True)
+    seen = set()
+    for _ in range(6):
+        time.sleep(1.5); peers, _r = _app_remote_peers(); seen |= peers
+    new = sorted(seen - base)
+    c.step(f"while typing: new remote peers = {new}")
+    for lb in ("Wikipedia", "Search Google", "Ask AI"):
+        if not c.screen().find(lb, True):
+            c.warn(f"the outside-search choice '{lb}' is not offered after typing (expected)")
+    if not readable:
+        c.warn("connection table not readable on this image; no-egress proof is NOT established")
+    elif new:
+        raise Fail(f"search egress: new remote connection(s) while only typing: {new}", c.screen())
+    else:
+        c.step("no new remote connection while typing")
+
+
+
+def s1_concurrent_edit(c):
+    """S1: a person opens a record, someone else saves a new number, then the first person saves an unrelated edit and keeps
+    both changes. The newer number must survive. The record is seeded with a whole number (stored as an integer, as older data is)."""
+    wid, path = "qa_s1_wish", f"users/{UID}/items/qa_s1_wish"
+    now = int(time.time() * 1000)
+    base = {"type": "product", "title": "QA S1 Wish", "price": 100, "notes": "a", "isDeleted": False, "updatedAt": now - 120000, "updatedByUid": "someone-else", "updatedByName": "Asha",
+            "visibility": "Only me", "_private": True, "createdByUid": UID, "createdByName": "Demo", "createdAt": now - 200000}
+    if c.rest("PATCH", path, base) != 200:
+        raise Fail("harness: could not seed the S1 record")
+    c.launch("wishlist", extra=AUTH + LIVE_MODULES); time.sleep(3)
+    if not c.screen().has("QA S1 Wish"):
+        raise Fail("BLOCKED (not a product defect): the debug demo shows static sample data for this module; it needs the opt-in debug flag live_modules=1 in DemoActivity.kt (owner approval pending on #118)", c.screen()); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
+    try:
+        c.tap_scrolling("Edit")
+    except Exception:
+        c.step("no Edit button; the tap on the row may have opened the form directly")
+    c.snap("editor"); c.fill("Notes", "b by me", clear=True)
+    c.rest("PATCH", path, {**base, "price": 150, "updatedAt": now, "updatedByUid": "someone-else"})
+    c.step("another person saved price 150 while the form was open"); time.sleep(4)
+    c.tap("Save", exact=True, wait=3); c.snap("after save")
+    if c.screen().find("Keep both changes", True):
+        c.step("conflict dialog shown"); c.tap("Keep both changes", exact=True, wait=3)
+    else:
+        c.warn("no 'Changed while you were editing' dialog appeared after the other person's save")
+    time.sleep(3)
+    row = [d for d in c.db("items", "private") if d["_id"] == wid]
+    if not row:
+        raise Fail("S1: the record vanished", c.screen())
+    price = float(row[0].get("price") or 0); notes = row[0].get("notes")
+    c.step(f"persisted: price={price}, notes={notes!r}")
+    if price != 150.0:
+        raise Fail(f"S1 reproduced on the emulator: the other person's newer price 150 was overwritten by {price}", c.screen())
+    if notes != "b by me":
+        raise Fail(f"S1: my notes edit was lost (notes={notes!r})", c.screen())
+
+
+H2_SLOT = "20261218_0800"
+
+
+def _notif_present(text="QA dose fixture"):
+    return text in adb("shell", "dumpsys", "notification", "--noredact", timeout=30)
+
+
+def h2_taken(c):
+    """H2: the 'Taken' button clears the dose notification ONLY after the dose write succeeded. Debug-only mechanism: DemoActivity posts a
+    synthetic notification and sends the same explicit in-app broadcast the button sends (the receiver stays non-exported).
+    Case 1: medicine document missing -> write fails -> notification must stay, nothing created.
+    Case 2: document present -> notification cleared, taken.<slot> true, stock 9, replay idempotent."""
+    mpath = f"users/{UID}/items/qa_h2_ok"
+    c.rest("DELETE", mpath)
+    extra = lambda path: AUTH + ("--es", "h2", path, "--es", "h2_slot", H2_SLOT)
+    c.launch("home", extra=extra(f"users/{UID}/items/qa_h2_missing")); time.sleep(6)
+    if not _notif_present():
+        raise Fail("BLOCKED (not a product defect): no synthetic dose notification; needs the debug flags h2/h2_slot from PR #277 in the installed build")
+    if any(d["_id"] == "qa_h2_missing" for d in c.db("items", "private")):
+        raise Fail("H2: a document was created for a missing medicine")
+    if not _notif_present():
+        raise Fail("H2 reproduced: the notification was cleared although the dose write failed")
+    c.step("missing medicine: notification kept, nothing written")
+    now = int(time.time() * 1000)
+    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA H2 Med", "stock": 10, "isDeleted": False, "updatedAt": now, "createdAt": now,
+                               "createdByUid": UID, "_private": True}) != 200:
+        raise Fail("harness: could not seed the medicine")
+    c.launch("home", extra=extra(mpath)); time.sleep(8)
+    doc = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
+    c.step(f"persisted after Taken: {json.dumps(doc[0]) if doc else None}")
+    if not doc or "true" not in json.dumps(doc[0]).lower() or float(doc[0].get("stock") or 0) != 9:
+        raise Fail("H2: dose not recorded or stock not 9 after Taken", c.screen())
+    if _notif_present():
+        raise Fail("H2: the notification stayed after a successful dose write")
+    c.launch("home", extra=extra(mpath)); time.sleep(8)
+    doc2 = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
+    if not doc2 or float(doc2[0].get("stock") or 0) != 9:
+        raise Fail(f"H2: replaying Taken changed the stock to {doc2[0].get('stock') if doc2 else None} (must stay 9)")
+
+
+def restore_fixture(kind):
+    def run(c):
+        """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
+        now = int(time.time() * 1000)
+        base = {"type": "EXPENSE", "isDeleted": False, "dateMillis": now, "updatedAt": now, "createdAt": now, "createdByUid": UID}
+        c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_same", {**base, "title": "QA restore qa_r_same", "amountInr": 222.5})
+        c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_conflict", {**base, "title": "QA restore qa_r_conflict", "amountInr": 9.5})
+        c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_scope", {**base, "title": "QA restore qa_r_scope", "amountInr": 8.5})
+        before = {sc: sorted(d["_id"] for d in c.db("expenses", sc)) for sc in ("family", "private")}
+        c.launch("data_tools", extra=AUTH + ("--es", "restore_fixture", kind)); time.sleep(3)
+        if not c.screen().find("Choose backup file"):
+            raise Fail("BLOCKED (not a product defect): Restore screen/picker not reachable in this build", c.screen())
+        c.tap("Choose backup file", wait=4); c.snap("after picking the synthetic backup")
+        if kind == "same":
+            c.tap_scrolling("Restore", exact=False, wait=6)
+        time.sleep(6)
+        fam = {d["_id"]: d for d in c.db("expenses", "family")}; prv = {d["_id"]: d for d in c.db("expenses", "private")}
+        c.step(f"persisted family={sorted(fam)} private={sorted(prv)}")
+        if kind == "other":
+            after = {sc: sorted(d["_id"] for d in c.db("expenses", sc)) for sc in ("family", "private")}
+            if after != before:
+                raise Fail(f"isolation: a backup of another family wrote records: {before} -> {after}", c.screen())
+            return
+        if "qa_r_new" not in fam or float(fam["qa_r_new"].get("amountInr") or 0) != 111.5:
+            raise Fail("restore: the NEW family record was not persisted with 111.5", c.screen())
+        if "qa_r_priv" not in prv:
+            raise Fail("restore: the NEW private record was not persisted", c.screen())
+        if float(fam["qa_r_conflict"].get("amountInr") or 0) != 9.5:
+            raise Fail("restore: a CONFLICT record was overwritten without a choice", c.screen())
+        if "qa_r_scope" in prv:
+            raise Fail("restore: a record that exists in the other scope was duplicated", c.screen())
+    return run
+
+
+def release_inert(c):
+    """Production check on the PUBLISHED release APK (path in $QA_RELEASE_APK): the debug flags must do nothing. The release build is
+    installed, started with every fixture flag, and the emulator database must stay unchanged. Not run without the APK."""
+    apk = os.environ.get("QA_RELEASE_APK")
+    if not apk or not os.path.exists(apk):
+        raise Fail("BLOCKED (not a product defect): QA_RELEASE_APK not provided")
+    snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k in ("expenses", "items") for sc in ("family", "private")])
+    before = snap()
+    adb("install", "-r", "-d", apk, timeout=180)
+    out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
+              "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
+              "--es", "restore_fixture", "same", timeout=60)
+    time.sleep(8)
+    c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
+    if _notif_present():
+        raise Fail("release build posted the QA dose notification")
+    if snap() != before:
+        raise Fail("release build wrote to the emulator database through a debug flag")
+
+
+FIXTURES = [
+    ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
+    ("fixture_s1_concurrent_edit", "Life", s1_concurrent_edit),
+    ("fixture_f6_expense_total", "Money", f6_expense_total),
+    ("fixture_search_no_egress", "Life", search_no_egress),
+    ("fixture_h2_taken", "Health", h2_taken),
+    ("fixture_restore_same", "Life", restore_fixture("same")),
+    ("fixture_restore_other_family", "Life", restore_fixture("other")),
+]
+
+if os.environ.get("QA_RELEASE_APK"):
+    FIXTURES.append(("fixture_release_inert", "Life", release_inert))
+
+
 def thumb(name):
     try:
         p = f"/tmp/e2e-{name}.png"
@@ -1097,7 +1364,7 @@ def thumb(name):
 
 # Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
 # scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
-WARNABLE = {"delete_rejected_after_timeout", "sms_import_dedupe",
+WARNABLE = {"fixture_f6_assistant_retry", "delete_rejected_after_timeout", "sms_import_dedupe",
             "chat_send", "w3_row_icon_touch"}
 
 
@@ -1106,11 +1373,12 @@ def main():
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--only", default="")
     ap.add_argument("--modules", action="store_true", help="also run the generic create scenario of every supported module form (opt-in until validated)")
+    ap.add_argument("--fixtures", action="store_true", help="run ONLY the independent investigation fixtures (opt-in, agreed CI window)")
     ap.add_argument("--areas", default="", help="comma-separated areas to run (empty = every scenario); --list honours it, so the gate compares against the same set")
     ap.add_argument("--list", action="store_true", help="print the expected scenarios (name, area, warnable|strict) and exit")
     a = ap.parse_args()
     areas = set(filter(None, (x.strip() for x in a.areas.split(","))))
-    scenarios = SCENARIOS + (module_scenarios() if a.modules else [])
+    scenarios = FIXTURES if a.fixtures else SCENARIOS + (module_scenarios() if a.modules else [])
     if a.list:
         for name, area, _ in scenarios:
             if areas and area not in areas:

@@ -158,6 +158,30 @@ jobs:
           run "Vitals changes between readings (VitalsTrendTest)" $W/vtrend.jar
           (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt WorkoutRecordsTest.kt -include-runtime -d $W/wrec.jar 2>&1 | grep -v warning || true)
           run "Gym personal records (WorkoutRecordsTest)" $W/wrec.jar
+          (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt QaEmergencyCardTest.kt -include-runtime -d $W/qa-ecard.jar 2>&1 | grep -v warning || true)
+          run "QA emergency card privacy rules (QaEmergencyCardTest)" $W/qa-ecard.jar
+          (cd tools/safety-test && kotlinc QaSafetyAccountIsolationTest.kt -include-runtime -d $W/qa-iso.jar 2>&1 | grep -v warning || true)
+          QA_STRICT_SAFETY=1 run "QA safety account isolation, strict (QaSafetyAccountIsolationTest)" $W/qa-iso.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt QaBmiConsistencyTest.kt -include-runtime -d $W/qa-bmi.jar 2>&1 | grep -v warning || true)
+          QA_STRICT_BMI=1 run "QA neutral BMI, strict (QaBmiConsistencyTest)" $W/qa-bmi.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/PeriodRules.kt $A/health/VitalsTrend.kt QaHealthEnginesAuditTest.kt -include-runtime -d $W/qa-hengines.jar 2>&1 | grep -v warning || true)
+          QA_STRICT_HEALTH=1 run "QA health engines audit, strict (QaHealthEnginesAuditTest)" $W/qa-hengines.jar
+          (cd tools/health-test && kotlinc $A/health/DoseRules.kt $A/health/HealthMath.kt $A/health/MedicineSupply.kt QaMedicineMatrixTest.kt -include-runtime -d $W/qa-medmatrix.jar 2>&1 | grep -v warning || true)
+          run "QA medicine matrix: current behaviour checks; open redesign gaps stay findings (QaMedicineMatrixTest)" $W/qa-medmatrix.jar
+          (cd tools/health-test && kotlinc QaMedicineQuantitySpec.kt -include-runtime -d $W/qa-medspec.jar 2>&1 | grep -v warning || true)
+          run "QA medicine quantity reference model (QaMedicineQuantitySpec)" $W/qa-medspec.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)
+          run "QA medicine inventory engine (QaInventoryEngineTest)" $W/qa-inv.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineScheduleTest.kt -include-runtime -d $W/qa-sched.jar 2>&1 | grep -v warning || true)
+          run "QA medicine schedule and forecast (QaMedicineScheduleTest)" $W/qa-sched.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineMigrationTest.kt -include-runtime -d $W/qa-mig.jar 2>&1 | grep -v warning || true)
+          run "QA legacy medicine migration (QaMedicineMigrationTest)" $W/qa-mig.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineEngineReviewTest.kt -include-runtime -d $W/qa-rev.jar 2>&1 | grep -v warning || true)
+          run "QA medicine engine review regressions (QaMedicineEngineReviewTest)" $W/qa-rev.jar
+          (cd tools/health-test && kotlinc $A/health/calc/HealthChecks.kt QaHealthChecksTest.kt -include-runtime -d $W/qa-hc.jar 2>&1 | grep -v warning || true)
+          run "QA health input checks (QaHealthChecksTest)" $W/qa-hc.jar
+          (cd tools/notify-test && kotlinc $A/notify/policy/NotificationPolicy.kt QaNotificationPolicyTest.kt -include-runtime -d $W/qa-npol.jar 2>&1 | grep -v warning || true)
+          run "QA notification alert and lock-screen policy (QaNotificationPolicyTest)" $W/qa-npol.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
           if bash tools/call-test/run-session-isolation.sh; then
