@@ -127,6 +127,16 @@ class DemoActivity : FragmentActivity() {
         // use the real chat repository against the test database (persistence, delivery, sync, who sees which chat).
         val liveChat = BuildConfig.DEBUG && intent.getStringExtra("live_chat") == "1" && store == "emulator"
         if (!liveChat) com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
+        // QA only (debug builds, store=emulator, opt-in extras; see DebugFixtures): live_modules=1 makes the generic module screens follow
+        // the test database instead of sample data (S1); ai_script=expense40 shows one fixed expense card with no AI service (F6);
+        // h2=<medicine path> + h2_slot presses the real "Taken" action on a made-up dose notification (H2). Never reachable in release:
+        // every flag needs BuildConfig.DEBUG, and this activity can be started only by the test shell (DUMP permission).
+        val liveModules = BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("live_modules") == "1"
+        val aiScript = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("ai_script") else null
+        if (BuildConfig.DEBUG && store == "emulator" && aiScript == "expense40") DebugFixtures.scriptedExpenseCard()
+        val restoreOwner = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("restore_fixture")?.let { DebugFixtures.restoreOwner(this, it) } else null
+        val h2Path = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2") else null
+        if (BuildConfig.DEBUG && store == "emulator" && !h2Path.isNullOrBlank()) DebugFixtures.h2Taken(this, h2Path, intent.getStringExtra("h2_slot") ?: "20000101_0800")
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
         com.familyhub.app.ui.home.Space.load(this)
         if (route0 == "call_service_stress") com.familyhub.app.calling.CallServiceStress.run(this)
@@ -173,7 +183,10 @@ class DemoActivity : FragmentActivity() {
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                     val titleCollapse = androidx.compose.runtime.remember { com.familyhub.app.core.theme.TitleCollapse() }
-                    androidx.compose.runtime.CompositionLocalProvider(com.familyhub.app.core.theme.LocalTitleCollapse provides titleCollapse) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                    com.familyhub.app.core.theme.LocalTitleCollapse provides titleCollapse,
+                    androidx.activity.compose.LocalActivityResultRegistryOwner provides (restoreOwner ?: androidx.activity.compose.LocalActivityResultRegistryOwner.current)
+                ) {
                     Box(modifier = Modifier.fillMaxSize().nestedScroll(titleCollapse.connection)) {
                         // "form:<module>" opens that module's add form (Health, Documents, Reminders…) for the screenshot check.
                         val def = ModuleByRoute[route.removePrefix("form:")]
@@ -182,7 +195,7 @@ class DemoActivity : FragmentActivity() {
                             route == "assistant" -> AssistantScreen(
                                 env,
                                 autoAsk = ask,
-                                autoAsks = listOf(
+                                autoAsks = if (aiScript != null) emptyList() else listOf(
                                     "Add the Rs. 40 in expense of travel today from HDFC bank via UPI to Rajesh",
                                     "Start my periods from today with heavy flow and cramps",
                                     "Weight 63.5 kg and BP 118/76, walked 30 minutes",
@@ -344,7 +357,7 @@ class DemoActivity : FragmentActivity() {
                                 onAskAi = {},
                                 overview = if (def.kind == "finance") financeOverview
                                     else if (def.route in com.familyhub.app.ui.family.ModuleOverviewRoutes) ({ com.familyhub.app.ui.family.ModuleOverview(def.route, env) }) else null,
-                                preview = env.data[def.collection],
+                                preview = if (liveModules) null else env.data[def.collection],
                                 previewState = if (route.startsWith("form:")) "form" else null
                             )
                             else -> Text("Unknown screen: $route", modifier = Modifier.padding(24.dp))
