@@ -127,6 +127,8 @@ jobs:
           run "Foreign currency: fields, rate, rupee review, per-currency totals (ForeignMoneyTest)" $W/foreign-money.jar
           (cd tools/nav-test && kotlinc RouteTitlesTest.kt -include-runtime -d $W/route-titles.jar 2>&1 | grep -v warning || true)
           run "Navigation: one name for every route (RouteTitlesTest)" $W/route-titles.jar
+          (cd tools/ledger-test && kotlinc $A/money/TaxRecords.kt TaxRecordsTest.kt -include-runtime -d $W/tax-records.jar 2>&1 | grep -v warning || true)
+          run "Tax records: financial-year boundary, totals, 26AS comparison, exact CSV (TaxRecordsTest)" $W/tax-records.jar
 
           (cd tools/import-test && \
             kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt TxnTest.kt -include-runtime -d $W/txn.jar 2>&1 | grep -v warning || true; \
