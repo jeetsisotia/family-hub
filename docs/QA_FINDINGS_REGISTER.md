@@ -165,3 +165,11 @@ Requirement proposed: a typed time is read as meant or refused with a message, n
 | PH-5 | Low | `samePhone` compares only the last 10 digits, so `+1 987 654 3210` and `+91 98765 43210` are "the same phone". Used to de-duplicate; two different people could collapse into one contact. Compare the country code when both numbers have one. |
 
 Evidence level: source and local JVM only; not run on a device. An SOS to a contact entered in non-ASCII digits is the one with safety impact (PH-1).
+
+## QA re-verification of the REL-1 gate (PR #281 head 75192b68, commit "GATE-6/7"; local run, real Build 357 APK sha256 fda48ddd...)
+
+| ID | Status | Result |
+|---|---|---|
+| GATE-6 | **Closed** | `apk_manifest_flags` wraps struct/index/value/overflow/unicode/key/type errors as `ManifestError`. 20000 further random mutations (1-3 simultaneous bit flips, seed 2026) of the real 357 manifest: no exception escapes through `apk_manifest_flags`. |
+| GATE-7 | **Closed** | The debuggable flag is found by resource id 0x0101000f (name and id must agree), the application attribute table layout is validated, `REQUIRE_AAPT2=1` makes the aapt2 cross-check mandatory in the build job. My earlier name-corruption case is now rejected. `tools/release-gates/test_prod_gate.py`, Primary's fuzz tests and my `test_manifest_fuzz.py` (strict) all pass, including the Build 357 negative control. |
+| GATE-8 | Open, Low | Residual: of 20000 mutations, 2 turned the real debuggable manifest into "absent = not debuggable" (e.g. a single bit at byte 31987, the high byte of the name index of the application's 5th attribute, making the index point outside the string pool). Android cannot parse such a manifest (the APK would not install), so this is not exploitable, but the gate still prints PASS for it when aapt2 is absent. Suggested fix: raise `ManifestError` when an attribute's name index is outside the string pool or its resource map. With `REQUIRE_AAPT2=1` in CI the aapt2 cross-check also applies. |
