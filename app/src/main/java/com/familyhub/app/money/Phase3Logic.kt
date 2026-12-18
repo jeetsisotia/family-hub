@@ -29,14 +29,30 @@ object Goals {
             Contribution(m.l("at") ?: return@mapNotNull null, m.s("by"), m.n("amount") ?: 0.0, m.s("note"))
         }.sortedByDescending { it.atMillis }
 
+    /** Most recent contributions kept in the list; per-person totals are kept separately so they never lose older ones. */
+    const val KEEP = 1000
+
+    @Suppress("UNCHECKED_CAST")
+    private fun storedMemberPaise(g: Map<String, Any?>): Map<String, Long>? =
+        (g["memberPaise"] as? Map<String, Any?>)?.mapValues { (it.value as? Number)?.toLong() ?: 0L }
+
+    private fun derivedMemberPaise(g: Map<String, Any?>): Map<String, Long> =
+        contributions(g).groupBy { it.by.ifBlank { "Someone" } }.mapValues { (_, v) -> v.sumOf { com.familyhub.app.money.Ledger.paise(it.amount) } }
+
+    /** Per-person totals in paise: the stored running totals when present, else summed from the list (older records). */
+    fun memberPaise(g: Map<String, Any?>): Map<String, Long> = storedMemberPaise(g) ?: derivedMemberPaise(g)
+
     fun byMember(g: Map<String, Any?>): List<Pair<String, Double>> =
-        contributions(g).groupBy { it.by.ifBlank { "Someone" } }.map { (k, v) -> k to com.familyhub.app.money.Ledger.sumRupees(v) { it.amount } }.sortedByDescending { it.second }
+        memberPaise(g).map { (k, v) -> k to v / 100.0 }.sortedByDescending { it.second }
 
     /** Fields to save for a new contribution (a negative amount is a withdrawal). Records completion when it is reached. */
     fun contributionFields(g: Map<String, Any?>, c: Contribution): Map<String, Any?> {
         val newSaved = (saved(g) + c.amount).coerceAtLeast(0.0)
-        val list = (listOf(c) + contributions(g)).take(200).map { mapOf("at" to it.atMillis, "by" to it.by, "amount" to it.amount, "note" to it.note) }
-        val out = hashMapOf<String, Any?>("savedInr" to newSaved, "contributions" to list, "updatedAt" to c.atMillis)
+        val who = c.by.ifBlank { "Someone" }
+        val totals = HashMap(memberPaise(g))
+        totals[who] = (totals[who] ?: 0L) + com.familyhub.app.money.Ledger.paise(c.amount)
+        val list = (listOf(c) + contributions(g)).take(KEEP).map { mapOf("at" to it.atMillis, "by" to it.by, "amount" to it.amount, "note" to it.note) }
+        val out = hashMapOf<String, Any?>("savedInr" to newSaved, "contributions" to list, "memberPaise" to totals, "updatedAt" to c.atMillis)
         if (target(g) > 0 && newSaved >= target(g) && !reached(g)) { out["done"] = true; out["completedAt"] = c.atMillis }
         return out
     }

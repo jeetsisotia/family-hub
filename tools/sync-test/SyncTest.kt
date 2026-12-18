@@ -44,6 +44,16 @@ fun main() {
         C.extraFromOlder(listOf("ai:a2", "me:q3"), listOf("me:q1", "ai:a1", "me:q2", "ai:a2")).let { it == listOf(0, 1, 2) && C.leadingRun(it) == 3 })
     check("chat sync: later offline messages still go last", C.leadingRun(listOf(2)) == 0 && C.leadingRun(listOf(0, 3)) == 1 && C.leadingRun(emptyList()) == 0)
     check("chat sync: trims oldest to fit", C.trimToBytes(listOf(400_000, 300_000, 300_000)) == 1 && C.trimToBytes(listOf(10, 10)) == 0)
+    // S1/S2 (QA finding): a whole number stored as Long and returned by a form as Double is the same amount.
+    val opened1 = mapOf<String, Any?>("amountInr" to 100L, "title" to "Rent")
+    val mine1 = mapOf<String, Any?>("amountInr" to 100.0, "title" to "Rent")
+    val live1 = mapOf<String, Any?>("amountInr" to 150L, "title" to "Rent")
+    check("S1: my unchanged amount (100 vs 100.0) does not overwrite their newer 150", S.merge(opened1, mine1, live1)["amountInr"] == 150L, S.merge(opened1, mine1, live1))
+    check("S2: 100 and 100.0 are not reported as a changed field", S.changedFields(opened1, mine1).isEmpty(), S.changedFields(opened1, mine1))
+    check("S1: an amount I really changed still wins", S.merge(opened1, mapOf("amountInr" to 120.5, "title" to "Rent"), live1)["amountInr"] == 120.5)
+    check("a real change from 100 to 100.5 is still a changed field", S.changedFields(opened1, mapOf("amountInr" to 100.5, "title" to "Rent")) == listOf("amountInr"))
+    check("S3: a field I cleared stays cleared", S.merge(mapOf("a" to 1, "b" to 2), mapOf("b" to 2), mapOf("a" to 1, "b" to 2, "c" to 3)).let { !it.containsKey("a") && it["c"] == 3 }, 0)
+    check("S3: a field I cleared but they changed keeps their value", S.merge(mapOf("a" to 1), emptyMap(), mapOf("a" to 9))["a"] == 9)
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
