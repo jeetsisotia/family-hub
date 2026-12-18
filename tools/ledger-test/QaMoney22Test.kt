@@ -73,8 +73,8 @@ fun main() {
         inc("b11", "Diwali bonus", 10_000.0, ms(2026, 11, 5), mapOf("category" to "Salary")), inc("x", "Salary advance repaid to friend", 500.0, ms(2026, 11, 6)),
         mapOf("id" to "e", "type" to "EXPENSE", "title" to "Salary slip printing", "amountInr" to 20.0, "dateMillis" to ms(2026, 11, 7)))
     val sal = MoneyPlans.salary(ledger, ms(2026, 12, 3))
-    check("salary: months newest first, per-month exact paise, category Salary counted, expense ignored", sal.months.first().paise == 85_000_00L + 10_000_00L + 500_00L && sal.months.size == 3, sal.months)
-    check("salary: usual day is the median of each month's last salary-credit day, change against the previous month", sal.usualDay == 1 && sal.changePaise == (95_500_00L - 82_000_50L), sal)
+    check("salary: months newest first, per-month exact paise, category Salary counted, friend repayment (Rs 500 salary advance repaid) and expense excluded: Nov total 95,000.00, change 12,999.50", sal.months.first().paise == 85_000_00L + 10_000_00L && sal.months.size == 3, sal.months)
+    check("salary: usual day is the median of each month's last salary-credit day, change against the previous month", sal.usualDay == 1 && sal.changePaise == (95_000_00L - 82_000_50L), sal)
     check("salary: not late on 3 Dec, late on 6 Dec (usual day 2 + 3 days' grace)", !MoneyPlans.salary(ledger, ms(2026, 12, 3)).lateThisMonth && MoneyPlans.salary(ledger, ms(2026, 12, 6)).lateThisMonth)
     check("salary: no 'late' once this month's salary arrived", !MoneyPlans.salary(ledger + inc("s12", "Salary", 85_000.0, ms(2026, 12, 1)), ms(2026, 12, 20)).lateThisMonth)
     check("salary: one month of history gives no usual day, change or late flag", MoneyPlans.salary(listOf(ledger[0]), ms(2026, 12, 20)).let { it.usualDay == null && it.changePaise == null && !it.lateThisMonth })
