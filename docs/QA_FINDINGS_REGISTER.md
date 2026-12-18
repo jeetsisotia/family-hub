@@ -10,7 +10,7 @@ Priority order from the owner: incorrect financial imports, concurrent-edit data
 | S1 | `SyncMath.merge` treats `100` (Long) vs `100.0` (Double) as an edit, so an unchanged amount can overwrite another person's newer value | confirmed logic defect, reach to be proven | L (E fixture prepared) | 2.1/A02 conflict rules | open |
 | S2 | Same cause: false conflict warning for `100` vs `100.0` | confirmed, low | L | 2.1/A02 | open |
 | S3 | A field removed in my copy is kept from the other person's copy | suspected risk, low | L | 2.1/A02 | open |
-| F6 | AI create actions got a random id each run, so a Retry could duplicate | confirmed risk (source) | S, E fixture prepared | 2.4/A06 | fixed in source in PR #269 (id per card); emulator proof pending |
+| F6 | AI create actions got a random id each run, so a Retry could duplicate | confirmed risk (source) | S, E fixture prepared | 2.4/A06 | fixed in source in PR #269 (id per card); one stalled card save on the emulator (18 Dec, runs 50185577752/50187815341) left exactly 1 `ai…` record; the 4000-paise expense total is NOT verified (demo assistant has no AI key) |
 | F1 | A mid-month bonus tagged Salary shifts the usual salary day and hides a late salary | confirmed defect, low | L | 2.2 salary tracking | open |
 | F2 | "Salary advance repaid to friend" counts as salary (word match) | suspected heuristic limit | L | 2.2 | open |
 | F3 | `BudgetPace` uses a fixed 24 h day: in a DST zone the last day shows 1 day left | confirmed defect, none in India | L | 2.7 time zone / DST | open |
@@ -24,3 +24,8 @@ Priority order from the owner: incorrect financial imports, concurrent-edit data
 
 Closed in source since the first review: merchant bulk categorisation (manual exceptions protected, selectable preview, batches, Retry; #264), search privacy and scoped restore (#267), core foreign-currency handling and Retry idempotency (#269, open PR).
 Emulator fixtures prepared, to run in ONE coordinated e2e-only window approved by Primary Claude: F6 (assistant card confirm → Undo → confirm, forced first-write failure and Retry; persisted ids, count, live EXPENSE total in paise), S1 (same expense edited by two sessions; persisted amount), H2 (revoked write permission then Taken), search no-egress request log, restore persisted proof from a synthetic backup file. Plans: `docs/QA_ACCEPTANCE_SEARCH_BACKUP.md`, `docs/QA_ACCEPTANCE_HEALTH_2_3.md`.
+
+## Update 18 Dec (after the CI window)
+- F4/F5: fixed in the Build 354 candidate (#272, head cc711411): shape battery `QaParserShapesTest.kt` 13/14 pass there, 6/14 on main. Logic level only.
+- F7 (low, new): the F4 fix makes a compact currency code + digits in a reference (`Ref SAR1234 Rs 500`) a foreign spend tagged SAR 1,234 with HIGH confidence; the rupee amount is still right. Suggested: require two decimals for the compact form.
+- S1 emulator fixture: cannot display seeded records because the debug demo's generic module screen uses static `preview` data (`DemoActivity.kt`); needs an opt-in debug flag in Primary's file (proposed on #118). F6 total needs a scripted assistant card for the same reason.
