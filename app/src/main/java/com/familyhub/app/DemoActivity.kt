@@ -185,7 +185,7 @@ class DemoActivity : FragmentActivity() {
                     val titleCollapse = androidx.compose.runtime.remember { com.familyhub.app.core.theme.TitleCollapse() }
                     androidx.compose.runtime.CompositionLocalProvider(
                     com.familyhub.app.core.theme.LocalTitleCollapse provides titleCollapse,
-                    androidx.activity.compose.LocalActivityResultRegistryOwner provides (restoreOwner ?: androidx.activity.compose.LocalActivityResultRegistryOwner.current)
+                    androidx.activity.compose.LocalActivityResultRegistryOwner provides (restoreOwner ?: this@DemoActivity)
                 ) {
                     Box(modifier = Modifier.fillMaxSize().nestedScroll(titleCollapse.connection)) {
                         // "form:<module>" opens that module's add form (Health, Documents, Reminders…) for the screenshot check.
