@@ -1244,12 +1244,112 @@ def s1_concurrent_edit(c):
         raise Fail(f"S1: my notes edit was lost (notes={notes!r})", c.screen())
 
 
+H2_SLOT = "20261218_0800"
+
+
+def _notif_present(text="QA dose fixture"):
+    return text in adb("shell", "dumpsys", "notification", "--noredact", timeout=30)
+
+
+def h2_taken(c):
+    """H2: the 'Taken' button clears the dose notification ONLY after the dose write succeeded. Debug-only mechanism: DemoActivity posts a
+    synthetic notification and sends the same explicit in-app broadcast the button sends (the receiver stays non-exported).
+    Case 1: medicine document missing -> write fails -> notification must stay, nothing created.
+    Case 2: document present -> notification cleared, taken.<slot> true, stock 9, replay idempotent."""
+    mpath = f"users/{UID}/items/qa_h2_ok"
+    c.rest("DELETE", mpath)
+    extra = lambda path: AUTH + ("--es", "h2", path, "--es", "h2_slot", H2_SLOT)
+    c.launch("home", extra=extra(f"users/{UID}/items/qa_h2_missing")); time.sleep(6)
+    if not _notif_present():
+        raise Fail("BLOCKED (not a product defect): no synthetic dose notification; needs the debug flags h2/h2_slot from PR #277 in the installed build")
+    if any(d["_id"] == "qa_h2_missing" for d in c.db("items", "private")):
+        raise Fail("H2: a document was created for a missing medicine")
+    if not _notif_present():
+        raise Fail("H2 reproduced: the notification was cleared although the dose write failed")
+    c.step("missing medicine: notification kept, nothing written")
+    now = int(time.time() * 1000)
+    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA H2 Med", "stock": 10, "isDeleted": False, "updatedAt": now, "createdAt": now,
+                               "createdByUid": UID, "_private": True}) != 200:
+        raise Fail("harness: could not seed the medicine")
+    c.launch("home", extra=extra(mpath)); time.sleep(8)
+    doc = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
+    c.step(f"persisted after Taken: {json.dumps(doc[0]) if doc else None}")
+    if not doc or "true" not in json.dumps(doc[0]).lower() or float(doc[0].get("stock") or 0) != 9:
+        raise Fail("H2: dose not recorded or stock not 9 after Taken", c.screen())
+    if _notif_present():
+        raise Fail("H2: the notification stayed after a successful dose write")
+    c.launch("home", extra=extra(mpath)); time.sleep(8)
+    doc2 = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
+    if not doc2 or float(doc2[0].get("stock") or 0) != 9:
+        raise Fail(f"H2: replaying Taken changed the stock to {doc2[0].get('stock') if doc2 else None} (must stay 9)")
+
+
+def restore_fixture(kind):
+    def run(c):
+        """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
+        now = int(time.time() * 1000)
+        base = {"type": "EXPENSE", "isDeleted": False, "dateMillis": now, "updatedAt": now, "createdAt": now, "createdByUid": UID}
+        c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_same", {**base, "title": "QA restore qa_r_same", "amountInr": 222.5})
+        c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_conflict", {**base, "title": "QA restore qa_r_conflict", "amountInr": 9.5})
+        c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_scope", {**base, "title": "QA restore qa_r_scope", "amountInr": 8.5})
+        before = {sc: sorted(d["_id"] for d in c.db("expenses", sc)) for sc in ("family", "private")}
+        c.launch("data_tools", extra=AUTH + ("--es", "restore_fixture", kind)); time.sleep(3)
+        if not c.screen().find("Choose backup file"):
+            raise Fail("BLOCKED (not a product defect): Restore screen/picker not reachable in this build", c.screen())
+        c.tap("Choose backup file", wait=4); c.snap("after picking the synthetic backup")
+        if kind == "same":
+            c.tap_scrolling("Restore", exact=False, wait=6)
+        time.sleep(6)
+        fam = {d["_id"]: d for d in c.db("expenses", "family")}; prv = {d["_id"]: d for d in c.db("expenses", "private")}
+        c.step(f"persisted family={sorted(fam)} private={sorted(prv)}")
+        if kind == "other":
+            after = {sc: sorted(d["_id"] for d in c.db("expenses", sc)) for sc in ("family", "private")}
+            if after != before:
+                raise Fail(f"isolation: a backup of another family wrote records: {before} -> {after}", c.screen())
+            return
+        if "qa_r_new" not in fam or float(fam["qa_r_new"].get("amountInr") or 0) != 111.5:
+            raise Fail("restore: the NEW family record was not persisted with 111.5", c.screen())
+        if "qa_r_priv" not in prv:
+            raise Fail("restore: the NEW private record was not persisted", c.screen())
+        if float(fam["qa_r_conflict"].get("amountInr") or 0) != 9.5:
+            raise Fail("restore: a CONFLICT record was overwritten without a choice", c.screen())
+        if "qa_r_scope" in prv:
+            raise Fail("restore: a record that exists in the other scope was duplicated", c.screen())
+    return run
+
+
+def release_inert(c):
+    """Production check on the PUBLISHED release APK (path in $QA_RELEASE_APK): the debug flags must do nothing. The release build is
+    installed, started with every fixture flag, and the emulator database must stay unchanged. Not run without the APK."""
+    apk = os.environ.get("QA_RELEASE_APK")
+    if not apk or not os.path.exists(apk):
+        raise Fail("BLOCKED (not a product defect): QA_RELEASE_APK not provided")
+    snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k in ("expenses", "items") for sc in ("family", "private")])
+    before = snap()
+    adb("install", "-r", "-d", apk, timeout=180)
+    out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
+              "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
+              "--es", "restore_fixture", "same", timeout=60)
+    time.sleep(8)
+    c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
+    if _notif_present():
+        raise Fail("release build posted the QA dose notification")
+    if snap() != before:
+        raise Fail("release build wrote to the emulator database through a debug flag")
+
+
 FIXTURES = [
     ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
     ("fixture_s1_concurrent_edit", "Life", s1_concurrent_edit),
     ("fixture_f6_expense_total", "Money", f6_expense_total),
     ("fixture_search_no_egress", "Life", search_no_egress),
+    ("fixture_h2_taken", "Health", h2_taken),
+    ("fixture_restore_same", "Life", restore_fixture("same")),
+    ("fixture_restore_other_family", "Life", restore_fixture("other")),
 ]
+
+if os.environ.get("QA_RELEASE_APK"):
+    FIXTURES.append(("fixture_release_inert", "Life", release_inert))
 
 
 def thumb(name):
