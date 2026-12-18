@@ -264,3 +264,42 @@ Not wired into `unit-tests.yml` (shared file): proposed to the release owner on 
 
 ### #265 (Money 2.2 category-rule management) — QA addendum, main dcb3953f
 `QaIntegrityTest.kt` now has 38 checks (13 added, all PASS): turned-off rules are listed but categorise nothing, deleted rules neither listed nor used, most-specific rule wins, Reapply scope (an "Swiggy Instamart" rule covers Instamart entries only, not plain Swiggy; deleted excluded), rename/merge/delete follow-through (`Recategorize.dependents`: rules and subcategories follow a rename, delete turns rules off and promotes subcategories, merge into own subcategory never nests it, same-name rename writes nothing), and new imports use the renamed category. Source-derived matrix regenerated: 198 routes; new: `investments_home`, `merchant_rules`, `money_plans` (tested automatically by the next targeted/full run). Total local QA checks: 38 + 19 = 57, plus 10 restoration-scope rules tests. No defect found in #265 at logic level; on-screen behaviour still needs emulator acceptance.
+
+### Health acceptance addendum (offline)
+`QaHealthIntegrityTest.kt` now has 27 checks (8 added, PASS; now in QaHealthAdherenceTest.kt): `DoseRules.slot` and `HealthMath.slot` give the same dose identity (so doses marked through any entry point count in adherence), 60-minute grace boundary, duplicate times not double counted, start/end day bounds, no percentage when nothing was due, rounding, and Undo markers. Reviewed #264's workout save (`gym_<start>` id, in-progress sets saved across recreation, save button disabled while saving): no defect found at source level; persisted-record assertions are prepared in `docs/QA_ACCEPTANCE_HEALTH_2_3.md` (Ready/Gated/Device) for the next agreed CI window. Local totals: 38 money + 27 health = 65 checks, plus 10 restoration-scope rules tests.
+
+### Build 350 candidate (#267): search privacy and scoped restoration
+Independent logic checks added and passing: `QaRestorePlanTest.kt` (35), `QaHealthAdherenceTest.kt` (8, moved out of `QaHealthIntegrityTest.kt` so that suite keeps compiling with only DoseRules and PeriodRules as `unit-tests.yml` expects). Local totals: money 38 + health 27 (19 + 8 adherence) + restore/search 35 = 100 checks, plus 10 restoration-scope rules tests. No defect found in #267 at logic level. Emulator proof and the encrypted-backup requirement remain open.
+
+### Independent validation of Builds 350 and 351 (main 2c54a6cb), logic level, offline
+
+New local suites (all PASS; FINDING lines are reproduced behaviours, not failures): `tools/ledger-test/QaMoney22Test.kt` (45 checks + 4 findings: budget rollover/pace, net-worth history, salary, insurance claims), `tools/import-test/QaForeignSmsTest.kt` (14 checks + 2 findings: foreign-currency SMS), `tools/restore-test/QaRestorePlanTest.kt` (35), `tools/health-test/QaHealthAdherenceTest.kt` (8). Not yet in `unit-tests.yml`: QaMoney22Test, QaForeignSmsTest, QaRestorePlanTest, QaHealthAdherenceTest (the 43 additional tests = 35 + 8; the two newest suites are extra).
+
+**Build 350 (#267, search privacy + scoped restore): no defect found.** Typing sends nothing; external destinations only after a tap; per-account recents and seeds; cross-family restore refused; scoped keys everywhere; retry plans no writes; verification by scoped key.
+**Build 351 (#268, Money 2.2): no defect in rollover, pace (India), net-worth snapshots, insurance claims or the common foreign-currency SMS shapes.** Classified findings:
+| # | Behaviour (reproduced at logic level) | Classification | Milestone |
+|---|---|---|---|
+| F1 | A mid-month bonus tagged Salary moves the "usual salary day" (median of each month's last credit day) to the bonus day, so a genuinely late salary is not flagged | confirmed logic-level defect, low impact | 2.2 salary tracking |
+| F2 | "Salary advance repaid to friend" (income with a salary word) counts as salary | suspected heuristic limit (word-based) | 2.2 |
+| F3 | `BudgetPace` divides by a fixed 24 h: in a DST time zone (clocks back in the month) the last day reports 1 day left | confirmed logic-level defect, no impact in India (no DST), matters for travel/other zones | 2.7 time-zone/DST |
+| F4 | `USD25.00` (no space) is not recognised as foreign, so the following rupee limit is imported as the spend (₹90,000 in the test) | confirmed parser defect for that SMS shape; how common that shape is is unknown | 2.2 foreign currency |
+| F5 | A rupee limit stated before the foreign spend ("Avl Lmt INR 1,23,456. USD 25.00 spent…") is imported as the amount | confirmed parser defect, unusual message order | 2.2 foreign currency |
+| F6 | AI create actions (`applyAction` → `saveScoped(..., existing = null)`) get a random new document id each run, so a retry of a failed card whose first write did reach the server would create a duplicate; double tap while saving is already blocked, and categories are guarded by an exists check | suspected source-level risk awaiting reproduction (needs a failed-after-commit emulator fixture) | 2.4/A06 AI actions |
+Planned improvement already on the roadmap and not a defect: recording foreign-currency spends with their currency (named by the release owner as still open in 2.2).
+Acceptance for F6 (gated on a fix or an agreed CI window): run the same card twice after a simulated failure and assert exactly one persisted record per intended action, by stable id, with the card showing done only once.
+
+### Edit-conflict merge and shared-capture rules (logic level, main 2c54a6cb, offline)
+`tools/sync-test/QaSyncCaptureTest.kt` (16 checks PASS + 4 findings; strict mode `QA_STRICT=1` turns findings into failures): conflict detection lists exactly the fields another person changed, own saves and older copies are not conflicts, scope and id come from the path (forged `_private` or `id` cannot cross scopes), 20 MB boundary, mismatched copy sizes refused, inbox full refuses instead of dropping.
+| # | Behaviour reproduced | Classification | Milestone |
+|---|---|---|---|
+| S1 | `SyncMath.merge` compares values with `!=`: an amount that is `100` (Long) when the form opened and `100.0` (Double) when saved counts as "edited by me", so my unchanged amount silently overwrites the other person's newer `150` | confirmed logic-level defect; practical reach depends on whether a stored value comes back as Long while the form returns Double (needs an emulator fixture: edit the same expense on two phones) | 2.1/A02 offline and conflict rules |
+| S2 | Same cause in `changedFields`/`conflict`: `100` vs `100.0` is listed as a changed field (spurious conflict warning) | confirmed logic-level, low | 2.1/A02 |
+| S3 | A field removed in my copy is kept from the other person's copy (merge cannot express a removal) | suspected, low (forms usually blank a value rather than remove it) | 2.1/A02 |
+| S4 | Captures saved before owners were recorded stay visible to every account on the phone | documented limit in `CaptureRules` ("nothing disappears"); owner decision on legacy captures belongs to A11 | 2.1/A11 |
+
+### Goal contribution history (logic level, main 2c54a6cb, offline)
+`tools/phase3-test/QaGoalHistoryTest.kt` (4 checks PASS + 2 findings; `QA_STRICT=1` makes findings fail): running total exact in paise, newest first, withdrawals clamp at zero, completion recorded once.
+| # | Behaviour reproduced | Classification | Milestone |
+|---|---|---|---|
+| G1 | `Goals.contributionFields` keeps only the newest 200 contributions in the goal record (`take(200)`) while `savedInr` keeps counting. With 250 synthetic contributions of ₹100.01–₹102.50 the saved total is ₹25,313.75 but the history holds 200 entries and the per-member breakdown adds up to only ₹20,301.00, so the screen's per-person totals no longer add up to the total | confirmed logic-level defect (data completeness; needs 200+ contributions to a single goal, so low frequency); fits the roadmap's "accessible complete history" | 2.2 goals / 2.1 A02 |
+| G2 | `AgentRouting.save` keeps only 60 agent tasks (`list.take(60)`) in phone storage, so the 61st task silently drops the oldest | suspected source-level risk (Android SharedPreferences; not run locally) | 2.4/A06 |

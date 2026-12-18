@@ -21,10 +21,14 @@ object MedicineSupply {
         val unitsNeededToEnd: Int?
     )
 
+    /** Calendar day in the phone's own time zone (course end dates are stored as local noon; "now" is a real instant). */
+    private fun localDate(millis: Long): java.time.LocalDate =
+        java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
     /** Units a medicine still needs from [now]'s day to its last day (both included), or null with no last day. */
     fun unitsNeeded(dosesPerDay: Int, endMillis: Long?, now: Long): Int? {
         if (endMillis == null || dosesPerDay <= 0) return null
-        val days = ((endMillis / DAY_MS) - (now / DAY_MS) + 1).coerceAtLeast(0)
+        val days = (java.time.temporal.ChronoUnit.DAYS.between(localDate(now), localDate(endMillis)) + 1).coerceAtLeast(0)
         return (days * dosesPerDay).toInt()
     }
 

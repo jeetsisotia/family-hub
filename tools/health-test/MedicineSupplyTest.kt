@@ -25,6 +25,20 @@ fun main() {
     check("label low days", MedicineSupply.label(MedicineSupply.supply(4.0, 2, null, now)) == "About 2 days left")
     check("label under a day", MedicineSupply.label(MedicineSupply.supply(2.0, 3, null, now)) == "Less than a day left")
     check("no label when fine", MedicineSupply.label(MedicineSupply.supply(50.0, 2, null, now)) == null)
+    // H5: days are counted on the phone's own calendar (end dates are stored as local noon), whatever the UTC date is.
+    fun at(z: String, y: Int, m: Int, d: Int, h: Int) = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(z)).apply { clear(); set(y, m - 1, d, h, 0, 0) }.timeInMillis
+    val saved = java.util.TimeZone.getDefault()
+    try {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+        val endIst = at("Asia/Kolkata", 2026, 12, 18, 12)
+        check("H5 India 02:00 on the last day: one day (3 units)", MedicineSupply.unitsNeeded(3, endIst, at("Asia/Kolkata", 2026, 12, 18, 2)) == 3)
+        check("H5 India 03:00 two days before the end: 9 units", MedicineSupply.unitsNeeded(3, endIst, at("Asia/Kolkata", 2026, 12, 16, 3)) == 9)
+        check("H5 India 03:00 the day after the end: 0 units", MedicineSupply.unitsNeeded(3, endIst, at("Asia/Kolkata", 2026, 12, 19, 3)) == 0)
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+        val endNy = at("America/New_York", 2026, 12, 18, 12)
+        val sNy = MedicineSupply.supply(0.0, 3, endNy, at("America/New_York", 2026, 12, 18, 21))
+        check("H5 New York 9 pm on the last day, no stock: not enough to finish", sNy.status != Status.ENOUGH_TO_FINISH && sNy.unitsNeededToEnd == 3, sNy)
+    } finally { java.util.TimeZone.setDefault(saved) }
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }
