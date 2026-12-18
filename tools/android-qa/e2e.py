@@ -1339,8 +1339,11 @@ def release_inert(c):
     # (its data is local to the emulator; the emulator database is separate and is what this check compares).
     adb("shell", "am", "force-stop", PKG)
     adb("uninstall", PKG, timeout=120)
-    inst = adb("install", "-d", apk, timeout=240)
-    c.step(f"release install: {inst.strip()[:120]!r}")
+    # adb() keeps stdout only; an install failure is reported on stderr (run 50320001527 lost it), so read both here.
+    r = subprocess.run(["adb", "install", "-d", apk], capture_output=True, timeout=240)
+    inst = (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace")
+    c.step(f"release install (exit {r.returncode}): {' | '.join(x.strip() for x in inst.splitlines() if x.strip())[:400]!r}")
+    c.step("device: sdk " + adb("shell", "getprop", "ro.build.version.sdk").strip() + ", package list: " + adb("shell", "pm", "list", "packages", PKG).strip()[:120])
     if "Success" not in inst:
         raise Fail(f"BLOCKED (not a product defect): the published release APK did not install: {inst.strip()[:200]}")
     flags = adb("shell", "dumpsys", "package", PKG)
