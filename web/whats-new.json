@@ -13,6 +13,8 @@
       {"emoji": "💊", "text": "Each time of day can have its own amount and a before or after food note, for example 10 ml in the morning and 5 ml in the afternoon."},
       {"emoji": "🧪", "text": "Choose the unit (tablet, ml, drop and more), how often (every day, every other day, weekdays, weekends, once a week or as needed) and a status (paused, discontinued or archived stop reminders but keep your history)."},
       {"emoji": "📦", "text": "Stock now follows the real amount you take. Undo gives back exactly what that dose used, and two phones marking the same dose count it once."},
+      {"emoji": "⚖️", "text": "Change a medicine from ml to L, or mg to g, and the amounts and what is left convert exactly. Unrelated units (tablet to ml) are never converted: you confirm a new count and the old history stays."},
+      {"emoji": "🌐", "text": "On the web, paused, stopped and as-needed medicines no longer show as doses, stock never goes below zero, and undo gives back only what that dose used."},
       {"emoji": "⏭️", "text": "Skip a dose on purpose from Today. It is kept in your history and does not count as missed."},
       {"emoji": "📈", "text": "The month-end forecast waits until there is enough to go on: from the 7th day, or once you have a complete earlier month. One big payment on the 1st is no longer multiplied out."},
       {"emoji": "➗", "text": "Valid splits are no longer refused: three people at 33.33% each, and shares written as 2x and 1x."},
