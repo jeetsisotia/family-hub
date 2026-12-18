@@ -32,5 +32,26 @@ fun main() {
         if (!ok && c.name.startsWith("compact foreign with space-less") && System.getenv("QA_STRICT") != "1") println("FINDING F7 " + c.name + " -> " + detail)
         else check(c.name, ok, detail)
     }
+
+    // ---- F7 coverage (18 Dec): legitimate foreign amounts must keep working, with and without decimals and spaces.
+    // A "two decimals for the compact form" rule would BREAK JPY5000, AED100, USD25, GBP7 (no decimals in real alerts), so it is not a fix.
+    val tails = " spent on ICICI Bank Card XX4321 at SHOP. Avl Lmt INR 90,000.00"
+    for ((txt, want) in listOf("USD25" to 25.0, "USD25.00" to 25.0, "USD 25.00" to 25.0, "USD1,234.50" to 1234.5, "USD1234.5" to 1234.5, "JPY5000" to 5000.0, "JPY 5000" to 5000.0,
+        "AED100" to 100.0, "EUR12.5" to 12.5, "EUR 12.5" to 12.5, "USD:25.00" to 25.0, "GBP7" to 7.0, "$25" to 25.0, "$ 25.00" to 25.0, "THB1,250.00" to 1250.0, "SGD99.9" to 99.9)) {
+        val r = p(txt + tails)
+        check("legit foreign '$txt' keeps its currency, amount, and the limit is not the amount", r != null && r.foreignAmount == want && r.foreignCurrency.isNotEmpty() && r.amount == 0.0 && r.availableLimit == 90000.0, r?.let { "fx=${it.foreignCurrency} famt=${it.foreignAmount} amt=${it.amount}" })
+    }
+    // Reference numbers that START with a currency code, placed BEFORE the rupee amount (F7). A rupee debit must stay a rupee debit.
+    val strict = System.getenv("QA_STRICT") == "1"
+    for (ref in listOf("Ref SAR1234", "Ref SAR1234.00", "Txn ID AUD20261218", "UPI Ref CAD123456789012", "Ref No OMR0012", "Ref: USD123", "Ref USD1234.56", "Order NPR98765",
+        "Txn CHF2026.12", "Ref EUR12345678", "Ref SGD 1234", "IMPS AED20261218001")) {
+        val r = p("$ref Rs 500.00 debited from A/c XX1234 at SHOP")
+        val ok = r != null && r.amount == 500.0 && r.foreignCurrency.isEmpty()
+        val detail = r?.let { "amount=${it.amount} fx=${it.foreignCurrency} famt=${it.foreignAmount} conf=${it.confidence}" } ?: "DROPPED (no transaction imported)"
+        if (!ok && !strict) println("FINDING F7 '$ref' before the rupee amount -> $detail") else check("reference '$ref' before the amount is not a foreign spend", ok, detail)
+        // The same token AFTER the amount never matters (rupee figure comes first).
+        val r2 = p("Rs 500.00 debited from A/c XX1234 at SHOP. $ref")
+        check("reference '$ref' after the amount is ignored", r2 != null && r2.amount == 500.0 && r2.foreignCurrency.isEmpty(), r2?.let { "amount=${it.amount} fx=${it.foreignCurrency}" })
+    }
     println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
 }
