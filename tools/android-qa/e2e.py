@@ -1346,6 +1346,13 @@ def release_inert(c):
     flags = adb("shell", "dumpsys", "package", PKG)
     if "DEBUGGABLE" in flags:
         raise Fail("BLOCKED (not a product defect): the installed package is debuggable, so it is not the published release build")
+    # REL-1 closure on the real production APK: a non-debuggable app must refuse run-as (debuggable ones allow shell access to private data).
+    ra = adb("shell", "run-as", PKG, "id").strip()
+    c.step(f"run-as on the published APK: {ra[:120]!r}")
+    if "uid=" in ra:
+        raise Fail("REL-1 NOT CLOSED: run-as succeeded on the published APK, so it is debuggable")
+    if not any(w in ra.lower() for w in ("not debuggable", "unknown package", "is not an application", "not found")):
+        raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
               "--es", "restore_fixture", "same", timeout=60)

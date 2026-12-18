@@ -31,6 +31,20 @@ class RefBreakdown {
         return if (n >= 0) "$by: added ${g / 100.0}, taken out ${w / 100.0}, net ${n / 100.0}" else "$by: added ${g / 100.0}, taken out ${w / 100.0} (${-n / 100.0} more taken out than added)" }
 }
 
+/** The screen may delegate the write to a repository function (`RecordRepository.contributeToGoal`); accept that only if the function's own body runs a transaction or an increment. */
+private fun repoWritesInTransaction(root: File, writer: String): Boolean {
+    val m = Regex("""(\w+)\.contributeToGoal\(""").find(writer) ?: Regex("""\bcontributeToGoal\(""").find(writer) ?: return false
+    return root.walkTopDown().filter { it.isFile && it.extension == "kt" }.any { f ->
+        val t = f.readText(); val i = t.indexOf("fun contributeToGoal")
+        i >= 0 && t.substring(i, minOf(t.length, i + 2500)).let { it.contains("runTransaction") || it.contains("increment") }
+    }
+}
+
+private fun appRoot(): File? = listOf("app/src/main/java/com/familyhub/app", "../../app/src/main/java/com/familyhub/app").map(::File).firstOrNull { it.isDirectory }
+private fun contributionWriter(root: File): String = File(root, "ui/family/Phase3Screens.kt").readText().substringAfter("val fields = Goals.contributionFields(", "").substringBefore("Toast.makeText")
+/** True when the saved write is atomic: the screen (or the repository function it calls) runs a transaction or increments, so a second phone re-reads the latest record. */
+private fun writeIsAtomic(root: File): Boolean { val w = contributionWriter(root); return w.contains("runTransaction") || w.contains("increment") || repoWritesInTransaction(root, w) }
+
 fun main() {
     // ---- A. the real engine
     var g = newGoal()
@@ -47,11 +61,16 @@ fun main() {
     check("history is kept: every contribution and the withdrawal are listed, newest first", hist.size == 3 && hist.first().amount == -50.0 && hist.last().by == "alice")
     finding("G-NET-2", "gross contribution and withdrawals are recorded SEPARATELY per member (not only the net)", over.keys.any { it.contains("Gross", true) || it.contains("withdrawn", true) },
         "stored fields: ${Goals.memberPaise(over).keys}; only a net `memberPaise` map exists, gross/withdrawn must be re-derived from the contribution list, which keeps the latest ${Goals.KEEP} entries only")
-    // concurrency: two phones start from the same record and each writes absolute fields (Firestore update(fields), no transaction, no increment)
+    // concurrency. Two phones start from the same record. WITHOUT an atomic write each phone writes absolute fields computed from its own copy (stale: one withdrawal is lost).
+    // WITH a transaction (RecordRepository.contributeToGoal, Build 361+) each write re-reads the latest record inside the transaction, so the second contribution is computed from the first one's result.
     val a = add(g, "alice", -20.0, 10); val b = add(g, "bob", -30.0, 11)
-    val lastWriterWins = g + Goals.contributionFields(g, Goals.Contribution(10, "alice", -20.0, "")) + Goals.contributionFields(g, Goals.Contribution(11, "bob", -30.0, ""))
-    finding("G-NET-4", "two phones taking money out at the same time are BOTH counted (saved 100 - 20 - 30 = 50)", Goals.saved(lastWriterWins) == 50.0,
-        "saved=${Goals.saved(lastWriterWins)}, history entries=${Goals.contributions(lastWriterWins).size}: each phone wrote absolute fields from its own copy, so one withdrawal is lost (a=${Goals.saved(a)}, b=${Goals.saved(b)})")
+    val atomic = appRoot()?.let(::writeIsAtomic) ?: false
+    val concurrent = if (atomic) add(add(g, "alice", -20.0, 10), "bob", -30.0, 11)                                 // model of runTransaction: second write sees the first
+        else g + Goals.contributionFields(g, Goals.Contribution(10, "alice", -20.0, "")) + Goals.contributionFields(g, Goals.Contribution(11, "bob", -30.0, ""))
+    finding("G-NET-4", "two phones taking money out at the same time are BOTH counted (saved 100 - 20 - 30 = 50, both entries kept in the history)" + if (atomic) " [atomic write found in source: transaction semantics modelled]" else " [no atomic write found: stale absolute writes modelled]",
+        Goals.saved(concurrent) == 50.0 && Goals.contributions(concurrent).size == Goals.contributions(g).size + 2,
+        "saved=${Goals.saved(concurrent)}, history entries=${Goals.contributions(concurrent).size}: each phone wrote absolute fields from its own copy, so one withdrawal is lost (a=${Goals.saved(a)}, b=${Goals.saved(b)})")
+    check("transaction model keeps the clamp: a second withdrawal larger than what is left takes out only what is left (100-20-500 -> 0)", Goals.saved(add(add(g, "alice", -20.0, 10), "bob", -500.0, 11)) == 0.0)
 
     // ---- source scans
     val root = listOf("app/src/main/java/com/familyhub/app", "../../app/src/main/java/com/familyhub/app").map(::File).firstOrNull { it.isDirectory }
@@ -62,7 +81,7 @@ fun main() {
         finding("G-NET-3", "a negative net is never presented as a negative share or balance on the goal card (no minus amount after 'Added by')", shown.none { Regex("""inr\(it\.second\)""").containsMatchIn(it) },
             "goal card prints `Added by: <name> \${inr(net)}` for every member, so Alice shows as -₹40")
         val writer = screen.substringAfter("val fields = Goals.contributionFields(").substringBefore("Toast.makeText")
-        finding("G-NET-5", "the contribution is saved in a transaction or with increments (protects a concurrent withdrawal)", writer.contains("runTransaction") || writer.contains("increment"),
+        finding("G-NET-5", "the contribution is saved in a transaction or with increments (protects a concurrent withdrawal)", writer.contains("runTransaction") || writer.contains("increment") || repoWritesInTransaction(root, writer),
             "saved with setFieldsScoped(...) = update(fields), absolute values computed from the phone's copy")
         val rules = File(listOf("firebase/firestore.rules", "../../firebase/firestore.rules").first { File(it).exists() }).readText()
         check("permissions unchanged: goals are family 'items' protected by the section edit rule (no new write path)", rules.contains("itemOk(familyId, request.resource.data.get('type', ''), true)"))
