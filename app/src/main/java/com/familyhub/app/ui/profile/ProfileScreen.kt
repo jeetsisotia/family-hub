@@ -243,16 +243,10 @@ fun ProfileScreen(
                         }
                         val h = parseNumber(text["heightCm"].orEmpty())
                         val w = parseNumber(text["weightKg"].orEmpty())
-                        if (h != null && w != null && h > 50) {
-                            val bmi = w / ((h / 100) * (h / 100))
-                            val label = when {
-                                bmi < 18.5 -> "underweight"
-                                bmi < 23 -> "healthy for Indian adults"
-                                bmi < 25 -> "overweight"
-                                else -> "obese"
-                            }
+                        val bmiNow = com.familyhub.app.health.HealthMath.bmi(h, w)
+                        if (bmiNow != null) {
                             Text(
-                                "BMI %.1f (%s)".format(bmi, label),
+                                "BMI " + com.familyhub.app.health.HealthMath.bmiText(bmiNow),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )

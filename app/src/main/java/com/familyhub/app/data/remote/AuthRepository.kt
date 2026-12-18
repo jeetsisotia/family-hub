@@ -197,6 +197,8 @@ class AuthRepository @Inject constructor(
         } catch (e: Exception) {
             // Some phones have no credential provider to clear; signing out of Firebase is what matters.
         }
+        // Safety contacts and the emergency card belong to the signed-in account only (see SafetySignOut).
+        com.familyhub.app.safety.SafetySignOut.run(context, auth.currentUser?.uid)
         auth.signOut()
     }
 

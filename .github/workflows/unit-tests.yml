@@ -151,6 +151,18 @@ jobs:
           QA_STRICT=1 run "QA Money 2.2 salary, pace and plans, strict (QaMoney22Test)" $W/qa-money22.jar
           (cd tools/import-test && kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt QaParserShapesTest.kt -include-runtime -d $W/qa-shapes.jar 2>&1 | grep -v warning || true)
           QA_STRICT=1 run "QA SMS shape battery, strict (QaParserShapesTest)" $W/qa-shapes.jar
+          (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt QaEmergencyCardTest.kt -include-runtime -d $W/qa-ecard.jar 2>&1 | grep -v warning || true)
+          run "QA emergency card privacy rules (QaEmergencyCardTest)" $W/qa-ecard.jar
+          (cd tools/safety-test && kotlinc QaSafetyAccountIsolationTest.kt -include-runtime -d $W/qa-iso.jar 2>&1 | grep -v warning || true)
+          QA_STRICT_SAFETY=1 run "QA safety account isolation, strict (QaSafetyAccountIsolationTest)" $W/qa-iso.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt QaBmiConsistencyTest.kt -include-runtime -d $W/qa-bmi.jar 2>&1 | grep -v warning || true)
+          QA_STRICT_BMI=1 run "QA neutral BMI, strict (QaBmiConsistencyTest)" $W/qa-bmi.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/PeriodRules.kt $A/health/VitalsTrend.kt QaHealthEnginesAuditTest.kt -include-runtime -d $W/qa-hengines.jar 2>&1 | grep -v warning || true)
+          QA_STRICT_HEALTH=1 run "QA health engines audit, strict (QaHealthEnginesAuditTest)" $W/qa-hengines.jar
+          (cd tools/health-test && kotlinc $A/health/DoseRules.kt $A/health/HealthMath.kt $A/health/MedicineSupply.kt QaMedicineMatrixTest.kt -include-runtime -d $W/qa-medmatrix.jar 2>&1 | grep -v warning || true)
+          run "QA medicine matrix: current behaviour checks; open redesign gaps stay findings (QaMedicineMatrixTest)" $W/qa-medmatrix.jar
+          (cd tools/health-test && kotlinc QaMedicineQuantitySpec.kt -include-runtime -d $W/qa-medspec.jar 2>&1 | grep -v warning || true)
+          run "QA medicine quantity reference model (QaMedicineQuantitySpec)" $W/qa-medspec.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
           if bash tools/call-test/run-session-isolation.sh; then

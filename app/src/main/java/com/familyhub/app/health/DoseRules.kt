@@ -10,7 +10,9 @@ object DoseRules {
     fun slot(dayKey: String, hour: Int, minute: Int): String = dayKey + "_" + "%02d%02d".format(hour, minute)
 
     /** What to write: [stock] is the new absolute stock (null = leave stock alone). */
-    data class Change(val taken: Boolean, val stockUsed: Boolean, val stock: Double?)
+    data class Change(val taken: Boolean, val stockUsed: Boolean, val stock: Double?,
+                      /** True when a stock count exists but a whole unit was not available: the dose is recorded, stock is not changed. */
+                      val short: Boolean = false)
 
     private fun flag(doc: Map<String, Any?>, map: String, slot: String): Boolean = (doc[map] as? Map<*, *>)?.get(slot) == true
 
@@ -22,8 +24,9 @@ object DoseRules {
         if (isTaken(doc, slot) == take) return null
         val stock = (doc["stock"] as? Number)?.toDouble()?.takeIf { it.isFinite() }
         return if (take) {
-            val deduct = stock != null && stock > 0
-            Change(true, deduct, if (deduct) stock!! - 1 else null)
+            // One unit per dose (until quantity-aware doses): with less than a whole unit left nothing is deducted, so stock never goes below zero.
+            val deduct = stock != null && stock >= 1.0
+            Change(true, deduct, if (deduct) stock!! - 1 else null, short = stock != null && !deduct)
         } else {
             // A dose ticked before this rule existed has no marker; the old code always took one off for it.
             val marker = (doc["stockUsed"] as? Map<*, *>)?.get(slot)
@@ -36,6 +39,7 @@ object DoseRules {
     fun updates(slot: String, c: Change): Map<String, Any?> = buildMap {
         put("taken.$slot", c.taken)
         put("stockUsed.$slot", c.stockUsed)
+        put("stockShort.$slot", c.short)
         c.stock?.let { put("stock", it) }
     }
 

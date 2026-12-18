@@ -590,15 +590,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (heightCm != null && weightKg != null && heightCm > 50) {
-                            val bmi = weightKg / ((heightCm / 100) * (heightCm / 100))
-                            val label = when {
-                                bmi < 18.5 -> "underweight"
-                                bmi < 23 -> "healthy for Asian adults"
-                                bmi < 25 -> "overweight range for Asian adults"
-                                else -> "obese range for Asian adults"
-                            }
-                            Text("BMI %.1f — %s".format(bmi, label), fontWeight = FontWeight.SemiBold)
+                        com.familyhub.app.health.HealthMath.bmi(heightCm, weightKg)?.let { b ->
+                            Text("BMI " + com.familyhub.app.health.HealthMath.bmiText(b), fontWeight = FontWeight.SemiBold)
                         }
                         if (latestVitals.isEmpty()) {
                             Text("No readings yet. Log weight, blood pressure, sugar and more.", style = MaterialTheme.typography.bodyMedium)
@@ -660,20 +653,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             healthMembers.forEach { m ->
                                 val h = m.heightCm
                                 val w = m.weightKg
-                                val bmi = if (h != null && w != null && h > 50) w / ((h / 100) * (h / 100)) else null
+                                val bmi = com.familyhub.app.health.HealthMath.bmi(h, w)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(m.name.substringBefore(' ') + if (m.uid == env.uid) " (you)" else "",
                                         modifier = Modifier.weight(1.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(m.bloodGroup.ifBlank { "–" }, modifier = Modifier.weight(0.7f), fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        bmi?.let { "%.1f".format(it) } ?: "–",
-                                        modifier = Modifier.weight(0.7f),
-                                        color = when {
-                                            bmi == null -> MaterialTheme.colorScheme.onSurface
-                                            bmi < 18.5 || bmi >= 25 -> Color(0xFFFF3B30)
-                                            bmi >= 23 -> Color(0xFFFF9500)
-                                            else -> Color(0xFF34C759)
-                                        }
+                                        if (bmi == null) "–" else com.familyhub.app.health.HealthMath.bmiText(bmi),
+                                        modifier = Modifier.weight(0.7f)
                                     )
                                     Text(m.weeklyStepCount?.takeIf { m.dailyStepDate == today }?.let { fmt.format(it) } ?: "–", modifier = Modifier.weight(1.1f))
                                 }
