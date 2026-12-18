@@ -247,11 +247,11 @@ object AppCommands {
     )
 
     private fun emergency(text: String, env: AppEnv): Result {
-        val phone = Regex("(\\+?\\d[\\d\\s-]{8,14}\\d)").find(text)?.value?.filter { it.isDigit() || it == '+' }.orEmpty()
+        val phone = Regex("(\\+?\\d[\\d\\s-]{8,14}\\d)").find(text.asciiDigits())?.value?.filter { it.isDigit() || it == '+' }.orEmpty()
         if (phone.count { it.isDigit() } < 10) {
             return Result("Tell me the name and number, for example \"add emergency contact Papa 98765 43210\".", emptyList())
         }
-        val words = text.replace(Regex("(\\+?\\d[\\d\\s-]{8,14}\\d)"), " ")
+        val words = text.asciiDigits().replace(Regex("(\\+?\\d[\\d\\s-]{8,14}\\d)"), " ")
             .replace(Regex("(?i)\\b(add|set|save|update|change|my|the|an?|emergency|contact|number|no\\.?|phone|is|as|to|in|profile|with|for|and|of)\\b"), " ")
             .split(Regex("[\\s,:;.]+")).filter { it.isNotBlank() }
         val relationWord = words.firstOrNull { it.lowercase(Locale.ROOT) in RELATIONS }
@@ -260,7 +260,7 @@ object AppCommands {
             .split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercaseChar() } }
         if (name.isBlank()) return Result("Whose number is it? For example \"add emergency contact Papa $phone\".", emptyList())
         val slot = when {
-            (env.userDoc["emergency1Phone"] as? String).isNullOrBlank() || (env.userDoc["emergency1Phone"] as? String)?.filter { it.isDigit() }
+            (env.userDoc["emergency1Phone"] as? String).isNullOrBlank() || (env.userDoc["emergency1Phone"] as? String)?.asciiDigits()?.filter { it.isDigit() }
                 ?.endsWith(phone.asciiDigits().filter { it.isDigit() }.takeLast(10)) == true -> 1
             (env.userDoc["emergency2Phone"] as? String).isNullOrBlank() -> 2
             else -> 2

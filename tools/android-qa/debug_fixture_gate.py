@@ -35,6 +35,19 @@ for f in APP.rglob("*.kt"):
             elif "BuildConfig.DEBUG" not in l:
                 bad.append(f"DemoActivity.kt:{n} uses DebugFixtures without BuildConfig.DEBUG on the same line")
 
+# Two-account fixture: the synthetic uid must reach the signed-in identity (Auth, AppEnv, profile) ONLY through testUid(),
+# which is gated by BuildConfig.DEBUG and store == "emulator" and a fixed qa-user-* pattern.
+da = (APP / "java/com/familyhub/app/DemoActivity.kt").read_text()
+tu = [l for l in da.splitlines() if "fun testUid()" in l]
+if len(tu) != 1 or not all(t in tu[0] for t in ("BuildConfig.DEBUG", 'store") == "emulator"', 'qa-user-[a-z0-9]')):
+    bad.append("DemoActivity.testUid() must be gated by BuildConfig.DEBUG, store == emulator and the qa-user-* pattern")
+if "DemoData.env(recordRepository, familyRepository, scope, testUid())" not in da:
+    bad.append("DemoData.env must receive testUid() so the screens open as the synthetic user")
+if "uid = signedInUid" not in da or "UserProfile(uid = signedInUid" not in da:
+    bad.append("DemoData.env must build AppEnv and the profile from signedInUid")
+if any("getStringExtra(\"auth_uid\")" in l and "testUid" not in l for l in da.splitlines()):
+    bad.append("auth_uid may only be read inside testUid()")
+
 fx = (APP / "java/com/familyhub/app/DebugFixtures.kt").read_text()
 code = "\n".join(l for l in fx.splitlines() if not l.strip().startswith(("*", "/*", "//")))
 for pat in (r"exported", r"https?://", r"GeminiClient", r"FirebaseAuth", r"setComponentEnabledSetting"):

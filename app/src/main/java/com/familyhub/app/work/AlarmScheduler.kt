@@ -170,7 +170,7 @@ object AlarmScheduler {
         val today = startOfDay(now)
 
         for (m in items.filter { it.str("type") == "medicine" }) {
-            val times = parseTimes(m.str("times"))
+            val times = com.familyhub.app.health.TimeText.activeTimes(m.str("times"))
             if (times.isEmpty()) continue
             val start = m.lng("startMillis")?.let { startOfDay(it) }
             val end = m.lng("endMillis")?.let { startOfDay(it) }
