@@ -30,6 +30,15 @@ object BudgetPace {
         val status: Status
     )
 
+    /** Whole calendar days from [a] to [b] in the local time zone, so a 23 or 25 hour day at a clock change is still one day. */
+    private fun calendarDays(a: Long, b: Long): Int {
+        val ca = java.util.Calendar.getInstance().apply { timeInMillis = a }
+        val cb = java.util.Calendar.getInstance().apply { timeInMillis = b }
+        val da = java.time.LocalDate.of(ca.get(java.util.Calendar.YEAR), ca.get(java.util.Calendar.MONTH) + 1, ca.get(java.util.Calendar.DAY_OF_MONTH))
+        val db = java.time.LocalDate.of(cb.get(java.util.Calendar.YEAR), cb.get(java.util.Calendar.MONTH) + 1, cb.get(java.util.Calendar.DAY_OF_MONTH))
+        return java.time.temporal.ChronoUnit.DAYS.between(da, db).toInt()
+    }
+
     /** Unspent part of last month's budget, carried only when rollover is on; never negative. */
     fun carried(lastLimitPaise: Long, lastSpentPaise: Long, rolloverOn: Boolean): Long =
         if (!rolloverOn || lastLimitPaise <= 0) 0L else (lastLimitPaise - lastSpentPaise).coerceAtLeast(0L)
@@ -40,8 +49,8 @@ object BudgetPace {
      */
     fun pace(limitPaise: Long, carriedPaise: Long, spentPaise: Long, start: Long, end: Long, now: Long): Pace {
         val limit = limitPaise + carriedPaise
-        val totalDays = (((end - start) / DAY) + 1).toInt().coerceAtLeast(1)
-        val gone = (((now.coerceIn(start, end) - start) / DAY) + 1).toInt().coerceIn(1, totalDays)
+        val totalDays = (calendarDays(start, end) + 1).coerceAtLeast(1)
+        val gone = (calendarDays(start, now.coerceIn(start, end)) + 1).coerceIn(1, totalDays)
         val daysLeft = totalDays - gone
         val expected = limit * gone / totalDays
         val projected = if (gone >= 2) spentPaise * totalDays / gone else null

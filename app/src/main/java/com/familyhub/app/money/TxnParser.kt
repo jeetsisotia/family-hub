@@ -108,7 +108,7 @@ object TxnParser {
         "Salary" to listOf("salary", "sal cr", "payroll")
     )
 
-    private val foreignPartsRx = Regex("""(?i)(?:\b(usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)\b|([${'$'}€£¥]))\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    private val foreignPartsRx = Regex("""(?i)(?:\b(usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)(?![a-z])|([${'$'}€£¥]))\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
     private val limitContextRx = Regex("""(?i)(avl|avail|available|limit|lmt|bal|balance)\W*(?:[a-z.]{0,12}\W*){0,2}$""")
 
     fun foreignLabel(code: String, amount: Double): String =
@@ -122,7 +122,9 @@ object TxnParser {
         // a limit or balance, never the amount. The foreign amount is kept with its currency; the rupee amount is used only
         // when the message states one that is not a limit or balance, otherwise it stays 0 for the person to enter.
         val fm = foreignPartsRx.find(t)
-        val foreign = fm != null && (firstRupee == null || fm.range.first < firstRupee.range.first)
+        // A rupee figure that is a limit or balance (stated before the spend) never makes the message a rupee spend.
+        val firstRupeeIsLimit = firstRupee != null && limitContextRx.containsMatchIn(t.substring(maxOf(0, firstRupee.range.first - 24), firstRupee.range.first))
+        val foreign = fm != null && (firstRupee == null || fm.range.first < firstRupee.range.first || firstRupeeIsLimit)
         var foreignCode = ""; var foreignAmt = 0.0
         val amountMatch: MatchResult
         val amount: Double
@@ -137,7 +139,10 @@ object TxnParser {
             }
             amount = inr?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.takeIf { it in 0.01..50_000_000.0 } ?: 0.0
         } else {
-            amountMatch = firstRupee ?: return null
+            // The first rupee figure that is not a limit or balance ("Avl Lmt INR 1,23,456. Rs 500 spent" is a 500 spend).
+            amountMatch = amountRx.findAll(t).firstOrNull { m ->
+                !limitContextRx.containsMatchIn(t.substring(maxOf(0, m.range.first - 24), m.range.first))
+            } ?: firstRupee ?: return null
             amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
             if (amount <= 0.0 || amount > 50_000_000.0) return null
         }

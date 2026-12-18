@@ -85,5 +85,18 @@ fun main() {
     check("no-spend: counts clean days, the current run and spent days", r.days == 5 && r.streak == 2 && r.spentDays == 2 && r.goal == 10, r)
     check("no-spend: stops at its last day", Challenges.noSpend(ns, emptySet(), at(2026, 12, 25)).days == 10)
     check("no-spend: before the start nothing counts", Challenges.noSpend(ns, emptySet(), at(2026, 10, 1)).days == 0)
+    // G1: per-person totals stay exact after more contributions than the list keeps.
+    run {
+        var g: Map<String, Any?> = mapOf("amountInr" to 1_000_000.0, "savedInr" to 0.0)
+        for (i in 1..1250) {
+            val c = Goals.Contribution(1_000L + i, if (i % 2 == 0) "Asha" else "Ravi", 10.25, "")
+            g = g + Goals.contributionFields(g, c)
+        }
+        val per = Goals.byMember(g).toMap()
+        check("G1: list is bounded but per-person totals add up to the saved total", Goals.contributions(g).size == Goals.KEEP && Math.abs((per.values.sum()) - Goals.saved(g)) < 0.005, per)
+        check("G1: each person has exactly their share", per["Asha"] == 625 * 10.25 && per["Ravi"] == 625 * 10.25, per)
+        val legacy = mapOf<String, Any?>("savedInr" to 30.0, "contributions" to listOf(mapOf("at" to 5L, "by" to "Asha", "amount" to 30.0, "note" to "")))
+        check("G1: an older goal without stored totals still reads from its list", Goals.byMember(legacy) == listOf("Asha" to 30.0), Goals.byMember(legacy))
+    }
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }
