@@ -262,17 +262,19 @@ private fun previousBest(env: AppEnv, exercise: String): Double? =
 private fun GymHistory(env: AppEnv) {
     val df = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val recs = gymRecords(env).sortedByDescending { it.lng("dateMillis") ?: 0L }
-    val bests = recs.flatMap { (it["gymSets"] as List<*>).filterIsInstance<Map<*, *>>() }
-        .groupBy { it["exercise"].toString() }
-        .mapValues { (_, l) -> l.maxOf { ToolMath.oneRepMax((it["weight"] as? Number)?.toDouble() ?: 0.0, (it["reps"] as? Number)?.toInt() ?: 0) } }
-        .filterValues { it > 0 }
+    val records = remember(recs) { com.familyhub.app.health.WorkoutRecords.compute(recs) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (recs.isEmpty()) item { Text("No gym workouts yet. Start one from Plans.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (bests.isNotEmpty()) item {
+        if (records.exercises.isNotEmpty()) item {
             GlassCard {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Personal bests (estimated 1-rep max)", fontWeight = FontWeight.Bold)
-                    bests.entries.sortedByDescending { it.value }.take(10).forEach { (e, v) -> Text("$e: ${ToolMath.format(Math.round(v * 10) / 10.0)} kg") }
+                    Text("Personal records", fontWeight = FontWeight.Bold)
+                    records.exercises.sortedByDescending { it.bestOneRepMax }.take(10).forEach { e ->
+                        Text("${e.name}: heaviest ${ToolMath.format(e.heaviest.weight)} kg × ${e.heaviest.reps}, estimated 1-rep max " +
+                            ToolMath.format(Math.round(e.bestOneRepMax * 10) / 10.0) + " kg" + if (e.newHeaviestInLatestWorkout) " · new heaviest" else "",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (records.skippedSets > 0) Text("${records.skippedSets} saved sets were not counted (not valid numbers).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
