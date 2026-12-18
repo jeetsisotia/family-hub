@@ -39,7 +39,74 @@ object MedicineLedger {
     /** The stock count the ledger starts from: the saved base, else (before any event) the old stock number. */
     private fun base(doc: Map<String, Any?>): BigDecimal? = if (doc.containsKey("ledgerBase")) big(doc["ledgerBase"]) else big(doc["stock"])
 
-    fun state(doc: Map<String, Any?>): InvState = InventoryEngine.replay(InventoryEngine.initial(MedicineModel.unit(doc), base(doc)), events(doc))
+    fun state(doc: Map<String, Any?>): InvState {
+        val stored = events(doc)
+        return InventoryEngine.replay(InventoryEngine.initial(MedicineModel.unit(doc), base(doc)), stored + external(doc, stored))
+    }
+
+    private fun slotDay(slot: String): Long? = slot.take(8).toLongOrNull()
+    /** The slot's wall-clock time as a fixed number (not a real instant): the same on every phone, so ids and times agree. */
+    private fun slotStamp(slot: String): Long = (java.time.LocalDateTime.of(slot.take(4).toInt(), slot.substring(4, 6).toInt(), slot.substring(6, 8).toInt(),
+        slot.substring(9, 11).toInt(), slot.substring(11, 13).toInt()).toEpochSecond(java.time.ZoneOffset.UTC)) * 1000L
+    private fun idPart(x: Double) = x.toString().replace('.', 'p').replace('-', 'm').replace('+', 'q').lowercase()
+
+    /**
+     * Changes made by an older writer (the browser, or a phone on an older build) that wrote the dose markers or the stock number
+     * but no event: the ledger is made to agree instead of drifting. Deterministic ids and times, so every phone derives the same
+     * events and they can be stored once ([withExternal]). Only for records that already have a ledger.
+     *  - a dose marked taken with no stock marker, on a day after the ledger started: a take
+     *  - a dose unmarked while the ledger holds its take, or while its old deduction stands: the take is undone / one unit restored
+     *  - a stock number that no longer matches what this app last wrote: a counted adjustment
+     */
+    private fun external(doc: Map<String, Any?>, stored: List<InvEvent>): List<InvEvent> {
+        if (!hasLedger(doc)) return emptyList()
+        val have = stored.map { it.id }.toSet()
+        val unit = MedicineModel.unit(doc)
+        val out = ArrayList<InvEvent>()
+        val taken = (doc["taken"] as? Map<*, *>).orEmpty(); val used = (doc["stockUsed"] as? Map<*, *>).orEmpty()
+        val since = (doc["ledgerSince"] as? Number)?.toLong()
+        val sinceDay = since?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().let { d -> d.year * 10000L + d.monthValue * 100 + d.dayOfMonth } }
+        val before = InventoryEngine.replay(InventoryEngine.initial(unit, base(doc)), stored)
+        for ((k, v) in taken) {
+            val slot = k as? String ?: continue
+            if (slot.length != 13 || slot[8] != '_') continue
+            val occ = LegacyMigration.slotToOccurrence(slot) ?: continue
+            val stamp = runCatching { slotStamp(slot) }.getOrNull() ?: continue
+            val storedTakes = stored.filterIsInstance<InvEvent.Take>().filter { it.occurrenceId == occ }
+            val webUndone = stored.filterIsInstance<InvEvent.Undo>().filter { it.id.startsWith("web-ud-") }.map { it.takeId }.toSet()
+            // Only the browser leaves a marker with no matching event. This phone always writes stockUsed.<slot> with its own marker,
+            // so a stale phone write (taken=false, stockUsed=false) is never mistaken for a browser change.
+            val webCanTake = storedTakes.all { it.id in webUndone } && (storedTakes.isNotEmpty() || !used.containsKey(slot))
+            if (v == true && occ !in before.taken && webCanTake && sinceDay != null && (slotDay(slot) ?: 0L) > sinceDay) {
+                val id = "web-tk-$slot-${storedTakes.size}"
+                if (id !in have) {
+                    val qty = MedicineModel.rows(doc).firstOrNull { it.time.hour == slot.substring(9, 11).toInt() && it.time.minute == slot.substring(11, 13).toInt() }?.effectiveQty ?: BigDecimal.ONE
+                    out.add(InvEvent.Take(id, stamp + storedTakes.size, occ, unit, qty, null))
+                }
+            } else if (v == false && used[slot] == true) {
+                val active = before.taken[occ]
+                if (active != null) {
+                    val id = "web-ud-${active.takeId}"
+                    if (id !in have) out.add(InvEvent.Undo(id, stamp + 60_000L + storedTakes.size, active.takeId))
+                } else if (before.tracked && occ !in before.skipped && storedTakes.isEmpty() && "web-lu-$slot" !in have) {
+                    out.add(InvEvent.Refill("web-lu-$slot", stamp + 60_000L, unit, BigDecimal.ONE))
+                }
+            }
+        }
+        val shown = (doc["stock"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
+        val mirror = (doc["ledgerMirror"] as? Number)?.toDouble()
+        if (shown != null && mirror != null && Math.abs(shown - mirror) > 1e-9) {
+            val id = "web-adj-" + idPart(shown) + "-" + idPart(mirror)
+            // The typed number already includes any dose the browser marked in the same write, so it is applied after every other event.
+            val at = (stored.map { it.at } + out.map { it.at } + listOfNotNull(since)).max() + 1
+            if (id !in have) out.add(InvEvent.Adjust(id, at, unit, BigDecimal(shown.toString())))
+        }
+        return out
+    }
+
+    /** Fields that store the events [external] derived, so they are applied once and survive the next change. */
+    private fun withExternal(doc: Map<String, Any?>): Map<String, Any?> =
+        if (!hasLedger(doc)) emptyMap() else external(doc, events(doc)).associate { "ledger.${it.id}" to it.toMap() }
 
     /** Stock now: the ledger's count when there is a ledger, else the old stock field. Null = no count (unknown, never 0). */
     fun stockOf(doc: Map<String, Any?>): Double? {
@@ -59,10 +126,10 @@ object MedicineLedger {
     /** Fields to write, and what happened. */
     class Plan(val updates: Map<String, Any?>, val short: Boolean = false)
 
-    private fun mirror(s: InvState): Map<String, Any?> = if (s.tracked) mapOf("stock" to s.stock.toDouble()) else emptyMap()
+    private fun mirror(s: InvState): Map<String, Any?> = if (s.tracked) mapOf("stock" to s.stock.toDouble(), "ledgerMirror" to s.stock.toDouble()) else emptyMap()
 
-    private fun starting(doc: Map<String, Any?>): Map<String, Any?> =
-        if (hasLedger(doc)) emptyMap() else mapOf("ledgerBase" to big(doc["stock"])?.toDouble())   // null = no stock count
+    private fun starting(doc: Map<String, Any?>, nowMs: Long): Map<String, Any?> =
+        if (hasLedger(doc)) emptyMap() else mapOf("ledgerBase" to big(doc["stock"])?.toDouble(), "ledgerSince" to nowMs)   // null base = no stock count
 
     private fun apply(doc: Map<String, Any?>, ev: InvEvent): InvState {
         val start = if (hasLedger(doc)) state(doc) else InventoryEngine.initial(MedicineModel.unit(doc), base(doc))
@@ -81,7 +148,7 @@ object MedicineLedger {
         val ev = InvEvent.Take(eventId, nowMs, occ, MedicineModel.unit(doc), row?.effectiveQty ?: BigDecimal.ONE, taken)
         val after = apply(doc, ev)
         val rec = after.taken[occ]?.takeIf { it.takeId == eventId } ?: return null
-        val u = LinkedHashMap<String, Any?>(starting(doc))
+        val u = LinkedHashMap<String, Any?>(starting(doc, nowMs) + withExternal(doc))
         u["ledger.$eventId"] = ev.toMap()
         u["taken.$slot"] = true
         if ((doc["skipped"] as? Map<*, *>)?.get(slot) == true) u["skipped.$slot"] = false
@@ -98,7 +165,7 @@ object MedicineLedger {
         val active = if (hasLedger(doc)) state(doc).taken[occ] else null
         if (active != null) {
             val after = apply(doc, InvEvent.Undo(eventId, nowMs, active.takeId))
-            return Plan(mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "stockUsed.$slot" to false, "stockShort.$slot" to false) + mirror(after))
+            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "stockUsed.$slot" to false, "stockShort.$slot" to false) + mirror(after))
         }
         // A dose ticked before the ledger existed: the old rule restores what it took off, and the ledger records that as a refill.
         val c = DoseRules.change(doc, slot, false) ?: return null
@@ -121,7 +188,7 @@ object MedicineLedger {
         if ((doc["taken"] as? Map<*, *>)?.get(slot) == true) return null
         if (hasLedger(doc) && occ in state(doc).skipped) return null
         val ev = InvEvent.Skip(eventId, nowMs, occ)
-        return Plan(starting(doc) + mapOf("ledger.$eventId" to ev.toMap(), "skipped.$slot" to true))
+        return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "skipped.$slot" to true))
     }
 
     /** Medicine bought or received: adds to the count. Needs a count to exist (set it first). */
@@ -129,7 +196,7 @@ object MedicineLedger {
         val ev = InvEvent.Refill(eventId, nowMs, MedicineModel.unit(doc), quantity)
         val after = apply(doc, ev)
         if (!after.tracked || eventId in after.rejected) return null
-        return Plan(starting(doc) + mapOf("ledger.$eventId" to ev.toMap()) + mirror(after))
+        return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap()) + mirror(after))
     }
 
     /**
@@ -142,13 +209,13 @@ object MedicineLedger {
         val oldUnit = MedicineModel.unit(existing); val newUnit = MedicineModel.unit(saved)
         if (!Qty.sameUnit(oldUnit, newUnit) && hasLedger(existing)) {
             // A null base means "no stock count"; the old events stay on the record but are no longer replayed.
-            return mapOf("ledgerEpoch" to nowMs, "ledgerBase" to newStock)
+            return mapOf("ledgerEpoch" to nowMs, "ledgerBase" to newStock, "ledgerMirror" to newStock)
         }
         if (!hasLedger(existing)) return emptyMap()
         if (newStock == null) return emptyMap()
         val now = stockOf(existing)
         if (now != null && Math.abs(now - newStock) < 1e-9) return emptyMap()
         val ev = InvEvent.Adjust(eventId, nowMs, newUnit, BigDecimal(newStock.toString()))
-        return mapOf("ledger" to mapOf(eventId to ev.toMap()), "stock" to newStock)
+        return mapOf("ledger" to mapOf(eventId to ev.toMap()), "stock" to newStock, "ledgerMirror" to newStock)
     }
 }

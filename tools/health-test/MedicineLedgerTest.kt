@@ -4,6 +4,10 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
 
+private const val Instant0 = 1_797_573_600_000L  // 18 Dec 2026
+private const val Instant1 = 1_797_714_000_000L  // 19 Dec 21:00
+private const val Instant2 = 1_797_717_600_000L
+private const val Instant3 = 1_797_746_400_000L  // 20 Dec
 private var fails = 0; private var n = 0
 private fun check(name: String, ok: Boolean) { n++; if (ok) println("PASS $name") else { fails++; println("FAIL $name") } }
 
@@ -88,9 +92,9 @@ fun main() {
     val adj = MedicineLedger.onFormSave(d, d + mapOf("stock" to 60.0), 4000L, "adj2")
     check("form save with a counted 60 ml sets the count to 60", MedicineLedger.stockOf(applyUpdates(d, mapOf("ledger.adj2" to (adj["ledger"] as Map<*, *>)["adj2"]))) == 60.0)
     val unitChange = MedicineLedger.onFormSave(d, d + mapOf("unit" to "tablet", "stock" to 30.0), 8000L, "x")
-    val afterUnit = applyUpdates(d, unitChange)
+    val afterUnit = applyUpdates(d, unitChange + mapOf("unit" to "tablet", "stock" to 30.0))   // the form save writes the typed fields too
     check("unit change: new count in the new unit, history kept", MedicineLedger.stockOf(afterUnit) == 30.0 && (afterUnit["ledger"] as Map<*, *>).size == 5 && (afterUnit["taken"] as Map<*, *>).size >= 3)
-    check("the edit form shows the real count, not the mirror", MedicineLedger.forEdit(d + mapOf("stock" to 1.0))["stock"] == 75.0)
+    check("the edit form shows the real count", MedicineLedger.forEdit(d)["stock"] == 75.0)
 
     // refill
     val rf = MedicineLedger.refill(d, BigDecimal("25"), 9000L, "rf1")!!
@@ -137,6 +141,39 @@ fun main() {
     check("form: edit one row", MedicineModel.withRow("08:00, 20:00", "1, 2", "", 1, newQty = "2.5") == ("1, 2.5" to ""))
     check("form: a blank quantity beside a filled one is caught on save", MedicineModel.problem("08:00, 20:00", "1, ", "", "Every day", null)?.contains("quantity") == true)
     check("form: a time added while others have quantities needs its own", MedicineModel.problem(q1x.let { t1x }, q1x, f1x, "Every day", null) != null)
+
+    // Web interop: the browser writes dose markers and stock but never ledger events. The ledger must follow, not be corrupted.
+    run {
+        var w: Map<String, Any?> = mapOf("type" to "medicine", "title" to "Tab", "times" to "08:00, 20:00", "stock" to 10.0)
+        w = applyUpdates(w, MedicineLedger.take(w, "20261218_0800", Instant0, "tk-a")!!.updates)       // phone starts the ledger on 18 Dec
+        check("web: ledger started, 9 left", MedicineLedger.stockOf(w) == 9.0)
+        // browser marks the evening dose taken on 19 Dec: taken marker, stock - 1, no event, no stock marker
+        val webTake = applyUpdates(w, mapOf("taken.20261219_2000" to true, "stock" to 8.0))
+        check("web take: ledger follows (8 left, not 9, not double counted)", MedicineLedger.stockOf(webTake) == 8.0)
+        // the phone then marks the morning dose: derived event is stored once and the count stays right
+        val p1 = MedicineLedger.take(webTake, "20261219_0800", Instant1, "tk-b")!!
+        val after = applyUpdates(webTake, p1.updates)
+        check("web take then phone take: 7 left", MedicineLedger.stockOf(after) == 7.0)
+        check("derived web event is stored on the record", (after["ledger"] as Map<*, *>).keys.any { it.toString().startsWith("web-tk-") })
+        check("replaying twice gives the same stock", MedicineLedger.stockOf(after) == MedicineLedger.stockOf(applyUpdates(after, mapOf("taken.20261219_2000" to true))))
+        // browser unmarks the dose the phone took: the take is undone, stock comes back
+        val webUndo = applyUpdates(after, mapOf("taken.20261218_0800" to false, "stock" to 8.0))
+        check("web undo of a phone take restores stock (8)", MedicineLedger.stockOf(webUndo) == 8.0)
+        // phone re-takes it later: not lost
+        val retake = applyUpdates(webUndo, MedicineLedger.take(webUndo, "20261218_0800", Instant2, "tk-c")!!.updates)
+        check("phone retakes after a web undo: 7", MedicineLedger.stockOf(retake) == 7.0)
+        // browser edit form changes only the stock number: treated as a counted adjustment
+        val webEdit = applyUpdates(retake, mapOf("stock" to 30.0))
+        check("web stock edit becomes an adjustment (30)", MedicineLedger.stockOf(webEdit) == 30.0)
+        val onward = applyUpdates(webEdit, MedicineLedger.take(webEdit, "20261220_0800", Instant3, "tk-d")!!.updates)
+        check("phone take after a web stock edit: 29", MedicineLedger.stockOf(onward) == 29.0)
+        // a web take on a record that has no ledger yet is untouched legacy behaviour
+        val legacy = mapOf<String, Any?>("type" to "medicine", "times" to "08:00", "stock" to 5.0, "taken" to mapOf("20261219_0800" to true))
+        check("web take on a record without a ledger changes nothing", !MedicineLedger.hasLedger(legacy) && MedicineLedger.stockOf(legacy) == 5.0)
+        // a marker from before the ledger started is never turned into a take
+        val old = applyUpdates(w, mapOf("taken.20261201_0800" to true))
+        check("old dose marker before the ledger started is ignored", MedicineLedger.stockOf(old) == 9.0)
+    }
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)

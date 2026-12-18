@@ -66,3 +66,14 @@ Older medicines keep working unchanged: an amount that was never entered counts 
 2. S4 legacy captures and the v2.7 recurrence UI: unchanged, still owner decisions.
 3. Android 16 call check as a publish dependency: to be decided with the CI measurements.
 4. Physical-device evidence for builds 345–366 and for this batch: pending the owner.
+
+## Web compatibility of the medicine ledger (owner decision, 19 Dec)
+
+Finding: the browser writes dose markers (`taken.<slot>`) and a plain `stock` number, never ledger events. Left alone, a browser "mark taken" or stock edit would have drifted the ledger-derived count (data-integrity risk, caught before release, not shipped).
+
+Mitigation (Android only, web untouched, web write paths unchanged):
+- `MedicineLedger` derives events from browser-style changes on records that already have a ledger: a taken marker with no event becomes a take, an unmark of a take becomes an undo, a changed stock number becomes an adjustment applied after the other events. Ids and times are deterministic, so every phone derives the same events; they are stored on the next write.
+- A stale phone write is not mistaken for a browser change (this phone always writes `stockUsed.<slot>` with its marker).
+- Markers older than the ledger start are ignored. Records without a ledger behave as before.
+- Evidence: `MedicineLedgerTest` 57 checks pass locally (11 new web-interop checks). Not yet run on a device or against the real browser.
+- Full web parity for H14/H15 stays under 3.1.
