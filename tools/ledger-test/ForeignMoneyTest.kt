@@ -86,6 +86,16 @@ fun main() {
     check("FX-4: consolidated rupees equal the sum of the lines (1132 + 700 = 1832)", rep.settledPaise == 183_200L && rep.missingRupee == 2)
     val csv = ForeignMoney.csv(rep)
     check("FX-4: CSV has header, one row per currency and the consolidated row", csv.trim().lines().size == 5 && csv.contains("USD,3,13.50,1132.00,0,2,15.50,15.00") && csv.contains("All currencies (rupees settled),"))
+    // FX-4b: a refunded foreign purchase is shown as refunded, never silently counted in full
+    val buy = mapOf<String, Any?>("id" to "p1", "foreignCurrency" to "USD", "foreignAmount" to 10.0, "amountInr" to 842.0)
+    val credit = mapOf<String, Any?>("id" to "c1", "refundOf" to "p1", "isRefund" to true, "amountInr" to 300.0)
+    val deletedCredit = mapOf<String, Any?>("id" to "c2", "refundOf" to "p1", "amountInr" to 50.0, "isDeleted" to true)
+    val unrelated = mapOf<String, Any?>("id" to "c3", "refundOf" to "other", "amountInr" to 99.0)
+    val withRefund = ForeignMoney.report(listOf(buy), listOf(credit, deletedCredit, unrelated)).lines.single()
+    check("FX-4b: a linked refund is counted once and the purchase total is left alone", withRefund.refundedEntries == 1 && withRefund.refundedPaise == 30_000L && withRefund.settledPaise == 84_200L && withRefund.netSettledPaise == 54_200L)
+    check("FX-4b: deleted and unrelated credits are ignored", ForeignMoney.report(listOf(buy), listOf(deletedCredit, unrelated)).lines.single().refundedEntries == 0)
+    check("FX-4b: the report without credits is unchanged", ForeignMoney.report(listOf(buy)).lines.single().let { it.refundedEntries == 0 && it.netSettledPaise == it.settledPaise })
+    check("FX-4b: the CSV carries the refunded columns", ForeignMoney.csv(ForeignMoney.report(listOf(buy), listOf(credit))).contains("USD,1,10.00,842.00,0,0,0.00,0.00,1,300.00"))
     val feeF = ForeignMoney.fields("USD", "10", "", null, "", "15")
     check("FX-4: bank fee is stored when entered and refused when negative", feeF.fields["fxFeeInr"] == 15.0 && ForeignMoney.fields("USD", "10", "", null, "", "-1").error != null)
 

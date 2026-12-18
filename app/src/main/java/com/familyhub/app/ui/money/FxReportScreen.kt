@@ -23,7 +23,8 @@ import com.familyhub.app.ui.common.ScreenTopBar
 fun FxReportScreen(env: AppEnv) {
     val context = LocalContext.current
     val spends = remember(env.data) { env.data["expenses"].orEmpty().filter { Ledger.live(it) && !it.str("foreignCurrency").isNullOrBlank() } }
-    val report = remember(spends) { ForeignMoney.report(spends) }
+    val credits = remember(env.data) { env.data["expenses"].orEmpty().filter { Ledger.live(it) && !it.str("refundOf").isNullOrBlank() } }
+    val report = remember(spends, credits) { ForeignMoney.report(spends, credits) }
     fun rs(p: Long) = inr(p / 100.0)
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Foreign currency", onBack = env.onBack)
@@ -43,6 +44,7 @@ fun FxReportScreen(env: AppEnv) {
                         Text("Only what your statements settled. " +
                             (if (report.missingRupee > 0) "${report.missingRupee} entr${if (report.missingRupee == 1) "y is" else "ies are"} still waiting for the rupee amount and ${if (report.missingRupee == 1) "is" else "are"} not included." else "Every entry has its rupee amount."),
                             style = MaterialTheme.typography.bodySmall)
+                        if (report.refundedEntries > 0) Text("Totals are before refunds. ${report.refundedEntries} purchase${if (report.refundedEntries == 1) " was" else "s were"} refunded: ${rs(report.refundedPaise)} came back, so about ${rs(report.netSettledPaise)} is left.", style = MaterialTheme.typography.bodySmall)
                         if (report.feesPaise != 0L) Text("Bank fees you entered: ${rs(report.feesPaise)}", style = MaterialTheme.typography.bodySmall)
                         if (report.lines.any { it.markupEntries > 0 }) Text("Paid ${if (report.markupPaise >= 0) "above" else "below"} your own rates by ${rs(Math.abs(report.markupPaise))}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -57,6 +59,7 @@ fun FxReportScreen(env: AppEnv) {
                         Text("Rupees settled: ${rs(l.settledPaise)} (${l.settledEntries} with a rupee amount)", style = MaterialTheme.typography.bodyMedium)
                         if (l.missingRupee > 0) Text("${l.missingRupee} waiting for the rupee amount from your statement", style = MaterialTheme.typography.bodySmall)
                         if (l.withRate > 0) Text("${l.withRate} with a rate you entered" + if (l.markupEntries > 0) "; paid ${if (l.markupPaise >= 0) "above" else "below"} that rate by ${rs(Math.abs(l.markupPaise))}" else "", style = MaterialTheme.typography.bodySmall)
+                        if (l.refundedEntries > 0) Text("${l.refundedEntries} refunded: ${rs(l.refundedPaise)} came back", style = MaterialTheme.typography.bodySmall)
                         if (l.feesPaise != 0L) Text("Fees: ${rs(l.feesPaise)}", style = MaterialTheme.typography.bodySmall)
                     }
                 }

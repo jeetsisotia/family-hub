@@ -129,20 +129,36 @@ object ForeignMoney {
         val withRate: Int,
         /** Settled rupees minus foreign amount x the person's rate, only where both exist (positive = paid more than the rate). */
         val markupPaise: Long, val markupEntries: Int,
-        val feesPaise: Long
-    )
+        val feesPaise: Long,
+        /** Purchases in this currency that have a refund credit linked to them (refundOf), and the rupees those credits returned. */
+        val refundedEntries: Int = 0, val refundedPaise: Long = 0L
+    ) {
+        /** Rupees settled minus what linked refunds returned; never below what the statement shows, only shown beside it. */
+        val netSettledPaise: Long get() = settledPaise - refundedPaise
+    }
 
     class Report(val lines: List<Line>) {
         /** Consolidated rupees: only what the statement actually settled. Never an estimate. */
         val settledPaise: Long get() = lines.sumOf { it.settledPaise }
         val missingRupee: Int get() = lines.sumOf { it.missingRupee }
         val feesPaise: Long get() = lines.sumOf { it.feesPaise }
+        val refundedPaise: Long get() = lines.sumOf { it.refundedPaise }
+        val refundedEntries: Int get() = lines.sumOf { it.refundedEntries }
+        val netSettledPaise: Long get() = settledPaise - refundedPaise
         val markupPaise: Long get() = lines.sumOf { it.markupPaise }
     }
 
     /** The currency-wise and consolidated report (FX-4) for the given spending records. */
-    fun report(spends: List<Map<String, Any?>>): Report {
-        class Acc { var n = 0; var foreign = 0L; var settled = 0L; var settledN = 0; var missing = 0; var rated = 0; var markup = 0L; var markupN = 0; var fees = 0L }
+    fun report(spends: List<Map<String, Any?>>, credits: List<Map<String, Any?>> = emptyList()): Report {
+        // A refund credit points at its purchase with refundOf. Count each purchase's linked credits once, so a refunded foreign purchase
+        // is shown as refunded instead of silently counting in full (QA FX-4b). The purchase itself is never edited.
+        val refundsBy = HashMap<String, MutableList<Map<String, Any?>>>()
+        for (c in credits) {
+            if (c["isDeleted"] == true) continue
+            val link = (c["refundOf"] as? String).orEmpty()
+            if (link.isNotBlank() && (c["amountInr"] as? Number)?.toDouble()?.let { it > 0.0 } == true) refundsBy.getOrPut(link) { ArrayList() }.add(c)
+        }
+        class Acc { var refundedN = 0; var refunded = 0L; var n = 0; var foreign = 0L; var settled = 0L; var settledN = 0; var missing = 0; var rated = 0; var markup = 0L; var markupN = 0; var fees = 0L }
         val acc = java.util.TreeMap<String, Acc>()
         for (t in spends) {
             if (t["isDeleted"] == true) continue
@@ -163,16 +179,18 @@ object ForeignMoney {
             }
             val fee = (t["fxFeeInr"] as? Number)?.toDouble()
             if (fee != null && fee > 0.0) a.fees += sign * Ledger.paise(fee)
+            val back = refundsBy[(t["id"] as? String).orEmpty()].orEmpty().filter { it["id"] != t["id"] }
+            if (sign == 1 && back.isNotEmpty()) { a.refundedN++; a.refunded += back.sumOf { Ledger.paise((it["amountInr"] as Number).toDouble()) } }
         }
-        return Report(acc.map { (c, a) -> Line(c, a.n, a.foreign / 100.0, a.settled, a.settledN, a.missing, a.rated, a.markup, a.markupN, a.fees) })
+        return Report(acc.map { (c, a) -> Line(c, a.n, a.foreign / 100.0, a.settled, a.settledN, a.missing, a.rated, a.markup, a.markupN, a.fees, a.refundedN, a.refunded) })
     }
 
     /** CSV that matches the screen exactly (header, one row per currency, consolidated row). */
     fun csv(r: Report): String {
         fun inr(p: Long) = String.format(java.util.Locale.US, "%d.%02d", p / 100, Math.abs(p % 100)).let { if (p < 0 && p / 100 == 0L) "-$it" else it }
-        val sb = StringBuilder("Currency,Entries,Original total,Rupees settled,Entries without rupee amount,Entries with your rate,Paid above or below your rate (rupees),Fees (rupees)\n")
-        for (l in r.lines) sb.append("${l.currency},${l.entries},${String.format(java.util.Locale.US, "%.2f", l.foreignTotal)},${inr(l.settledPaise)},${l.missingRupee},${l.withRate},${inr(l.markupPaise)},${inr(l.feesPaise)}\n")
-        sb.append("All currencies (rupees settled),${r.lines.sumOf { it.entries }},,${inr(r.settledPaise)},${r.missingRupee},${r.lines.sumOf { it.withRate }},${inr(r.markupPaise)},${inr(r.feesPaise)}\n")
+        val sb = StringBuilder("Currency,Entries,Original total,Rupees settled,Entries without rupee amount,Entries with your rate,Paid above or below your rate (rupees),Fees (rupees),Purchases refunded,Refunded (rupees)\n")
+        for (l in r.lines) sb.append("${l.currency},${l.entries},${String.format(java.util.Locale.US, "%.2f", l.foreignTotal)},${inr(l.settledPaise)},${l.missingRupee},${l.withRate},${inr(l.markupPaise)},${inr(l.feesPaise)},${l.refundedEntries},${inr(l.refundedPaise)}\n")
+        sb.append("All currencies (rupees settled),${r.lines.sumOf { it.entries }},,${inr(r.settledPaise)},${r.missingRupee},${r.lines.sumOf { it.withRate }},${inr(r.markupPaise)},${inr(r.feesPaise)},${r.refundedEntries},${inr(r.refundedPaise)}\n")
         return sb.toString()
     }
 
