@@ -1122,8 +1122,10 @@ fun TransactionForm(
         return
     }
     GlassBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+      // Save and Cancel stay pinned under the scrolling fields, so a long form (category list, foreign currency, receipt) never hides them.
+      Column(Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(if (existing == null) "Add transaction" else "Edit transaction", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -1248,12 +1250,13 @@ fun TransactionForm(
             if (showReceipt) {
                 com.familyhub.app.ui.modules.PhotoField("Receipt or payment proof", photo) { photo = it }
             }
-            error?.let { Text(it, color = Red) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Save") }
-            }
         }
+        error?.let { Text(it, color = Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Save") }
+        }
+      }
     }
     if (pickDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
