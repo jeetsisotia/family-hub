@@ -923,6 +923,7 @@ fun main() {
     moneyChecks11()
     moneyChecks12()
     moneyChecks13()
+    moneyChecks14()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
@@ -1464,3 +1465,31 @@ fun moneyChecks13() {
     check("claim: an ordinary reimbursement is not insurance", !M.reimbursements(listOf(bill + mapOf("reimbursable" to true))).single().isInsurance)
 }
 
+
+fun moneyChecks14() {
+    val M = com.familyhub.app.money.MoneyPlans
+    fun cal(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, d, 12, 0) }.timeInMillis
+    fun inc(id: String, title: String, amt: Double, t: Long, cat: String = "Salary") =
+        mapOf<String, Any?>("id" to id, "type" to "INCOME", "title" to title, "amountInr" to amt, "dateMillis" to t, "category" to cat, "isDeleted" to false)
+    // F1: a mid-month bonus tagged Salary must not move the usual salary day.
+    val l = listOf(inc("a1", "ACME", 80_000.0, cal(2026, 9, 1)), inc("a2", "ACME", 80_000.0, cal(2026, 10, 1)), inc("a3", "ACME", 80_000.0, cal(2026, 11, 1)),
+        inc("a4", "Bonus", 5_000.0, cal(2026, 10, 20)), inc("a5", "Bonus", 5_000.0, cal(2026, 11, 20)))
+    val s = M.salary(l, cal(2026, 12, 10))
+    check("F1: usual salary day stays 1 with a mid-month bonus, and a missing December salary is late on the 10th", s.usualDay == 1 && s.lateThisMonth, s)
+    check("F1: month totals still include the bonus", s.months.first().paise == 85_000_00L, s.months.first())
+    // F2: a repayment or advance mentioning salary is not pay.
+    check("F2: 'Salary advance repaid to friend' is not salary", !M.isSalary(inc("r", "Salary advance repaid to friend", 500.0, cal(2026, 10, 3), "Others")))
+    check("F2: a loan or refund wording is not salary", !M.isSalary(inc("r2", "Salary loan refund", 500.0, cal(2026, 10, 3), "Others")))
+    check("F2: a plain salary credit still is", M.isSalary(inc("r3", "SALARY OCT", 50_000.0, cal(2026, 10, 1), "Others")))
+    // F3: a 25-hour day at a clock change is still one calendar day.
+    val saved = java.util.TimeZone.getDefault()
+    try {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+        val B = com.familyhub.app.money.BudgetPace
+        val start = cal(2026, 11, 1); val end = cal(2026, 11, 30)
+        val last = B.pace(100_000_00L, 0L, 50_000_00L, start, end, cal(2026, 11, 30))
+        check("F3: on the last day of a month with a clock change, 0 days are left", last.daysLeft == 0, last)
+        val second = B.pace(100_000_00L, 0L, 0L, start, end, cal(2026, 11, 2))
+        check("F3: on 2 Nov (clock went back on the 1st) 28 days are left", second.daysLeft == 28, second)
+    } finally { java.util.TimeZone.setDefault(saved) }
+}

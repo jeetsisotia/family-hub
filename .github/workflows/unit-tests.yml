@@ -131,6 +131,18 @@ jobs:
           # Independent QA suites by the QA agent (Claude Code), files unchanged from its branch.
           (cd tools/ledger-test && kotlinc $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt $A/money/MerchantRecategorize.kt $A/money/Reconciliation.kt QaIntegrityTest.kt -include-runtime -d $W/qa-integrity.jar 2>&1 | grep -v warning || true)
           run "QA integrity: money engines (QaIntegrityTest)" $W/qa-integrity.jar
+          (cd tools/import-test && kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt QaForeignSmsTest.kt -include-runtime -d $W/qa-fsms.jar 2>&1 | grep -v warning || true)
+          QA_STRICT=1 run "QA foreign-currency SMS shapes, strict (QaForeignSmsTest)" $W/qa-fsms.jar
+          (cd tools/import-test && kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt QaForeignFxTest.kt -include-runtime -d $W/qa-ffx.jar 2>&1 | grep -v warning || true)
+          run "QA foreign-currency recording (QaForeignFxTest)" $W/qa-ffx.jar
+          (cd tools/health-test && kotlinc $A/health/DoseRules.kt $A/health/HealthMath.kt QaHealthAdherenceTest.kt -include-runtime -d $W/qa-hadh.jar 2>&1 | grep -v warning || true)
+          run "QA medicine adherence (QaHealthAdherenceTest)" $W/qa-hadh.jar
+          (cd tools/phase3-test && kotlinc $A/money/Phase3Logic.kt $A/money/Challenges.kt $A/money/Ledger.kt $A/money/RecurringFinder.kt QaGoalHistoryTest.kt -include-runtime -d $W/qa-goal.jar 2>&1 | grep -v warning || true)
+          QA_STRICT=1 run "QA goal contribution history, strict (QaGoalHistoryTest)" $W/qa-goal.jar
+          (cd tools/restore-test && kotlinc $A/data/remote/RestorePlan.kt $A/core/search/SearchIndex.kt QaRestorePlanTest.kt -include-runtime -d $W/qa-restore.jar 2>&1 | grep -v warning || true)
+          run "QA restore plan and search privacy (QaRestorePlanTest)" $W/qa-restore.jar
+          (cd tools/sync-test && kotlinc $A/data/remote/SyncMath.kt $A/ui/platform/CaptureRules.kt Stub.kt QaSyncCaptureTest.kt -include-runtime -d $W/qa-sync.jar 2>&1 | grep -v warning || true)
+          run "QA edit-conflict merge and captures (QaSyncCaptureTest)" $W/qa-sync.jar
           (cd tools/ledger-test && kotlinc $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt MerchantBulkTest.kt -include-runtime -d $W/qa-bulk.jar 2>&1 | grep -v warning || true)
           run "QA integrity: same-merchant bulk categorisation (MerchantBulkTest)" $W/qa-bulk.jar
           (cd tools/health-test && kotlinc $A/health/DoseRules.kt $A/health/PeriodRules.kt QaHealthIntegrityTest.kt -include-runtime -d $W/qa-health.jar 2>&1 | grep -v warning || true)
@@ -187,6 +199,7 @@ jobs:
 
           (cd tools/reminder-test && kotlinc $A/work/ReminderRules.kt ReminderTest.kt -include-runtime -d $W/rem.jar 2>&1 | grep -v warning || true)
           run "Reminder rules (reminder-test)" $W/rem.jar
+          (cd tools/recurrence-test && kotlinc $A/work/ReminderRules.kt $A/work/RecurrenceEdit.kt RecurrenceEditTest.kt -include-runtime -d $W/recur.jar 2>&1 | grep -v warning || true); run "Recurring edit scopes (recurrence-test)" $W/recur.jar
 
           (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt SafetyTest.kt -include-runtime -d $W/safety.jar 2>&1 | grep -v warning || true)
           run "Safety logic (safety-test)" $W/safety.jar
