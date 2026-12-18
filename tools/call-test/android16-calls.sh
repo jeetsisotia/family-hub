@@ -36,8 +36,11 @@ adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/
 adb shell pm grant $PKG android.permission.READ_SMS >/dev/null 2>&1; adb shell pm grant $PKG android.permission.RECEIVE_SMS >/dev/null 2>&1
 printf '%s' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="owner_v2">test</string></map>' > fh_sms.xml
 adb push fh_sms.xml /data/local/tmp/fh_sms.xml >/dev/null 2>&1
-adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/fh_sms.xml shared_prefs/fh_sms.xml'" >/dev/null 2>&1 \
-  || echo "INFO android16: could not set the test consent marker (run-as); worker timing will show 'not within'" | tee -a checks.txt
+# The candidate is not debuggable (REL-1), so run-as is unavailable: write as root on the google_apis emulator and hand the file to the app.
+adb root >/dev/null 2>&1; adb wait-for-device
+uid=$(adb shell "stat -c %u /data/data/$PKG" | tr -d '\r')
+adb shell "mkdir -p /data/data/$PKG/shared_prefs && cp /data/local/tmp/fh_sms.xml /data/data/$PKG/shared_prefs/fh_sms.xml && chown $uid:$uid /data/data/$PKG/shared_prefs/fh_sms.xml && chmod 660 /data/data/$PKG/shared_prefs/fh_sms.xml; restorecon /data/data/$PKG/shared_prefs/fh_sms.xml" >/dev/null 2>&1 \
+  || echo "INFO android16: could not set the test consent marker (root); worker timing will show 'not within'" | tee -a checks.txt
 adb shell input keyevent KEYCODE_HOME; adb shell am kill $PKG; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 sms_timing "screen off, process killed"
 adb shell dumpsys deviceidle force-idle >/dev/null 2>&1; sleep 2

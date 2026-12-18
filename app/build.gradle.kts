@@ -79,6 +79,10 @@ android {
             initWith(getByName("debug"))
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "SMS_READER", "true")
+            // REL-1: the published APK must NOT be debuggable (no run-as / jdb access to private data, and
+            // BuildConfig.DEBUG is false so QA fixtures and debug logs are inert). Still signed with the stable
+            // key, so it updates builds that were debuggable in place. tools/release-gates/prod_gate.py enforces it.
+            isDebuggable = false
         }
         // CI end-to-end tests only (sms-e2e.yml), never published: the SMS edition plus plain-HTTP access to the local
         // Firebase Auth emulator on the test computer (10.0.2.2). The published APK is smsDebug and keeps cleartext off.
@@ -86,6 +90,8 @@ android {
             initWith(getByName("smsDebug"))
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "SMS_READER", "true")
+            // Test edition only (never published): debuggable so QA fixtures (BuildConfig.DEBUG) and run-as work.
+            isDebuggable = true
         }
         release {
             buildConfigField("boolean", "SMS_READER", "false")

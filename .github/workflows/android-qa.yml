@@ -23,6 +23,18 @@ on:
         description: Run ONLY the independent investigation fixtures (F6 assistant retry, S1 concurrent edit) in an agreed CI window
         type: boolean
         default: false
+      e2e_only:
+        description: With e2e_fixtures, run only these fixtures (comma-separated scenario names); empty = all fixtures
+        type: string
+        default: ""
+      release_build:
+        description: "With e2e_fixtures: build number of the PUBLISHED non-debuggable release to run the release-inert fixture against (e.g. 361). Empty = release-inert is not run (BLOCKED, never reported as passed)"
+        type: string
+        default: ""
+      release_sha256:
+        description: "SHA-256 of that release APK as published (required with release_build; the download is refused if it differs)"
+        type: string
+        default: ""
       e2e_modules:
         description: Also run the generic create scenario of every supported module form (validation of new e2e scenarios; adds ~25 scenarios)
         type: boolean
@@ -215,7 +227,7 @@ jobs:
           export FH_BUILD_NUMBER=$(python3 -c "import json;print(max(r.get('build',0) for r in json.load(open('app/src/main/assets/whats-new.json'))['releases']))")
           echo "QA build number $FH_BUILD_NUMBER"
           # smsE2e (never published, from #249) = smsDebug + plain HTTP only to 10.0.2.2, so the e2e job can reach the
-          # local Auth emulator. The crawl keeps testing smsDebug, the published edition.
+          # local Auth emulator. After REL-1 (#281) smsDebug is the non-debuggable production APK, so the crawl (DemoActivity) uses smsE2e.
           gradle assembleSmsDebug assembleSmsE2e --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -282,7 +294,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install -r -g apk/smsDebug/app-smsDebug.apk
+            # The crawl drives DemoActivity (demo data), which is inert in the non-debuggable production smsDebug (REL-1 fix, #281).
+            # smsE2e is the same code and R8 settings, debuggable; the published APK itself is checked by the release-inert fixture.
+            adb install -r -g apk/smsE2e/app-smsE2e.apk
             python3 tools/android-qa/crawl.py --routes plan/routes-${{ matrix.shard }}.txt --out qa-results --taps ${{ matrix.taps }} --variants "${{ matrix.dark }}" --thumbs 40
       - name: Compress screenshots
         if: always()
@@ -310,6 +324,7 @@ jobs:
     env:
       E2E_AREAS: ${{ needs.plan.outputs.e2e == 'all' && ' ' || needs.plan.outputs.e2e }}
       E2E_MODULES: ${{ inputs.e2e_fixtures && '--fixtures' || (inputs.e2e_modules && '--modules' || '') }}
+      E2E_ONLY: ${{ inputs.e2e_only }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -356,6 +371,27 @@ jobs:
           curl -s localhost:9099 >/dev/null && echo "Auth emulator is up" || { echo "Auth emulator did not start"; tail -30 ../fsemu.log; exit 1; }
           (cd .. && nohup python3 tools/android-qa/netproxy.py > netproxy.log 2>&1 &)
           sleep 2; cat ../netproxy.log; curl -s localhost:8080 >/dev/null && echo "QA network proxy is up"
+      # Release-inert check (fixtures run only): the PUBLISHED non-debuggable release APK named by release_build, verified against the
+      # SHA-256 given in release_sha256 AND the digest GitHub shows for the asset before it is used. Nothing is downloaded when release_build is empty.
+      - name: Download the published release APK for the release-inert fixture
+        if: ${{ inputs.e2e_fixtures && inputs.release_build != '' && (inputs.e2e_only == '' || contains(inputs.e2e_only, 'fixture_release_inert')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RB: ${{ inputs.release_build }}
+          RSHA: ${{ inputs.release_sha256 }}
+        run: |
+          set -e
+          case "$RB" in ''|*[!0-9]*) echo "::error::release_build must be digits"; exit 1;; esac
+          case "$RSHA" in [0-9a-f]*) [ ${#RSHA} -eq 64 ] || { echo "::error::release_sha256 must be 64 hex"; exit 1; };; *) echo "::error::release_sha256 required"; exit 1;; esac
+          mkdir -p release
+          gh api "repos/${{ github.repository }}/releases/tags/build-$RB" --jq '.assets[] | select(.name | endswith("-sms.apk")) | [.name, .browser_download_url, (.digest // "")] | @tsv' > release/asset.tsv
+          [ "$(wc -l < release/asset.tsv)" = 1 ] || { echo "::error::expected exactly one -sms.apk asset in build-$RB"; cat release/asset.tsv; exit 1; }
+          NAME=$(cut -f1 release/asset.tsv); URL=$(cut -f2 release/asset.tsv); DIG=$(cut -f3 release/asset.tsv)
+          curl -sSL --retry 3 -o "release/$NAME" "$URL"
+          echo "$RSHA  release/$NAME" | sha256sum -c -
+          [ -z "$DIG" ] || [ "$DIG" = "sha256:$RSHA" ] || { echo "::error::release digest $DIG differs from release_sha256"; exit 1; }
+          echo "QA_RELEASE_APK=$PWD/release/$NAME" >> "$GITHUB_ENV"
+          ls -l release
       - name: Run module scenarios on the emulator
         env:
           E2E_DB_PORT: "8081"
@@ -371,11 +407,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r -g apk/smsE2e/app-smsE2e.apk
-            python3 tools/android-qa/e2e.py --out e2e-results --areas "$E2E_AREAS" $E2E_MODULES
+            python3 tools/android-qa/e2e.py --out e2e-results --areas "$E2E_AREAS" --only "$E2E_ONLY" $E2E_MODULES
       - name: Gate on scenario results
         if: ${{ !cancelled() }}
         run: |
-          python3 tools/android-qa/e2e.py --list --areas "$E2E_AREAS" $E2E_MODULES > e2e-results/expected.tsv
+          python3 tools/android-qa/e2e.py --list --areas "$E2E_AREAS" --only "$E2E_ONLY" $E2E_MODULES > e2e-results/expected.tsv
           test -s e2e-results/e2e-results.jsonl || { echo "::error::No e2e results"; exit 1; }
           python3 - <<'PY'
           import collections, json, os

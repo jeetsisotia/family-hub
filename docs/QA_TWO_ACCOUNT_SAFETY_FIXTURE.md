@@ -1,0 +1,16 @@
+# Two-account emergency-card isolation: fixture preparation (S-ISO-1..6, emulator only)
+
+Status: **prepared, NOT executed.** The scenario is not yet in `tools/android-qa/e2e.py`; it must not be reported as passed until it runs. Target: the non-debuggable Build 361 APK for the final proof, with the debuggable `smsE2e` build for development. Synthetic accounts only, Auth/Firestore emulators only, no real family data.
+
+**Prerequisites.** (1) Two synthetic Auth-emulator users (A and B) in two different synthetic families, created by the e2e harness. (2) A way to switch the signed-in user on one install: the existing sign-in route of the app against the Auth emulator (as used by `sms-e2e.yml`); on the production APK the Auth emulator is unreachable (no cleartext, by design), so the two-account steps run on `smsE2e` and only the production-APK facts (non-debuggable, run-as refused, fixtures inert) are asserted on 361. (3) Fixed synthetic card: blood group "O+", allergy "QA-Penicillin", contact "QA Contact 9000000001".
+
+**Steps and expected results (each is one PASS/FAIL line):**
+1. A signs in, fills the emergency card and one contact. Expect the Safety screen to show them.
+2. A signs out through the app's own sign-out. Expect: local safety preferences hold no card or contacts (S-ISO-2).
+3. B signs in on the same install without restarting. Expect: Safety screen shows B's own (empty) card and no contact of A (S-ISO-1). The SOS screen shows no A contact.
+4. B saves a different card. Expect: A's Firestore private record is unchanged and B's record holds only B's card (S-ISO-4, uid-guarded save).
+5. B signs out, A signs in again. Expect A's own card is restored from A's private record, not B's (S-ISO-3, restore only for the same uid).
+6. Switch accounts directly (no sign-out) A to B while a delayed cloud read for A is pending (Firestore emulator delay or airplane toggle). Expect B never shows A's data afterwards (S-ISO-6).
+7. Kill the app during a restore. Expect contacts, card and the edited marker are consistent on next start (S-ISO-5; may remain a source-level proof if the cut cannot be made reliably).
+
+**Evidence rule.** Report each step PASS / FAIL / BLOCKED separately; "emulator" or "physical device" is stated. A physical-device two-account check stays BLOCKED until a person runs it on a real phone.

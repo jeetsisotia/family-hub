@@ -85,3 +85,43 @@ Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emula
 | DST | documented contract vs behaviour | gap time now fires at the END of the gap (was +gap length); half-hour zone tested |
 | H-VIT | vitals units/plausibility | Valid / Unusual (confirm, kept as typed) / Invalid; all-same-unsupported-unit window gives no range |
 | NOTIF | vibration + safety privacy | SOUND_ONLY/VIBRATE_ONLY from channel, system, user vibration inputs; safety alerts private by default and always private when the text has health/location data |
+
+### QA window — run 50247467534 (18 Dec 2026, emulator only)
+| ID | Result |
+|---|---|
+| WIN-S1 | NOT VERIFIED (harness: row tap did not open the editor) |
+| WIN-F6-TOTAL | PASS (1 record, 4000 paise) |
+| WIN-F6-RETRY | WARN as designed |
+| WIN-H2 | PASS |
+| WIN-SEARCH | NOT VERIFIED (harness: field locator) |
+| WIN-RESTORE-SAME | NOT VERIFIED (harness: tapped dialog title instead of the Restore button) |
+| WIN-RESTORE-OTHER | PASS (rejected, nothing restored) |
+| WIN-RELEASE-INERT | BLOCKED by my own guard |
+| REL-1 | Published Build 357 APK is debuggable (`android:debuggable=true`, built by `assembleSmsDebug`), so `BuildConfig.DEBUG` is true in the published app; the release-inert premise needs redefining. Decision: Primary/owner |
+
+## QA probe: WorkoutRecords and WaterSync (source on Build 357 / PR #280 head; local JVM; `tools/health-test/QaWorkoutWaterProbeTest.kt`)
+
+Report-only by default (`QA_STRICT_WORKOUT=1` makes findings fail). 7 probes pass; 4 findings, all low severity, none are data-loss defects:
+
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| WK-1 | Low | Exercise names are matched case-insensitively but not whitespace-normalised: "Bench Press" and "Bench  Press" (two spaces) become two exercises, splitting personal records. | `exercises=[Bench  Press, Bench Press]` |
+| WK-2 | Low | Workouts without an `id` that share the same millisecond are merged into one session for `bestSessionVolume` (500 + 500 shown as 1000). Real records normally have ids. | `bestSessionVolume=1000.0` |
+| WK-3 | Low/Medium | `include` is applied to every copy before the newest copy is chosen. A workout moved to another person (newest copy) still counts for the previous person if their older copy is passed. Needs callers to pass only the newest copy before filtering. | Asha still sees 1 exercise |
+| WT-1 | Low | Two water taps with the same timestamp (+30, -5) give 25 or 30 depending on arrival order, because clamping makes the order matter and ties keep input order. Add a tie-break by operation id. | order a,b -> 25; b,a -> 30 |
+
+Not findings: retried glass applied once (WS-1), other-account/day changes ignored (WS-2), 0..30 bound (WS-4), deleted-newest-copy wins (WR-5), invalid sets counted (WR-6), day split in local time (WR-7).
+
+## QA review of PR #281 (REL-1 fix, head 42144125) and plan for Build 361 (18 Dec, source review only; nothing built or run by QA)
+
+Release-inert is now planned against the published non-debuggable **Build 361** (not 359). Build 357 stays recorded as "debuggable: fixtures reachable only by `store == "emulator"` + the DUMP permission".
+
+| ID | Severity | Finding | Evidence / status |
+|---|---|---|---|
+| GATE-3 | Medium | `tools/release-gates/prod_gate.py` recognises a debuggable APK only in the old aapt output style (`=(type 0x12)0xffffffff`). If `aapt2 dump xmltree` prints `=true`, a debuggable APK PASSES the APK check (fail-open). Unverified here (no aapt2 in this container); `tools/ci-analysis/test_prod_gate.py` shows the regex misses the typed style. Dry run 1's "absent/false" line cannot prove the positive case. | Fix: also match `=true`; add a negative control: run the gate on the published Build 357 APK (debuggable) and require it to FAIL. |
+| GATE-4 | Medium | The gate reads the `xmltree` output with no return-code or empty-output check, so a failed aapt2 run gives an empty manifest and the APK check passes. | Fix: fail when aapt2 exits non-zero or the output has no `package`/`manifest` element. |
+| GATE-5 | Info | Source checks are good: smsDebug `isDebuggable=false`, smsE2e explicit `true`, manifests free of debuggable/cleartext/network-security-config, `Log.d/v` guard (3-line window is heuristic), existing fixture gate. Same application ID; same key checked by the build job. | Reviewed in source only. |
+| G-NET-4/5 | Test updated | `RecordRepository.contributeToGoal` is not on any branch visible to QA (main d98cf4cb, PR #281). The test now accepts an atomic write in the screen **or** in `contributeToGoal` (its body must contain `runTransaction` or `increment`), and models transaction semantics (second write sees the first; both entries kept; clamp preserved) only when it finds such a write. On the current tree it still reports G-NET-4/5 as findings. | Local run: 4 findings on current tree; forced-atomic model PASS. |
+| WK-1, WK-2, WK-3, WT-1 | Low, retained | Kept open for Health v2.3 (see the probe entry above). | `QaWorkoutWaterProbeTest.kt` report-only. |
+
+Crawl: `android-qa.yml` now installs `smsE2e` for the crawl (the production `smsDebug` makes DemoActivity inert). New inputs `release_build` and `release_sha256` select the published release for `fixture_release_inert`; the APK is verified against the stated SHA-256 and GitHub's digest. The release-inert fixture also asserts `run-as` is refused (REL-1 closure). Two-account emergency-card isolation: prepared as `docs/QA_TWO_ACCOUNT_SAFETY_FIXTURE.md`, not executed.
