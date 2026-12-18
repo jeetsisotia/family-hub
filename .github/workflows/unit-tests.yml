@@ -199,6 +199,7 @@ jobs:
 
           (cd tools/reminder-test && kotlinc $A/work/ReminderRules.kt ReminderTest.kt -include-runtime -d $W/rem.jar 2>&1 | grep -v warning || true)
           run "Reminder rules (reminder-test)" $W/rem.jar
+          (cd tools/recurrence-test && kotlinc $A/work/ReminderRules.kt $A/work/RecurrenceEdit.kt RecurrenceEditTest.kt -include-runtime -d $W/recur.jar 2>&1 | grep -v warning || true); run "Recurring edit scopes (recurrence-test)" $W/recur.jar
 
           (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt SafetyTest.kt -include-runtime -d $W/safety.jar 2>&1 | grep -v warning || true)
           run "Safety logic (safety-test)" $W/safety.jar
