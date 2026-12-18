@@ -14,3 +14,6 @@ Status: **prepared, NOT executed.** The scenario is not yet in `tools/android-qa
 7. Kill the app during a restore. Expect contacts, card and the edited marker are consistent on next start (S-ISO-5; may remain a source-level proof if the cut cannot be made reliably).
 
 **Evidence rule.** Report each step PASS / FAIL / BLOCKED separately; "emulator" or "physical device" is stated. A physical-device two-account check stays BLOCKED until a person runs it on a real phone.
+
+## Prerequisite found while preparing the harness (18 Dec, source review)
+`tools/android-qa/e2e.py` can sign in only the single synthetic user `demo-user` (DemoActivity `--es auth emulator`). A second account needs one debug-only addition in the app (Primary-owned, gated by `BuildConfig.DEBUG` and `store == "emulator"` like the other fixtures): an extra such as `--es auth_uid qa-user-b` that signs that synthetic user (own family, own private record) into the Auth emulator. Switching accounts is then driven through the app's own "sign out and switch account" screen, not through the fixture. Until that extra exists the two-account fixture is **BLOCKED by a missing prerequisite**; no step has been executed. The harness side (two users and families in the Firestore emulator, per-step database reads) is written only after the extra is available, so it can be dry-run against the real flag.
