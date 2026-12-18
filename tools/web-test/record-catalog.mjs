@@ -218,11 +218,18 @@ assert.ok(!("createdByUid" in serializeRecordValues("habit", { title: "Walk", cr
 for (const [type, spec] of Object.entries(RECORD_SPECS)) {
   const values = getRecordDefaults(type, { now, userName: "Asha" });
   for (const [key, , kind, required] of spec.fields) {
-    if (required && !values[key]) values[key] = kind === "number" ? 1 : Array.isArray(kind) ? kind[0] : "Example";
+    if (required && !values[key]) values[key] = kind === "number" ? 1 : Array.isArray(kind) ? kind[0] : type === "medicine" && key === "times" ? "08:00" : "Example";
   }
   const record = serializeRecordValues(type, values, { now, userName: "Asha" });
   assert.ok(!("id" in record || "_private" in record || "familyId" in record), `${type}: editor cannot change storage scope`);
   if (spec.autoCreatedAt) assert.equal(record.createdAtMillis, now);
 }
+
+// WEB-4: medicine times are validated and saved canonically; unchanged legacy text is never rewritten
+assert.equal(serializeRecordValues("medicine", { title: "A", times: "8am; 20:30 /21:15" }).times, "08:00, 20:30, 21:15");
+assert.equal(serializeRecordValues("medicine", { title: "A", times: "08:00 20:00" }).times, "08:00, 20:00");
+assert.throws(() => serializeRecordValues("medicine", { title: "A", times: "08:00, soon" }), RecordValidationError);
+assert.throws(() => serializeRecordValues("medicine", { title: "A", times: "0800" }), RecordValidationError);
+assert.equal(serializeRecordValues("medicine", { title: "A2", times: "08:00 20:00" }, { existing: { type: "medicine", title: "A", times: "08:00 20:00" } }).times, "08:00 20:00");
 
 console.log(`record-catalog: ${Object.keys(RECORD_SPECS).length} browser schemas, ${nativeFieldCount} native fields, specialist exclusions and serialization contracts passed (${fileURLToPath(root)})`);

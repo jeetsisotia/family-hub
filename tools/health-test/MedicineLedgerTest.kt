@@ -224,6 +224,18 @@ fun main() {
         check("M-2 one more 0.25 take leaves exactly 9.75", MedicineLedger.stockOf(g) == 9.75)
     }
 
+    // Web build with the approved narrow change: partial amounts, stockUsed/stockDeducted markers, floor at zero
+    run {
+        var w: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00, 20:00", "doseQty" to "0.25, 1.5", "stock" to 2.0)
+        w = applyUpdates(w, MedicineLedger.take(w, "20261218_0800", Instant0, "tk-a")!!.updates)     // 1.75
+        val webTake = applyUpdates(w, mapOf("taken.20261219_2000" to true, "stock" to 0.25, "stockUsed.20261219_2000" to true, "stockDeducted.20261219_2000" to 1.5))
+        check("web partial take (1.5) on a ledger record: 0.25 left", MedicineLedger.stockOf(webTake) == 0.25)
+        val webShort = applyUpdates(webTake, mapOf("taken.20261220_2000" to true, "stock" to 0.0, "stockUsed.20261220_2000" to true, "stockShort.20261220_2000" to true, "stockDeducted.20261220_2000" to 0.25))
+        check("web short dose: stock 0, never negative", MedicineLedger.stockOf(webShort) == 0.0)
+        val webBack = applyUpdates(webShort, mapOf("taken.20261220_2000" to false, "stock" to 0.25, "stockUsed.20261220_2000" to false, "stockDeducted.20261220_2000" to 0.0))
+        check("web undo restores exactly the 0.25 that was taken", MedicineLedger.stockOf(webBack) == 0.25)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

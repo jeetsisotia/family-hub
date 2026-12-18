@@ -64,10 +64,11 @@ object MedicineLedger {
         val unit = MedicineModel.unit(doc)
         val out = ArrayList<InvEvent>()
         val taken = (doc["taken"] as? Map<*, *>).orEmpty(); val used = (doc["stockUsed"] as? Map<*, *>).orEmpty()
-        val markedBy = (doc["markedBy"] as? Map<*, *>).orEmpty()
+        val markedBy = (doc["markedBy"] as? Map<*, *>).orEmpty(); val deductedBy = (doc["stockDeducted"] as? Map<*, *>).orEmpty()
         val since = (doc["ledgerSince"] as? Number)?.toLong()
         val sinceDay = since?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().let { d -> d.year * 10000L + d.monthValue * 100 + d.dayOfMonth } }
         val before = InventoryEngine.replay(InventoryEngine.initial(unit, base(doc)), stored)
+        var oldWebDelta = 0.0   // an older browser build moves the number by exactly one per dose, whatever was really deducted
         var webDelta = 0.0     // what the browser itself added to or took off the stock number alongside its dose markers
         for ((k, v) in taken) {
             val slot = k as? String ?: continue
@@ -85,16 +86,16 @@ object MedicineLedger {
             val phoneWrote = by != null && by != latestOwn
             if (phoneWrote) continue
             val active = before.taken[occ]
-            if (v == true && active == null && takes.all { it.id in before.undone } && sinceDay != null && (slotDay(slot) ?: 0L) > sinceDay &&
-                (takes.isNotEmpty() || (!used.containsKey(slot) && by == null))) {
+            if (v == true && active == null && takes.all { it.id in before.undone } && sinceDay != null && ((slotDay(slot) ?: 0L) > sinceDay || (deductedBy.containsKey(slot) && (slotDay(slot) ?: 0L) >= sinceDay)) &&
+                (takes.isNotEmpty() || by == null)) {
                 val id = "web-tk-$slot-${takes.size}"
                 if (id !in have) {
                     val qty = MedicineModel.rows(doc).firstOrNull { it.time.hour == slot.substring(9, 11).toInt() && it.time.minute == slot.substring(11, 13).toInt() }?.effectiveQty ?: BigDecimal.ONE
-                    out.add(InvEvent.Take(id, stamp + takes.size, occ, unit, qty, null)); webDelta -= 1.0
+                    out.add(InvEvent.Take(id, stamp + takes.size, occ, unit, qty, null)); webDelta -= qty.toDouble(); oldWebDelta -= 1.0
                 }
             } else if (v == false && active != null && by != null) {
                 val id = "web-ud-${active.takeId}"
-                if (id !in have) { out.add(InvEvent.Undo(id, stamp + 60_000L + takes.size, active.takeId)); webDelta += 1.0 }
+                if (id !in have) { out.add(InvEvent.Undo(id, stamp + 60_000L + takes.size, active.takeId)); webDelta += active.deducted.toDouble(); oldWebDelta += 1.0 }
             } else if (v == false && active == null && by == null && used[slot] == true && before.tracked && occ !in before.skipped && takes.isEmpty() && "web-lu-$slot" !in have) {
                 out.add(InvEvent.Refill("web-lu-$slot", stamp + 60_000L, unit, BigDecimal.ONE)); webDelta += 1.0
             }
@@ -102,7 +103,7 @@ object MedicineLedger {
         val shown = (doc["stock"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
         val mirror = (doc["ledgerMirror"] as? Number)?.toDouble()
         // The number is only a deliberate count when it moved by more than the dose markers explain (a web stock edit).
-        if (shown != null && mirror != null && Math.abs(shown - (mirror + webDelta)) > 1e-9 && Math.abs(shown - mirror) > 1e-9) {
+        if (shown != null && mirror != null && Math.abs(shown - maxOf(0.0, mirror + webDelta)) > 1e-9 && Math.abs(shown - maxOf(0.0, mirror + oldWebDelta)) > 1e-9 && Math.abs(shown - mirror) > 1e-9) {
             val id = "web-adj-" + idPart(shown) + "-" + idPart(mirror)
             // Applied after every other event: the typed number already includes any dose the browser marked in the same write.
             val at = (stored.map { it.at } + out.map { it.at } + listOfNotNull(since)).max() + 1

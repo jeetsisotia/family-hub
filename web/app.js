@@ -1916,8 +1916,8 @@ $("btnCopyInvite").addEventListener("click", () => { const c = $("inviteCode").t
 
 function renderHealth() {
   if (!$("medList")) return;
-  const meds = itemsOf(["medicine"]).filter((m) => !m.archived);
-  $("medList").innerHTML = meds.map((m) => `<li><div><b>${esc(m.title)}</b><div class="small muted">${[m.dose, m.times, m.memberName, num(m.stock) ? num(m.stock) + " left" : "", m._private ? "Only me" : ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No medicines.</li>`;
+  const meds = itemsOf(["medicine"]).filter((m) => !m.archived && String(m.status ?? "").trim().toLowerCase() !== "archived");
+  $("medList").innerHTML = meds.map((m) => `<li><div><b>${esc(m.title)}</b><div class="small muted">${[m.dose, m.times, /^(paused|discontinued)$/i.test(String(m.status ?? "").trim()) ? String(m.status).trim() : "", /^as[ -]?needed$/i.test(String(m.frequency ?? "").trim()) ? "As needed" : "", m.memberName, num(m.stock) ? num(m.stock) + " left" : "", m._private ? "Only me" : ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No medicines.</li>`;
   const vit = itemsOf(["vital"]).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
   const latest = new Map(); vit.forEach((v) => { const k = (v.memberName || "") + "|" + (v.kind || v.title || ""); if (!latest.has(k)) latest.set(k, v); });
   $("vitalList").innerHTML = [...latest.values()].slice(0, 20).map((v) => `<li><div><b>${esc(v.kind || v.title || "Reading")}: ${esc(v.value || "")}</b><div class="small muted">${[v.memberName, fmtDate(num(v.dateMillis))].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No readings yet.</li>`;
