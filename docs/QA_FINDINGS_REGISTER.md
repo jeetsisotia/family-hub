@@ -135,3 +135,19 @@ Crawl: `android-qa.yml` now installs `smsE2e` for the crawl (the production `sms
 | GATE-6 | Open, Low | `parse_axml` catches only its own checks: about 0.8% of random single-bit corruptions of the real manifest raise a raw `struct.error` (out-of-range chunk). `prod_gate.py` does not catch it, so the run ends with a traceback and exit 1: still a failure, but without the "fail closed" message. Suggest `except (ManifestError, struct.error, IndexError, ValueError)` in `apk_manifest_flags`. |
 | GATE-7 | Open, Low/Medium | The reader keys on the attribute NAME string, while Android resolves attributes by resource id 0x0101000f. A manifest whose name string is damaged but whose id is still 0x0101000f reads as "absent = not debuggable" and the gate exits **0** (reproduced on a copy of the real 357 manifest with one flipped bit, no aapt2 on PATH). Real toolchains write the names, so this needs a malformed manifest; but the gate claims fail-closed. Suggest: treat any attribute whose resource id is 0x0101000f as debuggable regardless of name, and error when name and id disagree. Also confirm aapt2 is on PATH in the build job, otherwise the cross-check never runs. |
 | test copy | Housekeeping | `tools/ci-analysis/test_prod_gate.py` (my earlier review script) is superseded by `tools/release-gates/test_prod_gate.py`; removed from my branch. `tools/ci-analysis/test_manifest_fuzz.py <release-gates dir> <debuggable apk>` (report-only unless `QA_STRICT_MANIFEST=1`) reproduces GATE-6/7 and the checks above. |
+
+## QA probe: `ui/common/parseTimes` (medicine and appointment times; local JVM, source level; `tools/health-test/QaParseTimesProbeTest.kt`, report-only, `QA_STRICT_TIMES=1` strict)
+
+`times` is a required free-text field (hint "Times, 24-hour (for example 08:00, 20:00)") with no validation; `AlarmScheduler`, the Health screen and the assistant read it with `parseTimes`, which returns only what it understood. 14 probes: 5 pass (the documented formats), **9 findings**:
+
+| ID | Severity | Typed | Read as | Why it matters |
+|---|---|---|---|---|
+| TIME-1 | **Medium** | `08:00 20:00` (space, no comma) | one reminder at **08:20** | silently wrong time; the second dose has no reminder |
+| TIME-2 | **Medium** | `8pm.` (trailing full stop) | **08:00** | a morning reminder instead of 20:00 |
+| TIME-3 | Medium | `08:00 - 20:00` | one reminder at 08:20 | a range read as a time |
+| TIME-4 | Medium | `13pm` | 13:00 | impossible input accepted as a time |
+| TIME-5 | Low | `8.5` | 08:05 | ambiguous input read as 5 minutes |
+| TIME-6 | Medium | `8am 8pm`, `8am and 8pm`, `0800, 2000` | **no reminders at all** | everything dropped silently; the medicine is saved without reminders |
+| TIME-7 | Low | Devanagari digits (Hindi keyboard) | nothing | silently dropped |
+
+Requirement proposed: a typed time is read as meant or refused with a message, never silently changed or dropped. The new medicine schema (`docs/MEDICINE_MANAGEMENT_REDESIGN.md`) should use a time picker. Until then a cheap fix is validation on save: reject any `times` text where a fragment is not understood (my `LegacyMigration.parseTimes` already reports `unread` fragments). The legacy migration copy keeps parseTimes semantics on purpose (M1), so these inputs land in the review list. Not a data-loss defect; source-level only, not reproduced on a device.
