@@ -610,6 +610,23 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 Text("  " + shortDate(r.lng("dateMillis") ?: 0L), style = MaterialTheme.typography.labelSmall)
                             }
                         }
+                        // Plain changes between your own readings (one per day, the latest). No labels, no advice.
+                        val trendLines = com.familyhub.app.health.VitalsTrend.series(vitals, System.currentTimeMillis()).mapNotNull { sr ->
+                            val w = listOf(sr.w7, sr.w30, sr.w90).firstOrNull { it.count >= 2 && it.change != null } ?: return@mapNotNull null
+                            fun f(v: Double) = (if (v > 0) "+" else if (v < 0) "−" else "") + "%.1f".format(kotlin.math.abs(v))
+                            val delta = if (w.changeSecond != null) f(w.change!!) + "/" + f(w.changeSecond) else f(w.change!!)
+                            val unit = w.last?.unit?.let { " $it" }.orEmpty()
+                            sr.kind to "$delta$unit over ${w.days} days (${w.count} days with readings)"
+                        }
+                        if (trendLines.isNotEmpty()) {
+                            Text("Changes between your readings", style = MaterialTheme.typography.labelLarge)
+                            trendLines.forEach { (k, t) ->
+                                Row {
+                                    Text(k, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    Text(t, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                         if (weightSeries.size >= 2) {
                             Text("Weight trend", style = MaterialTheme.typography.labelLarge)
                             com.familyhub.app.ui.money.LineChart(

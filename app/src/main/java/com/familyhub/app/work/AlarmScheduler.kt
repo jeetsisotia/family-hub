@@ -382,6 +382,17 @@ class AlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
 
         if (isMedicine) {
+            // Privacy (H1): on the lock screen only "Medicine reminder" shows; the medicine's name appears once the phone is unlocked.
+            builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            builder.setPublicVersion(
+                NotificationCompat.Builder(ctx, Notifier.CH_TIMED)
+                    .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    .setContentTitle("Medicine reminder")
+                    .setContentText("Unlock to see which medicine")
+                    .build()
+            )
+        }
+        if (isMedicine) {
             builder.addAction(0, "Taken", actionIntent(ctx, intent, AlarmActionReceiver.ACTION_TAKEN, code + 1))
         }
         if (kind == "reminder") {
