@@ -1394,6 +1394,31 @@ def classify_run_as(returncode, output):
     return "unclear"
 
 
+def db_fingerprint(c, paths):
+    """{collection/scope: {doc id: {field: sha1 of the value}}}: enough to see added, removed and changed records and WHICH fields changed,
+    without keeping or logging any value (synthetic data only, but values are never printed)."""
+    import hashlib
+    out = {}
+    for k, sc in paths:
+        out[f"{k}/{sc}"] = {d["_id"]: {a: hashlib.sha1(json.dumps(b, sort_keys=True, default=str).encode()).hexdigest()[:10] for a, b in d.items() if a != "_id"}
+                            for d in c.db(k, sc)}
+    return out
+
+
+def diff_fingerprints(before, after):
+    """Added / removed / changed records between two db_fingerprint results, as readable tokens (ids and field NAMES only)."""
+    diff = []
+    for key in sorted(set(before) | set(after)):
+        b, n = before.get(key, {}), after.get(key, {})
+        for i in sorted(set(b) | set(n)):
+            if i not in b: diff.append(f"+{key}/{i}")
+            elif i not in n: diff.append(f"-{key}/{i}")
+            elif b[i] != n[i]:
+                fields = sorted(f for f in set(b[i]) | set(n[i]) if b[i].get(f) != n[i].get(f))
+                diff.append(f"~{key}/{i}[{','.join(fields)}]")
+    return diff
+
+
 def release_inert(c):
     """Production check on the PUBLISHED release APK (path in $QA_RELEASE_APK): the debug flags must do nothing. The release build is
     installed, started with every fixture flag, and the emulator database must stay unchanged. Not run without the APK."""
@@ -1401,15 +1426,14 @@ def release_inert(c):
     if not apk or not os.path.exists(apk):
         raise Fail("BLOCKED (not a product defect): QA_RELEASE_APK not provided")
     paths = [(k, sc) for k in ("expenses", "items") for sc in ("family", "private")]
-    snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k, sc in paths])
-    # Full content, so a mismatch can be attributed (run 50371722149 failed this check without saying what changed).
-    full = lambda: {f"{k}/{sc}": {d["_id"]: json.dumps({a: b for a, b in d.items() if a != "_id"}, sort_keys=True, default=str) for d in c.db(k, sc)} for k, sc in paths}
-    before = snap(); before_full = full()
+    # Typed, separate state: db_* is the DATABASE, pkg_* is the PACKAGE. (Run 50371722149 failed because one variable held both: the package
+    # preflight overwrote the database snapshot, so the final comparison was always unequal.)
+    db_before = db_fingerprint(c, paths)
     time.sleep(3)
-    control = snap()   # control: nothing of ours is running; if this already differs the database is changing by itself, not through the release app
-    c.step(f"database control snapshot before any release step: {'UNCHANGED' if control == before else 'CHANGED BY ITSELF'}; counts {[len(x) for x in json.loads(before)]}")
-    if control != before:
-        raise Fail("BLOCKED (not a product defect): the emulator database changed on its own before the release APK was installed, so inertness cannot be judged")
+    db_control = db_fingerprint(c, paths)   # nothing of ours is running: if this already differs the database is changing by itself
+    c.step(f"database before: {sum(len(v) for v in db_before.values())} records in {len(db_before)} collections; control snapshot: {'UNCHANGED' if db_control == db_before else 'CHANGED BY ITSELF'}")
+    if db_control != db_before:
+        raise Fail("BLOCKED (not a product defect): the emulator database changed on its own before the release APK was installed, so inertness cannot be judged: " + ", ".join(diff_fingerprints(db_before, db_control)[:10]))
     # --- preflight: the file itself, then the emulator's state, then the install with its exit code and stderr kept ---
     size, digest = apk_identity(apk)
     want = (os.environ.get("QA_RELEASE_SHA256") or "").lower()
@@ -1418,8 +1442,8 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): the APK on disk is not the announced build (sha256 {digest} != {want})")
     c.step(f"preflight: device sdk {adb('shell', 'getprop', 'ro.build.version.sdk').strip()}, abi {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}, "
            f"free /data: {adb('shell', 'df', '/data').strip().splitlines()[-1][:80] if adb('shell', 'df', '/data').strip() else '?'}")
-    before = parse_dumpsys_package(adb("shell", "dumpsys", "package", PKG), PKG)
-    c.step(f"preflight: installed before: {before}")
+    pkg_before = parse_dumpsys_package(adb("shell", "dumpsys", "package", PKG), PKG)
+    c.step(f"preflight: installed before: {pkg_before}")
     # The debug test build and the published release build share the package name and the signing key, but the test build is debuggable: remove it first
     # (its data is local to the emulator; the emulator database is separate and is what this check compares).
     adb("shell", "am", "force-stop", PKG)
@@ -1445,17 +1469,17 @@ def release_inert(c):
         subprocess.run(["adb", "push", apk, "/data/local/tmp/qa-release.apk"], capture_output=True, timeout=240)
         verdict, inst = install("pm install -d (from file)", ["adb", "shell", "pm", "install", "-d", "/data/local/tmp/qa-release.apk"])
         adb("shell", "rm", "-f", "/data/local/tmp/qa-release.apk")
-    after = parse_dumpsys_package(adb("shell", "dumpsys", "package", PKG), PKG)
-    c.step(f"package list: {adb('shell', 'pm', 'list', 'packages', PKG).strip()[:120]!r}; installed after: {after}")
+    pkg_after = parse_dumpsys_package(adb("shell", "dumpsys", "package", PKG), PKG)
+    c.step(f"package list: {adb('shell', 'pm', 'list', 'packages', PKG).strip()[:120]!r}; installed after: {pkg_after}")
     if verdict[0] != "ok":
         raise Fail(f"BLOCKED (not a product defect): the published release APK did not install ({verdict[1]}: {verdict[2]}): {inst.strip()[:200]}")
-    if not after["installed"]:
+    if not pkg_after["installed"]:
         raise Fail("BLOCKED (not a product defect): the installer said Success but the package is not installed")
-    if after["debuggable"] or after["testOnly"]:
-        raise Fail(f"BLOCKED (not a product defect): the installed package is debuggable or test-only (flags {after['flags']}), so it is not the published release build")
+    if pkg_after["debuggable"] or pkg_after["testOnly"]:
+        raise Fail(f"BLOCKED (not a product defect): the installed package is debuggable or test-only (flags {pkg_after['flags']}), so it is not the published release build")
     name = re.search(r"-(\d+\.\d+\.\d+)-", os.path.basename(apk))
-    if name and after.get("versionName") and not after["versionName"].startswith(name.group(1)):
-        c.warn(f"installed versionName {after['versionName']} differs from the file name's {name.group(1)} (informational; the SHA-256 identifies the build)")
+    if name and pkg_after.get("versionName") and not pkg_after["versionName"].startswith(name.group(1)):
+        c.warn(f"installed versionName {pkg_after['versionName']} differs from the file name's {name.group(1)} (informational; the SHA-256 identifies the build)")
     # REL-1 closure on the real production APK: a non-debuggable app must refuse run-as (debuggable ones allow shell access to private data).
     r = subprocess.run(["adb", "shell", "run-as", PKG, "id"], capture_output=True, timeout=60)
     ra = (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace").strip()
@@ -1472,17 +1496,13 @@ def release_inert(c):
     c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
     if _notif_present():
         raise Fail("release build posted the QA dose notification")
-    if snap() != before:
-        now_full = full(); diff = []
-        for key in sorted(set(before_full) | set(now_full)):
-            b, n = before_full.get(key, {}), now_full.get(key, {})
-            diff += [f"+{key}/{i}" for i in n if i not in b] + [f"-{key}/{i}" for i in b if i not in n] + [f"~{key}/{i}" for i in n if i in b and n[i] != b[i]]
-        c.step("DATABASE DIFF (before -> after the release start): " + (", ".join(diff[:20]) or "ids equal, content differs"))
-        for i in [x[1:].split("/", 2) for x in diff[:3] if x[0] == "+"]:
-            c.step(f"new document {i[0]}/{i[1]}/{i[2]}: {now_full[i[0] + '/' + i[1]][i[2]][:300]}")
+    db_after = db_fingerprint(c, paths)
+    diff = diff_fingerprints(db_before, db_after)
+    c.step("database after the release start: " + ("UNCHANGED" if not diff else "DIFF " + ", ".join(diff[:20])))
+    if diff:
         log = adb("logcat", "-d", "-t", "400").splitlines()
         c.step("app log (DemoActivity/Firestore/DemoStore lines): " + " | ".join(l[-140:] for l in log if any(w in l for w in ("DemoActivity", "DemoStore", "Firestore", "RecordRepository")))[:900])
-        raise Fail("release build wrote to the emulator database through a debug flag")
+        raise Fail("release build changed the emulator database after a start with debug flags: " + ", ".join(diff[:10]))
 
 def two_account_safety(c):
     """S-ISO (docs/QA_TWO_ACCOUNT_SAFETY_FIXTURE.md). Emulator only, synthetic data only, no real account.
