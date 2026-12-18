@@ -14,7 +14,7 @@ The IDs below identify existing work packages, not new competing work items. Cro
 | A05 | 2.5 | Navigation, Home, Smart Inbox, Quick Add | P1 | Partial / planned | Canonical routes, Back, Chat/SOS, no dead ends |
 | A06 | 2.4/4.x | One assistant, agents, memory, capture, verified actions | P1 | Partial | Capability matrix, scope/cost/approval/action evidence |
 | A07 | 2.1/2.2 | Finance ledger, SMS, reconciliation | P0/P1 | In progress | Build 343 published; dedupe, notification navigation and OnePlus acceptance not certified |
-| A08 | 2.3 | Health, fitness, connected sources | P1 | Partial | Source conflict in historical docs; reconcile source and device evidence |
+| A08 | 2.3 | Health, fitness, connected sources | P1 | Partial (18 Dec 2026: vitals trends, gym records, neutral BMI, medicine supply/stock fixes, account-scoped safety data released through Build 358; medicine redesign specified) | [Medicine redesign](MEDICINE_MANAGEMENT_REDESIGN.md), [Health addendum](HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md); QA H4/H8-H15 open until redesign phases pass; no physical-device acceptance yet |
 | A09 | 2.6–2.7 | Communication, family, life, privacy | P1 | Partial | Calls, permissions, shared records, scheduling |
 | A10 | 2.7–2.8/5.x | Travel, career, utilities, creative | P1/P2 | Partial | Supported flows, real integration evidence |
 | A11 | Continuous/2.9/3.4 | Integration and QA | P0 gate | In progress | Existing QA matrix; emulator and physical evidence separate |
