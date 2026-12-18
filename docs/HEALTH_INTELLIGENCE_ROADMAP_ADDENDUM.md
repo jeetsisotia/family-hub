@@ -5,7 +5,7 @@ Owner-approved 18 Dec 2026 (#172, comment 7831778925). This is **future** scope 
 ## Mapping to existing milestones (no duplicate requirements)
 | Capability | Milestone / package | Status (18 Dec 2026) |
 |---|---|---|
-| Medicine dose schedules, quantities, units, stock, adherence, undo, history | 2.3 / A08 | Partial: current engine fixed through Build 358; redesign specified in [MEDICINE_MANAGEMENT_REDESIGN.md](MEDICINE_MANAGEMENT_REDESIGN.md) |
+| Medicine dose schedules, quantities, units, stock, adherence, undo, history | 2.3 / A08 | Partial: engine fixed through Build 358; redesign phases 2–4 implemented in source with unit tests (19 Dec, unreleased); see [ROADMAP_RECONCILIATION_2026-12-19.md](ROADMAP_RECONCILIATION_2026-12-19.md); spec in [MEDICINE_MANAGEMENT_REDESIGN.md](MEDICINE_MANAGEMENT_REDESIGN.md) |
 | Vitals history, neutral BMI, workouts and personal records, steps, sleep, hydration, nutrition, period | 2.3 / A08 | Partial/implemented: vitals changes (355), gym records (355), neutral BMI (358); Health Connect audit pending |
 | Account-scoped emergency card, contacts, safety data | 2.1 A02 + 2.3 | Fixed in Build 358 (source proof, unit; emulator needs two accounts) |
 | Secure digital medical vault, document upload/OCR/extraction with confirmation | 6.1 Secure Digital Vault, 2.7 documents/local OCR | Planned; on-device first |
