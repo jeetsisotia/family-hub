@@ -189,6 +189,13 @@ jobs:
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
           $BT/apksigner verify --print-certs "$APK" | grep -E "SHA-256|SHA-1|DN" | tee cert-new.txt
 
+      # REL-1 (mandatory, never skipped): the published APK must not be debuggable, must not carry cleartext or a
+      # test network config, must keep the application ID, and its debug logs and QA fixtures must be inert.
+      - name: Production gate (not debuggable, fixtures, logging)
+        run: |
+          export AAPT2=/usr/local/lib/android/sdk/build-tools/35.0.0/aapt2
+          python3 tools/release-gates/prod_gate.py app/build/outputs/apk/smsDebug/app-smsDebug.apk | tee prod-gate.txt
+
 
       # AR-03: workflow artifacts on this public repository can be downloaded by any signed-in GitHub user.
       # The signed APKs therefore leave this job only sealed with a per-run key that just this workflow's

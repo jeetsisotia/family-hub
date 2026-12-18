@@ -44,6 +44,7 @@ jobs:
           python3 tools/ai-audit/check.py --self-test
           python3 tools/ai-audit/check.py
           python3 tools/android-qa/debug_fixture_gate.py
+          python3 tools/release-gates/prod_gate.py
           python3 tools/release-notes/check.py --self-test
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
