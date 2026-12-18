@@ -24,7 +24,7 @@ A = applies, acceptance required before the milestone closes. C = applies only i
 | SR-14 Upgrade, migration, rollback | A | A | A | A | A | A | A | A | A | A | C | A | A | C | A | A | A |
 | SR-15 Cost and provider dependency | A | A | A | A | C | A | A | A | A | A | A | A | A | A | A | A | A |
 
-(2.9 is acceptance only: it runs the other rows' tests together on real devices, so its own column repeats them without adding scope. 3.x means 3.0 to 3.4, 4.x 4.0 to 4.5, and so on to 10.x.)
+(2.9 adds no scope: it runs the applicable tests of 2.1 to 2.8 together on real devices, so a cell is A only where it needs its own device evidence. 3.x means 3.0 to 3.4, 4.x 4.0 to 4.5, and so on to 10.x.)
 
 ## The shared requirements
 
