@@ -535,8 +535,7 @@ fun FinanceDashboard(env: AppEnv) {
                         }
                     }
                 }
-                item { SectionHeader("Manage") }
-                item { com.familyhub.app.ui.hub.HubTiles(com.familyhub.app.ui.hub.Hubs.money.items, env.navigate) }
+                item { MoneyShortcuts(env.navigate) }
                 item {
                     TextButton(onClick = { env.navigate("finance_all") }, modifier = Modifier.fillMaxWidth()) {
                         Text("All entries, bills, EMIs and transfers")

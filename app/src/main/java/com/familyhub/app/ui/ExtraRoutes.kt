@@ -244,6 +244,8 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "agent_hub" -> com.familyhub.app.ui.agent.AgentHubScreen(env)
         "ai_home" -> com.familyhub.app.ui.agent.AiHomeScreen(env)
         "agent_trip" -> com.familyhub.app.ui.agent.TripAgentScreen(env)
+        // The one full list of money features (Explore > Money). The Money overview links here instead of repeating it.
+        "money_features" -> HubScreen(Hubs.money, env)
         else -> Hubs.screens[route]?.let { HubScreen(it, env) }
     }
 }
