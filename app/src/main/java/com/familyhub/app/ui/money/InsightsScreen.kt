@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.core.theme.GlassDialog
@@ -510,7 +511,7 @@ private fun BudgetSettingsDialog(
                     style = MaterialTheme.typography.bodySmall)
                 categories.forEach { c ->
                     TextInput(
-                        c, values[c].orEmpty(), { v -> values[c] = v.filter { ch -> ch.isDigit() || ch == '.' } },
+                        c, values[c].orEmpty(), { v -> values[c] = v.asciiDigits().filter { ch -> ch.isDigit() || ch == '.' } },
                         keyboard = androidx.compose.ui.text.input.KeyboardType.Number
                     )
                     if ((parseNumber(values[c].orEmpty()) ?: 0.0) > 0) Row(verticalAlignment = Alignment.CenterVertically) {

@@ -2,6 +2,7 @@
 
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
@@ -1116,7 +1117,7 @@ fun TransactionForm(
                 Text("Type: " + (oldType ?: "").lowercase().replace('_', ' ') + " (kept)", style = MaterialTheme.typography.bodySmall)
             }
             GlassInputField(
-                value = amount, onValueChange = { s -> amount = s.filter { it.isDigit() || it == '.' || it == ',' } },
+                value = amount, onValueChange = { s -> amount = s.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
                 label = { Text("Amount (₹)") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 textStyle = MaterialTheme.typography.headlineSmall,

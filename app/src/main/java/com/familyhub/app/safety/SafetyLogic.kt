@@ -98,41 +98,58 @@ object SafetyLogic {
 
     private val TIME = DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH)
 
+    /** Any script's digits (Devanagari, Arabic-Indic...) read as 0-9, so the number can be texted and called (PH-1). */
+    private fun ascii(s: String): String {
+        val sb = StringBuilder(s.length)
+        for (c in s) { val d = if (c.code > 127) Character.digit(c, 10) else -1; sb.append(if (d >= 0) ('0' + d) else c) }
+        return sb.toString()
+    }
+
     /**
-     * A phone number usable for SMS: digits with an optional leading +, 6 to 15 digits. Spaces, dashes and
-     * brackets are dropped. Returns null when it cannot be a phone number.
+     * A phone number usable for SMS, call and WhatsApp: ASCII digits with an optional leading +, 6 to 15 digits.
+     * Spaces, dashes, dots and brackets are dropped. A leading 00 is the international prefix and becomes +
+     * (PH-2). A + anywhere but the start refuses the number instead of silently dropping it (PH-3).
      */
-    /** The number for a WhatsApp link (wa.me): digits with the country code; a 10-digit Indian number gets 91. */
-    fun waNumber(raw: String): String? {
+    fun cleanPhone(raw: String): String? {
+        var t = ascii(raw).trim()
+        if (t.startsWith("00") && t.drop(2).none { it == '+' }) t = "+" + t.drop(2)
+        val plus = t.startsWith("+")
+        val body = if (plus) t.drop(1) else t
+        if (body.any { !(it in '0'..'9' || it == ' ' || it == '-' || it == '(' || it == ')' || it == '.') }) return null
+        val digits = body.filter { it in '0'..'9' }
+        if (digits.length < 6 || digits.length > 15) return null
+        return (if (plus) "+" else "") + digits
+    }
+
+    /**
+     * One comparable form: with a country code when it is known. A bare 10-digit Indian mobile (starts 6-9) and a
+     * 0-prefixed 11-digit one get 91 (PH-4: a 10-digit number starting 0 is not guessed to be Indian).
+     */
+    private fun canonical(raw: String): String? {
         val c = cleanPhone(raw) ?: return null
-        val d = c.filter { it.isDigit() }
+        val d = c.filter { it in '0'..'9' }
         return when {
             c.startsWith("+") -> d
-            d.length == 11 && d.startsWith("0") -> "91" + d.drop(1)
-            d.length == 10 -> "91$d"
+            d.length == 10 && d[0] in '6'..'9' -> "91$d"
+            d.length == 11 && d[0] == '0' && d[1] in '6'..'9' -> "91" + d.drop(1)
+            d.length == 12 && d.startsWith("91") -> d
             else -> d
         }
     }
 
+    /** The number for a WhatsApp link (wa.me): digits with the country code, never a leading 00 (PH-2). */
+    fun waNumber(raw: String): String? = canonical(raw)
+
     fun waLink(raw: String, text: String): String? = waNumber(raw)?.let { "https://wa.me/$it?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20") }
 
-    fun cleanPhone(raw: String): String? {
-        val t = raw.trim()
-        val plus = t.startsWith("+")
-        val digits = t.filter { it.isDigit() }
-        if (digits.length < 6 || digits.length > 15) return null
-        if (t.any { !(it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' || it == '.') }) return null
-        return (if (plus) "+" else "") + digits
-    }
-
-    /** Same phone number, ignoring a +91 / 0 prefix on Indian numbers. */
+    /**
+     * Same phone number. Numbers with different country codes are different phones (PH-5); a number typed without
+     * a country code matches the same national number under +91.
+     */
     fun samePhone(a: String, b: String): Boolean {
-        fun core(p: String): String {
-            val d = p.filter { it.isDigit() }
-            return if (d.length > 10) d.takeLast(10) else d
-        }
-        val x = core(a)
-        return x.isNotEmpty() && x == core(b)
+        val x = canonical(a) ?: return false
+        val y = canonical(b) ?: return false
+        return x == y
     }
 
     fun clampThreshold(v: Int): Int = v.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)

@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.modules
 
+import com.familyhub.app.ui.common.asciiDigits
 import androidx.compose.foundation.horizontalScroll
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
@@ -117,6 +118,8 @@ private fun buildRecord(
             }
         }
     }
+    com.familyhub.app.ui.common.DateRules.orderProblem(out) { k -> def.fields.firstOrNull { it.key == k }?.label ?: k }
+        ?.let { return Pair(null, it) }
     return Pair(out, null)
 }
 
@@ -1071,7 +1074,7 @@ private fun FinanceHeader(
             text = {
                 GlassInputField(
                     value = text,
-                    onValueChange = { s -> text = s.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { s -> text = s.asciiDigits().filter { c -> c.isDigit() || c == '.' } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
@@ -1278,7 +1281,7 @@ private fun RecordForm(
                         )
                         FieldType.NUMBER -> GlassInputField(
                             value = nums[f.key].orEmpty(),
-                            onValueChange = { s -> nums[f.key] = s.filter { c -> c.isDigit() || c == '.' } },
+                            onValueChange = { s -> nums[f.key] = s.asciiDigits().filter { c -> c.isDigit() || c == '.' } },
                             label = { Text(label) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,

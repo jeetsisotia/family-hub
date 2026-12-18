@@ -120,6 +120,12 @@ dbg = build_axml(app_attrs=[boolattr("debuggable", True)])
 # That case is covered by the mandatory aapt2 cross-check and by the on-device "not debuggable" check in the upgrade job.
 name_idx = range((len(dbg) - 20 + 4) * 8, (len(dbg) - 20 + 8) * 8)
 fuzz_flips(dbg, [b for b in range(len(dbg) * 8) if b not in name_idx], "synthetic manifest, every single-bit flip")
+# GATE-8: a name index OUTSIDE the string pool must be rejected (it used to read as "absent = not debuggable")
+import struct as _st
+for hi in (0x01, 0x40, 0x80):
+    o = bytearray(dbg); at = len(dbg) - 20 + 4
+    o[at + 3] = hi   # high byte of the attribute's name index
+    check(f"GATE-8: attribute name index high byte {hi:#x} -> rejected", raises(apk_manifest_flags, apk_with(bytes(o))) is True)
 # a name bit flipped while the resource id stays: previously read as clean (GATE-7)
 names_at = dbg.find("debuggable".encode("utf-16le"))
 flipped = bytearray(dbg); flipped[names_at] ^= 0x01

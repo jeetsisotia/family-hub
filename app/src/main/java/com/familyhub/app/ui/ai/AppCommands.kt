@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.ai
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.health.personalMeasurements
@@ -260,7 +261,7 @@ object AppCommands {
         if (name.isBlank()) return Result("Whose number is it? For example \"add emergency contact Papa $phone\".", emptyList())
         val slot = when {
             (env.userDoc["emergency1Phone"] as? String).isNullOrBlank() || (env.userDoc["emergency1Phone"] as? String)?.filter { it.isDigit() }
-                ?.endsWith(phone.filter { it.isDigit() }.takeLast(10)) == true -> 1
+                ?.endsWith(phone.asciiDigits().filter { it.isDigit() }.takeLast(10)) == true -> 1
             (env.userDoc["emergency2Phone"] as? String).isNullOrBlank() -> 2
             else -> 2
         }

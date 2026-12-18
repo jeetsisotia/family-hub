@@ -54,4 +54,4 @@ if bad:
     for b in bad:
         print("  - " + b)
     sys.exit(1)
-print("DEBUG FIXTURE GATE: PASS (5 flags guarded by BuildConfig.DEBUG, DebugFixtures only called from DemoActivity, receiver not exported, DemoActivity needs DUMP)")
+print(f"DEBUG FIXTURE GATE: PASS ({len(FLAGS)} flags guarded by BuildConfig.DEBUG, DebugFixtures only called from DemoActivity, receiver not exported, DemoActivity needs DUMP)")

@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -135,9 +136,9 @@ fun FinHealthScreen(env: AppEnv) {
                         if (plans.isEmpty()) Text("No loans or card balances saved. Nothing to plan.", style = MaterialTheme.typography.bodyMedium)
                         else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(extraText, { extraText = it.filter { c -> c.isDigit() }.take(7) }, label = { Text("Extra a month (₹)") },
+                                OutlinedTextField(extraText, { extraText = it.asciiDigits().filter { c -> c.isDigit() }.take(7) }, label = { Text("Extra a month (₹)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                                OutlinedTextField(cardRateText, { cardRateText = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, label = { Text("Card rate % a year") },
+                                OutlinedTextField(cardRateText, { cardRateText = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(5) }, label = { Text("Card rate % a year") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                             }
                             plans.forEach { p ->

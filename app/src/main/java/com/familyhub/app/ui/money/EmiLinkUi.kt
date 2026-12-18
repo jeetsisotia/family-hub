@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -279,7 +280,7 @@ fun InstalmentSheet(
         if (q.length < 2) emptyList() else all.filter { t ->
             Ledger.live(t) && EmiLink.linkOf(t) == null && t.str("mergedInto").isBlank() && Ledger.isSpend(t) &&
                 (t.str("title").lowercase().contains(q) || t.str("notes").lowercase().contains(q) ||
-                    (t.num("amountInr") ?: 0.0).toLong().toString().contains(q.filter { it.isDigit() }.ifBlank { "\u0000" }))
+                    (t.num("amountInr") ?: 0.0).toLong().toString().contains(q.asciiDigits().filter { it.isDigit() }.ifBlank { "\u0000" }))
         }.sortedBy { kotlin.math.abs((it.lng("dateMillis") ?: 0L) - inst.dueMillis) }.take(8)
     }
     var confirm by remember { mutableStateOf<Rec?>(null) }

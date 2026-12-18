@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import android.app.DatePickerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -224,7 +225,7 @@ private fun ManualFlowDialog(withdrawal: Boolean, onDismiss: () -> Unit, onSave:
         title = { Text(if (withdrawal) "Money taken out" else "Money put in") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassInputField(value = amount, onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' }.take(12) }, singleLine = true,
+                GlassInputField(value = amount, onValueChange = { v -> amount = v.asciiDigits().filter { it.isDigit() || it == '.' }.take(12) }, singleLine = true,
                     label = { Text("Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = {
                     val c = Calendar.getInstance().apply { timeInMillis = at }
@@ -282,7 +283,7 @@ private fun HoldingEditor(env: AppEnv, existing: Map<String, Any?>?, onDone: () 
                     }
                 }
                 GlassInputField(value = provider, onValueChange = { provider = it.take(80) }, singleLine = true, label = { Text("Bank, fund house or broker") }, modifier = Modifier.fillMaxWidth())
-                GlassInputField(value = value, onValueChange = { v -> value = v.filter { it.isDigit() || it == '.' }.take(14) }, singleLine = true,
+                GlassInputField(value = value, onValueChange = { v -> value = v.asciiDigits().filter { it.isDigit() || it == '.' }.take(14) }, singleLine = true,
                     label = { Text("Current value (₹, your own figure)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = {
                     val c = Calendar.getInstance().apply { timeInMillis = valueAt }

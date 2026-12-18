@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.family
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
 import android.content.Context
@@ -118,7 +119,7 @@ fun GoalsOverview(env: AppEnv) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceChips(listOf("Add", "Take out"), if (takeOut) "Take out" else "Add", { takeOut = it == "Take out" })
-                    GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") }, singleLine = true,
+                    GlassInputField(amount, { amount = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     GlassInputField(note, { note = it.take(80) }, label = { Text("Note (optional)") }, singleLine = true)
                 }
@@ -257,7 +258,7 @@ fun BudgetPlannerScreen(env: AppEnv) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceChips(cats, cat, { cat = it }, scroll = true)
-                    GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Limit (₹)") }, singleLine = true,
+                    GlassInputField(amount, { amount = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Limit (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     ChoiceChips(listOf("Monthly", "Yearly"), if (yearly) "Yearly" else "Monthly", { yearly = it == "Yearly" })
                     Row(verticalAlignment = Alignment.CenterVertically) { Switch(onlyMe, { onlyMe = it }); Spacer(Modifier.width(8.dp)); Text("Only me (counts only my spending)", style = MaterialTheme.typography.bodySmall) }

@@ -144,6 +144,8 @@ jobs:
           QA_STRICT=1 QA_STRICT_G1B=1 run "QA goal contribution history, strict (QaGoalHistoryTest)" $W/qa-goal.jar
           (cd tools/phase3-test && kotlinc $A/money/Phase3Logic.kt $A/money/Challenges.kt $A/money/Ledger.kt $A/money/RecurringFinder.kt QaGoalNetContributionTest.kt -include-runtime -d $W/qa-goalnet.jar 2>&1 | grep -v warning || true)
           run "QA shared-goal net contribution, report mode (QaGoalNetContributionTest)" $W/qa-goalnet.jar
+          (cd tools/health-test && kotlinc $A/ui/common/Numerals.kt $A/ui/common/DateRules.kt NumeralsTest.kt -include-runtime -d $W/numerals.jar 2>&1 | grep -v warning || true)
+          run "Shared numerals and date rules (NumeralsTest: NUM-1, DATE-1)" $W/numerals.jar
           (cd tools/health-test && kotlinc $A/health/TimeText.kt TimeTextTest.kt -include-runtime -d $W/timetext.jar 2>&1 | grep -v warning || true)
           run "Medicine reminder times, strict reading (TimeTextTest)" $W/timetext.jar
           (cd tools/health-test && kotlinc $A/health/TimeText.kt $A/ui/common/Dates.kt QaParseTimesProbeTest.kt -include-runtime -d $W/qa-times.jar 2>&1 | grep -v warning || true)

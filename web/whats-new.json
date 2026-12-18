@@ -9,6 +9,14 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 37, "build": 366, "web": false, "date": "Dec 2026", "title": "Safer reminders, phone numbers and amounts", "items": [
+      {"emoji": "💊", "text": "Medicine times are picked one by one with a time picker. A time that is mistyped is never guessed or dropped, and older schedules the app cannot read for sure are flagged for you to check."},
+      {"emoji": "📞", "text": "Emergency contact numbers typed with Hindi or Arabic digits now work for texts, calls and WhatsApp. Numbers with a wrong plus sign or another country code are no longer mixed up."},
+      {"emoji": "₹", "text": "Amounts typed with any keyboard digits are read correctly, and the Amount paid screen now says what is wrong instead of just greying out the button."},
+      {"emoji": "📅", "text": "A medicine or course that ends before it starts is no longer saved; you are asked to pick a later last day."},
+      {"emoji": "🎯", "text": "Shared goals keep each person's deposits and withdrawals separately and never show a negative share."},
+      {"emoji": "🔔", "text": "Settings has a new Alerts and sound section that shows why a reminder may be silent and can play a test alert."}
+    ]},
     {"id": 36, "build": 365, "web": false, "date": "Dec 2026", "title": "Private by account, neutral health numbers", "items": [
       {"emoji": "🛡️", "text": "This build can no longer be opened with developer debugging tools, so your private data on the phone is better protected. It installs over your current version and keeps everything."},
       {"emoji": "🔒", "text": "Emergency contacts and your emergency card now stay with the account that saved them. Signing out clears them from the phone, and signing in as someone else starts empty."},

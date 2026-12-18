@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.ui.hub.itemsInSpace
 import com.familyhub.app.core.theme.GlassBottomSheet
 import com.familyhub.app.core.theme.GlassDialog
@@ -293,9 +294,12 @@ fun DueSheet(env: AppEnv, d: Ledger.Due, onDismiss: () -> Unit) {
             if (d.status != "PAID") {
                 if (savedCardBill) Text("Remaining ${inr(payable)}", style = MaterialTheme.typography.labelLarge)
                 GlassInputField(
-                    value = amount, onValueChange = { s -> amount = s.filter { it.isDigit() || it == '.' } }, label = { Text("Amount paid (₹)") },
+                    value = amount, onValueChange = { s -> amount = s.asciiDigits().filter { it.isDigit() || it == '.' } }, label = { Text("Amount paid (₹)") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
                 )
+                if (amount.isNotEmpty()) com.familyhub.app.ui.common.Numerals.amountProblem(amount)?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                }
                 if (d.minAmount != null && d.minAmount > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(onClick = { amount = Ledger.round2(payable).toString() }, label = { Text("Full") })
@@ -580,7 +584,7 @@ fun AccountDetailScreen(env: AppEnv, accountId: String) {
             text = {
                 Column {
                     Text("Enter the balance from your bank statement or app and the date it is for. SARAH then compares it with its own balance for that date and explains any difference; nothing is saved until you confirm.")
-                    GlassInputField(stmt, { s -> stmt = s.filter { it.isDigit() || it == '.' || it == '-' } }, label = { Text("Statement balance (₹)") }, singleLine = true,
+                    GlassInputField(stmt, { s -> stmt = s.asciiDigits().filter { it.isDigit() || it == '.' || it == '-' } }, label = { Text("Statement balance (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     TextButton(onClick = {
                         val c = Calendar.getInstance().apply { timeInMillis = stmtDate }
@@ -1054,7 +1058,7 @@ fun TransferScreen(env: AppEnv) {
                         leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) })
                 }
             }
-            GlassInputField(amount, { s -> amount = s.filter { it.isDigit() || it == '.' } }, label = { Text("Amount (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            GlassInputField(amount, { s -> amount = s.asciiDigits().filter { it.isDigit() || it == '.' } }, label = { Text("Amount (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             GlassInputField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = {
                 val c = Calendar.getInstance().apply { timeInMillis = at }
@@ -1099,7 +1103,7 @@ private fun PrepayCard(l: Ledger.LoanStatus) {
                 val balance = Ledger.paise(l.outstandingPrincipal)
                 val emi = Ledger.paise(l.emi)
                 GlassInputField(
-                    value = amountText, onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' }.take(12) },
+                    value = amountText, onValueChange = { v -> amountText = v.asciiDigits().filter { it.isDigit() || it == '.' }.take(12) },
                     singleLine = true, label = { Text("Prepayment amount (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
                 )

@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import android.app.DatePickerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -304,7 +305,7 @@ private fun Lending(env: AppEnv, ledger: List<Map<String, Any?>>) {
                     listOf(MoneyPlans.LENT to "I lent", MoneyPlans.REPAID_TO_ME to "They paid me back", MoneyPlans.BORROWED to "I borrowed", MoneyPlans.REPAID_BY_ME to "I paid them back").forEach { (k, l) ->
                         Row(Modifier.fillMaxWidth().clickable { flow = k }, verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = flow == k, onClick = { flow = k }); Text(l) }
                     }
-                    GlassInputField(value = amount, onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' }.take(12) }, singleLine = true,
+                    GlassInputField(value = amount, onValueChange = { v -> amount = v.asciiDigits().filter { it.isDigit() || it == '.' }.take(12) }, singleLine = true,
                         label = { Text("Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
                         val c = Calendar.getInstance().apply { timeInMillis = at }

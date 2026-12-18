@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.sos
 
+import com.familyhub.app.ui.common.asciiDigits
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -45,7 +46,7 @@ import java.time.ZoneId
 
 /** Opens the phone's dialer with the number filled in. Family Hub never places a call by itself. */
 internal fun openDialer(ctx: Context, phone: String) {
-    val clean = phone.filter { it.isDigit() || it == '+' }
+    val clean = phone.asciiDigits().filter { it.isDigit() || it == '+' }
     try {
         ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) {
