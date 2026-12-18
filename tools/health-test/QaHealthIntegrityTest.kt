@@ -52,6 +52,7 @@ fun main() {
     check("an old forgotten ongoing period only covers its start day", PeriodRules.problem(spans, 60 * DAY, null, now, null, utc) == null)
     check("same date at noon and midnight is the same day", PeriodRules.problem(spans, 15 * DAY + DAY / 2, null, now, null, utc) != null)
     check("start today is allowed", PeriodRules.problem(spans, now, null, now, null, utc) == null)
+
     println(if (failed == 0) "ALL PASSED" else "FAILURES: $failed")
     if (failed != 0) kotlin.system.exitProcess(1)
 }

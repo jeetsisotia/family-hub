@@ -41,6 +41,43 @@ fun main() {
     // After the last day (India, 03:00 on the 19th, still the 18th in UTC): course is over but 1 day still counted.
     finding("India 03:00 the day after the last day: nothing left to take (0 units)", MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 3)) == 0, "units needed = ${MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 3))}")
 
+
+    // ---- H5 matrix (18 Dec): expected = whole LOCAL calendar days from today to the last day, both included (0 after the last day).
+    fun localDays(z: String, end: Long, now: Long): Int {
+        val tz = TimeZone.getTimeZone(z)
+        fun d(m: Long) = Calendar.getInstance(tz).apply { timeInMillis = m }.let { java.time.LocalDate.of(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH)) }
+        return (java.time.temporal.ChronoUnit.DAYS.between(d(now), d(end)) + 1).coerceAtLeast(0).toInt()
+    }
+    data class P(val label: String, val zone: String, val end: Long, val now: Long)
+    val pts = listOf(
+        P("India 00:00:01 on the last day", ist, endIst, at(ist, 2026, 12, 18, 0, 0).plus(1000)),
+        P("India 04:59 on the last day", ist, endIst, at(ist, 2026, 12, 18, 4, 59)),
+        P("India 05:31 on the last day (UTC date has rolled)", ist, endIst, at(ist, 2026, 12, 18, 5, 31)),
+        P("India 23:59 on the last day", ist, endIst, at(ist, 2026, 12, 18, 23, 59)),
+        P("India 00:00:01 the day after", ist, endIst, at(ist, 2026, 12, 19, 0, 0).plus(1000)),
+        P("India 05:31 the day after", ist, endIst, at(ist, 2026, 12, 19, 5, 31)),
+        P("India 3 days out, 01:00", ist, endIst, at(ist, 2026, 12, 15, 1)),
+        P("New York 20:00 on the last day", nyc, endNy, at(nyc, 2026, 12, 18, 20)),
+        P("New York 10:00 on the last day", nyc, endNy, at(nyc, 2026, 12, 18, 10)),
+        P("New York clock goes back (1 Nov 2026), 00:30 EDT, ends 3 Nov", nyc, at(nyc, 2026, 11, 3, 12), at(nyc, 2026, 11, 1, 0, 30)),
+        P("New York after the clock went back, 23:30 EST on 1 Nov, ends 3 Nov", nyc, at(nyc, 2026, 11, 3, 12), at(nyc, 2026, 11, 1, 23, 30)),
+        P("New York clock goes forward (8 Mar 2026), 23:30 EST on 7 Mar, ends 9 Mar", nyc, at(nyc, 2026, 3, 9, 12), at(nyc, 2026, 3, 7, 23, 30)),
+        P("Auckland 13:00 on the last day (UTC date is the 18th, local is the 18th)", "Pacific/Auckland", at("Pacific/Auckland", 2026, 12, 18, 12), at("Pacific/Auckland", 2026, 12, 18, 13)),
+        P("Auckland 02:00 on the last day", "Pacific/Auckland", at("Pacific/Auckland", 2026, 12, 18, 12), at("Pacific/Auckland", 2026, 12, 18, 2))
+    )
+    var miss = 0
+    for (pt in pts) {
+        val want = localDays(pt.zone, pt.end, pt.now) * 3
+        val got = MedicineSupply.unitsNeeded(3, pt.end, pt.now)
+        if (got != want) { miss++; println("  H5 miss: ${pt.label}: units needed $got, local-calendar expectation $want") }
+    }
+    finding("H5 matrix: units needed follow local calendar days at every boundary", miss == 0, "$miss of ${pts.size} points differ")
+    // Last-day stock exhaustion (India, mid-morning so the arithmetic is unambiguous).
+    val m10 = at(ist, 2026, 12, 18, 10)
+    check("last day, stock 3 of 3 needed: enough to finish", MedicineSupply.supply(3.0, 3, endIst, m10).status == MedicineSupply.Status.ENOUGH_TO_FINISH)
+    check("last day, stock 2 of 3 needed: low, 'Less than a day left'", MedicineSupply.supply(2.0, 3, endIst, m10).let { it.status == MedicineSupply.Status.LOW && MedicineSupply.label(it) == "Less than a day left" })
+    check("last day, stock 0: out of stock", MedicineSupply.supply(0.0, 3, endIst, m10).status == MedicineSupply.Status.OUT)
+    check("the day after the last day, stock 0 (mid-morning): the course is over, so nothing is needed", MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 10)) == 0)
     println(if (failures == 0) "ALL PASSED ($findings findings)" else "FAILURES: $failures")
     if (failures > 0) System.exit(1)
 }

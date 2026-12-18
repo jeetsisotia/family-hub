@@ -53,5 +53,24 @@ fun main() {
         val r2 = p("Rs 500.00 debited from A/c XX1234 at SHOP. $ref")
         check("reference '$ref' after the amount is ignored", r2 != null && r2.amount == 500.0 && r2.foreignCurrency.isEmpty(), r2?.let { "amount=${it.amount} fx=${it.foreignCurrency}" })
     }
+
+    // ---- F7 matrix (18 Dec): the same reference tokens in other spellings and with other rupee spellings. A rupee debit must stay a rupee debit.
+    val refs2 = listOf("ref sar1234", "(Ref:SAR1234)", "UTR:AUD20261218", "RRN CAD412345678901", "Txn#USD9876", "Ref.NPR55", "ID-SGD 77", "Auth CHF12345", "Ref No: JPY2026")
+    val rupees = listOf("Rs 500.00", "Rs.500", "INR 500.00", "\u20b9500")
+    var bad = 0; var total = 0
+    for (rf in refs2) for (rp in rupees) {
+        total++
+        val r = p("$rf $rp debited from A/c XX1234 at SHOP")
+        val ok = r != null && r.amount == 500.0 && r.foreignCurrency.isEmpty()
+        if (!ok) { bad++; if (bad <= 6) println("  matrix miss: '$rf $rp' -> " + (r?.let { "amount=${it.amount} fx=${it.foreignCurrency}" } ?: "DROPPED")) }
+    }
+    if (bad == 0) println("PASS F7 matrix: $total reference/rupee spellings stay rupee debits")
+    else if (strict) check("F7 matrix: $bad of $total reference/rupee spellings are misread", false)
+    else println("FINDING F7 matrix: $bad of $total reference/rupee spellings are misread (QA_STRICT=1 makes this fail)")
+    // A legitimate foreign spend with a stated rupee charge AFTER it still records the rupee charge and keeps the foreign amount.
+    for (f in listOf("USD25", "USD 25.00", "JPY5000", "AED100", "$25", "EUR12.5")) {
+        val r = p("$f spent on ICICI Bank Card XX4321 at SHOP. INR 2,075.50 debited. Avl Lmt: INR 1,23,456.00")
+        check("foreign '$f' with a stated rupee charge records the charge, not the limit", r != null && r.amount == 2075.5 && r.foreignCurrency.isNotEmpty() && !r.rupeeUnknown, r?.let { "amount=${it.amount} fx=${it.foreignCurrency}" })
+    }
     println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
 }
