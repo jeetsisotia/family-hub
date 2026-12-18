@@ -512,6 +512,36 @@ fun SettingsScreen(
                     )
                 }
             }
+            if (shows(*notifications, "Sound", "Alerts", "Silent")) item {
+                var diag by remember { mutableStateOf(com.familyhub.app.notify.NotificationDiagnostics.read(ctx)) }
+                com.familyhub.app.core.theme.GroupedSection(
+                    title = "Alerts and sound",
+                    footer = "Shows what each kind of alert does on this phone and why. SARAH AI never overrides Do Not Disturb or your phone's category settings; tap a row to change them in the phone settings."
+                ) {
+                    diag.lines.forEach { line ->
+                        com.familyhub.app.core.theme.GroupedRow(line, icon = Icons.Outlined.WarningAmber, tile = 1) {
+                            ctx.startActivity(com.familyhub.app.notify.NotificationDiagnostics.appSettingsIntent(ctx))
+                        }
+                    }
+                    diag.rows.forEach { r ->
+                        com.familyhub.app.core.theme.GroupedRow(
+                            r.label,
+                            note = (listOf(r.summary) + r.reasons.take(2)).joinToString(". ").take(180),
+                            icon = Icons.Outlined.Notifications, tile = 3
+                        ) {
+                            if (r.exists) runCatching { ctx.startActivity(com.familyhub.app.notify.NotificationDiagnostics.channelSettingsIntent(ctx, r.channelId)) }
+                        }
+                    }
+                    com.familyhub.app.core.theme.GroupedRow("Send a test alert", note = "Posts a harmless test on the medicine category", icon = Icons.Outlined.Notifications, tile = 4) {
+                        val m = diag.rows.firstOrNull()
+                        if (m != null) com.familyhub.app.notify.NotificationDiagnostics.sendTest(ctx, m.label, m.channelId)
+                        diag = com.familyhub.app.notify.NotificationDiagnostics.read(ctx)
+                    }
+                    com.familyhub.app.core.theme.GroupedRow("Refresh", icon = Icons.Outlined.Schedule, tile = 3, divider = false) {
+                        diag = com.familyhub.app.notify.NotificationDiagnostics.read(ctx)
+                    }
+                }
+            }
             if (onOpen != null) {
                 if (shows(*ai)) item {
                     com.familyhub.app.core.theme.GroupedSection(title = "AI & Intelligence") {

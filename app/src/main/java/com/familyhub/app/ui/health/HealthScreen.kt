@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.health
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.ui.hub.spaceFilter
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
@@ -764,7 +765,7 @@ private fun GoalDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassInputField(
                     value = text,
-                    onValueChange = { s -> text = s.filter { it.isDigit() }.take(6) },
+                    onValueChange = { s -> text = s.asciiDigits().filter { it.isDigit() }.take(6) },
                     label = { Text(unit.replaceFirstChar { it.uppercaseChar() }) },
                     singleLine = true,
                     isError = !ok,

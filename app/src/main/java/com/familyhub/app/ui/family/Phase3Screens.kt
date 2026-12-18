@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.family
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
 import android.content.Context
@@ -100,8 +101,8 @@ fun GoalsOverview(env: AppEnv) {
                             (Goals.monthlyNeeded(g, now)?.let { " · about ${inr(it)} a month to make it" } ?: ""),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val bm = Goals.byMember(g)
-                    if (bm.isNotEmpty()) Text("Added by: " + bm.joinToString(", ") { "${it.first} ${inr(it.second)}" }, style = MaterialTheme.typography.labelSmall)
+                    val bm = Goals.memberLines(g) { inr(it) }
+                    if (bm.isNotEmpty()) Text(bm.joinToString("\n"), style = MaterialTheme.typography.labelSmall)
                     if (canEditMoney(env)) TextButton(onClick = { adding = g }, contentPadding = PaddingValues(0.dp)) { Text("Add or take out money") }
                 }
             }
@@ -118,7 +119,7 @@ fun GoalsOverview(env: AppEnv) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceChips(listOf("Add", "Take out"), if (takeOut) "Take out" else "Add", { takeOut = it == "Take out" })
-                    GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") }, singleLine = true,
+                    GlassInputField(amount, { amount = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     GlassInputField(note, { note = it.take(80) }, label = { Text("Note (optional)") }, singleLine = true)
                 }
@@ -127,10 +128,11 @@ fun GoalsOverview(env: AppEnv) {
                 TextButton(enabled = !saving && (amount.toDoubleOrNull() ?: 0.0) > 0, onClick = {
                     saving = true
                     val a = amount.toDouble() * if (takeOut) -1 else 1
-                    val fields = Goals.contributionFields(g, Goals.Contribution(System.currentTimeMillis(), env.profile.name, a, note.trim()))
+                    val contribution = Goals.Contribution(System.currentTimeMillis(), env.profile.name, a, note.trim())
                     scope.launch {
                         try {
-                            env.repo.setFieldsScoped(env.familyId, env.uid, "items", g, fields)
+                            // Computed from the LATEST saved goal inside a transaction, so two phones changing it at once are both counted.
+                            val fields = env.repo.contributeToGoal(env.familyId, env.uid, g, contribution)
                             if (fields["done"] == true) notifyGoal(ctx, (g["title"] as? String).orEmpty())
                             Toast.makeText(ctx, if (fields["done"] == true) "Goal reached! 🎉" else "Saved.", Toast.LENGTH_SHORT).show()
                             adding = null
@@ -256,7 +258,7 @@ fun BudgetPlannerScreen(env: AppEnv) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceChips(cats, cat, { cat = it }, scroll = true)
-                    GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Limit (₹)") }, singleLine = true,
+                    GlassInputField(amount, { amount = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Limit (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     ChoiceChips(listOf("Monthly", "Yearly"), if (yearly) "Yearly" else "Monthly", { yearly = it == "Yearly" })
                     Row(verticalAlignment = Alignment.CenterVertically) { Switch(onlyMe, { onlyMe = it }); Spacer(Modifier.width(8.dp)); Text("Only me (counts only my spending)", style = MaterialTheme.typography.bodySmall) }

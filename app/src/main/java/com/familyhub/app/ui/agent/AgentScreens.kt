@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.agent
 
+import com.familyhub.app.ui.common.asciiDigits
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -629,7 +630,7 @@ fun TripAgentScreen(env: AppEnv, initialDest: String = "") {
                 OutlinedButton(onClick = { picking = "end" }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Back " + df.format(Date(end))) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(people, { v -> people = v.filter { it.isDigit() }.take(2) }, Modifier.weight(1f), label = { Text("Travellers") }, singleLine = true,
+                OutlinedTextField(people, { v -> people = v.asciiDigits().filter { it.isDigit() }.take(2) }, Modifier.weight(1f), label = { Text("Travellers") }, singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 OutlinedTextField(budget, { budget = it }, Modifier.weight(1f), label = { Text("Budget ₹ (optional)") }, singleLine = true)
             }

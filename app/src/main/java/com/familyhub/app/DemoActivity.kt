@@ -50,18 +50,22 @@ class DemoActivity : FragmentActivity() {
     @Inject lateinit var familyRepository: FamilyRepository
     @Inject lateinit var recordRepository: RecordRepository
 
+    /** Debug-only (BuildConfig.DEBUG and store=emulator): lets the QA two-account fixture sign in a second synthetic user, e.g. --es auth_uid qa-user-b. */
+    private fun testUid(): String = intent.getStringExtra("auth_uid")?.takeIf { BuildConfig.DEBUG && intent.getStringExtra("store") == "emulator" && Regex("qa-user-[a-z0-9]{1,8}").matches(it) } ?: DemoData.UID
+
     private fun signInTestUser() {
+        val uid = testUid()
         try {
             val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
             auth.useEmulator("10.0.2.2", 9099)
-            if (auth.currentUser?.uid == DemoData.UID) return
+            if (auth.currentUser?.uid == uid) return
             fun b64(json: String) = android.util.Base64.encodeToString(json.toByteArray(),
                 android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
             val now = System.currentTimeMillis() / 1000
             val token = b64("""{"alg":"none","typ":"JWT"}""") + "." + b64(
                 """{"aud":"https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",""" +
                     """"iat":$now,"exp":${now + 3600},"iss":"firebase-auth-emulator@example.com",""" +
-                    """"sub":"firebase-auth-emulator@example.com","uid":"${DemoData.UID}"}"""
+                    """"sub":"firebase-auth-emulator@example.com","uid":"$uid"}"""
             ) + "."
             auth.signInWithCustomToken(token)
                 .addOnSuccessListener { android.util.Log.i("DemoActivity", "test sign-in ok: ${it.user?.uid}") }
