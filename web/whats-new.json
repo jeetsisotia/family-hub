@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 33, "build": 355, "web": false, "date": "Dec 2026", "title": "Private medicine alerts and your trends", "items": [
+      {"emoji": "🔒", "text": "Medicine reminders now show only \"Medicine reminder\" on the lock screen. The medicine's name appears once the phone is unlocked."},
+      {"emoji": "📈", "text": "Health shows how each vital changed between your own readings over 7, 30 or 90 days. These are plain differences, never labelled normal or high."},
+      {"emoji": "🏋️", "text": "Gym history shows your heaviest set and estimated 1-rep max per exercise, with a note when the latest workout set a new heaviest weight."}
+    ]},
     {"id": 32, "build": 354, "web": false, "date": "Dec 2026", "title": "Money accuracy and safer edits", "items": [
       {"emoji": "💱", "text": "Bank texts like USD25.00, or with the card limit stated before the spend, no longer record the limit as what you spent. A rupee spend after a stated limit uses the spend."},
       {"emoji": "💼", "text": "Salary: a mid-month bonus no longer moves your usual salary day, and a note like salary advance repaid to a friend is not counted as pay."},
