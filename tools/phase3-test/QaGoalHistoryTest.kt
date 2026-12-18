@@ -30,6 +30,13 @@ fun main() {
     val done = Goals.contributionFields(mapOf("savedInr" to 99.0, "amountInr" to 100.0), Contribution(5L, "a", 1.0, ""))
     check("reaching the target records completion once", done["done"] == true && done["completedAt"] == 5L &&
         Goals.contributionFields(mapOf("savedInr" to 100.0, "amountInr" to 100.0, "done" to true, "completedAt" to 5L), Contribution(6L, "a", 1.0, "")).containsKey("completedAt").not())
+    // G1b: a goal created before Build 354 whose list was already capped at 200 entries (savedInr covers 250 contributions)
+    val old = mapOf<String, Any?>("id" to "g2", "type" to "goal", "title" to "Old", "amountInr" to 1_000_000.0, "savedInr" to 25_000.0,
+        "contributions" to (1..200).map { mapOf("at" to 1_000L + it, "by" to "alice", "amount" to 100.0, "note" to "n$it") })
+    val after = old + Goals.contributionFields(old, Contribution(9_000L, "alice", 100.0, "new"))
+    val totals = Goals.memberPaise(after).values.sum()
+    finding("G1b: a goal already capped before Build 354: per-person totals still add up to the saved total after the next contribution", totals == Ledger.paise((after["savedInr"] as Number).toDouble()),
+        "members=${totals / 100.0} saved=${(after["savedInr"] as Number).toDouble()}")
     println(if (failures == 0) "ALL PASSED ($findings findings)" else "FAILURES: $failures")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

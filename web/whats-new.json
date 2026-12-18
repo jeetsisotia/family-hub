@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 34, "build": 356, "web": false, "date": "Dec 2026", "title": "Fewer wrong amounts, better medicine counts", "items": [
+      {"emoji": "💳", "text": "Bank messages with a reference number that starts with a currency code (for example Ref SAR1234) are no longer mistaken for a foreign spend. The rupee amount is recorded as before."},
+      {"emoji": "💊", "text": "Medicine supply now counts days on your own calendar, so the last day of a course is right early in the morning and late in the evening."},
+      {"emoji": "🎯", "text": "Older goals that kept only their latest 200 contributions now show the rest as Earlier contributions, so each person's share adds up to the saved total."}
+    ]},
     {"id": 33, "build": 355, "web": false, "date": "Dec 2026", "title": "Private medicine alerts and your trends", "items": [
       {"emoji": "🔒", "text": "Medicine reminders now show only \"Medicine reminder\" on the lock screen. The medicine's name appears once the phone is unlocked."},
       {"emoji": "📈", "text": "Health shows how each vital changed between your own readings over 7, 30 or 90 days. These are plain differences, never labelled normal or high."},

@@ -147,6 +147,10 @@ jobs:
           run "QA integrity: same-merchant bulk categorisation (MerchantBulkTest)" $W/qa-bulk.jar
           (cd tools/health-test && kotlinc $A/health/DoseRules.kt $A/health/PeriodRules.kt QaHealthIntegrityTest.kt -include-runtime -d $W/qa-health.jar 2>&1 | grep -v warning || true)
           run "QA integrity: medicine doses and periods (QaHealthIntegrityTest)" $W/qa-health.jar
+          (cd tools/ledger-test && kotlinc $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $A/money/MoneyPlans.kt $A/money/MerchantRecategorize.kt $A/money/Reconciliation.kt $A/money/BudgetPace.kt $A/money/NetWorthHistory.kt QaMoney22Test.kt -include-runtime -d $W/qa-money22.jar 2>&1 | grep -v warning || true)
+          QA_STRICT=1 run "QA Money 2.2 salary, pace and plans, strict (QaMoney22Test)" $W/qa-money22.jar
+          (cd tools/import-test && kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt QaParserShapesTest.kt -include-runtime -d $W/qa-shapes.jar 2>&1 | grep -v warning || true)
+          QA_STRICT=1 run "QA SMS shape battery, strict (QaParserShapesTest)" $W/qa-shapes.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
           if bash tools/call-test/run-session-isolation.sh; then

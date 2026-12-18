@@ -36,8 +36,15 @@ object Goals {
     private fun storedMemberPaise(g: Map<String, Any?>): Map<String, Long>? =
         (g["memberPaise"] as? Map<String, Any?>)?.mapValues { (it.value as? Number)?.toLong() ?: 0L }
 
-    private fun derivedMemberPaise(g: Map<String, Any?>): Map<String, Long> =
-        contributions(g).groupBy { it.by.ifBlank { "Someone" } }.mapValues { (_, v) -> v.sumOf { com.familyhub.app.money.Ledger.paise(it.amount) } }
+    /** Label for saved money whose contributions were dropped from an older, capped list (goals made before totals were kept). */
+    const val EARLIER = "Earlier contributions"
+
+    private fun derivedMemberPaise(g: Map<String, Any?>): Map<String, Long> {
+        val m = contributions(g).groupBy { it.by.ifBlank { "Someone" } }.mapValues { (_, v) -> v.sumOf { com.familyhub.app.money.Ledger.paise(it.amount) } }
+        // Older records kept only the latest 200 entries: the rest of the saved total is shown as one bucket so totals still add up.
+        val missing = com.familyhub.app.money.Ledger.paise(saved(g)) - m.values.sum()
+        return if (missing > 0) m + (EARLIER to ((m[EARLIER] ?: 0L) + missing)) else m
+    }
 
     /** Per-person totals in paise: the stored running totals when present, else summed from the list (older records). */
     fun memberPaise(g: Map<String, Any?>): Map<String, Long> = storedMemberPaise(g) ?: derivedMemberPaise(g)
