@@ -109,6 +109,7 @@ object TxnParser {
     )
 
     private val foreignPartsRx = Regex("""(?i)(?:\b(usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)(?![a-z])|([${'$'}€£¥]))\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    private val referenceBeforeRx = Regex("""(?i)\b(ref|reference|txn|trn|id|no|number|order|rrn|utr|imps|neft|upi)\W*$""")
     private val limitContextRx = Regex("""(?i)(avl|avail|available|limit|lmt|bal|balance)\W*(?:[a-z.]{0,12}\W*){0,2}$""")
 
     fun foreignLabel(code: String, amount: Double): String =
@@ -121,7 +122,8 @@ object TxnParser {
         // A spend charged in another currency ("USD 25.00 spent … Avl Lmt INR 1,23,456"): the first rupee figure is then
         // a limit or balance, never the amount. The foreign amount is kept with its currency; the rupee amount is used only
         // when the message states one that is not a limit or balance, otherwise it stays 0 for the person to enter.
-        val fm = foreignPartsRx.find(t)
+        // A code that follows a reference word ("Ref SAR1234", "Txn ID AUD2026...") is part of a reference number, not a foreign spend.
+        val fm = foreignPartsRx.findAll(t).firstOrNull { !referenceBeforeRx.containsMatchIn(t.substring(maxOf(0, it.range.first - 14), it.range.first)) }
         // A rupee figure that is a limit or balance (stated before the spend) never makes the message a rupee spend.
         val firstRupeeIsLimit = firstRupee != null && limitContextRx.containsMatchIn(t.substring(maxOf(0, firstRupee.range.first - 24), firstRupee.range.first))
         val foreign = fm != null && (firstRupee == null || fm.range.first < firstRupee.range.first || firstRupeeIsLimit)
