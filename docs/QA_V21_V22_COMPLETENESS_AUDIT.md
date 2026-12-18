@@ -22,9 +22,9 @@ Columns: ID | requirement | evidence so far | severity of any gap | expected beh
 | M22-09 | Subscription recognition, linked payments | NOT AUDITED | |
 | M22-10 | Insurance policies/claims/renewal | NOT AUDITED | |
 | M22-11 | Manual investments/SIP/FD/PPF/NPS, XIRR | UNIT: XIRR passes; FD/PPF/NPS: 4 files mention them, depth unknown | |
-| M22-12 | Net worth, salary, reimbursements/lending | PARTIAL: net worth history routed; reimbursements 2 files only | confirm a user-facing reimbursement flow exists |
+| M22-12 | Net worth, salary, reimbursements/lending | UNIT: reimbursement outstanding/clamp/rejected, lending balances, sinking funds pass (QaMoneyPlansPropertyTest); salary detection and net worth NOT independently probed | probe salary (advance/repaid words) and net-worth history |
 | M22-13 | Budgets, sinking funds, emergency funds, debt, cash-flow | UNIT: BudgetPace covered by existing tests; sinking/emergency: 2-3 files | |
-| M22-14 | FX, tax records, reports/annual review | Year review exists (SOURCE); FX/tax depth NOT AUDITED | verify FY/CY boundaries (1 Apr), math probe |
+| M22-14 | FX, tax records, reports/annual review | UNIT: FY/CY boundaries (1 Apr, ms precision, tiling, labels) and year summary pass (QaMoneyPlansPropertyTest 23/23); FX/tax-record depth NOT AUDITED | audit FX and tax-record screens |
 | M22-15 | Family split/settle, financial calendar, unusual spending | UNIT: split/settle verified; calendar/anomaly: few files | |
 | M22-16 | Import/export of money data (backup/restore) | EMULATOR: same-family and other-family restore passed earlier | |
 
