@@ -23,6 +23,24 @@ fun main() {
     check("goals: reaching the target marks it done once", f["savedInr"] == 50000.0 && f["done"] == true && f["completedAt"] == now)
     check("goals: contribution history keeps the new one first", (f["contributions"] as List<*>).size == 3)
     check("goals: withdrawal never goes below zero", Goals.contributionFields(g, Goals.Contribution(now, "Ravi", -90000.0, ""))["savedInr"] == 0.0)
+    run {
+        var q = mapOf<String, Any?>("type" to "goal", "amountInr" to 1000.0, "savedInr" to 0.0)
+        fun ad(by: String, a: Double, t: Long) { q = q + Goals.contributionFields(q, Goals.Contribution(t, by, a, "")) }
+        ad("alice", 10.0, 1); ad("bob", 90.0, 2); ad("alice", -50.0, 3)
+        check("G-NET: gross and withdrawn kept separately per member", Goals.grossPaise(q)["alice"] == 1000L && Goals.withdrawnPaise(q)["alice"] == 5000L && Goals.grossPaise(q)["bob"] == 9000L, Goals.grossPaise(q))
+        check("G-NET: stored gross/withdrawn present on the record", q.containsKey("grossPaise") && q.containsKey("withdrawnPaise"))
+        val lines = Goals.memberLines(q) { "Rs " + it }
+        check("G-NET: a negative net is never shown with a minus sign", lines.none { it.contains("-") } && lines.any { it.contains("more taken out than added") }, lines)
+        check("G-NET: nets reconcile to saved", Goals.memberPaise(q).values.sum() == 5000L)
+        // older record without the new maps: derived from the list
+        val old = q - "grossPaise" - "withdrawnPaise"
+        check("G-NET: older goals derive gross and withdrawn from the list", Goals.grossPaise(old)["alice"] == 1000L && Goals.withdrawnPaise(old)["alice"] == 5000L)
+        // a fresh read applied inside a transaction counts both phones' withdrawals
+        var srv = q
+        srv = srv + Goals.contributionFields(srv, Goals.Contribution(10, "alice", -20.0, ""))
+        srv = srv + Goals.contributionFields(srv, Goals.Contribution(11, "bob", -30.0, ""))
+        check("G-NET: sequential transaction semantics keep both withdrawals (50 - 20 - 30 = 0)", Goals.saved(srv) == 0.0 && Goals.withdrawnPaise(srv).values.sum() == 10000L, Goals.withdrawnPaise(srv))
+    }
     check("goals: monthly needed by the target date", Goals.monthlyNeeded(g, now)!!.let { it > 2400 && it < 2600 }, Goals.monthlyNeeded(g, now))
 
     // ---------- budget ----------

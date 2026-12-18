@@ -49,6 +49,45 @@ object Goals {
     /** Per-person totals in paise: the stored running totals when present, else summed from the list (older records). */
     fun memberPaise(g: Map<String, Any?>): Map<String, Long> = storedMemberPaise(g) ?: derivedMemberPaise(g)
 
+    @Suppress("UNCHECKED_CAST")
+    private fun storedMap(g: Map<String, Any?>, key: String): Map<String, Long>? =
+        (g[key] as? Map<String, Any?>)?.mapValues { (it.value as? Number)?.toLong() ?: 0L }
+
+    /** Per-person money ADDED (gross, paise): stored running totals, else summed from the list (older goals). */
+    fun grossPaise(g: Map<String, Any?>): Map<String, Long> {
+        storedMap(g, "grossPaise")?.let { return it }
+        val m = HashMap<String, Long>()
+        contributions(g).filter { it.amount > 0 }.forEach { val k = it.by.ifBlank { "Someone" }; m[k] = (m[k] ?: 0L) + com.familyhub.app.money.Ledger.paise(it.amount) }
+        // Contributions older than the kept list: whatever the list does not explain stays in the "Earlier contributions" bucket.
+        val missing = com.familyhub.app.money.Ledger.paise(saved(g)) - (m.values.sum() - withdrawnPaise(g).values.sum())
+        if (missing > 0) m[EARLIER] = (m[EARLIER] ?: 0L) + missing
+        return m
+    }
+
+    /** Per-person money TAKEN OUT (paise, positive numbers): stored running totals, else summed from the list. */
+    fun withdrawnPaise(g: Map<String, Any?>): Map<String, Long> {
+        storedMap(g, "withdrawnPaise")?.let { return it }
+        val m = HashMap<String, Long>()
+        contributions(g).filter { it.amount < 0 }.forEach { val k = it.by.ifBlank { "Someone" }; m[k] = (m[k] ?: 0L) - com.familyhub.app.money.Ledger.paise(it.amount) }
+        return m
+    }
+
+    /**
+     * Plain lines for the goal card. A person who took out more than they added is NEVER shown with a negative share or balance
+     * (owner decision 18 Dec): the line states the amounts and says "more taken out than added".
+     */
+    fun memberLines(g: Map<String, Any?>, fmt: (Double) -> String): List<String> {
+        val gross = grossPaise(g); val out = withdrawnPaise(g)
+        return (gross.keys + out.keys).sortedByDescending { (gross[it] ?: 0L) - (out[it] ?: 0L) }.map { k ->
+            val a = gross[k] ?: 0L; val w = out[k] ?: 0L; val net = a - w
+            when {
+                w == 0L -> "$k added ${fmt(a / 100.0)}"
+                net >= 0 -> "$k added ${fmt(a / 100.0)}, took out ${fmt(w / 100.0)}"
+                else -> "$k added ${fmt(a / 100.0)}, took out ${fmt(w / 100.0)} (${fmt(-net / 100.0)} more taken out than added)"
+            }
+        }
+    }
+
     fun byMember(g: Map<String, Any?>): List<Pair<String, Double>> =
         memberPaise(g).map { (k, v) -> k to v / 100.0 }.sortedByDescending { it.second }
 
@@ -60,8 +99,12 @@ object Goals {
         val who = c.by.ifBlank { "Someone" }
         val totals = HashMap(memberPaise(g))
         totals[who] = (totals[who] ?: 0L) + com.familyhub.app.money.Ledger.paise(c.amount)
+        // Gross added and taken out are kept separately from the net (owner decision 18 Dec).
+        val gross = HashMap(grossPaise(g)); val taken = HashMap(withdrawnPaise(g))
+        if (c.amount >= 0) gross[who] = (gross[who] ?: 0L) + com.familyhub.app.money.Ledger.paise(c.amount)
+        else taken[who] = (taken[who] ?: 0L) - com.familyhub.app.money.Ledger.paise(c.amount)
         val list = (listOf(c) + contributions(g)).take(KEEP).map { mapOf("at" to it.atMillis, "by" to it.by, "amount" to it.amount, "note" to it.note) }
-        val out = hashMapOf<String, Any?>("savedInr" to newSaved, "contributions" to list, "memberPaise" to totals, "updatedAt" to c.atMillis)
+        val out = hashMapOf<String, Any?>("savedInr" to newSaved, "contributions" to list, "memberPaise" to totals, "grossPaise" to gross, "withdrawnPaise" to taken, "updatedAt" to c.atMillis)
         if (target(g) > 0 && newSaved >= target(g) && !reached(g)) { out["done"] = true; out["completedAt"] = c.atMillis }
         return out
     }

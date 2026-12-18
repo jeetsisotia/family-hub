@@ -100,8 +100,8 @@ fun GoalsOverview(env: AppEnv) {
                             (Goals.monthlyNeeded(g, now)?.let { " · about ${inr(it)} a month to make it" } ?: ""),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val bm = Goals.byMember(g)
-                    if (bm.isNotEmpty()) Text("Added by: " + bm.joinToString(", ") { "${it.first} ${inr(it.second)}" }, style = MaterialTheme.typography.labelSmall)
+                    val bm = Goals.memberLines(g) { inr(it) }
+                    if (bm.isNotEmpty()) Text(bm.joinToString("\n"), style = MaterialTheme.typography.labelSmall)
                     if (canEditMoney(env)) TextButton(onClick = { adding = g }, contentPadding = PaddingValues(0.dp)) { Text("Add or take out money") }
                 }
             }
@@ -127,10 +127,11 @@ fun GoalsOverview(env: AppEnv) {
                 TextButton(enabled = !saving && (amount.toDoubleOrNull() ?: 0.0) > 0, onClick = {
                     saving = true
                     val a = amount.toDouble() * if (takeOut) -1 else 1
-                    val fields = Goals.contributionFields(g, Goals.Contribution(System.currentTimeMillis(), env.profile.name, a, note.trim()))
+                    val contribution = Goals.Contribution(System.currentTimeMillis(), env.profile.name, a, note.trim())
                     scope.launch {
                         try {
-                            env.repo.setFieldsScoped(env.familyId, env.uid, "items", g, fields)
+                            // Computed from the LATEST saved goal inside a transaction, so two phones changing it at once are both counted.
+                            val fields = env.repo.contributeToGoal(env.familyId, env.uid, g, contribution)
                             if (fields["done"] == true) notifyGoal(ctx, (g["title"] as? String).orEmpty())
                             Toast.makeText(ctx, if (fields["done"] == true) "Goal reached! 🎉" else "Saved.", Toast.LENGTH_SHORT).show()
                             adding = null

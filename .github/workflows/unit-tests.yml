@@ -142,6 +142,8 @@ jobs:
           run "QA medicine adherence (QaHealthAdherenceTest)" $W/qa-hadh.jar
           (cd tools/phase3-test && kotlinc $A/money/Phase3Logic.kt $A/money/Challenges.kt $A/money/Ledger.kt $A/money/RecurringFinder.kt QaGoalHistoryTest.kt -include-runtime -d $W/qa-goal.jar 2>&1 | grep -v warning || true)
           QA_STRICT=1 QA_STRICT_G1B=1 run "QA goal contribution history, strict (QaGoalHistoryTest)" $W/qa-goal.jar
+          (cd tools/phase3-test && kotlinc $A/money/Phase3Logic.kt $A/money/Challenges.kt $A/money/Ledger.kt $A/money/RecurringFinder.kt QaGoalNetContributionTest.kt -include-runtime -d $W/qa-goalnet.jar 2>&1 | grep -v warning || true)
+          run "QA shared-goal net contribution, report mode (QaGoalNetContributionTest)" $W/qa-goalnet.jar
           (cd tools/restore-test && kotlinc $A/data/remote/RestorePlan.kt $A/core/search/SearchIndex.kt QaRestorePlanTest.kt -include-runtime -d $W/qa-restore.jar 2>&1 | grep -v warning || true)
           run "QA restore plan and search privacy (QaRestorePlanTest)" $W/qa-restore.jar
           (cd tools/sync-test && kotlinc $A/data/remote/SyncMath.kt $A/ui/platform/CaptureRules.kt Stub.kt QaSyncCaptureTest.kt -include-runtime -d $W/qa-sync.jar 2>&1 | grep -v warning || true)
