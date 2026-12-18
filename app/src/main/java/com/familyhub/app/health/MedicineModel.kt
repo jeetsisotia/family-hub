@@ -26,7 +26,7 @@ import java.time.ZoneId
  *  status     one of [STATUSES]; absent = Active
  */
 object MedicineModel {
-    val UNITS = listOf("tablet", "capsule", "mL", "drop", "puff", "injection", "application", "patch", "sachet", "dose")
+    val UNITS = listOf("tablet", "capsule", "mL", "L", "mg", "g", "drop", "puff", "injection", "application", "patch", "sachet", "dose")
     val FREQUENCIES = listOf("Every day", "Every other day", "Weekdays (Mon–Fri)", "Weekends", "Once a week", "As needed")
     val STATUSES = listOf("Active", "Paused", "Discontinued", "Archived")
     val FOODS = listOf("", "Before food", "After food", "With food")
@@ -36,6 +36,22 @@ object MedicineModel {
     data class Row(val time: LocalTime, val qty: BigDecimal?, val food: String) {
         val rowId: String get() = LegacyMigration.rowIdFor(time)
         val effectiveQty: BigDecimal get() = qty ?: BigDecimal.ONE
+    }
+
+    /** True when changing between these two units needs no new count (same unit, or a fixed ratio such as L and mL, g and mg). */
+    fun convertible(from: String, to: String) = com.familyhub.app.health.inventory.Units.compatible(from, to)
+
+    /** An amount typed as text, expressed in another unit exactly ("0.5" L to "500" mL). Null when it is not a plain number or the units have no fixed ratio. */
+    fun convertAmount(text: String, from: String, to: String): String? {
+        val v = Qty.parse(text, allowZero = true) ?: return null
+        return com.familyhub.app.health.inventory.Units.convert(v, from, to)?.let { Qty.text(it) }
+    }
+
+    /** A per-time quantity list ("10, 5, 10") converted unit to unit; blanks stay blank, anything unreadable stays as typed. Null when the units cannot be converted. */
+    fun convertAmounts(list: String, from: String, to: String): String? {
+        if (!convertible(from, to)) return null
+        if (list.isBlank()) return list
+        return list.split(",").joinToString(", ") { part -> part.trim().let { if (it.isEmpty()) "" else convertAmount(it, from, to) ?: it } }
     }
 
     fun unit(doc: Map<String, Any?>): String = (doc["unit"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: LegacyMigration.UNIT

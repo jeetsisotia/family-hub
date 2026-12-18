@@ -133,6 +133,7 @@ private fun buildRecord(
     }
     com.familyhub.app.ui.common.DateRules.orderProblem(out) { k -> def.fields.firstOrNull { it.key == k }?.label ?: k }
         ?.let { return Pair(null, it) }
+    out.remove("unitConfirm")   // a form-only tick, never saved
     return Pair(out, null)
 }
 
@@ -1353,8 +1354,27 @@ private fun RecordForm(
                                 label = label,
                                 value = cur,
                                 options = opts,
-                                onChange = { draft[f.key] = it }
+                                onChange = { new ->
+                                    if (def.typeValue == "medicine" && f.key == "unit" && new != cur) {
+                                        // Same quantity, different unit (L and mL, g and mg): the typed amounts and the count are converted exactly.
+                                        // An unrelated unit is never converted; saving then needs an explicit "start a new count".
+                                        val mm = com.familyhub.app.health.MedicineModel
+                                        if (mm.convertible(cur, new)) {
+                                            mm.convertAmounts((draft["doseQty"] as? String).orEmpty(), cur, new)?.let { draft["doseQty"] = it }
+                                            nums["stock"]?.let { t -> mm.convertAmount(t, cur, new)?.let { nums["stock"] = it } }
+                                            draft["unitConfirm"] = false
+                                        }
+                                    }
+                                    draft[f.key] = new
+                                }
                             )
+                            if (def.typeValue == "medicine" && f.key == "unit" && initial != null &&
+                                !com.familyhub.app.health.MedicineModel.convertible(com.familyhub.app.health.MedicineLedger.ledgerUnit(initial), cur)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    androidx.compose.material3.Checkbox(checked = draft["unitConfirm"] == true, onCheckedChange = { draft["unitConfirm"] = it })
+                                    Text("Start a new count in $cur. The old count and history are kept, nothing is converted.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                         FieldType.MEMBER -> {
                             val current = (draft[f.key] as? String).orEmpty()
@@ -1395,6 +1415,10 @@ private fun RecordForm(
                 val (built, err) = buildRecord(def, draft, nums)
                 if (built == null) {
                     formError = err
+                } else if (def.typeValue == "medicine" && initial != null && com.familyhub.app.health.MedicineLedger.hasLedger(initial) &&
+                    !com.familyhub.app.health.MedicineModel.convertible(com.familyhub.app.health.MedicineLedger.ledgerUnit(initial), com.familyhub.app.health.MedicineModel.unit(built)) &&
+                    draft["unitConfirm"] != true) {
+                    formError = "${com.familyhub.app.health.MedicineLedger.ledgerUnit(initial)} cannot be converted to ${com.familyhub.app.health.MedicineModel.unit(built)}. Enter the new count and tick \"Start a new count\"."
                 } else if (def.kind == "settle" && settleMembers.isNotEmpty() &&
                     (initial == null || initial["splitSharesPaise"] == null ||
                         listOf("paidBy", "splitWith", "splitMode", "splitDetail").any { initial[it] != built[it] } ||

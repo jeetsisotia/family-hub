@@ -236,6 +236,47 @@ fun main() {
         check("web undo restores exactly the 0.25 that was taken", MedicineLedger.stockOf(webBack) == 0.25)
     }
 
+    // Owner decision: exact unit conversion (L/mL, g/mg), never between unrelated units
+    run {
+        var u: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00, 20:00", "unit" to "mL", "doseQty" to "7.5, 2.5", "stock" to 100.0)
+        u = applyUpdates(u, MedicineLedger.take(u, "20261218_0800", Instant0, "tk-1")!!.updates)      // 92.5 mL
+        check("unit: 100 mL less 7.5 mL is 92.5 mL", MedicineLedger.stockOf(u) == 92.5)
+        // the person changes the display unit to L: the form converts the count and the amounts, nothing else changes
+        val formL = u + mapOf("unit" to "L", "stock" to 0.0925, "doseQty" to MedicineModel.convertAmounts("7.5, 2.5", "mL", "L")!!)
+        check("convert: amounts 7.5, 2.5 mL are 0.0075, 0.0025 L exactly", formL["doseQty"] == "0.0075, 0.0025")
+        val extra = MedicineLedger.onFormSave(u, formL, 5000L, "adj-u")
+        check("changing mL to L with the converted count adds no adjustment and no new count", extra.keys.all { it == "ledgerMirror" })
+        val inL = applyUpdates(formL, extra)
+        check("remaining quantity is preserved: 92.5 mL is 0.0925 L", MedicineLedger.stockOf(inL) == 0.0925)
+        val takeL = applyUpdates(inL, MedicineLedger.take(inL, "20261218_2000", Instant0 + 5, "tk-2")!!.updates)   // 0.0025 L
+        check("a dose after the change deducts in the new unit: 0.09 L", MedicineLedger.stockOf(takeL) == 0.09)
+        val back = applyUpdates(takeL, mapOf("unit" to "mL", "stock" to 90.0, "doseQty" to "7.5, 2.5"))
+        check("and back to mL: 90 mL, history intact (2 takes)", MedicineLedger.stockOf(back) == 90.0 && (back["ledger"] as Map<*, *>).size == 2)
+        // repeated conversion does not drift
+        var r = "0.1"; var from = "L"
+        for (i in 0 until 50) { val to = if (from == "L") "mL" else "L"; r = MedicineModel.convertAmount(r, from, to)!!; from = to }
+        check("repeated L/mL conversion is exact: 0.1 L after 50 round trips", r == "0.1")
+        check("g and mg: 0.5 g is 500 mg; 250 mg is 0.25 g", MedicineModel.convertAmount("0.5", "g", "mg") == "500" && MedicineModel.convertAmount("250", "mg", "g") == "0.25")
+        check("never converted: tablet/mL, drop/mL, mg/mL", listOf("tablet" to "mL", "drop" to "mL", "mg" to "mL", "mL" to "g").all { MedicineModel.convertAmount("1", it.first, it.second) == null && !MedicineModel.convertible(it.first, it.second) })
+        // an unrelated unit needs a new count and keeps the old history
+        val toTablet = u + mapOf("unit" to "tablet", "stock" to 30.0, "doseQty" to "1, 1")
+        val nc = MedicineLedger.onFormSave(u, toTablet, 9000L, "x")
+        val inTab = applyUpdates(toTablet, nc)
+        check("mL to tablet: a new count of 30 tablets, old events kept", MedicineLedger.stockOf(inTab) == 30.0 && (inTab["ledger"] as Map<*, *>).size == 1 && inTab["ledgerUnit"] == "tablet")
+        // refill and insufficient stock in a converted unit
+        val refillL = applyUpdates(inL, MedicineLedger.refill(inL, java.math.BigDecimal("0.5"), Instant1, "rf")!!.updates)
+        check("refill of 0.5 L onto 0.0925 L is 0.5925 L", MedicineLedger.stockOf(refillL) == 0.5925)
+        val low = mapOf<String, Any?>("type" to "medicine", "times" to "08:00", "unit" to "L", "doseQty" to "500", "stock" to 0.2)
+        val lowMl = low + mapOf("unit" to "mL", "doseQty" to "500", "stock" to 200.0)
+        val sp = MedicineLedger.take(lowMl, "20261218_0800", 1L, "s")!!
+        check("insufficient stock after a unit change: records short, deducts what exists, never negative", sp.short && MedicineLedger.stockOf(applyUpdates(lowMl, sp.updates)) == 0.0)
+        // offline: two phones, one in mL and one in L, take the same dose: counted once
+        val a = MedicineLedger.take(u, "20261219_0800", Instant1, "pa")!!.updates
+        val b = MedicineLedger.take(inL, "20261219_0800", Instant1, "pb")!!.updates
+        val both = merge(inL, a, b)
+        check("offline: the same dose taken on a mL phone and a L phone counts once", MedicineLedger.stockOf(both) == 0.085)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
