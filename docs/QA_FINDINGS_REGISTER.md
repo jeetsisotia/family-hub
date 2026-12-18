@@ -60,3 +60,15 @@ Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emula
 | CI-1 | CI | `call-android16` is `continue-on-error: true` and is not in `publish-release` `needs:`; the last runs passed (205 s, 188 s) but a failure would not block publication | for Primary/owner decision |
 | CI-2 | CI | smoke shards are unbalanced: 627 / 771 / 792 / 866 / 985 s (run 50225841837); wall time is set by the slowest shard, ideal balance ~812 s (~170 s saved, same runner minutes) | proposal |
 | CI-3 | CI | 83 fixed `sleep` calls (478 s static, more inside loops) in the smoke script; savings from condition-based waits are NOT measured | proposal, needs benchmark |
+
+### Independent review of the medicine engines + further isolated packages — 18 Dec 2026
+| ID | Area | Finding | Status |
+|---|---|---|---|
+| MEDENG-1 | Inventory engine | An Undo stamped earlier than its Take (device clock behind) is ignored and the dose stays deducted; the replay order depends on `at`. Needs a trusted/server or hybrid logical clock for `at`, or Undo carrying the id of the Take it reverses | open, integration contract for Primary (`QA_STRICT_MEDENG=1`) |
+| MEDENG-2 | Inventory engine | Refill/adjust ids were not remembered across a stored snapshot (double count if replayed) | FIXED in package (`balanceIds`), tested |
+| MEDENG-3 | Schedule engine | Two edits starting the same day depended on storage order | FIXED (`createdAt` + total order), tested |
+| MEDENG-4 | Schedule engine | A backdated row at the same minute would change an old row's slot suffix and detach recorded takes | GUARDED by `validateAppend` (integration must call it), tested |
+| DEV-3 | Medicine migration | `LegacyMigration` (pure read of today's documents: times parsed as the app does, 1 unit/dose, taken/stockUsed slots kept, invalid stock = unknown) + `QaMedicineMigrationTest` | proposed |
+| DEV-4 | Health calc | `health/calc/HealthChecks.kt`: impossible-value limits, exact unit conversion, mixed-unit ranges, known-zero vs unknown kcal (V-1, V-2, N-1) + `QaHealthChecksTest` | proposed, not wired |
+| DEV-5 | Notifications | `notify/policy/NotificationPolicy.kt`: category policy where system/user/DND only make alerts quieter, safety never bypasses DND, privacy default, burst control, plain reasons + `QaNotificationPolicyTest` | proposed, not wired |
+| CI-4 | CI | `tools/ci-analysis/shard_calibrate.py` (+ tests) and `test_release_gates.py` (GATE-1 call-android16 not required for publish, GATE-2 continue-on-error; `QA_STRICT_GATES=1`) | proposal / regression, not wired |
