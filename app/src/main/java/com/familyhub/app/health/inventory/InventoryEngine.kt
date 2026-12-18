@@ -68,7 +68,8 @@ sealed class InvEvent {
 /** What really happened for one slot. [deducted] may be less than [wanted] when stock ran out (insufficient stock is recorded, never hidden). */
 data class TakenRec(val wanted: BigDecimal, val deducted: BigDecimal, val restorable: Boolean) { val short get() = deducted < wanted }
 
-data class InvState(val unit: String, val stock: BigDecimal, val taken: Map<String, TakenRec>, val skipped: Set<String>, val applied: Int, val ignored: Int)
+/** [balanceIds] = ids of refill/adjust events already folded into [stock]; keeps them idempotent when a stored snapshot is replayed with later events. */
+data class InvState(val unit: String, val stock: BigDecimal, val taken: Map<String, TakenRec>, val skipped: Set<String>, val applied: Int, val ignored: Int, val balanceIds: Set<String> = emptySet())
 
 data class Forecast(
     /** Full days of the current schedule that stock covers AFTER the doses still pending today. null when there is no schedule. */
@@ -88,7 +89,7 @@ object InventoryEngine {
     fun replay(start: InvState, events: Collection<InvEvent>): InvState {
         var stock = start.stock; val taken = LinkedHashMap(start.taken); val skipped = LinkedHashSet(start.skipped)
         var applied = 0; var ignored = 0
-        val seen = HashSet<String>()
+        val seen = HashSet<String>(); val balanceIds = LinkedHashSet(start.balanceIds)
         for (e in events.sortedWith(compareBy<InvEvent>({ it.at }, { it.id }))) {
             if (!seen.add(e.id)) { ignored++; continue }
             when (e) {
@@ -100,15 +101,16 @@ object InventoryEngine {
                 }
                 is InvEvent.Undo -> { val r = taken[e.slot]; if (r == null || !r.restorable) { ignored++; continue }; stock += r.deducted; taken.remove(e.slot); applied++ }
                 is InvEvent.Skip -> { if (e.slot in taken) { ignored++; continue }; if (skipped.add(e.slot)) applied++ else ignored++ }
-                is InvEvent.Refill -> { stock += e.quantity; applied++ }
+                is InvEvent.Refill -> { if (!balanceIds.add(e.id)) { ignored++; continue }; stock += e.quantity; applied++ }
                 is InvEvent.Adjust -> {
+                    if (!balanceIds.add(e.id)) { ignored++; continue }
                     stock = e.newStock
                     for ((k, v) in taken.entries.toList()) taken[k] = v.copy(restorable = false)
                     applied++
                 }
             }
         }
-        return InvState(start.unit, stock, taken, skipped, start.applied + applied, start.ignored + ignored)
+        return InvState(start.unit, stock, taken, skipped, start.applied + applied, start.ignored + ignored, balanceIds)
     }
 
     fun dailyTotal(daily: List<Dose>): BigDecimal = daily.fold(BigDecimal.ZERO) { a, d -> a + d.quantity }

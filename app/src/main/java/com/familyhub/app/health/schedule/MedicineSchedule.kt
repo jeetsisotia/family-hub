@@ -36,6 +36,7 @@ data class RowVersion(
     val courseEnd: LocalDate? = null,          // inclusive; null = ongoing
     val stopped: Boolean = false,              // a stop is a version too: older days are untouched
     val asNeeded: Boolean = false,             // PRN: never expands to scheduled occurrences
+    val createdAt: Long = 0,                   // tie-break when two edits start the same day: the later edit wins, whatever the storage order
 ) { init { require(quantity.signum() > 0 && unit.isNotBlank()) } }
 
 enum class OccStatus { PENDING, TAKEN, SKIPPED, MISSED }
@@ -47,9 +48,20 @@ object MedicineSchedule {
     fun slot(date: LocalDate, time: LocalTime, rowId: String? = null): String =
         "%04d%02d%02d_%02d%02d".format(date.year, date.monthValue, date.dayOfMonth, time.hour, time.minute) + (rowId?.let { "_$it" } ?: "")
 
+    /**
+     * Rule for appending a version: it may not start before [today] and may not start before the row's latest existing version. Backdating would change
+     * which rows share a minute on past days (slot suffix) and so detach already-recorded takes from their occurrences. Returns null if allowed, else the reason.
+     */
+    fun validateAppend(versions: List<RowVersion>, v: RowVersion, today: LocalDate): String? {
+        if (v.effectiveFrom.isBefore(today)) return "a schedule change cannot start in the past"
+        val last = versions.filter { it.rowId == v.rowId }.maxOfOrNull { it.effectiveFrom }
+        if (last != null && v.effectiveFrom.isBefore(last)) return "a schedule change cannot start before the previous change of the same medicine row"
+        return null
+    }
+
     /** The version of [rowId] in force on [date] (latest effectiveFrom <= date), or null if the row did not exist yet. */
     fun versionOn(versions: List<RowVersion>, rowId: String, date: LocalDate): RowVersion? =
-        versions.filter { it.rowId == rowId && !it.effectiveFrom.isAfter(date) }.maxWithOrNull(compareBy({ it.effectiveFrom }, { versions.indexOf(it) }))
+        versions.filter { it.rowId == rowId && !it.effectiveFrom.isAfter(date) }.maxWithOrNull(compareBy<RowVersion>({ it.effectiveFrom }, { it.createdAt }, { it.time }, { it.quantity.stripTrailingZeros().toPlainString() }, { it.stopped }, { it.meal }))
 
     private fun recursOn(v: RowVersion, date: LocalDate): Boolean {
         if (v.stopped || v.asNeeded) return false
