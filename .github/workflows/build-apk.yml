@@ -192,9 +192,18 @@ jobs:
       # REL-1 (mandatory, never skipped): the published APK must not be debuggable, must not carry cleartext or a
       # test network config, must keep the application ID, and its debug logs and QA fixtures must be inert.
       - name: Production gate (not debuggable, fixtures, logging)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail   # a failing gate must fail the step even through `tee` (fail closed)
           export AAPT2=/usr/local/lib/android/sdk/build-tools/35.0.0/aapt2
           python3 tools/release-gates/prod_gate.py app/build/outputs/apk/smsDebug/app-smsDebug.apk | tee prod-gate.txt
+          # Regression tests, plus two REAL controls: the published Build 357 APK (known debuggable) must be REJECTED and
+          # this build's APK must be ACCEPTED (QA GATE-3/GATE-4; the gate fails closed on unreadable manifests).
+          mkdir -p control && gh release download build-357 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir control
+          APK357=$(ls control/*.apk | head -1)
+          [ "$(sha256sum "$APK357" | cut -d' ' -f1)" = "fda48ddd60504ad610a95183334622566127c84620708553b66e441cfa8d6d99" ] || { echo "::error::Build 357 control APK digest mismatch"; exit 1; }
+          PROD_GATE_DEBUGGABLE_APK="$APK357" PROD_GATE_CANDIDATE_APK=app/build/outputs/apk/smsDebug/app-smsDebug.apk python3 tools/release-gates/test_prod_gate.py | tee -a prod-gate.txt
 
 
       # AR-03: workflow artifacts on this public repository can be downloaded by any signed-in GitHub user.

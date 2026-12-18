@@ -3,6 +3,8 @@
 Source checks always run; APK checks run when an APK is given (needs aapt2 on PATH or $AAPT2).
 Fails (exit 1) when the production build could be debuggable, expose fixtures or log sensitive data."""
 import os, pathlib, re, shutil, subprocess, sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from manifest_check import ManifestError, apk_manifest_flags, run_aapt2_xmltree, aapt2_debuggable
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main"
@@ -43,19 +45,31 @@ r = subprocess.run([sys.executable, str(ROOT / "tools/android-qa/debug_fixture_g
 if r.returncode: bad.append("debug_fixture_gate.py failed: " + (r.stdout + r.stderr).strip()[-300:])
 else: ok.append("fixture gate")
 
-# 5. The built APK itself.
+# 5. The built APK itself. Fail closed: anything not positively recognised as "not debuggable" is a failure.
 if len(sys.argv) > 1:
     apk = sys.argv[1]
-    aapt2 = os.environ.get("AAPT2") or shutil.which("aapt2")
-    if not aapt2: bad.append("aapt2 not found")
+    try:
+        flags = apk_manifest_flags(apk)
+    except ManifestError as e:
+        bad.append(f"APK manifest could not be verified (fail closed): {e}")
     else:
-        xml = subprocess.run([aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk], capture_output=True, text=True).stdout
-        if re.search(r'android:debuggable.*?=\(type 0x12\)0xffffffff', xml): bad.append("APK is DEBUGGABLE (android:debuggable=true)")
-        else: ok.append("APK android:debuggable absent/false")
-        if re.search(r'usesCleartextTraffic.*?0xffffffff', xml): bad.append("APK allows cleartext traffic")
-        if "networkSecurityConfig" in xml: bad.append("APK carries a network security config")
-        if "com.familyhub.app" not in subprocess.run([aapt2, "dump", "badging", apk], capture_output=True, text=True).stdout:
-            bad.append("APK application id is not com.familyhub.app")
+        if flags["debuggable"] is not False:
+            bad.append("APK is DEBUGGABLE (android:debuggable=true)" if flags["debuggable"] else "APK debuggable flag unreadable")
+        else:
+            ok.append("APK android:debuggable absent/false (binary manifest parsed)")
+        if flags["cleartext"]: bad.append("APK allows cleartext traffic")
+        if flags["network_security_config"]: bad.append("APK carries a network security config")
+        if flags["package"] != "com.familyhub.app": bad.append(f"APK application id is {flags['package']!r}, not com.familyhub.app")
+        aapt2 = os.environ.get("AAPT2") or shutil.which("aapt2")
+        if aapt2:   # cross-check with aapt2: both must agree
+            try:
+                text = run_aapt2_xmltree(aapt2, apk)
+                agree = aapt2_debuggable(text)
+                if agree is not flags["debuggable"]:
+                    bad.append(f"aapt2 and the binary manifest parser disagree about debuggable ({agree} vs {flags['debuggable']})")
+                else: ok.append("aapt2 agrees")
+            except ManifestError as e:
+                bad.append(f"aapt2 manifest check failed (fail closed): {e}")
 
 for o in ok: print("PASS", o)
 for b in bad: print("FAIL", b)
