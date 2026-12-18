@@ -1455,41 +1455,52 @@ def release_inert(c):
         raise Fail("release build wrote to the emulator database through a debug flag")
 
 def two_account_safety(c):
-    """S-ISO (docs/QA_TWO_ACCOUNT_SAFETY_FIXTURE.md), the part reachable with the integrated debug flag. Emulator only, synthetic data only.
-    Account A (demo-user) and account B (qa-user-b) each own a private safety record. The real Family safety screen is opened as A:
-    it must restore A's own card and contacts and must never show or change anything of B's. LIMIT (reported, not hidden): DemoActivity
-    keeps env.uid = demo-user whatever auth_uid says, so the screen cannot be opened AS B and the in-app switch A -> B (S-ISO-1/3/6)
-    stays BLOCKED until DemoData.env takes the uid; this scenario proves only the A-side restore and that B's record is untouched."""
+    """S-ISO (docs/QA_TWO_ACCOUNT_SAFETY_FIXTURE.md). Emulator only, synthetic data only, no real account.
+    Account A (demo-user) and account B (qa-user-b) each own a private safety record. The real Family safety screen is opened on ONE install
+    as A, then as B (no app data cleared in between), then as A again. Each session must show only its own card and contact, must never show
+    or change the other account's record. Since #284 DemoData.env takes the synthetic uid (--es auth_uid), so the screen really runs as B.
+    LIMIT (reported, not hidden): the switch is made by relaunching the debug screen with another uid, NOT through the app's own sign-out and
+    sign-in screens, so S-ISO-2 (sign-out clears the phone) and S-ISO-6 (switch while a cloud read is pending) are not covered here."""
     A, B = "demo-user", "qa-user-b"
+    mark = {A: ("O+", "QA-Penicillin", "QA Contact A", "9000000001"), B: ("AB-", "QA-Peanut", "QA Contact B", "9000000002")}
     card = lambda blood, allergy, cname, phone: {"card": {"enabled": True, "bloodGroup": blood, "allergies": allergy, "notes": "", "includeInSms": True},
         "contacts": [{"id": "c1", "name": cname, "phone": phone, "relation": "Friend", "lowBattery": True, "sos": True, "arrival": True}],
         "lowBatteryOn": False, "threshold": 20}
-    for uid, f in ((A, card("O+", "QA-Penicillin", "QA Contact A", "9000000001")), (B, card("AB-", "QA-Peanut", "QA Contact B", "9000000002"))):
-        st = c.rest("PATCH", f"users/{uid}/safety/settings", f)
+    for uid in (A, B):
+        st = c.rest("PATCH", f"users/{uid}/safety/settings", card(*mark[uid]))
         if st != 200:
             raise Fail(f"BLOCKED (not a product defect): could not seed the synthetic safety record of {uid} (HTTP {st})")
     snap = lambda uid: json.dumps(c.db_path(f"users/{uid}/safety"), sort_keys=True, default=str)
-    before_b = snap(B)
-    if "QA-Peanut" not in before_b:
-        raise Fail("BLOCKED (not a product defect): the seeded record of B cannot be read back")
-    adb("shell", "pm", "clear", PKG)   # a clean phone: no leftover safety preferences from an earlier scenario
-    c.launch("safety", extra=AUTH + ("--es", "auth_uid", A)); time.sleep(6)
-    s = c.screen(); seen = []
-    for i in range(4):   # the card and contacts can sit below the fold: read the page, then scroll and read again
-        seen += [v for n in s.nodes for v in (n["text"], n["desc"]) if v]
-        adb("shell", "input", "swipe", "540", "1900", "540", "700", "400"); time.sleep(1); s = c.screen()
-    texts = " | ".join(seen)
-    if not texts:
-        raise Fail("BLOCKED (not a product defect): the Family safety screen could not be read", s)
-    seen_a = "QA Contact A" in texts or "QA-Penicillin" in texts
-    c.step(f"A's own data on screen: {seen_a}")
-    if "QA-Peanut" in texts or "QA Contact B" in texts or "9000000002" in texts:
-        raise Fail("ISOLATION: account B's emergency data is visible while the phone is signed in as A", s)
-    if snap(B) != before_b:
-        raise Fail("ISOLATION: B's private safety record changed during A's session")
-    if not seen_a:
-        raise Fail("BLOCKED (not a product defect): A's own restored card/contact was not found on the screen (locator or restore timing); no isolation breach seen", s)
-    c.step("A sees only A's data; B's record unchanged (A-side only; the A->B in-app switch is BLOCKED, see docstring)")
+    before = {A: snap(A), B: snap(B)}
+    if "QA-Penicillin" not in before[A] or "QA-Peanut" not in before[B]:
+        raise Fail("BLOCKED (not a product defect): the seeded records cannot be read back")
+    adb("shell", "pm", "clear", PKG)   # one clean install; it is NOT cleared again between the sessions
+
+    def session(uid, other):
+        c.launch("safety", extra=AUTH + ("--es", "auth_uid", uid)); time.sleep(7)
+        s = c.screen(); seen = []
+        for _ in range(4):   # the card and contacts can sit below the fold: read the page, then scroll and read again
+            seen += [v for n in s.nodes for v in (n["text"], n["desc"]) if v]
+            adb("shell", "input", "swipe", "540", "1900", "540", "700", "400"); time.sleep(1); s = c.screen()
+        texts = " | ".join(seen)
+        if not texts:
+            raise Fail("BLOCKED (not a product defect): the Family safety screen could not be read", s)
+        own = any(m in texts for m in (mark[uid][1], mark[uid][2], mark[uid][3]))
+        leak = [m for m in (mark[other][1], mark[other][2], mark[other][3]) if m in texts]
+        c.step(f"session as {uid}: own data on screen={own}, other account's markers on screen={leak}")
+        if leak:
+            raise Fail(f"ISOLATION: {other}'s emergency data {leak} is visible while the phone is signed in as {uid}", s)
+        if snap(other) != before[other]:
+            raise Fail(f"ISOLATION: {other}'s private safety record changed during {uid}'s session")
+        return own
+    own_a1 = session(A, B)
+    own_b = session(B, A)
+    own_a2 = session(A, B)
+    missing = [n for n, ok in (("A (first session)", own_a1), ("B", own_b), ("A (second session)", own_a2)) if not ok]
+    if missing:
+        raise Fail("BLOCKED (not a product defect): own restored data not found on screen for " + ", ".join(missing) +
+                   " (locator or restore timing); no cross-account leak was seen in any session")
+    c.step("A, B, A on one install: each shows only its own data; neither record was changed by the other's session")
 
 
 FIXTURES = [
