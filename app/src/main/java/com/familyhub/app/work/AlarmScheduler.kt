@@ -416,17 +416,25 @@ class AlarmActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val code = intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(code)
+        // Taken clears its notification only once the dose is recorded; a failed write leaves it to tap again (H2).
+        if (intent.action != ACTION_TAKEN) nm.cancel(code)
         when (intent.action) {
             ACTION_TAKEN -> {
                 val path = intent.getStringExtra(AlarmScheduler.EXTRA_PATH).orEmpty()
                 val slot = intent.getStringExtra(AlarmScheduler.EXTRA_SLOT).orEmpty()
-                if (path.isBlank() || slot.isBlank()) return
+                if (path.isBlank() || slot.isBlank()) { nm.cancel(code); return }
                 val pending = goAsync()
                 // The same idempotent dose operation as Health and SARAH: a replayed or repeated Taken changes nothing.
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                    try { com.familyhub.app.health.MedicineDoses.set(FirebaseFirestore.getInstance().document(path), slot, true) }
-                    catch (e: Exception) { Log.w("AlarmActionReceiver", "dose not saved: ${e.javaClass.simpleName}") }
+                    try {
+                        com.familyhub.app.health.MedicineDoses.set(FirebaseFirestore.getInstance().document(path), slot, true)
+                        nm.cancel(code)
+                    } catch (e: Exception) {
+                        Log.w("AlarmActionReceiver", "dose not saved: ${e.javaClass.simpleName}")
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(ctx, "The dose was not recorded. Tap Taken again or open Health.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                     finally { pending.finish() }
                 }
             }
