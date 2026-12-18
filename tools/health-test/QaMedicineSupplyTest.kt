@@ -14,7 +14,14 @@ fun finding(name: String, ok: Boolean, detail: Any? = null) {
 }
 fun at(z: String, y: Int, m: Int, d: Int, h: Int, mi: Int = 0): Long = Calendar.getInstance(TimeZone.getTimeZone(z)).apply { clear(); set(y, m - 1, d, h, mi, 0) }.timeInMillis
 
+/** Runs one case with the JVM default zone set to [z] (the app counts days on the phone's own calendar), and always restores the original. */
+fun <T> inZone(z: String, f: () -> T): T {
+    val saved = TimeZone.getDefault()
+    try { TimeZone.setDefault(TimeZone.getTimeZone(z)); return f() } finally { TimeZone.setDefault(saved) }
+}
+
 fun main() {
+    val startZone = TimeZone.getDefault().id
     val ist = "Asia/Kolkata"; val nyc = "America/New_York"
     // Basics
     check("no stock figure: unknown", MedicineSupply.supply(null, 3, null, 0L).status == MedicineSupply.Status.UNKNOWN)
@@ -28,18 +35,18 @@ fun main() {
     // Course ends on the 18th (stored as local noon of the 18th); person checks at 02:00 on the morning of the 18th: one day of doses remains.
     val endIst = at(ist, 2026, 12, 18, 12)
     val nowIst = at(ist, 2026, 12, 18, 2)
-    val needIst = MedicineSupply.unitsNeeded(3, endIst, nowIst)
+    val needIst = inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, nowIst) }
     finding("India 02:00 on the last day: 3 doses a day need 3 units (one day), not 6", needIst == 3, "units needed = $needIst (UTC date of 'now' is the 17th)")
     // Same, mid-morning: both instants fall on the 18th in UTC and IST -> correct.
-    check("India 10:00 on the last day: 3 units", MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 18, 10)) == 3)
+    check("India 10:00 on the last day: 3 units", inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 18, 10)) } == 3)
     // Two days before, early morning.
-    finding("India 03:00 two days before the end: 3 days of doses (3 x 3 = 9)", MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 16, 3)) == 9, "units needed = ${MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 16, 3))}")
+    finding("India 03:00 two days before the end: 3 days of doses (3 x 3 = 9)", inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 16, 3)) } == 9, "units needed = ${inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 16, 3)) }}")
     // Western zone: evening of the last day is already the next UTC day -> zero days needed -> "enough to finish" even with no stock.
     val endNy = at(nyc, 2026, 12, 18, 12); val nowNy = at(nyc, 2026, 12, 18, 21)
-    val s = MedicineSupply.supply(0.0, 3, endNy, nowNy)
+    val s = inZone(nyc) { MedicineSupply.supply(0.0, 3, endNy, nowNy) }
     finding("New York 9 pm on the last day, stock 0: not 'enough to finish'", s.status != MedicineSupply.Status.ENOUGH_TO_FINISH, "status=${s.status}, units needed=${s.unitsNeededToEnd}")
     // After the last day (India, 03:00 on the 19th, still the 18th in UTC): course is over but 1 day still counted.
-    finding("India 03:00 the day after the last day: nothing left to take (0 units)", MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 3)) == 0, "units needed = ${MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 3))}")
+    finding("India 03:00 the day after the last day: nothing left to take (0 units)", inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 3)) } == 0, "units needed = ${inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 3)) }}")
 
 
     // ---- H5 matrix (18 Dec): expected = whole LOCAL calendar days from today to the last day, both included (0 after the last day).
@@ -68,16 +75,17 @@ fun main() {
     var miss = 0
     for (pt in pts) {
         val want = localDays(pt.zone, pt.end, pt.now) * 3
-        val got = MedicineSupply.unitsNeeded(3, pt.end, pt.now)
+        val got = inZone(pt.zone) { MedicineSupply.unitsNeeded(3, pt.end, pt.now) }
         if (got != want) { miss++; println("  H5 miss: ${pt.label}: units needed $got, local-calendar expectation $want") }
     }
     finding("H5 matrix: units needed follow local calendar days at every boundary", miss == 0, "$miss of ${pts.size} points differ")
     // Last-day stock exhaustion (India, mid-morning so the arithmetic is unambiguous).
     val m10 = at(ist, 2026, 12, 18, 10)
-    check("last day, stock 3 of 3 needed: enough to finish", MedicineSupply.supply(3.0, 3, endIst, m10).status == MedicineSupply.Status.ENOUGH_TO_FINISH)
-    check("last day, stock 2 of 3 needed: low, 'Less than a day left'", MedicineSupply.supply(2.0, 3, endIst, m10).let { it.status == MedicineSupply.Status.LOW && MedicineSupply.label(it) == "Less than a day left" })
-    check("last day, stock 0: out of stock", MedicineSupply.supply(0.0, 3, endIst, m10).status == MedicineSupply.Status.OUT)
-    check("the day after the last day, stock 0 (mid-morning): the course is over, so nothing is needed", MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 10)) == 0)
+    check("last day, stock 3 of 3 needed: enough to finish", inZone(ist) { MedicineSupply.supply(3.0, 3, endIst, m10) }.status == MedicineSupply.Status.ENOUGH_TO_FINISH)
+    check("last day, stock 2 of 3 needed: low, 'Less than a day left'", inZone(ist) { MedicineSupply.supply(2.0, 3, endIst, m10) }.let { it.status == MedicineSupply.Status.LOW && MedicineSupply.label(it) == "Less than a day left" })
+    check("last day, stock 0: out of stock", inZone(ist) { MedicineSupply.supply(0.0, 3, endIst, m10) }.status == MedicineSupply.Status.OUT)
+    check("the day after the last day, stock 0 (mid-morning): the course is over, so nothing is needed", inZone(ist) { MedicineSupply.unitsNeeded(3, endIst, at(ist, 2026, 12, 19, 10)) } == 0)
+    check("the default time zone was restored after every case", TimeZone.getDefault().id == startZone)
     println(if (failures == 0) "ALL PASSED ($findings findings)" else "FAILURES: $failures")
     if (failures > 0) System.exit(1)
 }
