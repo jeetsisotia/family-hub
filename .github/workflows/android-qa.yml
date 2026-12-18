@@ -140,6 +140,8 @@ jobs:
           echo "count=$c" >> "$GITHUB_OUTPUT"
           e=$(grep -o '^e2e=.*' scope.log | cut -d= -f2)
           [ "${{ steps.mode.outputs.dup }}" = true ] && e=skip
+          # An explicit fixture dispatch must never be skipped because the branch has no app change against main (run 50312022388).
+          [ "${{ inputs.e2e_fixtures }}" = true ] && [ "${{ steps.mode.outputs.dup }}" != true ] && e=all
           echo "e2e=${e:-all}" >> "$GITHUB_OUTPUT"
           { echo "### Android QA scope"; echo; echo "Mode: ${{ steps.mode.outputs.mode }}"; head -1 scope.log; echo "e2e scenarios: ${e:-all}"; } >> "$GITHUB_STEP_SUMMARY"
 
@@ -199,7 +201,7 @@ jobs:
 
   build:
     needs: plan
-    if: ${{ needs.plan.outputs.count != '0' && needs.plan.outputs.allowed == 'true' }}
+    if: ${{ (needs.plan.outputs.count != '0' || (inputs.e2e_fixtures && needs.plan.outputs.dup != 'true')) && needs.plan.outputs.allowed == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
