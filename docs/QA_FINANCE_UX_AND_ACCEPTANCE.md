@@ -35,3 +35,22 @@ Evidence level: **SOURCE READING ONLY** (baseline `main`). Nothing here was run 
 
 ## D. Limits
 Source reading only; no visuals; the duplication finding says the same list is rendered in three places, not which user path hits which. Primary's FX-4 per-currency report screen is not built yet, so section C.5 is acceptance for a future screen.
+
+## E. Cross-module navigation and overloaded-action review (source level, candidate ed6a41d1; nothing seen on a device)
+Method: every route offered by `Hubs.kt` (6 hubs: health 10, money 23, home 10, life 9, apps 21, reminders 10 entries), the Library (`YouScreen.kt`, 83 entries), the Home secondary destinations and Home blocks was listed mechanically and counted; `@Composable` functions were counted for action controls (buttons, chips, menu items, switches) and dialogs. Counts are static: they are controls in the source, not controls visible at one time.
+
+**N-1 Routes offered from several places.** 35 routes are offered from one place, 59 from two, **11 from three**: `reminders`, `cards`, `subscriptions`, `import`, `maintenance`, `vehicles`, `birthdays` (each in a domain hub, the Reminders hub and the Library), `command_centre`, and `finance`, `calendar`, `assistant` (Home block, Home secondary destination and Library). **8 routes are listed in two hubs**: `reminders`, `cards`, `subscriptions`, `policies`, `import`, `maintenance`, `vehicles`, `birthdays`. Some of this is intended (a due date is also a reminder), but the rule is not written down and no entry says which is canonical.
+**N-2 One feature, several names.** **25 routes carry different titles in different places**, e.g. `cards` is "Card bills" and "Credit cards"; `import` is "Find in SMS & Gmail" and "Import bank alerts"; `maintenance` is "Home service" and "Maintenance"; `policies` is "Insurance" and "Insurance policies"; `command_centre` is "Command centre" and "Family centre"; `agent_jobs` is "Career" and "Job applications"; `planner` is "Daily planner" and "My day"; `agent` is "AI tasks" and "Agents". A person searching, being told by the assistant, or reading a notification cannot be sure these are the same screen.
+**N-3 The Money directory is rendered three times** (section A.1 above).
+**N-4 Candidates for overloaded screens** (action controls / dialogs / composable length): `BrowserContent` 37 / 5 / 419, `UniversalChatScreen` 29 / 1 / 628, `DataToolsScreen` 24 / 0 / 436, `ChatScreen` 19 / 2 / 808, `TransactionsScreen` 17 / 1 / 426, `ImportScreen` 17 / 0 / 726, `CategoriesScreen` 17, `HealthScreen` 16 / 0 / 679, `SafetyScreen` 16 / 0 / 496; money sheets `TransactionSheet` 13, `DueSheet` 13, `BulkActionBar` 12. 9 of 442 composables have 15 or more action controls. This only identifies where to look; whether any of them is confusing is a visual question.
+
+**Acceptance tests for every module (extends F-NAV and F-TXN):**
+| ID | Requirement | Test |
+|---|---|---|
+| U-NAV-1 | One canonical home per feature, written down | A table route -> canonical hub; every other entry point is a labelled shortcut that opens the same screen; no route listed twice in one hub; CI check that fails when a route appears in two hubs without an entry in the table. |
+| U-NAV-2 | One name per route | CI check over `Hubs.kt`, Library, Home, notifications and search results: the title for a route is identical everywhere (the 25 differences above must be resolved or explained as intentional). |
+| U-NAV-3 | A directory appears once on a path | On Explore > domain > screen, the same tile list is not rendered twice; verified by emulator scroll of each hub, and by counting composables that render `Hubs.<x>.items`. |
+| U-NAV-4 | Back, scroll and state restoration | From each of the 6 hubs open tile N after scrolling, Back, rotate, process-death restore: same position, same filters, same space (personal / family). |
+| U-ACT-1 | At most one primary and one secondary action visible; the rest behind "More"; destructive actions need confirmation; actions that cannot apply are absent | Per overloaded candidate in N-4, a screenshot-based review on the emulator with 200% font scale. |
+| U-ACT-2 | Same action, same wording and place | Delete, Edit, Share, Export have one label and position across modules. |
+| U-A11Y-1 | TalkBack names, 48 dp targets, focus order, colour not the only signal | Run on the six hubs and the N-4 screens (emulator accessibility checks now; TalkBack on a physical device remains BLOCKED). |
