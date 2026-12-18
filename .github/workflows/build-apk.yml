@@ -196,7 +196,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail   # a failing gate must fail the step even through `tee` (fail closed)
-          export AAPT2=/usr/local/lib/android/sdk/build-tools/35.0.0/aapt2
+          export AAPT2=/usr/local/lib/android/sdk/build-tools/35.0.0/aapt2 REQUIRE_AAPT2=1
+          test -x "$AAPT2" || { echo "::error::aapt2 missing: the mandatory cross-check cannot run"; exit 1; }
           python3 tools/release-gates/prod_gate.py app/build/outputs/apk/smsDebug/app-smsDebug.apk | tee prod-gate.txt
           # Regression tests, plus two REAL controls: the published Build 357 APK (known debuggable) must be REJECTED and
           # this build's APK must be ACCEPTED (QA GATE-3/GATE-4; the gate fails closed on unreadable manifests).

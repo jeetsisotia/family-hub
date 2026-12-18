@@ -98,6 +98,50 @@ check("gate exits 1 for an empty manifest", r.returncode == 1 and "fail closed" 
 r = gate(apk_with(build_axml(pkg="com.evil.app")))
 check("gate exits 1 for another application id", r.returncode == 1, r.stdout[-300:])
 
+# ---- GATE-6 / GATE-7: fuzz regression. Corrupting a DEBUGGABLE manifest may raise ManifestError or still read as debuggable;
+# it must NEVER read as "not debuggable", and must never escape as a raw struct/index/value error.
+import random
+def fuzz_flips(data, positions, label):
+    bad_clean, bad_exc = [], []
+    for bit in positions:
+        b = bytearray(data); b[bit // 8] ^= 1 << (bit % 8)
+        try:
+            flags = apk_manifest_flags(apk_with(bytes(b)))
+            if flags["debuggable"] is not True: bad_clean.append(bit)
+        except ManifestError:
+            pass
+        except Exception as e:
+            bad_exc.append((bit, type(e).__name__))
+    check(f"fuzz {label}: no corruption reads as not-debuggable ({len(positions)} flips)", not bad_clean, bad_clean[:5])
+    check(f"fuzz {label}: no raw exception escapes ({len(positions)} flips)", not bad_exc, bad_exc[:5])
+dbg = build_axml(app_attrs=[boolattr("debuggable", True)])
+# Exempt only the 4-byte NAME INDEX of the debuggable attribute (the last attribute, 20 bytes at the end): re-pointing it at another string
+# changes the attribute's resource id with it (Android resolves the id through that same index), i.e. a genuinely different, valid manifest.
+# That case is covered by the mandatory aapt2 cross-check and by the on-device "not debuggable" check in the upgrade job.
+name_idx = range((len(dbg) - 20 + 4) * 8, (len(dbg) - 20 + 8) * 8)
+fuzz_flips(dbg, [b for b in range(len(dbg) * 8) if b not in name_idx], "synthetic manifest, every single-bit flip")
+# a name bit flipped while the resource id stays: previously read as clean (GATE-7)
+names_at = dbg.find("debuggable".encode("utf-16le"))
+flipped = bytearray(dbg); flipped[names_at] ^= 0x01
+check("GATE-7: name changed but resource id 0x0101000f kept -> rejected", raises(apk_manifest_flags, apk_with(bytes(flipped))) is True)
+real = os.environ.get("PROD_GATE_DEBUGGABLE_APK")
+if real:
+    with zipfile.ZipFile(real) as z: real_manifest = z.read("AndroidManifest.xml")
+    rnd = random.Random(20261218)
+    fuzz_flips(real_manifest, [rnd.randrange(len(real_manifest) * 8) for _ in range(3000)], "real Build 357 manifest, 3000 seeded flips")
+    for cut in range(0, len(real_manifest), 7):
+        try:
+            if apk_manifest_flags(apk_with(real_manifest[:cut]))["debuggable"] is not True: fails += 1; print("FAIL truncation read clean", cut); break
+        except ManifestError: pass
+        except Exception as e: fails += 1; print("FAIL truncation raw exception", cut, type(e).__name__); break
+    else: print("PASS fuzz real manifest: every 7th-byte truncation fails closed")
+# the gate must require aapt2 when REQUIRE_AAPT2=1
+def gate_env(apk, **extra):
+    env = dict(os.environ); env.pop("AAPT2", None); env.update(extra); env["PATH"] = "/usr/bin:/bin"
+    return subprocess.run([sys.executable, str(HERE / "prod_gate.py"), apk], capture_output=True, text=True, env=env, cwd=HERE.parent.parent)
+r = gate_env(apk_with(build_axml(app_attrs=[boolattr("debuggable", False)])), REQUIRE_AAPT2="1")
+check("GATE-7: gate fails when aapt2 is mandatory but missing", r.returncode == 1 and "mandatory" in r.stdout, r.stdout[-200:])
+
 # ---- real-APK controls (CI and local, when supplied)
 neg = os.environ.get("PROD_GATE_DEBUGGABLE_APK")
 if neg:

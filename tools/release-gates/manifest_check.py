@@ -58,6 +58,9 @@ def parse_axml(data):
             if strings is None: raise ManifestError("element before string pool")
             ns, name = struct.unpack_from("<ii", data, pos + 16)
             astart, asize, acount = struct.unpack_from("<HHH", data, pos + 24)
+            # Android requires exactly this layout; anything else could hide an attribute from this reader (fail closed).
+            if astart != 20 or asize != 20 or csize != 16 + astart + acount * asize:
+                raise ManifestError("element attribute table is inconsistent")
             ename = strings[name] if 0 <= name < len(strings) else ""
             attrs = {}
             for i in range(acount):
@@ -79,12 +82,24 @@ def parse_axml(data):
 
 
 def _flag(app, name, rid):
-    """True/False when present as a boolean, None when absent. Anything else is unreadable -> ManifestError."""
-    if name not in app: return None
-    val, got = app[name]
-    if got not in (0, rid): raise ManifestError(f"attribute {name} has an unexpected resource id")
-    if isinstance(val, bool): return val
+    """Look the attribute up by RESOURCE ID (what Android does), not by its name string (GATE-7).
+    True/False when present as a boolean, None when absent. The name and the id must agree: an attribute that has the
+    id but another name, or the name but another id, is a malformed manifest -> ManifestError (fail closed)."""
+    found = []
+    for nm, (val, got) in app.items():
+        if got == rid and nm != name: raise ManifestError(f"attribute with resource id {rid:#x} is named {nm!r}, expected {name!r}")
+        if nm == name and got not in (0, rid): raise ManifestError(f"attribute {name} has an unexpected resource id {got:#x}")
+        if got == rid or (nm == name and got == 0): found.append(val)
+    if not found: return None
+    if len(found) > 1: raise ManifestError(f"attribute {name} appears more than once")
+    if isinstance(found[0], bool): return found[0]
     raise ManifestError(f"attribute {name} is not a boolean")
+
+
+def _has(app, name, rid):
+    for nm, (_val, got) in app.items():
+        if got == rid and nm != name: raise ManifestError(f"attribute with resource id {rid:#x} is named {nm!r}, expected {name!r}")
+    return any(got == rid or nm == name for nm, (_v, got) in app.items())
 
 
 def apk_manifest_flags(apk):
@@ -93,12 +108,17 @@ def apk_manifest_flags(apk):
             data = z.read("AndroidManifest.xml")
     except (OSError, KeyError, zipfile.BadZipFile) as e:
         raise ManifestError(f"cannot read AndroidManifest.xml from {apk}: {e}")
-    m = parse_axml(data)
+    try:
+        m = parse_axml(data)
+    except ManifestError:
+        raise
+    except (struct.error, IndexError, ValueError, OverflowError, MemoryError, UnicodeError, KeyError, TypeError) as e:
+        raise ManifestError(f"malformed manifest ({type(e).__name__}: {e})")   # GATE-6
     app = m["application"]
     debuggable = _flag(app, "debuggable", ANDROID_DEBUGGABLE)
     return {"package": m["package"], "debuggable": bool(debuggable) if debuggable is not None else False,
             "cleartext": bool(_flag(app, "usesCleartextTraffic", ANDROID_CLEARTEXT)),
-            "network_security_config": "networkSecurityConfig" in app}
+            "network_security_config": _has(app, "networkSecurityConfig", ANDROID_NSC)}
 
 
 def run_aapt2_xmltree(aapt2, apk):

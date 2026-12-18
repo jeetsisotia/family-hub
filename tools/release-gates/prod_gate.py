@@ -61,6 +61,8 @@ if len(sys.argv) > 1:
         if flags["network_security_config"]: bad.append("APK carries a network security config")
         if flags["package"] != "com.familyhub.app": bad.append(f"APK application id is {flags['package']!r}, not com.familyhub.app")
         aapt2 = os.environ.get("AAPT2") or shutil.which("aapt2")
+        if not aapt2 and os.environ.get("REQUIRE_AAPT2") == "1":
+            bad.append("aapt2 cross-check is mandatory (REQUIRE_AAPT2=1) but aapt2 was not found")   # GATE-7
         if aapt2:   # cross-check with aapt2: both must agree
             try:
                 text = run_aapt2_xmltree(aapt2, apk)
