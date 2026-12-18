@@ -278,17 +278,10 @@ jobs:
             adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
             convert "shots/$1-full.png" -resize 432x -quality 70 "shots/$1.jpg" 2>/dev/null && echo "SHOT_$1:$(base64 -w0 "shots/$1.jpg")"
           }
-          # REL-1: the published APK is not debuggable, so the screen checks below (they use the DemoActivity test database,
-          # which is only enabled when BuildConfig.DEBUG) run on the debuggable test edition of the SAME code (smsE2e: same
-          # R8 settings and signing key). First the real production APK is installed, launched, checked for a crash and
-          # proven not debuggable (run-as must be refused); the test edition then updates it in place.
-          adb install -r apk/app-smsDebug.apk
-          adb logcat -c
-          adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 15
-          if adb logcat -b crash -d | grep -q "Process: $PKG"; then echo "CHECK production APK launches without a crash: FAIL" | tee -a shots/checks.txt; else echo "CHECK production APK launches without a crash: PASS" | tee -a shots/checks.txt; fi
-          if adb shell dumpsys package $PKG | grep -qE "pkgFlags=\[.*DEBUGGABLE"; then echo "CHECK production APK is not debuggable on the device: FAIL" | tee -a shots/checks.txt; else echo "CHECK production APK is not debuggable on the device: PASS" | tee -a shots/checks.txt; fi
-          if adb shell "run-as $PKG id" 2>&1 | grep -qi "not debuggable"; then echo "CHECK run-as is refused for the production APK: PASS" | tee -a shots/checks.txt; else echo "CHECK run-as is refused for the production APK: FAIL" | tee -a shots/checks.txt; fi
-          adb shell am force-stop $PKG
+          # REL-1: the published APK is not debuggable, so these screen checks (they drive the DemoActivity test database,
+          # enabled only when BuildConfig.DEBUG) run on the debuggable test edition of the SAME code (smsE2e: same R8
+          # settings and signing key). The production APK itself is proven by the production gate, the upgrade check
+          # (install, launch, not debuggable, run-as refused) and the Android 16 job.
           adb install -r apk/app-smsE2e.apk
           adb logcat -c
           adb shell am start -W -n $PKG/.MainActivity

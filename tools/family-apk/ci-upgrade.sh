@@ -98,6 +98,11 @@ new_version=$(field versionCode | cut -d' ' -f1)
 app_files > "$out/files-after.txt"
 missing=$(comm -23 "$out/files-before.txt" "$out/files-after.txt" || true)
 [ -z "$missing" ] && result "databases and preferences kept" PASS || { echo "Missing after update: $missing"; result "databases and preferences kept" FAIL; }
+# REL-1: the candidate is the production APK and must not be debuggable on the device.
+if adb shell dumpsys package "$PKG" | grep -qE 'pkgFlags=\[.*DEBUGGABLE'; then result "candidate is not debuggable on the device" FAIL
+else result "candidate is not debuggable on the device" PASS; fi
+if adb shell "run-as $PKG id" 2>&1 | grep -qi "not debuggable"; then result "run-as is refused for the candidate" PASS
+else result "run-as is refused for the candidate" FAIL; fi
 launch 30 candidate-opened && result "candidate opens after update without a crash" PASS \
   || result "candidate opens after update without a crash" FAIL
 app_files > "$out/files-after-launch.txt"
