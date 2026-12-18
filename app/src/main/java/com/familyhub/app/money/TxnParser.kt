@@ -109,7 +109,7 @@ object TxnParser {
     )
 
     private val foreignPartsRx = Regex("""(?i)(?:\b(usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|thb|myr|hkd|sar|qar|nzd|cny|omr|kwd|bhd|lkr|npr)(?![a-z])|([${'$'}€£¥]))\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
-    private val referenceBeforeRx = Regex("""(?i)\b(ref|reference|txn|trn|id|no|number|order|rrn|utr|imps|neft|upi)\W*$""")
+    private val referenceBeforeRx = Regex("""(?i)\b(ref|reference|txn|trn|id|no|number|order|rrn|utr|imps|neft|upi|auth)\W*$""")
     private val limitContextRx = Regex("""(?i)(avl|avail|available|limit|lmt|bal|balance)\W*(?:[a-z.]{0,12}\W*){0,2}$""")
 
     fun foreignLabel(code: String, amount: Double): String =

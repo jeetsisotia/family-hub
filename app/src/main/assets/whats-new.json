@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 35, "build": 357, "web": false, "date": "Dec 2026", "title": "Safer goal withdrawals", "items": [
+      {"emoji": "🎯", "text": "Taking money out of a goal can no longer remove more than is saved, so nobody's share goes negative."},
+      {"emoji": "💳", "text": "Bank messages with an Auth reference such as Auth CHF12345 are no longer read as a foreign spend."}
+    ]},
     {"id": 34, "build": 356, "web": false, "date": "Dec 2026", "title": "Fewer wrong amounts, better medicine counts", "items": [
       {"emoji": "💳", "text": "Bank messages with a reference number that starts with a currency code (for example Ref SAR1234) are no longer mistaken for a foreign spend. The rupee amount is recorded as before."},
       {"emoji": "💊", "text": "Medicine supply now counts days on your own calendar, so the last day of a course is right early in the morning and late in the evening."},
