@@ -1125,6 +1125,89 @@ def f6_assistant_retry(c):
     c.warn("expense total (4000 paise) NOT verified: the demo assistant has no AI key, so the Rs. 40 expense card is not offered")
 
 
+# Opt-in debug extras the release owner may add to DemoActivity.kt (debug builds, store=emulator only). Until they exist the
+# fixtures that need them end as BLOCKED, never as a pass and never as a product finding.
+LIVE_MODULES = ("--es", "live_modules", "1")      # generic module screens follow the emulator database instead of static sample data
+AI_SCRIPT_EXPENSE = ("--es", "ai_script", "expense40")   # the assistant answers with ONE fixed expense card (Rs. 40, travel, HDFC, UPI, Rajesh), no AI service
+
+
+def f6_expense_total(c):
+    """F6 complete: a deterministic expense card is saved with the acknowledgement stalled, then retried. Exactly ONE live expense
+    may exist, its amount must be 4000 paise (Rs. 40.00) and its id must be the stable per-card id ('ai...')."""
+    def mine():
+        return [d for d in c.db("expenses") if "Rajesh" in json.dumps(d) and d.get("isDeleted") not in (True, "true")]
+    before = len(mine()); c.net("stall_ack")
+    c.launch("assistant", extra=AUTH + AI_SCRIPT_EXPENSE); time.sleep(4)
+    if not c.screen().has("Rajesh"):
+        c.net("forward")
+        raise Fail("BLOCKED (not a product defect): no scripted expense card; needs the opt-in debug flag ai_script=expense40 in DemoActivity.kt (owner approval pending on #118)", c.screen())
+    lb = tap_any(c, ["Add", "Save", "Confirm", "Add expense", "Log"])
+    c.step(f"tapped '{lb}' on the expense card with the server acknowledgement stalled")
+    time.sleep(12); c.snap("after stalled save")
+    c.net("forward"); time.sleep(2)
+    if c.screen().find("Retry", True):
+        c.tap("Retry", exact=True, wait=4); c.step("tapped Retry")
+    else:
+        c.step("no Retry shown (the write was acknowledged once the network came back)")
+    time.sleep(8)
+    rows = mine(); ids = sorted(d["_id"] for d in rows)
+    paise = [round(float(d.get("amountInr") or 0) * 100) for d in rows]
+    c.step(f"persisted: {len(rows)} live Rajesh expense(s) {ids}, amounts {paise} paise (before: {before})")
+    if len(rows) - before != 1:
+        dump_db(); raise Fail(f"F6 reproduced: {len(rows) - before} new live expense records for ONE card (expected exactly 1): {ids}", c.screen())
+    if sum(paise) - 0 != sum(paise[:before]) + 4000:
+        raise Fail(f"F6: the live Rajesh total is {sum(paise)} paise, expected {sum(paise[:before]) + 4000}", c.screen())
+    if not any(str(d["_id"]).startswith("ai") for d in rows):
+        raise Fail(f"F6: record ids {ids} do not use the stable per-card 'ai' id", c.screen())
+
+
+def _app_remote_peers():
+    """Established TCP peers of the app uid other than the host loopback/emulator addresses, read from /proc/net/tcp{,6}.
+    Returns (peers, readable). Not readable on some images: the caller then reports a WARNING, never a pass."""
+    uid = adb("shell", "stat", "-c", "%u", f"/data/data/{PKG}", timeout=20).strip() or ""
+    peers, readable = set(), False
+    for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+        out = adb("shell", "cat", f, timeout=20)
+        if "local_address" not in out:
+            continue
+        readable = True
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) < 8 or parts[3] != "01":      # 01 = ESTABLISHED
+                continue
+            rem = parts[2].split(":")[0]
+            if rem in ("0100007F", "00000000000000000000000001000000", "0A00022F") or rem.endswith("0100007F") and len(rem) == 32:
+                continue
+            if parts[7] == uid or not uid:
+                peers.add(parts[2])
+    return peers, readable
+
+
+def search_no_egress(c):
+    """A02: typing in Search must send nothing off the phone. The screen is opened, words are typed, and the app's TCP peers are
+    sampled before, during and after: no new peer may appear while typing. (Taps on 'Wikipedia', 'Search connected apps' and
+    'Search Google' are the ONLY allowed outbound paths and are deliberately not pressed.) Synthetic words only."""
+    c.launch("search", extra=AUTH); time.sleep(3)
+    base, readable = _app_remote_peers()
+    c.step(f"before typing: {len(base)} remote peer(s) (readable={readable})")
+    c.fill("Search everything", "paracetamol Rajesh HDFC 4321", clear=True)
+    seen = set()
+    for _ in range(6):
+        time.sleep(1.5); peers, _r = _app_remote_peers(); seen |= peers
+    new = sorted(seen - base)
+    c.step(f"while typing: new remote peers = {new}")
+    for lb in ("Wikipedia", "Search Google", "Ask AI"):
+        if not c.screen().find(lb, True):
+            c.warn(f"the outside-search choice '{lb}' is not offered after typing (expected)")
+    if not readable:
+        c.warn("connection table not readable on this image; no-egress proof is NOT established")
+    elif new:
+        raise Fail(f"search egress: new remote connection(s) while only typing: {new}", c.screen())
+    else:
+        c.step("no new remote connection while typing")
+
+
+
 def s1_concurrent_edit(c):
     """S1: a person opens a record, someone else saves a new number, then the first person saves an unrelated edit and keeps
     both changes. The newer number must survive. The record is seeded with a whole number (stored as an integer, as older data is)."""
@@ -1134,7 +1217,9 @@ def s1_concurrent_edit(c):
             "visibility": "Only me", "_private": True, "createdByUid": UID, "createdByName": "Demo", "createdAt": now - 200000}
     if c.rest("PATCH", path, base) != 200:
         raise Fail("harness: could not seed the S1 record")
-    c.launch("wishlist", extra=AUTH); time.sleep(3); c.expect("QA S1 Wish"); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
+    c.launch("wishlist", extra=AUTH + LIVE_MODULES); time.sleep(3)
+    if not c.screen().has("QA S1 Wish"):
+        raise Fail("BLOCKED (not a product defect): the debug demo shows static sample data for this module; it needs the opt-in debug flag live_modules=1 in DemoActivity.kt (owner approval pending on #118)", c.screen()); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
     try:
         c.tap_scrolling("Edit")
     except Exception:
@@ -1162,6 +1247,8 @@ def s1_concurrent_edit(c):
 FIXTURES = [
     ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
     ("fixture_s1_concurrent_edit", "Life", s1_concurrent_edit),
+    ("fixture_f6_expense_total", "Money", f6_expense_total),
+    ("fixture_search_no_egress", "Life", search_no_egress),
 ]
 
 
