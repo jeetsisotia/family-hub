@@ -89,6 +89,18 @@ fun main() {
     val feeF = ForeignMoney.fields("USD", "10", "", null, "", "15")
     check("FX-4: bank fee is stored when entered and refused when negative", feeF.fields["fxFeeInr"] == 15.0 && ForeignMoney.fields("USD", "10", "", null, "", "-1").error != null)
 
+    // Rate priority
+    val settled = ForeignMoney.rateUsed(mapOf("foreignAmount" to 10.0, "amountInr" to 842.0, "fxRate" to 80.0, "fxRefRate" to 79.0))
+    check("rate: the statement's settled rupees outrank your rate and a reference (842 / 10 = 84.2)", settled.kind == ForeignMoney.RateKind.SETTLED && settled.rate == 84.2)
+    val own = ForeignMoney.rateUsed(mapOf("foreignAmount" to 10.0, "rupeeAmountMissing" to true, "amountInr" to 10.0, "fxRate" to 80.0, "fxRateDateMillis" to 5L, "fxRateSource" to "Card app", "fxRefRate" to 79.0))
+    check("rate: with no settled rupees your own rate is used, with its date and source", own.kind == ForeignMoney.RateKind.ENTERED && own.rate == 80.0 && own.dateMillis == 5L && own.source == "Card app")
+    val ref = ForeignMoney.rateUsed(mapOf("foreignAmount" to 10.0, "rupeeAmountMissing" to true, "fxRefRate" to 79.0, "fxRefRateDateMillis" to 9L, "fxRefSource" to "ECB"))
+    check("rate: a reference rate is used only when nothing else exists, labelled as an estimate", ref.kind == ForeignMoney.RateKind.REFERENCE && ref.rate == 79.0 && ref.kind.label.contains("estimate"))
+    check("rate: nothing known means no rate, never a guess", ForeignMoney.rateUsed(mapOf("foreignAmount" to 10.0, "rupeeAmountMissing" to true)).kind == ForeignMoney.RateKind.NONE)
+    val rf = ForeignMoney.referenceFields("79.5", 7L, "ECB")
+    check("reference rate is stored under its own keys, never in the transaction's own rate", rf.fields.keys == setOf("fxRefRate", "fxRefRateDateMillis", "fxRefSource") && !rf.fields.containsKey("fxRate"))
+    check("reference rate needs a date and a positive number", ForeignMoney.referenceFields("79.5", null, "").error != null && ForeignMoney.referenceFields("-1", 1L, "").error != null && ForeignMoney.referenceFields("", null, "").fields.isEmpty())
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

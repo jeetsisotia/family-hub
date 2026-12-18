@@ -77,6 +77,8 @@ object ForeignMoney {
 
     /** The keys a save must remove when the person clears the foreign section. */
     val KEYS = listOf("foreignCurrency", "foreignAmount", "fxRate", "fxRateDateMillis", "fxRateSource", "fxFeeInr")
+    /** Reference-rate keys. They are separate from the transaction's own rate and are never copied into it. */
+    val REF_KEYS = listOf("fxRefRate", "fxRefRateDateMillis", "fxRefSource")
 
     fun hasSource(r: Map<String, Any?>): Boolean =
         listOf("accountId", "cardId", "paymentMethod").any { (r[it] as? String).orEmpty().isNotBlank() }
@@ -172,5 +174,35 @@ object ForeignMoney {
         for (l in r.lines) sb.append("${l.currency},${l.entries},${String.format(java.util.Locale.US, "%.2f", l.foreignTotal)},${inr(l.settledPaise)},${l.missingRupee},${l.withRate},${inr(l.markupPaise)},${inr(l.feesPaise)}\n")
         sb.append("All currencies (rupees settled),${r.lines.sumOf { it.entries }},,${inr(r.settledPaise)},${r.missingRupee},${r.lines.sumOf { it.withRate }},${inr(r.markupPaise)},${inr(r.feesPaise)}\n")
         return sb.toString()
+    }
+
+    enum class RateKind(val label: String) { SETTLED("Settled by your statement"), ENTERED("Rate you entered"), REFERENCE("Reference rate (estimate)"), NONE("No rate") }
+    class RateUsed(val rate: Double?, val kind: RateKind, val dateMillis: Long?, val source: String)
+
+    /**
+     * Which rate describes a foreign spend. The rupees your statement actually settled come first (rate = rupees / foreign amount),
+     * then the rate you entered for that transaction, then, only if you chose to save one, a reference rate, labelled as an estimate.
+     * A later reference rate never replaces a transaction's own rate.
+     */
+    fun rateUsed(t: Map<String, Any?>): RateUsed {
+        val fa = (t["foreignAmount"] as? Number)?.toDouble()
+        val inr = (t["amountInr"] as? Number)?.toDouble()
+        if (fa != null && fa > 0.0 && inr != null && inr > 0.0 && t["rupeeAmountMissing"] != true)
+            return RateUsed(Math.round(inr / fa * 1_000_000.0) / 1_000_000.0, RateKind.SETTLED, null, "Statement")
+        val own = (t["fxRate"] as? Number)?.toDouble()
+        if (own != null && own > 0.0) return RateUsed(own, RateKind.ENTERED, (t["fxRateDateMillis"] as? Number)?.toLong(), (t["fxRateSource"] as? String).orEmpty())
+        val ref = (t["fxRefRate"] as? Number)?.toDouble()
+        if (ref != null && ref > 0.0) return RateUsed(ref, RateKind.REFERENCE, (t["fxRefRateDateMillis"] as? Number)?.toLong(), (t["fxRefSource"] as? String).orEmpty())
+        return RateUsed(null, RateKind.NONE, null, "")
+    }
+
+    /** Fields to store a reference rate beside (not instead of) the transaction's own rate. Blank clears it. */
+    fun referenceFields(rateText: String, dateMillis: Long?, source: String): Parsed {
+        val t = rateText.replace(",", "").trim()
+        if (t.isEmpty()) return Parsed(emptyMap())
+        val r = t.toDoubleOrNull()
+        if (r == null || !r.isFinite() || r <= 0.0) return Parsed(emptyMap(), "Enter the reference rate above zero, or leave it blank.")
+        if (dateMillis == null) return Parsed(emptyMap(), "Choose the date of the reference rate.")
+        return Parsed(mapOf("fxRefRate" to r, "fxRefRateDateMillis" to dateMillis, "fxRefSource" to source.trim().ifBlank { "Reference rate" }.take(60)))
     }
 }
