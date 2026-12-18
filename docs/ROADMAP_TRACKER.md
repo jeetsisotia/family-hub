@@ -52,3 +52,4 @@ The original SUPER_APP_FREE_BLUEPRINT.md is still missing and is **not** claimed
 | Security & cost | §I | ₹0 cost gate, CodeQL, rules tests (audit fixed #139), #117 PostHog on hold (owner) | Ongoing | Keep gates green |
 
 | 2.5 premium UI/UX (19 Dec) | Owner-approved direction: 2.5.0–2.5.9, five-vs-four navigation evaluation, Settings restructure (12 sections), AI agent + embedded browser requirements | Direction recorded in SARAH_AI_VERSION_ROADMAP.md; nothing implemented | Planned | 2.5.0 audit and app previews before any navigation change; Build 367 not delayed |
+| Requirement closure (19 Dec) | One canonical matrix v2.1 to v10, lifecycle states, existing-vs-new | `docs/REQUIREMENT_CLOSURE_MATRIX.md` (57 rows; 0 accepted or closed) | Planned/in progress | Audit each family's remaining requirements into it |

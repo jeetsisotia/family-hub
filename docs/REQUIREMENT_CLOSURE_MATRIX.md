@@ -8,7 +8,7 @@ planned, designed, developed (code written), integrated (merged to main), tested
 
 ## Fields kept per requirement
 
-Requirement ID, milestone, priority, source, owner, dependencies, user journey, implementation, acceptance criteria, evidence, released build, remaining gap, next action. In this file the journey and acceptance criteria share one column, source is the owner direction of 19 Dec 2026 unless stated, owner is Primary Claude unless stated (QA owns the acceptance evidence), and released build is none for every row below because nothing here is in a published build yet. Priority is P0 for data integrity, security and money accuracy (v2.1, v2.2, v2.3 medicine safety) and P1 or lower elsewhere.
+Requirement ID, milestone, priority, source, owner, dependencies, user journey, implementation, acceptance criteria, evidence, released build, remaining gap, next action. In this file the journey and acceptance criteria share one column, source is the owner direction of 19 Dec 2026 unless stated, owner is Primary Claude unless stated (QA owns the acceptance evidence), and released build is left out of the rows: the 19 Dec work is not in a published build, and builds 345 to 366 have no physical-device acceptance. Priority is P0 for data integrity, security and money accuracy (v2.1, v2.2, v2.3 medicine safety) and P1 or lower elsewhere.
 
 ## Classification
 
@@ -151,7 +151,7 @@ Requirements listed: 57. By state: planned 29, designed 15, developed 3, integra
 
 By class: existing 3, existing-extended 24, new 30.
 
-Released or accepted: 0. "Tested" means automated evidence at source or unit level only (QaMoneyPlansPropertyTest ran in CI; the others ran locally). No row has physical-device acceptance. These rows are the owner's direction for v2.3 onwards; each family's remaining requirements are added under the same IDs as they are audited, so the count is a floor, not the total.
+Accepted or closed: 0. Released by this matrix's own definition (new work in a published build): 0. "Tested" means automated evidence at source or unit level only (QaMoneyPlansPropertyTest ran in CI; the others ran locally). No row has physical-device acceptance. These rows are the owner's direction for v2.3 onwards; each family's remaining requirements are added under the same IDs as they are audited, so the count is a floor, not the total.
 
 ## External dependencies, free capabilities and conditional feasibility
 
