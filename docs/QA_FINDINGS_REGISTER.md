@@ -98,3 +98,16 @@ Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emula
 | WIN-RESTORE-OTHER | PASS (rejected, nothing restored) |
 | WIN-RELEASE-INERT | BLOCKED by my own guard |
 | REL-1 | Published Build 357 APK is debuggable (`android:debuggable=true`, built by `assembleSmsDebug`), so `BuildConfig.DEBUG` is true in the published app; the release-inert premise needs redefining. Decision: Primary/owner |
+
+## QA probe: WorkoutRecords and WaterSync (source on Build 357 / PR #280 head; local JVM; `tools/health-test/QaWorkoutWaterProbeTest.kt`)
+
+Report-only by default (`QA_STRICT_WORKOUT=1` makes findings fail). 7 probes pass; 4 findings, all low severity, none are data-loss defects:
+
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| WK-1 | Low | Exercise names are matched case-insensitively but not whitespace-normalised: "Bench Press" and "Bench  Press" (two spaces) become two exercises, splitting personal records. | `exercises=[Bench  Press, Bench Press]` |
+| WK-2 | Low | Workouts without an `id` that share the same millisecond are merged into one session for `bestSessionVolume` (500 + 500 shown as 1000). Real records normally have ids. | `bestSessionVolume=1000.0` |
+| WK-3 | Low/Medium | `include` is applied to every copy before the newest copy is chosen. A workout moved to another person (newest copy) still counts for the previous person if their older copy is passed. Needs callers to pass only the newest copy before filtering. | Asha still sees 1 exercise |
+| WT-1 | Low | Two water taps with the same timestamp (+30, -5) give 25 or 30 depending on arrival order, because clamping makes the order matter and ties keep input order. Add a tie-break by operation id. | order a,b -> 25; b,a -> 30 |
+
+Not findings: retried glass applied once (WS-1), other-account/day changes ignored (WS-2), 0..30 bound (WS-4), deleted-newest-copy wins (WR-5), invalid sets counted (WR-6), day split in local time (WR-7).
