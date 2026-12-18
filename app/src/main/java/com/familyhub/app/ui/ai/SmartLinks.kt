@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.ai
 
+import com.familyhub.app.ui.common.asciiDigits
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -44,7 +45,7 @@ object SmartLinks {
 
     /** Finds a phone number for a family member or emergency contact by name, or digits typed directly. */
     fun findPhone(nameOrNumber: String, members: List<FamilyMember>, userDoc: Rec): String {
-        val digits = nameOrNumber.filter { it.isDigit() || it == '+' }
+        val digits = nameOrNumber.asciiDigits().filter { it.isDigit() || it == '+' }
         if (digits.count { it.isDigit() } >= 10) return digits
         val n = nameOrNumber.trim().lowercase(Locale.ROOT)
         if (n.isEmpty()) return ""
@@ -60,7 +61,7 @@ object SmartLinks {
     }
 
     private fun waPhone(p: String): String {
-        val d = p.filter { it.isDigit() }
+        val d = p.asciiDigits().filter { it.isDigit() }
         return if (d.length == 10) "91$d" else d
     }
 

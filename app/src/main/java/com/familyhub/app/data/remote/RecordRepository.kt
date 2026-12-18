@@ -659,6 +659,21 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
 
+    /**
+     * Adds or takes out money on a goal inside a transaction: the new totals are computed from the goal as it is on the server right now,
+     * so two phones changing the same goal at the same time are both counted (G-NET-4/5). Returns the fields that were written.
+     */
+    suspend fun contributeToGoal(familyId: String, uid: String, rec: Rec, c: com.familyhub.app.money.Goals.Contribution): Map<String, Any?> {
+        val id = rec["id"] as? String ?: error("Goal has no id.")
+        val ref = target(familyId, uid, "items", rec[PRIVATE_FLAG] == true).document(id)
+        return firestore.runTransaction { tx ->
+            val current = checkNotNull(tx.get(ref).data) { "Goal not found." }
+            val fields = com.familyhub.app.money.Goals.contributionFields(current, c)
+            tx.update(ref, fields)
+            fields
+        }.await()
+    }
+
     suspend fun setPostingStatus(familyId: String, uid: String, entry: Rec, status: Ledger.PostingStatus) {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change posting status." }

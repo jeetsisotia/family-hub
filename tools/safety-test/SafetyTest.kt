@@ -33,6 +33,15 @@ fun main() {
     check("phone: blank refused", SafetyLogic.cleanPhone("") == null)
     check("phone: same with +91", SafetyLogic.samePhone("+91 98765 43210", "9876543210"))
     check("phone: different", !SafetyLogic.samePhone("9876543210", "9876543211"))
+    check("PH-1 Devanagari digits read as ASCII", SafetyLogic.cleanPhone("९८७६५ ४३२१०") == "9876543210")
+    check("PH-1 Arabic-Indic digits read as ASCII", SafetyLogic.cleanPhone("+٩١٩٨٧٦٥٤٣٢١٠") == "+919876543210")
+    check("PH-2 00 prefix is international", SafetyLogic.cleanPhone("0091 98765 43210") == "+919876543210")
+    check("PH-2 wa.me number has no 00", SafetyLogic.waNumber("0091 98765 43210") == "919876543210")
+    check("PH-3 plus in the middle is refused", SafetyLogic.cleanPhone("98765+43210") == null)
+    check("PH-4 10-digit starting 0 is not given 91", SafetyLogic.waNumber("0123456789") == "0123456789")
+    check("PH-5 different country codes are different", !SafetyLogic.samePhone("+1 987 654 3210", "+91 98765 43210"))
+    check("PH-5 same national number under +91 matches", SafetyLogic.samePhone("09876543210", "+91 98765 43210"))
+    check("PH-5 unreadable never matches", !SafetyLogic.samePhone("abc", "abc"))
 
     // ---- low battery: one alert per episode ----
     val t = 15

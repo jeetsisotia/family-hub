@@ -61,13 +61,15 @@ def parse_axml(data):
             # Android requires exactly this layout; anything else could hide an attribute from this reader (fail closed).
             if astart != 20 or asize != 20 or csize != 16 + astart + acount * asize:
                 raise ManifestError("element attribute table is inconsistent")
-            ename = strings[name] if 0 <= name < len(strings) else ""
+            if not 0 <= name < len(strings): raise ManifestError("element name index outside the string pool")  # GATE-8
+            ename = strings[name]
             attrs = {}
             for i in range(acount):
                 a = pos + 16 + astart + i * asize
                 ans, aname, raw, vsize, _res0, vtype, vdata = struct.unpack_from("<iiiHBBI", data, a)
-                nm = strings[aname] if 0 <= aname < len(strings) else ""
-                rid = resmap[aname] if 0 <= aname < len(resmap) else 0
+                if not 0 <= aname < len(strings): raise ManifestError("attribute name index outside the string pool")  # GATE-8
+                nm = strings[aname]
+                rid = resmap[aname] if aname < len(resmap) else 0
                 if vtype == 0x12: val = vdata != 0                     # boolean
                 elif vtype == 0x03: val = strings[raw] if 0 <= raw < len(strings) else None
                 else: val = ("raw", vtype, vdata)

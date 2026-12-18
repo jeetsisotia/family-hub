@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.family
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
 import android.content.Context
@@ -268,7 +269,7 @@ fun RecurringScreen(env: AppEnv) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassInputField(name, { name = it.take(60) }, label = { Text("Name") }, singleLine = true)
-                    GlassInputField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") },
+                    GlassInputField(amount, { amount = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(9) }, label = { Text("Amount (₹)") },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Text(if (s.personal) "Only me" else "Family", style = MaterialTheme.typography.labelMedium)
                     ChoiceChips(RecurringFinder.Frequency.values().map { it.label }, freq, { label ->

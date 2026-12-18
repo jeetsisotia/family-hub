@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.modules
 
+import com.familyhub.app.ui.common.asciiDigits
 import androidx.compose.foundation.horizontalScroll
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFilterChip
@@ -103,6 +104,13 @@ private fun buildRecord(
                 if (f.required && t.isEmpty()) return Pair(null, "${f.label} is required")
                 out[f.key] = t
             }
+            FieldType.TIMES -> {
+                // Every entry must be understood: a time is saved exactly as picked, never guessed or dropped (TIME-1..7).
+                val parsed = com.familyhub.app.health.TimeText.parse((out[f.key] as? String).orEmpty())
+                if (!parsed.clean) return Pair(null, "Times of day: could not read " + parsed.unread.joinToString(", ") { "\"$it\"" } + ". Remove it and add the time with the picker.")
+                if (f.required && parsed.times.isEmpty()) return Pair(null, "Times of day: add at least one time")
+                out[f.key] = com.familyhub.app.health.TimeText.canonical(parsed.times)
+            }
             else -> {
                 val s = (out[f.key] as? String).orEmpty().trim()
                 if (f.required && s.isEmpty()) return Pair(null, "${f.label} is required")
@@ -110,6 +118,8 @@ private fun buildRecord(
             }
         }
     }
+    com.familyhub.app.ui.common.DateRules.orderProblem(out) { k -> def.fields.firstOrNull { it.key == k }?.label ?: k }
+        ?.let { return Pair(null, it) }
     return Pair(out, null)
 }
 
@@ -1064,7 +1074,7 @@ private fun FinanceHeader(
             text = {
                 GlassInputField(
                     value = text,
-                    onValueChange = { s -> text = s.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { s -> text = s.asciiDigits().filter { c -> c.isDigit() || c == '.' } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
@@ -1271,7 +1281,7 @@ private fun RecordForm(
                         )
                         FieldType.NUMBER -> GlassInputField(
                             value = nums[f.key].orEmpty(),
-                            onValueChange = { s -> nums[f.key] = s.filter { c -> c.isDigit() || c == '.' } },
+                            onValueChange = { s -> nums[f.key] = s.asciiDigits().filter { c -> c.isDigit() || c == '.' } },
                             label = { Text(label) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -1285,6 +1295,11 @@ private fun RecordForm(
                         )
                         FieldType.TIME -> TimeField(
                             label = label,
+                            value = (draft[f.key] as? String).orEmpty(),
+                            onChange = { draft[f.key] = it }
+                        )
+                        FieldType.TIMES -> TimesField(
+                            label = "Times of day",
                             value = (draft[f.key] as? String).orEmpty(),
                             onChange = { draft[f.key] = it }
                         )
@@ -1396,6 +1411,52 @@ private fun TimeField(label: String, value: String, onChange: (String) -> Unit) 
                     TextButton(onClick = { show = false }) { Text("Cancel") }
                 }
             }
+        )
+    }
+}
+
+/** Several times of day, each picked with its own time picker and removable. Text that cannot be read is shown, never guessed. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TimesField(label: String, value: String, onChange: (String) -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    val parsed = com.familyhub.app.health.TimeText.parse(value)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            parsed.times.forEach { (h, m) ->
+                val text = com.familyhub.app.health.TimeText.format(h, m)
+                AssistChip(
+                    onClick = { onChange(com.familyhub.app.health.TimeText.canonical(parsed.times - (h to m))) },
+                    label = { Text(text) },
+                    trailingIcon = { Icon(Icons.Outlined.Close, contentDescription = "Remove $text", modifier = Modifier.size(16.dp)) }
+                )
+            }
+            OutlinedButton(onClick = { show = true }) { Text(if (parsed.times.isEmpty()) "Add a time" else "Add another time") }
+        }
+        if (!parsed.clean) {
+            Text(
+                "Not understood and not scheduled: " + parsed.unread.joinToString(", ") + ". Check the times above and add the right one with the picker, then save.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
+            )
+            TextButton(onClick = { onChange(com.familyhub.app.health.TimeText.canonical(parsed.times)) }) { Text("Remove the unreadable text") }
+        }
+    }
+    if (show) {
+        val state = rememberTimePickerState(initialHour = 8, initialMinute = 0,
+            is24Hour = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current))
+        GlassDialog(
+            onDismissRequest = { show = false },
+            title = { Text("Add a time") },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    // Kept text that was not understood stays visible until the person removes it.
+                    onChange(com.familyhub.app.health.TimeText.canonical(parsed.times + (state.hour to state.minute)) + if (parsed.clean) "" else ", " + parsed.unread.joinToString(", "))
+                    show = false
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } }
         )
     }
 }

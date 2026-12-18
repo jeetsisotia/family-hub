@@ -2,6 +2,7 @@
 
 package com.familyhub.app.ui.family
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassFloatingActionButton
@@ -197,7 +198,7 @@ private fun ShopItemDialog(env: AppEnv, existing: Rec?, defaultList: String, lis
                 GlassInputField(listName, { listName = it.take(30) }, label = { Text("List") }, singleLine = true)
                 if (lists.size > 1) ChoiceChips(lists, listName, { if (it.isNotBlank()) listName = it }, scroll = true)
                 ChoiceChips(ShoppingLists.CATEGORIES, category, { category = it }, scroll = true)
-                GlassInputField(price, { price = it.filter { c -> c.isDigit() || c == '.' }.take(8) }, label = { Text("Estimated price each (₹, optional)") },
+                GlassInputField(price, { price = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(8) }, label = { Text("Estimated price each (₹, optional)") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 if (env.memberNames.isNotEmpty()) { Text("Who buys it", style = MaterialTheme.typography.labelMedium); ChoiceChips(env.memberNames, who, { who = it }, scroll = true) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -522,7 +523,7 @@ fun ServiceOverview(env: AppEnv, route: String) {
             title = { Text("Log service: ${a.s("title")}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassInputField(cost, { cost = it.filter { c -> c.isDigit() || c == '.' }.take(8) }, label = { Text("Cost (₹)") }, singleLine = true,
+                    GlassInputField(cost, { cost = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(8) }, label = { Text("Cost (₹)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     GlassInputField(provider, { provider = it.take(60) }, label = { Text("Done by") }, singleLine = true)
                     GlassInputField(notes, { notes = it.take(200) }, label = { Text("What was done") })

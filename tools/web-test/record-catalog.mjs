@@ -95,7 +95,7 @@ const optionSources = {
   "com.familyhub.app.money.Split.MODES": listIn(splitRules, "MODES"),
   "com.familyhub.app.money.Challenges.KINDS": listIn(challengeRules, "KINDS"),
 };
-const kinds = { TEXT: "text", MULTILINE: "area", NUMBER: "number", DATE: "date", MEMBER: "member", BOOL: "boolean", TIME: "time" };
+const kinds = { TEXT: "text", MULTILINE: "area", NUMBER: "number", DATE: "date", MEMBER: "member", BOOL: "boolean", TIME: "time", TIMES: "text" };
 const seen = new Set();
 let nativeFieldCount = 0;
 for (const path of moduleFiles) {

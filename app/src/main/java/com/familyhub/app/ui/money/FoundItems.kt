@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.money
 
+import com.familyhub.app.ui.common.asciiDigits
 import com.familyhub.app.core.theme.GlassInputField
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
@@ -259,7 +260,7 @@ fun FoundAlertRow(
                     )
                     if (a.kind !in setOf("card", "account", "action")) {
                         GlassInputField(
-                            value = amount, onValueChange = { s -> amount = s.filter { it.isDigit() || it == '.' } },
+                            value = amount, onValueChange = { s -> amount = s.asciiDigits().filter { it.isDigit() || it == '.' } },
                             label = { Text("Amount (₹)") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
