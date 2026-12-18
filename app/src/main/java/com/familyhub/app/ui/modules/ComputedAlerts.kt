@@ -31,6 +31,10 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
         if (com.familyhub.app.health.TimeText.needsReview(m.str("times"))) {
             out.add(AlertItem("Check the times for " + m.str("title"), "Reminder times need a look", nowMs, "medicines", true))
         }
+        val startMs = m.lng("startMillis"); val endMs = m.lng("endMillis")
+        if (startMs != null && endMs != null && Math.floorDiv(endMs, 86_400_000L) < Math.floorDiv(startMs, 86_400_000L)) {
+            out.add(AlertItem("Check the dates for " + m.str("title"), "The last day is before the start day, so no reminders will ring", nowMs, "medicines", true))
+        }
         val stock = m.num("stock") ?: continue
         val end = m.lng("endMillis")
         if (end != null && daysUntil(end) < 0) continue

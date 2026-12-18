@@ -15,7 +15,8 @@
       {"emoji": "₹", "text": "Amounts typed with any keyboard digits are read correctly, and the Amount paid screen now says what is wrong instead of just greying out the button."},
       {"emoji": "📅", "text": "A medicine or course that ends before it starts is no longer saved; you are asked to pick a later last day."},
       {"emoji": "🎯", "text": "Shared goals keep each person's deposits and withdrawals separately and never show a negative share."},
-      {"emoji": "🔔", "text": "Settings has a new Alerts and sound section that shows why a reminder may be silent and can play a test alert."}
+      {"emoji": "🔔", "text": "Settings has a new Alerts and sound section that shows why a reminder may be silent and can play a test alert."},
+      {"emoji": "⚠️", "text": "Older medicines whose times or dates look wrong are flagged for you to check. Until you do, their reminders keep ringing exactly as before."}
     ]},
     {"id": 36, "build": 365, "web": false, "date": "Dec 2026", "title": "Private by account, neutral health numbers", "items": [
       {"emoji": "🛡️", "text": "This build can no longer be opened with developer debugging tools, so your private data on the phone is better protected. It installs over your current version and keeps everything."},

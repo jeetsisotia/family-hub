@@ -244,7 +244,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val vitals = env.personalMeasurements().filter { it.str("type") == "vital" }.sortedByDescending { it.lng("dateMillis") ?: 0L }
     val latestVitals = vitals.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
     val weightSeries = vitals.filter { it.str("kind").startsWith("Weight") }
-        .mapNotNull { r -> r.str("value").replace(",", ".").filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { r to it } }
+        .mapNotNull { r -> r.str("value").asciiDigits().replace(",", ".").filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { r to it } }
         .take(10).reversed()
 
     val habits = items.filter { it.str("type") == "habit" }

@@ -27,5 +27,8 @@ fun main() {
     check("canonical", TimeText.canonical(listOf(t(20), t(8, 5))) == "08:05, 20:00")
     check("review: old misreading flagged", TimeText.needsReview("08:00 20:00") && TimeText.needsReview("8am 8pm") && TimeText.needsReview("banana"))
     check("review: ordinary schedules are not flagged", !TimeText.needsReview("08:00, 20:30") && !TimeText.needsReview("8 am, 9:15pm") && !TimeText.needsReview(""))
+    check("TIME-8 saved '08:00 20:00' keeps ringing as before until reviewed", TimeText.activeTimes("08:00 20:00") == TimeText.legacyReading("08:00 20:00"))
+    check("TIME-8 clean schedule uses the strict reading", TimeText.activeTimes("8:00, 20:30") == listOf(8 to 0, 20 to 30))
+    check("TIME-8 saved canonical text is clean after a review", !TimeText.needsReview(TimeText.canonical(TimeText.parse("08:00 20:00").times)))
     println(if (fails == 0) "ALL PASSED" else "FAILURES: $fails"); if (fails > 0) System.exit(1)
 }

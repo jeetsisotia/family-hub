@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.health
 
+import com.familyhub.app.ui.common.asciiDigits
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -53,7 +54,7 @@ private data class Reading(val text: String, val source: String)
 private fun manualVital(items: List<Rec>, kindStarts: String, since: Long): Pair<Double, Long>? =
     items.filter { it.str("type") == "vital" && it.str("kind").startsWith(kindStarts) && (it.lng("dateMillis") ?: 0L) >= since }
         .maxByOrNull { it.lng("dateMillis") ?: 0L }
-        ?.let { r -> r.str("value").replace(",", ".").substringBefore('/').filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { it to (r.lng("dateMillis") ?: 0L) } }
+        ?.let { r -> r.str("value").asciiDigits().replace(",", ".").substringBefore('/').filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { it to (r.lng("dateMillis") ?: 0L) } }
 
 internal fun AppEnv.personalMeasurements(): List<Rec> {
     val otherNames = members.filter { it.uid != uid }.map { it.name }

@@ -1059,6 +1059,7 @@ fun TransferScreen(env: AppEnv) {
                 }
             }
             GlassInputField(amount, { s -> amount = s.asciiDigits().filter { it.isDigit() || it == '.' } }, label = { Text("Amount (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            if (amount.isNotEmpty()) com.familyhub.app.ui.common.Numerals.amountProblem(amount)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium) }
             GlassInputField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = {
                 val c = Calendar.getInstance().apply { timeInMillis = at }

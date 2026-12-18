@@ -147,7 +147,7 @@ class DemoActivity : FragmentActivity() {
         setContent {
             FamilyHubTheme(darkTheme = if (dark) true else com.familyhub.app.core.theme.themeIsDark()) {
                 val scope = rememberCoroutineScope()
-                val baseEnv = androidx.compose.runtime.remember { DemoData.env(recordRepository, familyRepository, scope) }
+                val baseEnv = androidx.compose.runtime.remember { DemoData.env(recordRepository, familyRepository, scope, testUid()) }
                 // With the test database, Finance entries come live from it (the same listener the app uses).
                 val liveExpenses = if (store == "emulator") DemoStore.liveExpenses(recordRepository, baseEnv) else null
                 val previewRoutes = androidx.compose.runtime.remember {
@@ -294,7 +294,7 @@ class DemoActivity : FragmentActivity() {
                             route == "txn_sheet" || route == "txn_select" -> ModuleScreen(
                                 def = com.familyhub.app.ui.modules.FinanceModule,
                                 familyId = DemoData.FAMILY,
-                                uid = DemoData.UID,
+                                uid = testUid(),
                                 userName = "Demo User",
                                 memberNames = env.memberNames,
                                 monthlyBudget = env.family.monthlyBudget,
@@ -349,7 +349,7 @@ class DemoActivity : FragmentActivity() {
                             def != null -> ModuleScreen(
                                 def = def,
                                 familyId = DemoData.FAMILY,
-                                uid = DemoData.UID,
+                                uid = testUid(),
                                 userName = "Demo User",
                                 memberNames = env.memberNames,
                                 settleMembers = env.members.map { com.familyhub.app.money.Split.Party(it.uid, it.name) },
@@ -405,7 +405,7 @@ object DemoData {
         return m
     }
 
-    fun env(repo: RecordRepository, families: FamilyRepository, scope: kotlinx.coroutines.CoroutineScope): AppEnv {
+    fun env(repo: RecordRepository, families: FamilyRepository, scope: kotlinx.coroutines.CoroutineScope, signedInUid: String = UID): AppEnv {
         val now = noonToday()
         val d = DAY_MS
         val today = dayKey()
@@ -652,8 +652,8 @@ object DemoData {
             "idAadhaar" to "123412341234", "idPassportExpiry" to now + 40 * d
         )
         return AppEnv(
-            uid = UID,
-            profile = UserProfile(uid = UID, name = "Demo User", email = "demo@example.com", activeFamilyId = FAMILY, familyIds = listOf(FAMILY)),
+            uid = signedInUid,
+            profile = UserProfile(uid = signedInUid, name = "Demo User", email = "demo@example.com", activeFamilyId = FAMILY, familyIds = listOf(FAMILY)),
             userDoc = userDoc,
             familyId = FAMILY,
             family = FamilyGroup(id = FAMILY, name = "Demo Family", ownerUid = UID, monthlyBudget = 60000.0, inviteCode = "DEMO42"),
