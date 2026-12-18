@@ -1055,7 +1055,9 @@ fun TransactionForm(
             val rd = fxRateDate.trim().takeIf { it.isNotEmpty() }?.let { runCatching { fxDateFmt.parse(it)?.time }.getOrNull() ?: run { error = "Write the rate date as yyyy-mm-dd."; return } }
             val fx = com.familyhub.app.money.ForeignMoney.fields(if (fxOpen) fxCurrency else "", if (fxOpen) fxAmount else "", if (fxOpen) fxRate else "", rd, fxSource)
             if (fx.error != null) { error = fx.error; return }
+            // Cleared foreign fields are removed from the stored record explicitly: a merge save keeps any key that is merely absent.
             com.familyhub.app.money.ForeignMoney.KEYS.forEach { data.remove(it) }
+            data.putAll(com.familyhub.app.money.ForeignMoney.removals(existing))
             data.putAll(fx.fields)
         }
         com.familyhub.app.money.ForeignMoney.settle(existing, data)
@@ -1076,7 +1078,7 @@ fun TransactionForm(
                 data["account"] = ""
             }
         }
-        if (photo != null) data["proofPhoto"] = photo else data.remove("proofPhoto")
+        if (photo != null) data["proofPhoto"] = photo else if (existing?.containsKey("proofPhoto") == true) data["proofPhoto"] = com.familyhub.app.money.Removed else data.remove("proofPhoto")
         data["familyId"] = env.familyId
         data["updatedAt"] = System.currentTimeMillis()
         if (existing == null) {

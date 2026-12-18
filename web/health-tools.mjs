@@ -254,7 +254,9 @@ export function healthPlan(intent, state) {
           data[`stockUsed.${dose.slot}`] = used > 0; data[`stockShort.${dose.slot}`] = used < micros; data[`stockDeducted.${dose.slot}`] = used / 1_000_000;
         } else {
           const known = current.stockDeducted?.[dose.slot], flagged = current.stockUsed?.[dose.slot];
-          const back = finite(known) ? Math.round(known * 1_000_000) : flagged === false ? 0 : micros;
+          // Never guess what a short dose took: with no recorded amount, a dose flagged short gives back nothing here (WEB-2b).
+          const short = current.stockShort?.[dose.slot] === true;
+          const back = finite(known) ? Math.round(known * 1_000_000) : flagged === false || short ? 0 : micros;
           data.stock = (have + back) / 1_000_000;
           data[`stockUsed.${dose.slot}`] = false; data[`stockShort.${dose.slot}`] = false; data[`stockDeducted.${dose.slot}`] = 0;
         }

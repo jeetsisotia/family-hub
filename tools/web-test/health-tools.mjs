@@ -307,3 +307,12 @@ test("WEB-4: canonical times; ambiguous legacy text is flagged and left alone", 
   assert.deepEqual(medicineDoses([med({ id: "l", times: "08:00 20:00" })], now).map((dose) => dose.time), ["08:20"]);      // the established (legacy) reading is kept, as on Android; it is only flagged
   assert.equal(healthOverview(base([med({ id: "l", times: "08:00 20:00" })]), now).needsReview.length, 1);
 });
+
+test("WEB-2b: undoing a short dose with no recorded amount gives back nothing, and never guesses a full dose", () => {
+  const slot = "20261127_0800";
+  const short = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true } });
+  const undo = (row) => apply(base([row]), healthPlan({ kind: "medicine-taken", record: select(row), day: "20261127", time: "08:00", taken: false }, base([row]))).items[0];
+  assert.equal(undo(short).stock, 0.5, "no amount was recorded, so none is invented");
+  const withAmount = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true }, stockDeducted: { [slot]: 1.5 } });
+  assert.equal(undo(withAmount).stock, 2, "with the amount Android recorded, the undo gives back exactly 1.5");
+});

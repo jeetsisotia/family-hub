@@ -1,4 +1,6 @@
 import com.familyhub.app.money.ForeignMoney
+import com.familyhub.app.money.Removed
+import com.familyhub.app.money.StoredMerge
 
 private var fails = 0; private var n = 0
 private fun check(name: String, ok: Boolean) { n++; if (ok) println("PASS $name") else { fails++; println("FAIL $name") } }
@@ -24,10 +26,10 @@ fun main() {
     val keep = HashMap(imported).also { ForeignMoney.settle(imported, it) }
     check("FX-3: saving without changing the rupee amount keeps the review", keep["rupeeAmountMissing"] == true && keep["sourceReviewRequired"] == true)
     val fixed = HashMap(imported).also { it["amountInr"] = 2085.5; ForeignMoney.settle(imported, it) }
-    check("FX-3: entering the rupee amount clears the missing-amount flag", !fixed.containsKey("rupeeAmountMissing") && fixed["rupeeAmountConfirmed"] == true)
+    check("FX-3: entering the rupee amount marks the missing-amount flag for removal", fixed["rupeeAmountMissing"] === Removed && fixed["rupeeAmountConfirmed"] == true)
     check("FX-3: source review stays until a funding source is set", fixed["sourceReviewRequired"] == true)
     val withSource = HashMap(imported).also { it["amountInr"] = 2085.5; it["accountId"] = "a1"; ForeignMoney.settle(imported, it) }
-    check("FX-3: source review clears once a funding source is set", !withSource.containsKey("sourceReviewRequired"))
+    check("FX-3: source review is marked for removal once a funding source is set", withSource["sourceReviewRequired"] === Removed)
     check("FX-3: foreign amount and currency stay on the record", withSource["foreignCurrency"] == "USD" && withSource["foreignAmount"] == 25.0)
     val plain = mutableMapOf<String, Any?>("amountInr" to 10.0)
     ForeignMoney.settle(mapOf("amountInr" to 5.0), plain)
@@ -45,6 +47,27 @@ fun main() {
     val pc = ForeignMoney.perCurrency(spends)
     check("FX-4: totals per currency, refunds subtract, deleted and rupee-only rows ignored", pc["USD"] == 13.5 && pc["EUR"] == 7.0 && pc.size == 2)
     check("FX-4: a missing-rupee spend is listed for review", ForeignMoney.needsRupeeAmount(imported) && !ForeignMoney.needsRupeeAmount(fixed))
+
+    // FX-3b / FX-1b: judged on the STORED document after a merge save, not on the map handed to the save
+    val stored = HashMap(imported).also { it["accountId"] = "" }
+    val saveData = HashMap(stored).also { it["amountInr"] = 2085.5; it["accountId"] = "a1"; ForeignMoney.settle(stored, it) }
+    val after = StoredMerge.after(stored, saveData)
+    check("FX-3b: after saving, the stored record no longer carries the missing-rupee or source-review flags", !after.containsKey("rupeeAmountMissing") && !after.containsKey("sourceReviewRequired"))
+    check("FX-3b: and keeps the foreign amount, currency and the confirmed marker", after["foreignCurrency"] == "USD" && after["foreignAmount"] == 25.0 && after["rupeeAmountConfirmed"] == true && after["amountInr"] == 2085.5)
+    val cleared = HashMap(stored).also { it["fxRate"] = 83.0; it["fxRateSource"] = "x" }
+    val clearData = HashMap(cleared).also { d -> ForeignMoney.KEYS.forEach { d.remove(it) }; d.putAll(ForeignMoney.removals(cleared)) }
+    val clearedAfter = StoredMerge.after(cleared, clearData)
+    check("FX-1b: clearing the foreign section removes every foreign key from the stored record", ForeignMoney.KEYS.none { clearedAfter.containsKey(it) })
+    check("FX-1b: only keys the record has are marked, so a new record gets none", ForeignMoney.removals(null).isEmpty() && ForeignMoney.removals(mapOf("amountInr" to 1.0)).isEmpty())
+    check("a plain merge without markers would have kept the old flags (why the markers exist)", HashMap(stored).also { it.putAll(HashMap(stored).also { d -> d.remove("rupeeAmountMissing") }) }.containsKey("rupeeAmountMissing"))
+    StoredMerge.split(mapOf("a" to 1, "b" to Removed)).let { check("split separates writes from deletions", it.first == mapOf<String, Any?>("a" to 1) && it.second == setOf("b")) }
+    check("Removed prints as empty text so a reader never shows it", Removed.toString() == "")
+    // FX-1c: decimal commas are refused, never read as thousands
+    check("FX-1c: 12,50 is refused", ForeignMoney.fields("USD", "12,50", "", null, "").error != null)
+    check("FX-1c: 1,000.50 and 1,00,000 are thousands separators", ForeignMoney.number("1,000.50") == 1000.5 && ForeignMoney.number("1,00,000") == 100000.0 && ForeignMoney.number("12.50") == 12.5)
+    check("FX-1c: 1,2,3 and 1,0000 are refused", ForeignMoney.number("1,2,3") == null && ForeignMoney.number("1,0000") == null)
+    // FX-4a: exact totals
+    check("FX-4a: ten entries of 0.10 total exactly 1.0", ForeignMoney.perCurrency(List(10) { mapOf<String, Any?>("foreignCurrency" to "USD", "foreignAmount" to 0.10) })["USD"] == 1.0)
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)

@@ -168,6 +168,9 @@ object MedicineLedger {
         if ((doc["skipped"] as? Map<*, *>)?.get(slot) == true) u["skipped.$slot"] = false
         u["stockUsed.$slot"] = rec.deducted.signum() > 0
         u["stockShort.$slot"] = after.tracked && rec.short
+        // What this dose really took from the stock (a short dose takes less than planned), in the unit the person sees, so a browser's
+        // undo gives back exactly this and never a full dose (QA WEB-2b).
+        u["stockDeducted.$slot"] = shown(doc, rec.deducted).toDouble()
         u.putAll(mirror(doc, after))
         return Plan(u, short = after.tracked && rec.short)
     }
@@ -179,7 +182,7 @@ object MedicineLedger {
         val active = if (hasLedger(doc)) state(doc).taken[occ] else null
         if (active != null) {
             val after = apply(doc, InvEvent.Undo(eventId, nowMs, active.takeId))
-            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false) + mirror(doc, after))
+            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false, "stockDeducted.$slot" to 0.0) + mirror(doc, after))
         }
         // A dose ticked before the ledger existed: the old rule restores what it took off, and the ledger records that as a refill.
         val c = DoseRules.change(doc, slot, false) ?: return null

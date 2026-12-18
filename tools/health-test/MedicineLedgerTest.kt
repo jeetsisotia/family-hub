@@ -79,6 +79,9 @@ fun main() {
     val low = mapOf<String, Any?>("type" to "medicine", "unit" to "mL", "times" to "08:00", "doseQty" to "10", "stock" to 4.0)
     val sp = MedicineLedger.take(low, s1, 10L, "sh")!!
     check("H12 shortage: records the dose, deducts 4, never negative, flagged short", sp.short && MedicineLedger.stockOf(applyUpdates(low, sp.updates)) == 0.0 && sp.updates["stockShort.$s1"] == true)
+    check("WEB-2b: a short dose records what it really took (4 of 10 ml)", sp.updates["stockDeducted.$s1"] == 4.0)
+    check("WEB-2b: a full dose records the full amount", MedicineLedger.take(mapOf("type" to "medicine", "unit" to "mL", "times" to "08:00", "doseQty" to "10", "stock" to 50.0), s1, 10L, "fd")!!.updates["stockDeducted.$s1"] == 10.0)
+    check("WEB-2b: undo clears the recorded amount", MedicineLedger.undo(applyUpdates(low, sp.updates), s1, 20L, "ud")!!.updates["stockDeducted.$s1"] == 0.0)
 
     // no stock count: takes are recorded, nothing deducted, count unknown not zero
     val none = mapOf<String, Any?>("type" to "medicine", "times" to "08:00")
