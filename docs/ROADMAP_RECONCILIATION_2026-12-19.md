@@ -77,3 +77,22 @@ Mitigation (Android only, web untouched, web write paths unchanged):
 - Markers older than the ledger start are ignored. Records without a ledger behave as before.
 - Evidence: `MedicineLedgerTest` 57 checks pass locally (11 new web-interop checks). Not yet run on a device or against the real browser.
 - Full web parity for H14/H15 stays under 3.1.
+
+## QA WEB-1..6 reconciliation (19 Dec, source and local unit level)
+Each phone dose marker now carries `markedBy.<slot>` (the event that wrote it) so a browser change can be told apart from a late phone write.
+| Finding | Android result | Evidence | Remaining |
+|---|---|---|---|
+| WEB-1 negative stock | Ledger stock never below 0; web take at 0 becomes a short take; web's -1 number ignored | MedicineLedgerTest | Web still shows -1 until a phone write refreshes it (web display) |
+| WEB-2 undo inflates | Undo restores only what that take deducted; a web +1 on a short dose is explained by the marker change, not applied as a count | MedicineLedgerTest | Web number briefly shows +1 |
+| WEB-3 duplicates, lost updates | Web dose transaction re-reads and updates field-wise; phone and web doses on the same record both count once; late phone undo never undoes a newer take (MEDENG-1) | MedicineLedgerTest, web code read | Not run against real two-client Firestore |
+| WEB-4 time reading | Android reads "08:00 20:00" as 08:20 under the legacy-until-reviewed rule (TIME-8); web reads no dose; "0800" is unreadable on Android | local probe | Needs a narrow web change (below) |
+| WEB-5 field loss | Web edit goes through serialize + transaction with existing record merged, `assertUnchangedRecord` stops stale edits; new fields kept (`record-catalog.mjs` assertion) | node test + code read | Real browser edit not run |
+| WEB-6 paused shown as active | Android never schedules or lists them. Web still lists and offers "taken" | source | Needs a narrow web change (below) |
+
+**Narrow web changes requested (not made; need owner approval, all in `web/`)**
+1. `web/health-tools.mjs medicineDoses`: skip records whose `status` is Paused, Discontinued or Archived and `frequency` As needed (WEB-6). Also hide them in `web/app.js:1919` list.
+2. `web/health-tools.mjs:223`: floor the stock number at 0 and add one back on undo only when `stockUsed.<slot>` is not false (WEB-1/2 display).
+3. `web/health-tools.mjs medicineTimes` and `record-catalog.mjs:529`: reject medicine times text that is not "HH:mm" separated by comma, semicolon, slash or newline (WEB-4).
+Without them Android data stays correct; the web shows wrong numbers or an extra dose. Full web parity stays in v3.1.
+
+Not yet verified: unit conversion (the engine never converts units; a unit change starts a new count; QA M-3 expects L to mL conversion, an open question for QA/owner), 1,000 take/undo drift, two-phone merge on a device.

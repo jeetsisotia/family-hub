@@ -64,40 +64,47 @@ object MedicineLedger {
         val unit = MedicineModel.unit(doc)
         val out = ArrayList<InvEvent>()
         val taken = (doc["taken"] as? Map<*, *>).orEmpty(); val used = (doc["stockUsed"] as? Map<*, *>).orEmpty()
+        val markedBy = (doc["markedBy"] as? Map<*, *>).orEmpty()
         val since = (doc["ledgerSince"] as? Number)?.toLong()
         val sinceDay = since?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().let { d -> d.year * 10000L + d.monthValue * 100 + d.dayOfMonth } }
         val before = InventoryEngine.replay(InventoryEngine.initial(unit, base(doc)), stored)
+        var webDelta = 0.0     // what the browser itself added to or took off the stock number alongside its dose markers
         for ((k, v) in taken) {
             val slot = k as? String ?: continue
             if (slot.length != 13 || slot[8] != '_') continue
             val occ = LegacyMigration.slotToOccurrence(slot) ?: continue
             val stamp = runCatching { slotStamp(slot) }.getOrNull() ?: continue
-            val storedTakes = stored.filterIsInstance<InvEvent.Take>().filter { it.occurrenceId == occ }
-            val webUndone = stored.filterIsInstance<InvEvent.Undo>().filter { it.id.startsWith("web-ud-") }.map { it.takeId }.toSet()
-            // Only the browser leaves a marker with no matching event. This phone always writes stockUsed.<slot> with its own marker,
-            // so a stale phone write (taken=false, stockUsed=false) is never mistaken for a browser change.
-            val webCanTake = storedTakes.all { it.id in webUndone } && (storedTakes.isNotEmpty() || !used.containsKey(slot))
-            if (v == true && occ !in before.taken && webCanTake && sinceDay != null && (slotDay(slot) ?: 0L) > sinceDay) {
-                val id = "web-tk-$slot-${storedTakes.size}"
+            val takes = stored.filterIsInstance<InvEvent.Take>().filter { it.occurrenceId == occ }
+            val takeIds = takes.map { it.id }.toSet()
+            val ownIds = takeIds + stored.filterIsInstance<InvEvent.Undo>().filter { it.takeId in takeIds && !it.id.startsWith("web-") }.map { it.id } +
+                stored.filterIsInstance<InvEvent.Skip>().filter { it.occurrenceId == occ }.map { it.id }
+            val latestOwn = stored.filter { it.id in ownIds && !it.id.startsWith("web-") }.maxWithOrNull(compareBy({ it.at }, { it.id }))?.id
+            val by = markedBy[slot] as? String
+            // A marker this phone wrote names the event that wrote it. If the newest event of this phone is not that one, the marker is a
+            // late or replayed phone write and the ledger is right; if it is, the marker was changed afterwards by the browser.
+            val phoneWrote = by != null && by != latestOwn
+            if (phoneWrote) continue
+            val active = before.taken[occ]
+            if (v == true && active == null && takes.all { it.id in before.undone } && sinceDay != null && (slotDay(slot) ?: 0L) > sinceDay &&
+                (takes.isNotEmpty() || (!used.containsKey(slot) && by == null))) {
+                val id = "web-tk-$slot-${takes.size}"
                 if (id !in have) {
                     val qty = MedicineModel.rows(doc).firstOrNull { it.time.hour == slot.substring(9, 11).toInt() && it.time.minute == slot.substring(11, 13).toInt() }?.effectiveQty ?: BigDecimal.ONE
-                    out.add(InvEvent.Take(id, stamp + storedTakes.size, occ, unit, qty, null))
+                    out.add(InvEvent.Take(id, stamp + takes.size, occ, unit, qty, null)); webDelta -= 1.0
                 }
-            } else if (v == false && used[slot] == true) {
-                val active = before.taken[occ]
-                if (active != null) {
-                    val id = "web-ud-${active.takeId}"
-                    if (id !in have) out.add(InvEvent.Undo(id, stamp + 60_000L + storedTakes.size, active.takeId))
-                } else if (before.tracked && occ !in before.skipped && storedTakes.isEmpty() && "web-lu-$slot" !in have) {
-                    out.add(InvEvent.Refill("web-lu-$slot", stamp + 60_000L, unit, BigDecimal.ONE))
-                }
+            } else if (v == false && active != null && by != null) {
+                val id = "web-ud-${active.takeId}"
+                if (id !in have) { out.add(InvEvent.Undo(id, stamp + 60_000L + takes.size, active.takeId)); webDelta += 1.0 }
+            } else if (v == false && active == null && by == null && used[slot] == true && before.tracked && occ !in before.skipped && takes.isEmpty() && "web-lu-$slot" !in have) {
+                out.add(InvEvent.Refill("web-lu-$slot", stamp + 60_000L, unit, BigDecimal.ONE)); webDelta += 1.0
             }
         }
         val shown = (doc["stock"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
         val mirror = (doc["ledgerMirror"] as? Number)?.toDouble()
-        if (shown != null && mirror != null && Math.abs(shown - mirror) > 1e-9) {
+        // The number is only a deliberate count when it moved by more than the dose markers explain (a web stock edit).
+        if (shown != null && mirror != null && Math.abs(shown - (mirror + webDelta)) > 1e-9 && Math.abs(shown - mirror) > 1e-9) {
             val id = "web-adj-" + idPart(shown) + "-" + idPart(mirror)
-            // The typed number already includes any dose the browser marked in the same write, so it is applied after every other event.
+            // Applied after every other event: the typed number already includes any dose the browser marked in the same write.
             val at = (stored.map { it.at } + out.map { it.at } + listOfNotNull(since)).max() + 1
             if (id !in have) out.add(InvEvent.Adjust(id, at, unit, BigDecimal(shown.toString())))
         }
@@ -150,7 +157,7 @@ object MedicineLedger {
         val rec = after.taken[occ]?.takeIf { it.takeId == eventId } ?: return null
         val u = LinkedHashMap<String, Any?>(starting(doc, nowMs) + withExternal(doc))
         u["ledger.$eventId"] = ev.toMap()
-        u["taken.$slot"] = true
+        u["taken.$slot"] = true; u["markedBy.$slot"] = eventId
         if ((doc["skipped"] as? Map<*, *>)?.get(slot) == true) u["skipped.$slot"] = false
         u["stockUsed.$slot"] = rec.deducted.signum() > 0
         u["stockShort.$slot"] = after.tracked && rec.short
@@ -165,7 +172,7 @@ object MedicineLedger {
         val active = if (hasLedger(doc)) state(doc).taken[occ] else null
         if (active != null) {
             val after = apply(doc, InvEvent.Undo(eventId, nowMs, active.takeId))
-            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "stockUsed.$slot" to false, "stockShort.$slot" to false) + mirror(after))
+            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false) + mirror(after))
         }
         // A dose ticked before the ledger existed: the old rule restores what it took off, and the ledger records that as a refill.
         val c = DoseRules.change(doc, slot, false) ?: return null
@@ -188,7 +195,7 @@ object MedicineLedger {
         if ((doc["taken"] as? Map<*, *>)?.get(slot) == true) return null
         if (hasLedger(doc) && occ in state(doc).skipped) return null
         val ev = InvEvent.Skip(eventId, nowMs, occ)
-        return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "skipped.$slot" to true))
+        return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "skipped.$slot" to true, "markedBy.$slot" to eventId))
     }
 
     /** Medicine bought or received: adds to the count. Needs a count to exist (set it first). */

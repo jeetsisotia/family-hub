@@ -175,6 +175,43 @@ fun main() {
         check("old dose marker before the ledger started is ignored", MedicineLedger.stockOf(old) == 9.0)
     }
 
+    // QA WEB-1..3: stock never negative, undo restores only what was deducted, late phone writes never undo a real take
+    run {
+        var z: Map<String, Any?> = mapOf("type" to "medicine", "title" to "Z", "times" to "08:00, 20:00", "stock" to 1.0)
+        z = applyUpdates(z, MedicineLedger.take(z, "20261218_0800", Instant0, "tk-1")!!.updates)       // 1 -> 0
+        check("WEB-1 setup: stock 0 after the last unit", MedicineLedger.stockOf(z) == 0.0)
+        val webAtZero = applyUpdates(z, mapOf("taken.20261219_2000" to true, "stock" to -1.0))          // the browser writes -1
+        check("WEB-1 web take at stock 0: ledger stock stays 0, never negative", MedicineLedger.stockOf(webAtZero) == 0.0)
+        val onwards = applyUpdates(webAtZero, MedicineLedger.refill(webAtZero, java.math.BigDecimal("5"), Instant1, "rf-1")!!.updates)
+        check("WEB-1 refill after a web take at zero: exactly the refill", MedicineLedger.stockOf(onwards) == 5.0)
+
+        var sh: Map<String, Any?> = mapOf("type" to "medicine", "title" to "S", "times" to "08:00, 20:00", "stock" to 1.0)
+        sh = applyUpdates(sh, MedicineLedger.take(sh, "20261218_0800", Instant0, "tk-1")!!.updates)       // 0 left
+        sh = applyUpdates(sh, MedicineLedger.take(sh, "20261218_2000", Instant0 + 1, "tk-2")!!.updates)    // short: deducts nothing
+        check("WEB-2 setup: short dose recorded, stock 0", MedicineLedger.stockOf(sh) == 0.0 && (sh["stockShort"] as Map<*, *>)["20261218_2000"] == true)
+        val webUndoShort = applyUpdates(sh, mapOf("taken.20261218_2000" to false, "stock" to 1.0))       // browser adds 1 back
+        check("WEB-2 web undo of a short dose does not invent stock", MedicineLedger.stockOf(webUndoShort) == 0.0)
+        val fullUndo = applyUpdates(sh, mapOf("taken.20261218_0800" to false, "stock" to 1.0))           // browser undoes the dose that did deduct
+        check("WEB-2 web undo of a dose that deducted restores exactly that", MedicineLedger.stockOf(fullUndo) == 1.0)
+
+        // MEDENG-1 still holds: a late undo write from another phone (marker false, written by that phone) never undoes the newer retake
+        var m: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00", "stock" to 5.0)
+        m = applyUpdates(m, MedicineLedger.take(m, "20261218_0800", 100L, "tk-a")!!.updates)
+        val undoA = MedicineLedger.undo(m, "20261218_0800", 200L, "ud-a")!!.updates
+        m = applyUpdates(m, undoA)
+        m = applyUpdates(m, MedicineLedger.take(m, "20261218_0800", 300L, "tk-b")!!.updates)
+        val lateUndo = applyUpdates(m, undoA)
+        check("late phone undo does not undo the newer take, even with a stale marker", MedicineLedger.stockOf(lateUndo) == 4.0)
+
+        // WEB-3: the browser and the phone take different doses at the same moment; both count, once
+        var c: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00, 20:00", "stock" to 10.0)
+        c = applyUpdates(c, MedicineLedger.take(c, "20261218_0800", Instant0, "tk-a")!!.updates)            // 9
+        val phoneSide = MedicineLedger.take(c, "20261218_2000", Instant0 + 5, "tk-b")!!.updates
+        val webSide = mapOf<String, Any?>("taken.20261219_0800" to true, "stock" to 8.0)
+        val both = merge(c, webSide, phoneSide)
+        check("WEB-3 concurrent browser and phone doses: both counted once", MedicineLedger.stockOf(both) == 7.0 || MedicineLedger.stockOf(both) == 8.0 && false)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
