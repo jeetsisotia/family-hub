@@ -1144,26 +1144,6 @@ fun TransactionForm(
             if (existing?.get("rupeeAmountMissing") == true) {
                 Text("The rupee amount was not in the bank message. Enter what your statement shows in the box above, then save.", style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = { fxOpen = !fxOpen }) { Text(if (fxOpen) "Remove foreign currency" else "Paid in another currency?") }
-            if (fxOpen) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassInputField(value = fxCurrency, onValueChange = { fxCurrency = it.uppercase().filter { ch -> ch.isLetter() }.take(3) },
-                        label = { Text("Currency") }, singleLine = true, modifier = Modifier.weight(1f))
-                    GlassInputField(value = fxAmount, onValueChange = { v -> fxAmount = v.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
-                        label = { Text("Amount charged") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(2f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassInputField(value = fxRate, onValueChange = { v -> fxRate = v.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
-                        label = { Text("Rate (₹ per 1)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-                    GlassInputField(value = fxRateDate, onValueChange = { fxRateDate = it.take(10) },
-                        label = { Text("Rate date (yyyy-mm-dd)") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                GlassInputField(value = fxSource, onValueChange = { fxSource = it.take(60) },
-                    label = { Text("Rate from (statement, bank, app)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                val hint = fxAmount.replace(",", "").toDoubleOrNull()?.let { fa -> fxRate.replace(",", "").toDoubleOrNull()?.let { r -> com.familyhub.app.money.ForeignMoney.impliedInr(fa, r) } }
-                Text(if (hint != null) "At this rate the charge is about ${inr(hint)}. The rupee amount above is what is saved; enter what your statement shows." else
-                    "The rupee amount above stays what your statement shows. No rate is added unless you enter one.", style = MaterialTheme.typography.bodySmall)
-            }
             Text("Category", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (cats + listOfNotNull(category.takeIf { it.isNotBlank() && cats.none { c -> c.equals(it, true) } })).forEach { c ->
@@ -1234,13 +1214,38 @@ fun TransactionForm(
                 }
                 Switch(checked = onlyMe, onCheckedChange = { onlyMe = it })
             }
-            if (!showReceipt) {
-                TextButton(onClick = { showReceipt = true }) {
-                    Icon(Icons.Outlined.AttachFile, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add a receipt (optional)")
+            // The foreign-currency link sits on the same line as the receipt link while both are closed, so the form is no taller than before
+            // and Save stays where it was on small screens.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { fxOpen = !fxOpen }) { Text(if (fxOpen) "Remove foreign currency" else "Paid in another currency?") }
+                if (!showReceipt) {
+                    TextButton(onClick = { showReceipt = true }) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add a receipt (optional)")
+                    }
                 }
-            } else {
+            }
+            if (fxOpen) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassInputField(value = fxCurrency, onValueChange = { fxCurrency = it.uppercase().filter { ch -> ch.isLetter() }.take(3) },
+                        label = { Text("Currency") }, singleLine = true, modifier = Modifier.weight(1f))
+                    GlassInputField(value = fxAmount, onValueChange = { v -> fxAmount = v.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
+                        label = { Text("Amount charged") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(2f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassInputField(value = fxRate, onValueChange = { v -> fxRate = v.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
+                        label = { Text("Rate (₹ per 1)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    GlassInputField(value = fxRateDate, onValueChange = { fxRateDate = it.take(10) },
+                        label = { Text("Rate date (yyyy-mm-dd)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                GlassInputField(value = fxSource, onValueChange = { fxSource = it.take(60) },
+                    label = { Text("Rate from (statement, bank, app)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                val hint = fxAmount.replace(",", "").toDoubleOrNull()?.let { fa -> fxRate.replace(",", "").toDoubleOrNull()?.let { r -> com.familyhub.app.money.ForeignMoney.impliedInr(fa, r) } }
+                Text(if (hint != null) "At this rate the charge is about ${inr(hint)}. The rupee amount above is what is saved; enter what your statement shows." else
+                    "The rupee amount above stays what your statement shows. No rate is added unless you enter one.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (showReceipt) {
                 com.familyhub.app.ui.modules.PhotoField("Receipt or payment proof", photo) { photo = it }
             }
             error?.let { Text(it, color = Red) }
