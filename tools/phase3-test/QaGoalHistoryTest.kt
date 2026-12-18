@@ -58,7 +58,9 @@ fun main() {
     check("capped legacy goal: the saved total is preserved and grows by exactly the new amount", savedPaise(afterCap) == 2_510_000L, afterCap["savedInr"])
     check("capped legacy goal: nobody is credited with more than the recorded contributions (no fabricated attribution)",
         (Goals.memberPaise(afterCap)["alice"] ?: 0L) <= 20_000_00L && Goals.memberPaise(afterCap)["bob"] == 10_000L, Goals.memberPaise(afterCap))
-    check("capped legacy goal: the unattributed remainder is not assigned to a real person or to 'Someone'", Goals.memberPaise(afterCap).keys.none { it == "Someone" } && Goals.memberPaise(afterCap).size == 2, Goals.memberPaise(afterCap).keys)
+    // Build 356 design (G1b fix): the part of the saved total that has no recorded contributor is ONE visible bucket (Goals.EARLIER); no real person gets it.
+    check("capped legacy goal: the unattributed remainder is the single 'Earlier contributions' bucket and the people add up to the saved total",
+        Goals.memberPaise(afterCap).keys == setOf("alice", "bob", Goals.EARLIER) && Goals.memberPaise(afterCap).values.sum() == savedPaise(afterCap), Goals.memberPaise(afterCap))
     // 3. Blank attribution is a label, not a person's name.
     check("a contribution with no name is attributed to 'Someone', never to another member", run {
         val g = goal(0.0) + Goals.contributionFields(goal(0.0), Contribution(1L, "  ", 50.0, ""))
