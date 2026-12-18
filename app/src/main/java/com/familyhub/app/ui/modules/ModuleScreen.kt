@@ -55,8 +55,14 @@ internal fun money(v: Double): String = inrFormat.format(v)
 private fun initialDraft(def: ModuleDef, rec: Rec?, userName: String): Map<String, Any?> {
     val m = HashMap<String, Any?>()
     if (rec != null) {
-        m.putAll(rec)
+        m.putAll(if (def.typeValue == "medicine") com.familyhub.app.health.MedicineLedger.forEdit(rec) else rec)
         m.remove("id")
+        if (def.typeValue == "medicine") {
+            // Older medicines have no unit, frequency or status: show what the app already treats them as.
+            m["unit"] = com.familyhub.app.health.MedicineModel.unit(rec)
+            m["frequency"] = com.familyhub.app.health.MedicineModel.frequency(rec)
+            m["status"] = com.familyhub.app.health.MedicineModel.status(rec)
+        }
         return m
     }
     for (f in def.fields) {
@@ -108,8 +114,15 @@ private fun buildRecord(
                 // Every entry must be understood: a time is saved exactly as picked, never guessed or dropped (TIME-1..7).
                 val parsed = com.familyhub.app.health.TimeText.parse((out[f.key] as? String).orEmpty())
                 if (!parsed.clean) return Pair(null, "Times of day: could not read " + parsed.unread.joinToString(", ") { "\"$it\"" } + ". Remove it and add the time with the picker.")
-                if (f.required && parsed.times.isEmpty()) return Pair(null, "Times of day: add at least one time")
+                val asNeeded = def.typeValue == "medicine" && out["frequency"] == com.familyhub.app.health.MedicineModel.AS_NEEDED
+                if (f.required && parsed.times.isEmpty() && !asNeeded) return Pair(null, "Times of day: add at least one time")
                 out[f.key] = com.familyhub.app.health.TimeText.canonical(parsed.times)
+                if (def.typeValue == "medicine") {
+                    com.familyhub.app.health.MedicineModel.problem(
+                        out[f.key] as String, (out["doseQty"] as? String).orEmpty(), (out["doseFood"] as? String).orEmpty(),
+                        (out["frequency"] as? String).orEmpty(), (out["startMillis"] as? Number)?.toLong()
+                    )?.let { return Pair(null, it) }
+                }
             }
             else -> {
                 val s = (out[f.key] as? String).orEmpty().trim()
@@ -239,6 +252,17 @@ fun ModuleScreen(
             if (def.autoCreatedAt) data["createdAtMillis"] = System.currentTimeMillis()
         }
         def.postProcess?.invoke(data, uid, userName)
+        if (tv == "medicine" && existing != null) {
+            // A stock count typed in the form becomes an adjustment event; a changed unit starts a new count (history is kept).
+            val mm = com.familyhub.app.health.MedicineModel
+            if (mm.rows(existing) != mm.rows(data) || mm.frequency(existing) != mm.frequency(data) || mm.status(existing) != mm.status(data)) {
+                // Past days keep the schedule they were taken under: only days from today on use the new one (H11).
+                data["scheduleFrom"] = com.familyhub.app.work.ReminderRules.startOfDay(System.currentTimeMillis())
+            }
+            val extra = com.familyhub.app.health.MedicineLedger.onFormSave(existing, data, System.currentTimeMillis(), "adj-" + java.util.UUID.randomUUID().toString().take(12))
+            val oldLedger = (existing["ledger"] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value }
+            for ((k, v) in extra) data[k] = if (k == "ledger" && v is Map<*, *>) oldLedger + v.entries.associate { it.key.toString() to it.value } else v
+        }
         val private = data["visibility"] == VIS_PRIVATE
         scope.launch {
             try {
@@ -901,13 +925,18 @@ private fun ModuleHeader(
         }
         "medicine" -> if (records.isNotEmpty()) {
             val now = System.currentTimeMillis()
-            val plans = records.map { r ->
+            val zone = java.time.ZoneId.systemDefault()
+            val plans = records.filter { it["isDeleted"] != true }.map { r ->
+                // Days before the schedule was last changed are not re-judged by the new times (H11); paused and stopped medicines add no doses.
+                val from = r.lng("scheduleFrom")
                 com.familyhub.app.health.HealthMath.MedPlan(
-                    times = com.familyhub.app.ui.common.parseTimes(r.str("times")),
+                    times = emptyList(),
                     // Without a start date only today is counted, so earlier days are never shown as missed.
-                    start = r.lng("startMillis") ?: r.lng("createdAtMillis") ?: now,
+                    start = listOfNotNull(r.lng("startMillis") ?: r.lng("createdAtMillis") ?: now, from).max(),
                     end = r.lng("endMillis"),
-                    taken = (r["taken"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet()
+                    taken = (r["taken"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
+                    skipped = (r["skipped"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
+                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.dueOn(r, zone, java.time.LocalDate.of(y, mo, d)).map { it.time.hour to it.time.minute } }
                 )
             }
             val a = com.familyhub.app.health.HealthMath.adherence(plans, now)
@@ -1262,7 +1291,8 @@ private fun RecordForm(
                 }
                 def.fields.forEach { f ->
                     if (f.showIf?.invoke(draft) == false) return@forEach
-                    val label = if (f.required) "${f.label} *" else f.label
+                    val shown = if (def.typeValue == "medicine" && f.key == "stock") "Left in stock (counted in the unit above; leave empty if not tracked)" else f.label
+                    val label = if (f.required) "$shown *" else shown
                     when (f.type) {
                         FieldType.TEXT -> GlassInputField(
                             value = (draft[f.key] as? String).orEmpty(),
@@ -1298,7 +1328,17 @@ private fun RecordForm(
                             value = (draft[f.key] as? String).orEmpty(),
                             onChange = { draft[f.key] = it }
                         )
-                        FieldType.TIMES -> TimesField(
+                        FieldType.TIMES -> if (def.typeValue == "medicine") DoseRowsField(
+                            times = (draft[f.key] as? String).orEmpty(),
+                            qty = (draft["doseQty"] as? String).orEmpty(),
+                            food = (draft["doseFood"] as? String).orEmpty(),
+                            unit = (draft["unit"] as? String).orEmpty().ifBlank { com.familyhub.app.health.MedicineModel.unit(draft) },
+                            asNeeded = draft["frequency"] == com.familyhub.app.health.MedicineModel.AS_NEEDED,
+                            onTimes = { t -> val r = com.familyhub.app.health.MedicineModel.withTimes((draft[f.key] as? String).orEmpty(), (draft["doseQty"] as? String).orEmpty(), (draft["doseFood"] as? String).orEmpty(), t)
+                                draft[f.key] = r.first; draft["doseQty"] = r.second; draft["doseFood"] = r.third },
+                            onRow = { i, q, fd -> val r = com.familyhub.app.health.MedicineModel.withRow((draft[f.key] as? String).orEmpty(), (draft["doseQty"] as? String).orEmpty(), (draft["doseFood"] as? String).orEmpty(), i, q, fd)
+                                draft["doseQty"] = r.first; draft["doseFood"] = r.second }
+                        ) else TimesField(
                             label = "Times of day",
                             value = (draft[f.key] as? String).orEmpty(),
                             onChange = { draft[f.key] = it }
@@ -1453,6 +1493,74 @@ private fun TimesField(label: String, value: String, onChange: (String) -> Unit)
                 TextButton(onClick = {
                     // Kept text that was not understood stays visible until the person removes it.
                     onChange(com.familyhub.app.health.TimeText.canonical(parsed.times + (state.hour to state.minute)) + if (parsed.clean) "" else ", " + parsed.unread.joinToString(", "))
+                    show = false
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+/** Medicine times: each time has its own quantity (in the medicine's unit) and before/after-food instruction. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DoseRowsField(
+    times: String, qty: String, food: String, unit: String, asNeeded: Boolean,
+    onTimes: (String) -> Unit, onRow: (Int, String?, String?) -> Unit
+) {
+    var show by remember { mutableStateOf(false) }
+    val parsed = com.familyhub.app.health.TimeText.parse(times)
+    val sorted = parsed.times.distinct().sortedWith(compareBy({ it.first }, { it.second }))
+    val rows = com.familyhub.app.health.MedicineModel.lineUp(times, qty, food)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(if (asNeeded) "Times of day (not needed for an as-needed medicine)" else "Times of day, each with its own amount", style = MaterialTheme.typography.bodySmall)
+        sorted.forEachIndexed { i, (h, m) ->
+            val text = com.familyhub.app.health.TimeText.format(h, m)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(text, modifier = Modifier.width(56.dp), fontWeight = FontWeight.SemiBold)
+                GlassInputField(
+                    value = rows.getOrNull(i)?.first.orEmpty(),
+                    onValueChange = { s -> onRow(i, s.asciiDigits().filter { c -> c.isDigit() || c == '.' }, null) },
+                    label = { Text("Amount ($unit)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { onTimes(com.familyhub.app.health.TimeText.canonical(sorted - (h to m))) }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Remove $text")
+                }
+            }
+            val cur = rows.getOrNull(i)?.second.orEmpty()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("" to "Any time", "Before food" to "Before food", "After food" to "After food", "With food" to "With food").forEach { (v, l) ->
+                    GlassFilterChip(selected = cur == v, onClick = { onRow(i, null, v) }, label = { Text(l) })
+                }
+            }
+        }
+        OutlinedButton(onClick = { show = true }) { Text(if (sorted.isEmpty()) "Add a time" else "Add another time") }
+        if (!parsed.clean) {
+            Text(
+                "Not understood and not scheduled: " + parsed.unread.joinToString(", ") + ". Remove it and add the right time with the picker, then save.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
+            )
+            TextButton(onClick = { onTimes(com.familyhub.app.health.TimeText.canonical(parsed.times)) }) { Text("Remove the unreadable text") }
+        }
+        if (rows.any { it.first.isBlank() } && rows.any { it.first.isNotBlank() }) {
+            Text("Enter an amount for every time, or clear them all.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        } else if (rows.isNotEmpty() && rows.all { it.first.isBlank() }) {
+            Text("No amounts entered: the app counts one $unit per dose.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (show) {
+        val state = rememberTimePickerState(initialHour = 8, initialMinute = 0,
+            is24Hour = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current))
+        GlassDialog(
+            onDismissRequest = { show = false },
+            title = { Text("Add a time") },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onTimes(com.familyhub.app.health.TimeText.canonical(sorted + (state.hour to state.minute)) + if (parsed.clean) "" else ", " + parsed.unread.joinToString(", "))
                     show = false
                 }) { Text("Add") }
             },

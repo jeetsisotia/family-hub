@@ -52,7 +52,7 @@ import java.text.NumberFormat
 private val GOALS = listOf(5000, 8000, 10000, 12000)
 
 /** One dose time of one medicine today. */
-private data class Dose(val med: Rec, val hour: Int, val minute: Int, val slot: String, val taken: Boolean)
+private data class Dose(val med: Rec, val hour: Int, val minute: Int, val slot: String, val taken: Boolean, val skipped: Boolean = false, val row: com.familyhub.app.health.MedicineModel.Row? = null)
 
 private fun habitStreak(days: List<String>, now: Long = System.currentTimeMillis()): Int {
     val set = days.toSet()
@@ -226,14 +226,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     // Medicines due today, for anyone in the family whose medicine you can see.
     val meds = items.filter { it.str("type") == "medicine" }
     val todayStart = startOfDay(now)
-    val doses = meds.flatMap { m ->
-        val start = m.lng("startMillis")?.let { startOfDay(it) }
-        val end = m.lng("endMillis")?.let { startOfDay(it) }
-        if ((start != null && todayStart < start) || (end != null && todayStart > end)) return@flatMap emptyList<Dose>()
+    val todayDate = java.time.Instant.ofEpochMilli(todayStart).atZone(zone).toLocalDate()
+    val doses = meds.filter { it["isDeleted"] != true }.flatMap { m ->
+        // Same answer as the reminders: status, start and last day and the repeat pattern decide what is due today.
         val taken = m["taken"] as? Map<*, *>
-        parseTimes(m.str("times")).map { (h, mi) ->
-            val slot = today + "_" + "%02d%02d".format(h, mi)
-            Dose(m, h, mi, slot, taken?.get(slot) == true)
+        val skipped = m["skipped"] as? Map<*, *>
+        com.familyhub.app.health.MedicineModel.dueOn(m, zone, todayDate).map { row ->
+            val slot = today + "_" + "%02d%02d".format(row.time.hour, row.time.minute)
+            Dose(m, row.time.hour, row.time.minute, slot, taken?.get(slot) == true, skipped?.get(slot) == true, row)
         }
     }.sortedBy { it.hour * 60 + it.minute }
 
@@ -523,24 +523,34 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     Checkbox(checked = d.taken, onCheckedChange = null)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(d.med.str("title"), fontWeight = FontWeight.SemiBold)
+                                        val unit = com.familyhub.app.health.MedicineModel.unit(d.med)
+                                        val amount = d.row?.qty?.let { com.familyhub.app.health.inventory.Qty.text(it) + " " + unit }.orEmpty()
+                                        val food = d.row?.food.orEmpty().ifBlank { d.med.str("food") }
                                         Text(
-                                            listOf(timeLabel(d.hour, d.minute), d.med.str("dose"), d.med.str("food"), d.med.str("memberName"))
+                                            listOf(timeLabel(d.hour, d.minute), d.med.str("dose").ifBlank { amount }, food, d.med.str("memberName"))
                                                 .filter { it.isNotBlank() }.joinToString(" • "),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (late) Color(0xFFFF3B30) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                            color = if (late && !d.skipped) Color(0xFFFF3B30) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                         )
+                                        if (d.skipped) Text("Skipped", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                                     }
-                                    val stock = d.med.num("stock")
-                                    val supplyLabel = stock?.let { st ->
-                                        val perDay = parseTimes(d.med.str("times")).distinct().size
-                                        com.familyhub.app.health.MedicineSupply.label(
-                                            com.familyhub.app.health.MedicineSupply.supply(st, perDay, d.med.lng("endMillis"), System.currentTimeMillis()))
-                                            ?: if (perDay == 0 && st <= 5) "${st.toInt()} left" else null
-                                    }
+                                    val supplyLabel = com.familyhub.app.health.MedicineModel.supply(d.med, zone, System.currentTimeMillis()).label
                                     if (supplyLabel != null) {
                                         Text(supplyLabel, color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall)
-                                    } else if (late) {
+                                    } else if (late && !d.skipped) {
                                         Text("Missed?", color = Color(0xFFFF3B30), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if (!d.taken && !d.skipped) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                try {
+                                                    val ref = env.repo.docRef(env.familyId, env.uid, "items", d.med) ?: error("This medicine has no saved record.")
+                                                    com.familyhub.app.health.MedicineDoses.skip(ref, d.slot)
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, "Could not save: " + (e.message ?: "check the internet"), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }) { Text("Skip", style = MaterialTheme.typography.labelSmall) }
                                     }
                                 }
                             }

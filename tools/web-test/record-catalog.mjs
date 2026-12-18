@@ -97,6 +97,10 @@ const optionSources = {
 };
 const kinds = { TEXT: "text", MULTILINE: "area", NUMBER: "number", DATE: "date", MEMBER: "member", BOOL: "boolean", TIME: "time", TIMES: "text" };
 const seen = new Set();
+// Fields that exist only in the Android app by an owner rule ("ANDROID ONLY": the browser app is not changed in this phase).
+// A record the browser re-saves keeps these fields, the dose ledger and the dose markers (mergeRecordValues starts from the existing record; asserted below).
+// Medicine redesign: the unit the amounts and stock are counted in, how often, and the status (paused / stopped / archived).
+const ANDROID_ONLY_FIELDS = { medicine: ["unit", "frequency", "status"] };
 let nativeFieldCount = 0;
 for (const path of moduleFiles) {
   const source = withoutComments(read(path));
@@ -123,6 +127,7 @@ for (const path of moduleFiles) {
         assert.ok(spec.externalMediaFields?.some((field) => field.key === key), `${type}.${key} remains explicitly preserved media`);
         continue;
       }
+      if (ANDROID_ONLY_FIELDS[type]?.includes(key)) { assert.ok(!spec.fields.some(([name]) => name === key), `${type}.${key} is Android-only: do not half-add it to the browser`); continue; }
       nativeFieldCount++;
       const field = spec.fields.find(([name]) => name === key);
       assert.ok(field, `Missing browser field ${type}.${key}`);
@@ -143,6 +148,12 @@ for (const path of moduleFiles) {
 }
 for (const type of Object.keys(RECORD_SPECS)) assert.ok(seen.has(type), `No invented mobile item type: ${type}`);
 assert.equal(SPECIALIZED_RECORDS.travel.col, "trips");
+{
+  const kept = mergeRecordValues("medicine", { title: "Syrup", times: "08:00, 20:00" },
+    { existing: { unit: "mL", frequency: "Weekdays (Mon–Fri)", status: "Paused", doseQty: "10, 5", ledger: { a: { k: "take" } }, taken: { "20261218_0800": true }, ledgerBase: 100 } });
+  assert.equal(kept.unit, "mL"); assert.equal(kept.status, "Paused"); assert.equal(kept.doseQty, "10, 5");
+  assert.deepEqual(kept.ledger, { a: { k: "take" } }); assert.equal(kept.ledgerBase, 100);
+}
 
 const now = new Date(2026, 10, 30, 18, 4).getTime();
 const noon = recordDateToMillis("2026-11-30");

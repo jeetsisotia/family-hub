@@ -9,6 +9,13 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 38, "build": 367, "web": false, "date": "Dec 2026", "title": "Medicines: amounts, units and schedules that match your day", "items": [
+      {"emoji": "💊", "text": "Each time of day can have its own amount and a before or after food note, for example 10 ml in the morning and 5 ml in the afternoon."},
+      {"emoji": "🧪", "text": "Choose the unit (tablet, ml, drop and more), how often (every day, every other day, weekdays, weekends, once a week or as needed) and a status (paused, discontinued or archived stop reminders but keep your history)."},
+      {"emoji": "📦", "text": "Stock now follows the real amount you take. Undo gives back exactly what that dose used, and two phones marking the same dose count it once."},
+      {"emoji": "⏭️", "text": "Skip a dose on purpose from Today. It is kept in your history and does not count as missed."},
+      {"emoji": "⚠️", "text": "Older medicines keep working as before: an amount you have not entered counts as one unit per dose, and the app says so. You still choose every dose yourself."}
+    ]},
     {"id": 37, "build": 366, "web": false, "date": "Dec 2026", "title": "Safer reminders, phone numbers and amounts", "items": [
       {"emoji": "💊", "text": "Medicine times are picked one by one with a time picker. A time that is mistyped is never guessed or dropped, and older schedules the app cannot read for sure are flagged for you to check."},
       {"emoji": "📞", "text": "Emergency contact numbers typed with Hindi or Arabic digits now work for texts, calls and WhatsApp. Numbers with a wrong plus sign or another country code are no longer mixed up."},

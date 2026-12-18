@@ -180,6 +180,8 @@ jobs:
           run "QA medicine matrix: current behaviour checks; open redesign gaps stay findings (QaMedicineMatrixTest)" $W/qa-medmatrix.jar
           (cd tools/health-test && kotlinc QaMedicineQuantitySpec.kt -include-runtime -d $W/qa-medspec.jar 2>&1 | grep -v warning || true)
           run "QA medicine quantity reference model (QaMedicineQuantitySpec)" $W/qa-medspec.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt MedicineLedgerTest.kt -include-runtime -d $W/medledger.jar 2>&1 | grep -v warning || true)
+          run "Medicine ledger and model: per-time amounts, stock events, two phones, undo, repeat patterns (MedicineLedgerTest)" $W/medledger.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)
           run "QA medicine inventory engine (QaInventoryEngineTest)" $W/qa-inv.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineScheduleTest.kt -include-runtime -d $W/qa-sched.jar 2>&1 | grep -v warning || true)

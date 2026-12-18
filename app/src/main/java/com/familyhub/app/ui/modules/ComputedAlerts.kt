@@ -35,16 +35,8 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
         if (startMs != null && endMs != null && Math.floorDiv(endMs, 86_400_000L) < Math.floorDiv(startMs, 86_400_000L)) {
             out.add(AlertItem("Check the dates for " + m.str("title"), "The last day is before the start day, so no reminders will ring", nowMs, "medicines", true))
         }
-        val stock = m.num("stock") ?: continue
-        val end = m.lng("endMillis")
-        if (end != null && daysUntil(end) < 0) continue
-        val perDay = com.familyhub.app.ui.common.parseTimes(m.str("times")).distinct().size
-        val sup = com.familyhub.app.health.MedicineSupply.supply(stock, perDay, end, nowMs)
-        val lowUnits = perDay == 0 && stock <= 5
-        val label = com.familyhub.app.health.MedicineSupply.label(sup) ?: if (lowUnits) "${stock.toInt()} left" else null
-        if (label != null) {
-            out.add(AlertItem("Refill " + m.str("title"), label, nowMs, "medicines", stock <= 0))
-        }
+        val sup = com.familyhub.app.health.MedicineModel.supply(m, java.time.ZoneId.systemDefault(), nowMs)
+        if (sup.label != null) out.add(AlertItem("Refill " + m.str("title"), sup.label, nowMs, "medicines", sup.urgent))
     }
     return out
 }
