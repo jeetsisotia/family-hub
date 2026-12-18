@@ -85,3 +85,16 @@ Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emula
 | DST | documented contract vs behaviour | gap time now fires at the END of the gap (was +gap length); half-hour zone tested |
 | H-VIT | vitals units/plausibility | Valid / Unusual (confirm, kept as typed) / Invalid; all-same-unsupported-unit window gives no range |
 | NOTIF | vibration + safety privacy | SOUND_ONLY/VIBRATE_ONLY from channel, system, user vibration inputs; safety alerts private by default and always private when the text has health/location data |
+
+### QA window — run 50247467534 (18 Dec 2026, emulator only)
+| ID | Result |
+|---|---|
+| WIN-S1 | NOT VERIFIED (harness: row tap did not open the editor) |
+| WIN-F6-TOTAL | PASS (1 record, 4000 paise) |
+| WIN-F6-RETRY | WARN as designed |
+| WIN-H2 | PASS |
+| WIN-SEARCH | NOT VERIFIED (harness: field locator) |
+| WIN-RESTORE-SAME | NOT VERIFIED (harness: tapped dialog title instead of the Restore button) |
+| WIN-RESTORE-OTHER | PASS (rejected, nothing restored) |
+| WIN-RELEASE-INERT | BLOCKED by my own guard |
+| REL-1 | Published Build 357 APK is debuggable (`android:debuggable=true`, built by `assembleSmsDebug`), so `BuildConfig.DEBUG` is true in the published app; the release-inert premise needs redefining. Decision: Primary/owner |
