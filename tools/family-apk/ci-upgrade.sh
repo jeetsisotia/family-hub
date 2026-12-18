@@ -18,8 +18,13 @@ case "$baseline_edition" in standard|sms) ;; *) exit 2 ;; esac
 [[ "$baseline_build" =~ ^[0-9]+$ ]] || exit 2
 mkdir -p "$out"; : > "$out/checks.txt"
 adb wait-for-device
+# The published candidate is NOT debuggable, so `run-as` cannot read its private files. The google_apis emulator
+# allows `adb root`; app-private paths are then read directly (REL-1: no debuggable production APK).
+adb root >/dev/null 2>&1 || true
+adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+priv() { adb shell "cd /data/data/$PKG && $1" | tr -d '\r'; }
 result() { echo "CHECK upgrade API $api: $1: $2" | tee -a "$out/checks.txt"; }
 field() {
   local info; info=$(adb shell dumpsys package "$PKG" | tr -d '\r')
@@ -32,7 +37,7 @@ sms_granted() {
 }
 app_files() {
   # Databases (without transient journals) and shared preferences: where the app keeps local state.
-  local list; list=$(adb shell "run-as $PKG sh -c 'for d in databases shared_prefs; do [ -d \$d ] && ls -1 \$d | sed s,^,\$d/,; done; true'" | tr -d '\r')
+  local list; list=$(priv 'for d in databases shared_prefs; do [ -d $d ] && ls -1 $d | sed s,^,$d/,; done; true')
   grep -vE '^$|-(journal|wal|shm)$' <<<"$list" | sort -u || true
 }
 launch() {
@@ -60,7 +65,7 @@ fi
 adb shell am force-stop "$PKG"
 first_install=$(field firstInstallTime)
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-adb shell "run-as $PKG sh -c 'mkdir -p files && printf %s $token > files/upgrade-marker'"
+priv "mkdir -p files && printf %s $token > files/upgrade-marker" >/dev/null
 if [ "$baseline_build" = 262 ] || [ "$baseline_build" = 269 ]; then
   # Synthetic legacy preferences exercise retention without accessing a real account.
   legacy=shared_prefs/family_hub_steps.xml
@@ -72,8 +77,10 @@ if [ "$baseline_build" = 262 ] || [ "$baseline_build" = 269 ]; then
   <string name="water_queue_fixture">[{"id":"fixture","uid":"fixture","day":"20261202","delta":1,"at":1796212800000}]</string>
 </map>
 XML
-  adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs'"
-  adb shell -T "run-as $PKG sh -c 'cat > $legacy'" < "$out/legacy-fixture.xml"
+  uid=$(priv 'stat -c %u .')
+  priv "mkdir -p shared_prefs"
+  adb shell -T "cat > /data/data/$PKG/$legacy" < "$out/legacy-fixture.xml"
+  priv "chown $uid:$uid $legacy && chmod 660 $legacy; restorecon $legacy 2>/dev/null; true" >/dev/null
 fi
 app_files > "$out/files-before.txt"
 echo "App files kept by build $baseline_build:"; cat "$out/files-before.txt"
@@ -86,20 +93,25 @@ new_version=$(field versionCode | cut -d' ' -f1)
 [ "$new_version" -gt "$baseline_build" ] && result "versionCode $baseline_build -> $new_version" PASS || result "versionCode $baseline_build -> $new_version" FAIL
 [ "$(field firstInstallTime)" = "$first_install" ] && result "same installation (first install time kept)" PASS \
   || result "same installation (first install time kept)" FAIL
-[ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
+[ "$(priv 'cat files/upgrade-marker')" = "$token" ] \
   && result "app-private marker kept" PASS || result "app-private marker kept" FAIL
 app_files > "$out/files-after.txt"
 missing=$(comm -23 "$out/files-before.txt" "$out/files-after.txt" || true)
 [ -z "$missing" ] && result "databases and preferences kept" PASS || { echo "Missing after update: $missing"; result "databases and preferences kept" FAIL; }
+# REL-1: the candidate is the production APK and must not be debuggable on the device.
+if adb shell dumpsys package "$PKG" | grep -qE 'pkgFlags=\[.*DEBUGGABLE'; then result "candidate is not debuggable on the device" FAIL
+else result "candidate is not debuggable on the device" PASS; fi
+if adb shell "run-as $PKG id" 2>&1 | grep -qi "not debuggable"; then result "run-as is refused for the candidate" PASS
+else result "run-as is refused for the candidate" FAIL; fi
 launch 30 candidate-opened && result "candidate opens after update without a crash" PASS \
   || result "candidate opens after update without a crash" FAIL
 app_files > "$out/files-after-launch.txt"
 missing=$(comm -23 "$out/files-before.txt" "$out/files-after-launch.txt" || true)
 [ -z "$missing" ] && result "local data still present after first launch" PASS || { echo "Removed on first launch: $missing"; result "local data still present after first launch" FAIL; }
-[ "$(adb shell run-as "$PKG" cat files/upgrade-marker | tr -d '\r')" = "$token" ] \
+[ "$(priv 'cat files/upgrade-marker')" = "$token" ] \
   && result "marker still present after first launch" PASS || result "marker still present after first launch" FAIL
 if [ "$baseline_build" = 262 ] || [ "$baseline_build" = 269 ]; then
-  retained=$(adb shell run-as "$PKG" cat "$legacy" | tr -d '\r')
+  retained=$(priv "cat $legacy")
   grep -Fq '"20261201":3100' <<< "$retained" &&
     result "legacy step history retained after first launch" PASS ||
     result "legacy step history retained after first launch" FAIL

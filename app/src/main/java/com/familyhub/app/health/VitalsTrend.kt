@@ -47,7 +47,21 @@ object VitalsTrend {
         val isBp = kindKey == "blood pressure"
         if (isBp != (b != null)) return null              // blood pressure needs "120/80"; nothing else takes a pair
         val unit = m.groupValues[3].trim().takeIf { it.isNotEmpty() } ?: DEFAULT_UNIT[kindKey]
+        if (!plausible(kindKey, a, b, unit)) return null   // numeric impossibility, not a medical judgement
         return Parsed(a, b, unit)
+    }
+
+    /** Only impossible numbers are refused (a mistyped 99999 kg, SpO2 150 %): ranges are wide on purpose and carry no meaning about health. */
+    private fun plausible(kindKey: String, a: Double, b: Double?, unit: String?): Boolean {
+        val u = unit?.lowercase().orEmpty()
+        return when (kindKey) {
+            "weight (kg)" -> if (u == "lb" || u == "lbs") a in 4.0..1550.0 else if (u == "kg" || u.isEmpty()) a in 2.0..700.0 else true
+            "spo2 (%)" -> a in 30.0..100.0
+            "heart rate" -> a in 20.0..300.0
+            "blood pressure" -> b != null && a in 40.0..300.0 && b in 20.0..200.0 && b < a
+            "sleep (hours)" -> a in 0.0..24.0
+            else -> true
+        }
     }
 
     fun dayKey(millis: Long, zone: TimeZone): Int {
@@ -99,7 +113,7 @@ object VitalsTrend {
                 val units = inside.map { it.unit }.distinct()
                 val mixed = units.size > 1
                 val first = inside.firstOrNull(); val last = inside.lastOrNull()
-                return Window(days, inside.size, first, last, inside.minOfOrNull { it.value }, inside.maxOfOrNull { it.value },
+                return Window(days, inside.size, first, last, if (mixed) null else inside.minOfOrNull { it.value }, if (mixed) null else inside.maxOfOrNull { it.value },
                     if (first != null && last != null && inside.size > 1 && !mixed) last.value - first.value else null,
                     if (first?.second != null && last?.second != null && inside.size > 1 && !mixed) last.second!! - first.second!! else null,
                     mixed)

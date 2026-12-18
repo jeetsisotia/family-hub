@@ -141,7 +141,7 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           FH_BUILD_NUMBER: ${{ github.run_number }}
         # Single family APK: SMS reading remains optional at runtime.
-        run: gradle assembleSmsDebug --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
+        run: gradle assembleSmsDebug assembleSmsE2e --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace
 
 
       - name: Verify signing key and Web client ID
@@ -189,6 +189,23 @@ jobs:
           $BT/aapt2 dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion"
           $BT/apksigner verify --print-certs "$APK" | grep -E "SHA-256|SHA-1|DN" | tee cert-new.txt
 
+      # REL-1 (mandatory, never skipped): the published APK must not be debuggable, must not carry cleartext or a
+      # test network config, must keep the application ID, and its debug logs and QA fixtures must be inert.
+      - name: Production gate (not debuggable, fixtures, logging)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail   # a failing gate must fail the step even through `tee` (fail closed)
+          export AAPT2=/usr/local/lib/android/sdk/build-tools/35.0.0/aapt2 REQUIRE_AAPT2=1
+          test -x "$AAPT2" || { echo "::error::aapt2 missing: the mandatory cross-check cannot run"; exit 1; }
+          python3 tools/release-gates/prod_gate.py app/build/outputs/apk/smsDebug/app-smsDebug.apk | tee prod-gate.txt
+          # Regression tests, plus two REAL controls: the published Build 357 APK (known debuggable) must be REJECTED and
+          # this build's APK must be ACCEPTED (QA GATE-3/GATE-4; the gate fails closed on unreadable manifests).
+          mkdir -p control && gh release download build-357 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir control
+          APK357=$(ls control/*.apk | head -1)
+          [ "$(sha256sum "$APK357" | cut -d' ' -f1)" = "fda48ddd60504ad610a95183334622566127c84620708553b66e441cfa8d6d99" ] || { echo "::error::Build 357 control APK digest mismatch"; exit 1; }
+          PROD_GATE_DEBUGGABLE_APK="$APK357" PROD_GATE_CANDIDATE_APK=app/build/outputs/apk/smsDebug/app-smsDebug.apk python3 tools/release-gates/test_prod_gate.py | tee -a prod-gate.txt
+
 
       # AR-03: workflow artifacts on this public repository can be downloaded by any signed-in GitHub user.
       # The signed APKs therefore leave this job only sealed with a per-run key that just this workflow's
@@ -196,7 +213,7 @@ jobs:
       - name: Seal APKs for the test jobs
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/smsDebug/app-smsDebug.apk
+        run: bash tools/family-apk/seal.sh seal sealed app/build/outputs/apk/smsDebug/app-smsDebug.apk app/build/outputs/apk/smsE2e/app-smsE2e.apk
 
       - name: Upload sealed APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -242,7 +259,7 @@ jobs:
       - name: Unseal APK
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk app-smsE2e.apk
 
       - name: Enable KVM
         run: |
@@ -271,7 +288,11 @@ jobs:
             adb pull /sdcard/shot.png "shots/$1-full.png" >/dev/null 2>&1
             convert "shots/$1-full.png" -resize 432x -quality 70 "shots/$1.jpg" 2>/dev/null && echo "SHOT_$1:$(base64 -w0 "shots/$1.jpg")"
           }
-          adb install -r apk/app-smsDebug.apk
+          # REL-1: the published APK is not debuggable, so these screen checks (they drive the DemoActivity test database,
+          # enabled only when BuildConfig.DEBUG) run on the debuggable test edition of the SAME code (smsE2e: same R8
+          # settings and signing key). The production APK itself is proven by the production gate, the upgrade check
+          # (install, launch, not debuggable, run-as refused) and the Android 16 job.
+          adb install -r apk/app-smsE2e.apk
           adb logcat -c
           adb shell am start -W -n $PKG/.MainActivity
           sleep 1
@@ -1122,10 +1143,10 @@ jobs:
           set -euo pipefail
           test -s identity.txt && test -s upgrade/checks.txt || { echo "::error::Identity or upgrade check report is missing."; exit 1; }
           cat identity.txt upgrade/checks.txt
-          # Three identity, eleven install/retention and two permission checks.
-          expected=16
+          # Three identity, thirteen install/retention (incl. not-debuggable and run-as refused) and two permission checks.
+          expected=18
           # Historical Build 269 additionally exercises synthetic legacy preferences.
-          if [ "${{ matrix.baseline }}" = 269 ]; then expected=18; fi
+          if [ "${{ matrix.baseline }}" = 269 ]; then expected=20; fi
           pass=$(cat identity.txt upgrade/checks.txt | grep -c ': PASS$' || true); fail=$(cat identity.txt upgrade/checks.txt | grep -c ': FAIL$' || true)
           echo "Upgrade from Build ${{ matrix.baseline }} on API ${{ matrix.api }}: $pass passed, $fail failed"
           [ "$fail" -eq 0 ] && [ "$pass" -eq "$expected" ] || { echo "::error::Incomplete or failed upgrade checks."; exit 1; }

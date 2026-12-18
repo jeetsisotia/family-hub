@@ -79,7 +79,7 @@ object SafetyStore {
         }
     }
 
-    fun saveContacts(ctx: Context, list: List<EmergencyContact>) {
+    private fun contactsJson(list: List<EmergencyContact>): String {
         val arr = JSONArray()
         list.take(10).forEach { c ->
             arr.put(
@@ -88,7 +88,11 @@ object SafetyStore {
                     .put("lowBattery", c.lowBattery).put("sos", c.sos).put("arrival", c.arrival)
             )
         }
-        p(ctx).edit().putString("contacts", arr.toString()).putLong("editedAt", System.currentTimeMillis()).apply()
+        return arr.toString()
+    }
+
+    fun saveContacts(ctx: Context, list: List<EmergencyContact>) {
+        p(ctx).edit().putString("contacts", contactsJson(list)).putLong("editedAt", System.currentTimeMillis()).apply()
         changed()
     }
 
@@ -134,7 +138,19 @@ object SafetyStore {
     fun setIdentity(ctx: Context, uid: String, name: String, familyId: String) {
         val e = p(ctx)
         if (e.getString("uid", "") == uid && e.getString("name", "") == name && e.getString("familyId", "") == familyId) return
+        // A different account on this phone never inherits the previous account's contacts, medical card, settings or live-share state.
+        val previous = e.getString("uid", "").orEmpty()
+        if (previous.isNotBlank() && previous != uid) { e.edit().clear().commit(); changed() }
         e.edit().putString("uid", uid).putString("name", name).putString("familyId", familyId).apply()
+    }
+
+    /** True when something was saved or edited on this phone (an untouched phone must never overwrite the private cloud copy). */
+    fun hasLocalEdits(ctx: Context) = p(ctx).contains("editedAt")
+
+    /** Sign-out: forget everything this phone holds for the account that is leaving (its private cloud copy is untouched). */
+    fun clearForSignOut(ctx: Context) {
+        p(ctx).edit().clear().commit()
+        changed()
     }
 
     fun myName(ctx: Context) = p(ctx).getString("name", "").orEmpty()
@@ -153,10 +169,12 @@ object SafetyStore {
         )
     }
 
+    private fun cardJson(c: EmergencyCard): String =
+        JSONObject().put("enabled", c.enabled).put("bloodGroup", c.bloodGroup.take(10))
+            .put("allergies", c.allergies.take(200)).put("notes", c.notes.take(300)).put("includeInSms", c.includeInSms).toString()
+
     fun saveCard(ctx: Context, c: EmergencyCard) {
-        val o = JSONObject().put("enabled", c.enabled).put("bloodGroup", c.bloodGroup.take(10))
-            .put("allergies", c.allergies.take(200)).put("notes", c.notes.take(300)).put("includeInSms", c.includeInSms)
-        p(ctx).edit().putString("card", o.toString()).putLong("editedAt", System.currentTimeMillis()).apply()
+        p(ctx).edit().putString("card", cardJson(c)).putLong("editedAt", System.currentTimeMillis()).apply()
         changed()
     }
 
@@ -297,7 +315,8 @@ object SafetyStore {
 
     /** Saves contacts, the card and settings to the owner's private record. Errors are ignored (kept on the phone). */
     suspend fun saveToCloud(ctx: Context, uid: String) {
-        if (uid.isBlank()) return
+        // Only the account this phone data belongs to may upload it (never another account's contacts or medical card).
+        if (uid.isBlank() || myUid(ctx) != uid) return
         val c = card(ctx)
         val data = hashMapOf<String, Any>(
             "contacts" to contacts(ctx).map {
@@ -317,9 +336,10 @@ object SafetyStore {
 
     /** On a new phone (nothing saved here yet), brings back the private copy. */
     suspend fun restoreFromCloud(ctx: Context, uid: String) {
-        if (uid.isBlank() || p(ctx).contains("editedAt")) return
+        if (uid.isBlank() || myUid(ctx) != uid || p(ctx).contains("editedAt")) return
         val d = try { cloudDoc(uid).get().await() } catch (e: Exception) { return }
-        if (!d.exists()) return
+        // The answer may arrive after the account changed: write only if this phone still belongs to the same account.
+        if (!d.exists() || myUid(ctx) != uid || p(ctx).contains("editedAt")) return
         val list = (d.get("contacts") as? List<*>).orEmpty().mapNotNull { x ->
             val m = x as? Map<*, *> ?: return@mapNotNull null
             EmergencyContact(
@@ -332,19 +352,22 @@ object SafetyStore {
                 arrival = m["arrival"] as? Boolean ?: true
             )
         }
-        if (list.isNotEmpty()) saveContacts(ctx, list)
+        // One write for contacts, card, threshold and the edit marker: a restore cut off half-way leaves nothing behind.
+        val e = p(ctx).edit()
+        if (list.isNotEmpty()) e.putString("contacts", contactsJson(list))
         (d.get("card") as? Map<*, *>)?.let { m ->
-            saveCard(ctx, EmergencyCard(
+            e.putString("card", cardJson(EmergencyCard(
                 enabled = m["enabled"] as? Boolean ?: false,
                 bloodGroup = (m["bloodGroup"] as? String).orEmpty(),
                 allergies = (m["allergies"] as? String).orEmpty(),
                 notes = (m["notes"] as? String).orEmpty(),
                 includeInSms = m["includeInSms"] as? Boolean ?: false
-            ))
+            )))
         }
         // Alerts and location stay off on a new phone until the person turns them on there (permissions differ).
-        p(ctx).edit().putBoolean("importedProfile", true).putInt("threshold",
-            SafetyLogic.clampThreshold((d.getLong("threshold") ?: SafetyLogic.DEFAULT_THRESHOLD.toLong()).toInt())).apply()
+        e.putBoolean("importedProfile", true).putInt("threshold",
+            SafetyLogic.clampThreshold((d.getLong("threshold") ?: SafetyLogic.DEFAULT_THRESHOLD.toLong()).toInt()))
+            .putLong("editedAt", System.currentTimeMillis()).commit()
         changed()
     }
 }

@@ -8,6 +8,18 @@ import java.util.Locale
  * entered; nothing is estimated or invented, and nothing here is a medical judgement.
  */
 object HealthMath {
+    /** Body mass index from height in cm and weight in kg: one decimal, half up. Null for anything missing or implausible (height 50-275 cm, weight 2-700 kg). No bands or labels. */
+    fun bmi(heightCm: Double?, weightKg: Double?): Double? {
+        if (heightCm == null || weightKg == null || !heightCm.isFinite() || !weightKg.isFinite()) return null
+        if (heightCm < 50.0 || heightCm > 275.0 || weightKg < 2.0 || weightKg > 700.0) return null
+        val m = heightCm / 100.0
+        val v = weightKg / (m * m)
+        return java.math.BigDecimal(v).setScale(1, java.math.RoundingMode.HALF_UP).toDouble()
+    }
+
+    /** The number as text with a dot whatever the phone's language, or an em dash when there is none. */
+    fun bmiText(bmi: Double?): String = if (bmi == null || !bmi.isFinite()) "—" else String.format(java.util.Locale.ROOT, "%.1f", bmi)
+
     private const val DAY_MS = 24 * 60 * 60_000L
 
     data class HealthInterval(val start: Long, val end: Long)
@@ -112,7 +124,7 @@ object HealthMath {
         return FoodSummary(
             todayKcal = Math.round(todays.sumOf { it.kcal?.takeIf { k -> k > 0 } ?: 0.0 }).toInt(),
             weekAverageKcal = if (byDay.isEmpty()) null else Math.round(byDay.values.sum() / byDay.size).toInt(),
-            todayWithoutKcal = todays.count { it.kcal == null || it.kcal <= 0 }
+            todayWithoutKcal = todays.count { it.kcal == null || it.kcal < 0 || it.kcal.isNaN() }  // an explicit 0 is a known zero (water, black coffee), not unknown
         )
     }
 }

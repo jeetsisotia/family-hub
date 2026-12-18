@@ -87,7 +87,7 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     val weight: Pair<Double, Long>? = listOfNotNull(hcWeight, logged).maxByOrNull { it.second }
         ?: (env.userDoc["weightKg"] as? Number)?.toDouble()?.let { it to 0L }
     val heightCm = (env.userDoc["heightCm"] as? Number)?.toDouble()
-    val bmi = if (weight != null && heightCm != null && heightCm > 0) weight.first / ((heightCm / 100) * (heightCm / 100)) else null
+    val bmi = com.familyhub.app.health.HealthMath.bmi(heightCm, weight?.first)
 
     GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -119,14 +119,8 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
                     weight?.let { if (it.second > 0) formatDate(it.second) else "profile" } ?: "no data", Modifier.weight(1f)
                 )
                 Tile(
-                    "BMI", bmi?.let { "%.1f".format(it) } ?: "—",
-                    when {
-                        bmi == null -> if (heightCm == null) "add height" else "no weight"
-                        bmi < 18.5 -> "under 18.5"
-                        bmi < 25 -> "18.5–24.9"
-                        bmi < 30 -> "25–29.9"
-                        else -> "30 or more"
-                    },
+                    "BMI", com.familyhub.app.health.HealthMath.bmiText(bmi),
+                    if (bmi != null) "from height and weight" else if (heightCm == null) "add height" else "no weight",
                     Modifier.weight(1f)
                 )
                 Tile("Water", "$water / ${StepTracker.waterGoal(context)}", "glasses", Modifier.weight(1f))
