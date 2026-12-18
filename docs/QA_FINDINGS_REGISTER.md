@@ -46,3 +46,6 @@ Evidence levels: **S** source proof, **L** logic/unit run (kotlinc), **E** emula
 | H4 | P2 | `MedicineDoses` offline | Two phones offline marking the same dose: stock −2 | one deduction | L (model of documented limit) | matrix | OPEN (documented limit) |
 | H14/H15 | P3 | Web | Web medicines are read-only (no Taken, no stock change); stock 0 shows no text | parity with Android | S | matrix | OPEN |
 | B-1..5 | owner decision applied | BMI | Three screens, three different cut-offs and clinical words, family table colours, four inline formulas | neutral number only, one `HealthMath.bmi` | S | `QaBmiConsistencyTest` | OPEN (awaiting `HealthMath.bmi`) |
+| N-1 | P3 | `HealthMath.foodSummary` | An explicit 0 kcal entry is counted as "without calories" (3 of 4 test entries; expected 2: unknown + invalid) | known zero ≠ unknown | L | `QaHealthEnginesAuditTest` | OPEN |
+| V-1 | P3 | `VitalsTrend` | Mixed units in a window still return min/max across kg and lb (70–154) while `mixedUnits=true` | no numeric range for incomparable units | L | same | OPEN |
+| V-2 | P3 | `VitalsTrend`/Vitals form | 99999 kg, SpO2 150 %, BP 20/200, heart rate 0.001 are accepted as readings | impossible values rejected or flagged unusable (no medical labels) | L | same | OPEN |
