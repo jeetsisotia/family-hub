@@ -670,7 +670,8 @@ val MedicinesModule = ModuleDef(
         FieldDef("title", "Medicine name", required = true),
         FieldDef("memberName", "For", FieldType.MEMBER),
         FieldDef("dose", "Dose (for example 1 tablet or 5 ml)"),
-        FieldDef("times", "Times of day", FieldType.TIMES, required = true),
+        // The label text is the one the browser schema uses (parity test); the picker shows its own heading.
+        FieldDef("times", "Times, 24-hour (for example 08:00, 20:00)", FieldType.TIMES, required = true),
         FieldDef("food", "When", FieldType.CHOICE, listOf("After food", "Before food", "With food", "Any time")),
         FieldDef("startMillis", "Start date", FieldType.DATE),
         FieldDef("endMillis", "Last day (leave empty if ongoing)", FieldType.DATE),

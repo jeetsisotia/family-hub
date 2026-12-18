@@ -107,8 +107,8 @@ private fun buildRecord(
             FieldType.TIMES -> {
                 // Every entry must be understood: a time is saved exactly as picked, never guessed or dropped (TIME-1..7).
                 val parsed = com.familyhub.app.health.TimeText.parse((out[f.key] as? String).orEmpty())
-                if (!parsed.clean) return Pair(null, "${f.label}: could not read " + parsed.unread.joinToString(", ") { "\"$it\"" } + ". Remove it and add the time with the picker.")
-                if (f.required && parsed.times.isEmpty()) return Pair(null, "${f.label}: add at least one time")
+                if (!parsed.clean) return Pair(null, "Times of day: could not read " + parsed.unread.joinToString(", ") { "\"$it\"" } + ". Remove it and add the time with the picker.")
+                if (f.required && parsed.times.isEmpty()) return Pair(null, "Times of day: add at least one time")
                 out[f.key] = com.familyhub.app.health.TimeText.canonical(parsed.times)
             }
             else -> {
@@ -1299,7 +1299,7 @@ private fun RecordForm(
                             onChange = { draft[f.key] = it }
                         )
                         FieldType.TIMES -> TimesField(
-                            label = label,
+                            label = "Times of day",
                             value = (draft[f.key] as? String).orEmpty(),
                             onChange = { draft[f.key] = it }
                         )
