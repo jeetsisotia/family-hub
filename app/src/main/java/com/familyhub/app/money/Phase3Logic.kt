@@ -53,7 +53,9 @@ object Goals {
         memberPaise(g).map { (k, v) -> k to v / 100.0 }.sortedByDescending { it.second }
 
     /** Fields to save for a new contribution (a negative amount is a withdrawal). Records completion when it is reached. */
-    fun contributionFields(g: Map<String, Any?>, c: Contribution): Map<String, Any?> {
+    fun contributionFields(g: Map<String, Any?>, c0: Contribution): Map<String, Any?> {
+        // A withdrawal can never take out more than is saved: the entry, the saved total and the person's share all use the same clamped amount.
+        val c = if (c0.amount < 0) c0.copy(amount = maxOf(c0.amount, -saved(g))) else c0
         val newSaved = (saved(g) + c.amount).coerceAtLeast(0.0)
         val who = c.by.ifBlank { "Someone" }
         val totals = HashMap(memberPaise(g))

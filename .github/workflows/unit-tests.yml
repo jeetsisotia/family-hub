@@ -43,6 +43,7 @@ jobs:
           python3 tools/money-audit/check.py
           python3 tools/ai-audit/check.py --self-test
           python3 tools/ai-audit/check.py
+          python3 tools/android-qa/debug_fixture_gate.py
           python3 tools/release-notes/check.py --self-test
           python3 tools/workflow-test/app_hub_smoke.py | tail -1
 
@@ -138,7 +139,7 @@ jobs:
           (cd tools/health-test && kotlinc $A/health/DoseRules.kt $A/health/HealthMath.kt QaHealthAdherenceTest.kt -include-runtime -d $W/qa-hadh.jar 2>&1 | grep -v warning || true)
           run "QA medicine adherence (QaHealthAdherenceTest)" $W/qa-hadh.jar
           (cd tools/phase3-test && kotlinc $A/money/Phase3Logic.kt $A/money/Challenges.kt $A/money/Ledger.kt $A/money/RecurringFinder.kt QaGoalHistoryTest.kt -include-runtime -d $W/qa-goal.jar 2>&1 | grep -v warning || true)
-          QA_STRICT=1 run "QA goal contribution history, strict (QaGoalHistoryTest)" $W/qa-goal.jar
+          QA_STRICT=1 QA_STRICT_G1B=1 run "QA goal contribution history, strict (QaGoalHistoryTest)" $W/qa-goal.jar
           (cd tools/restore-test && kotlinc $A/data/remote/RestorePlan.kt $A/core/search/SearchIndex.kt QaRestorePlanTest.kt -include-runtime -d $W/qa-restore.jar 2>&1 | grep -v warning || true)
           run "QA restore plan and search privacy (QaRestorePlanTest)" $W/qa-restore.jar
           (cd tools/sync-test && kotlinc $A/data/remote/SyncMath.kt $A/ui/platform/CaptureRules.kt Stub.kt QaSyncCaptureTest.kt -include-runtime -d $W/qa-sync.jar 2>&1 | grep -v warning || true)
@@ -150,7 +151,13 @@ jobs:
           (cd tools/ledger-test && kotlinc $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Recategorize.kt $A/money/Duplicates.kt $A/money/TxnFinder.kt $A/money/EmiLink.kt $A/money/LoanPrepay.kt $A/money/Xirr.kt $A/money/Investments.kt $A/money/MoneyPlans.kt $A/money/MerchantRecategorize.kt $A/money/Reconciliation.kt $A/money/BudgetPace.kt $A/money/NetWorthHistory.kt QaMoney22Test.kt -include-runtime -d $W/qa-money22.jar 2>&1 | grep -v warning || true)
           QA_STRICT=1 run "QA Money 2.2 salary, pace and plans, strict (QaMoney22Test)" $W/qa-money22.jar
           (cd tools/import-test && kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt QaParserShapesTest.kt -include-runtime -d $W/qa-shapes.jar 2>&1 | grep -v warning || true)
-          QA_STRICT=1 run "QA SMS shape battery, strict (QaParserShapesTest)" $W/qa-shapes.jar
+          QA_STRICT=1 QA_STRICT_F7=1 run "QA SMS shape battery, strict (QaParserShapesTest)" $W/qa-shapes.jar
+          (cd tools/health-test && kotlinc $A/health/MedicineSupply.kt QaMedicineSupplyTest.kt -include-runtime -d $W/qa-msupply.jar 2>&1 | grep -v warning || true)
+          QA_STRICT=1 run "QA medicine supply, time-zone independent, strict (QaMedicineSupplyTest)" $W/qa-msupply.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/VitalsTrend.kt VitalsTrendTest.kt -include-runtime -d $W/vtrend.jar 2>&1 | grep -v warning || true)
+          run "Vitals changes between readings (VitalsTrendTest)" $W/vtrend.jar
+          (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt WorkoutRecordsTest.kt -include-runtime -d $W/wrec.jar 2>&1 | grep -v warning || true)
+          run "Gym personal records (WorkoutRecordsTest)" $W/wrec.jar
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
           if bash tools/call-test/run-session-isolation.sh; then
