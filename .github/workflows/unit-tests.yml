@@ -91,6 +91,8 @@ jobs:
           run "Loan accounting: prepayment, closure, reversal (LoanLedgerTest)" $W/loan-ledger.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/ForeignMoney.kt ForeignMoneyTest.kt -include-runtime -d $W/foreign-money.jar 2>&1 | grep -v warning || true)
           run "Foreign currency: fields, rate, rupee review, per-currency totals (ForeignMoneyTest)" $W/foreign-money.jar
+          (cd tools/ledger-test && kotlinc $W/Ledger.kt $W/MerchantRules.kt $A/money/CardRewards.kt CardRewardsTest.kt -include-runtime -d $W/card-rewards.jar 2>&1 | grep -v warning || true)
+          run "Card rewards: rules, caps, exclusions, refund reversal, reconciliation, expiry (CardRewardsTest)" $W/card-rewards.jar
 
           (cd tools/import-test && \
             kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt TxnTest.kt -include-runtime -d $W/txn.jar 2>&1 | grep -v warning || true; \
