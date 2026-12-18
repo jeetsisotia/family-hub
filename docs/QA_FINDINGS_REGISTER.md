@@ -151,3 +151,17 @@ Crawl: `android-qa.yml` now installs `smsE2e` for the crawl (the production `sms
 | TIME-7 | Low | Devanagari digits (Hindi keyboard) | nothing | silently dropped |
 
 Requirement proposed: a typed time is read as meant or refused with a message, never silently changed or dropped. The new medicine schema (`docs/MEDICINE_MANAGEMENT_REDESIGN.md`) should use a time picker. Until then a cheap fix is validation on save: reject any `times` text where a fragment is not understood (my `LegacyMigration.parseTimes` already reports `unread` fragments). The legacy migration copy keeps parseTimes semantics on purpose (M1), so these inputs land in the review list. Not a data-loss defect; source-level only, not reproduced on a device.
+
+## QA probe: emergency-contact number readers `SafetyLogic.cleanPhone / waNumber / samePhone` (local JVM, synthetic numbers, source level; `tools/safety-test/QaPhoneNumberProbeTest.kt`, report-only, `QA_STRICT_PHONE=1` strict)
+
+`cleanPhone` is the single gate used when a contact is saved (`SafetyScreen`), when the SOS SMS is sent (`SafetySms`, `SosScreen`) and when the card is rebuilt from the cloud (`SafetyStore`). 12 probes: 6 pass (documented formats, extension text refused, 15-digit limit), **6 findings**:
+
+| ID | Severity | Finding |
+|---|---|---|
+| PH-1 | **Medium** | `Char.isDigit()` accepts non-ASCII digits. A contact typed with a Hindi (Devanagari) or Arabic-Indic keyboard is accepted as valid and returned as non-ASCII digits, which an SMS cannot be sent to. The contact looks saved; the SOS to that person fails. Fix: convert any Unicode digit to 0-9 (`Character.digit`) or refuse the number with a message at save time. |
+| PH-2 | Low | `0091 98765 43210` (00 international prefix): SMS is fine, but the WhatsApp link becomes `wa.me/00919876543210`, which does not open the chat. Fix: strip a leading `00` before building the wa.me number. |
+| PH-3 | Low | A `+` anywhere in the text is dropped silently (`98765+43210` is accepted as `9876543210`). Refuse a plus that is not first. |
+| PH-4 | Low | A 10-digit number starting 0 (`0987654321`) is prefixed with 91 for WhatsApp (`910987654321`). Such numbers are invalid in India; refuse them. |
+| PH-5 | Low | `samePhone` compares only the last 10 digits, so `+1 987 654 3210` and `+91 98765 43210` are "the same phone". Used to de-duplicate; two different people could collapse into one contact. Compare the country code when both numbers have one. |
+
+Evidence level: source and local JVM only; not run on a device. An SOS to a contact entered in non-ASCII digits is the one with safety impact (PH-1).
