@@ -176,7 +176,7 @@ object MoneyPlans {
 
     // ---------- salary ----------
 
-    data class SalaryMonth(val year: Int, val month: Int, val paise: Long, val credits: Int, val lastDay: Int)
+    data class SalaryMonth(val year: Int, val month: Int, val paise: Long, val credits: Int, val lastDay: Int, val mainDay: Int = lastDay)
     data class Salary(
         val months: List<SalaryMonth>,
         /** Usual day of the month the salary arrives (the median of recent months); null before two months. */
@@ -187,11 +187,14 @@ object MoneyPlans {
         val lateThisMonth: Boolean
     )
 
+    /** "Salary advance repaid to a friend", a refund or a loan is not pay, even if the word salary appears. */
+    private val notSalaryWords = Regex("""\b(advance|repaid|repayment|returned|refund|reversal|loan|borrow\w*|lent|owed)\b""", RegexOption.IGNORE_CASE)
     private val salaryWords = Regex("""\b(salary|payroll|sal\s*cr|stipend)\b""", RegexOption.IGNORE_CASE)
 
     /** Income entries that are salary: category "Salary", or salary words in the title or merchant. */
     fun isSalary(r: Map<String, Any?>): Boolean = Ledger.live(r) && Ledger.isIncome(r) &&
-        (r.s("category").equals("Salary", true) || salaryWords.containsMatchIn(r.s("title") + " " + r.s("merchant")))
+        (r.s("category").equals("Salary", true) ||
+            (salaryWords.containsMatchIn(r.s("title") + " " + r.s("merchant")) && !notSalaryWords.containsMatchIn(r.s("title") + " " + r.s("merchant"))))
 
     /** Salary per calendar month, newest first, from the ledger; nothing is estimated. */
     fun salary(ledger: List<Map<String, Any?>>, now: Long): Salary {
@@ -201,13 +204,13 @@ object MoneyPlans {
             cal.timeInMillis = at
             Triple(cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH), Ledger.paise(r.n("amountInr") ?: 0.0))
         }.groupBy { it.first }
-        val months = byMonth.map { (ym, l) -> SalaryMonth(ym / 12, ym % 12, l.sumOf { it.third }, l.size, l.maxOf { it.second }) }
+        val months = byMonth.map { (ym, l) -> SalaryMonth(ym / 12, ym % 12, l.sumOf { it.third }, l.size, l.maxOf { it.second }, l.maxByOrNull { it.third }!!.second) }
             .sortedByDescending { it.year * 12 + it.month }
         cal.timeInMillis = now
         val thisYm = cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
         val today = cal.get(Calendar.DAY_OF_MONTH)
         val past = months.filter { it.year * 12 + it.month < thisYm }
-        val usual = past.take(6).map { it.lastDay }.sorted().takeIf { it.size >= 2 }?.let { it[it.size / 2] }
+        val usual = past.take(6).map { it.mainDay }.sorted().takeIf { it.size >= 2 }?.let { it[it.size / 2] }
         val change = if (past.size >= 2) past[0].paise - past[1].paise else null
         val hasThis = months.any { it.year * 12 + it.month == thisYm }
         val late = usual != null && !hasThis && today > (usual + 3).coerceAtMost(cal.getActualMaximum(Calendar.DAY_OF_MONTH))
