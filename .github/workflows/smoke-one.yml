@@ -47,7 +47,7 @@ jobs:
       - name: Unseal APK
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk
+        run: bash tools/family-apk/seal.sh unseal sealed apk app-smsDebug.apk app-smsE2e.apk
 
       - name: Enable KVM
         run: |
