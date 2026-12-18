@@ -1383,6 +1383,17 @@ def apk_identity(path):
     return os.path.getsize(path), h.hexdigest()
 
 
+def classify_run_as(returncode, output):
+    """REL-1 on the installed app. 'allowed' (shell can read private data: debuggable), 'refused' (a recognised refusal message, non-zero exit),
+    'unclear' (anything else, including empty output: never counted as a pass). run-as prints its refusal on stderr, so BOTH streams are needed."""
+    low = (output or "").lower()
+    if "uid=" in low:
+        return "allowed"
+    if returncode != 0 and any(w in low for w in ("not debuggable", "unknown package", "is not an application", "package not found", "not found")):
+        return "refused"
+    return "unclear"
+
+
 def release_inert(c):
     """Production check on the PUBLISHED release APK (path in $QA_RELEASE_APK): the debug flags must do nothing. The release build is
     installed, started with every fixture flag, and the emulator database must stay unchanged. Not run without the APK."""
@@ -1438,12 +1449,14 @@ def release_inert(c):
     if name and after.get("versionName") and not after["versionName"].startswith(name.group(1)):
         c.warn(f"installed versionName {after['versionName']} differs from the file name's {name.group(1)} (informational; the SHA-256 identifies the build)")
     # REL-1 closure on the real production APK: a non-debuggable app must refuse run-as (debuggable ones allow shell access to private data).
-    ra = adb("shell", "run-as", PKG, "id").strip()
-    c.step(f"run-as on the published APK: {ra[:120]!r}")
-    if "uid=" in ra:
+    r = subprocess.run(["adb", "shell", "run-as", PKG, "id"], capture_output=True, timeout=60)
+    ra = (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace").strip()
+    verdict = classify_run_as(r.returncode, ra)
+    c.step(f"run-as on the published APK (exit {r.returncode}): {ra[:160]!r} -> {verdict}")
+    if verdict == "allowed":
         raise Fail("REL-1 NOT CLOSED: run-as succeeded on the published APK, so it is debuggable")
-    if not any(w in ra.lower() for w in ("not debuggable", "unknown package", "is not an application", "not found")):
-        raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
+    if verdict != "refused":
+        raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise (exit {r.returncode}): {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
               "--es", "restore_fixture", "same", timeout=60)

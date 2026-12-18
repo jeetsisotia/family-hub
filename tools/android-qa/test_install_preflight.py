@@ -28,4 +28,11 @@ check("another package's dump is not mistaken for ours", not e.parse_dumpsys_pac
 check("empty dump", e.parse_dumpsys_package("", "com.familyhub.app") == {"installed": False})
 with tempfile.NamedTemporaryFile(delete=False) as f: f.write(b"abc" * 1000)
 check("apk_identity size and sha256", e.apk_identity(f.name) == (3000, hashlib.sha256(b"abc" * 1000).hexdigest())); os.unlink(f.name)
+cr = e.classify_run_as
+check("run-as refusal on stderr with exit 1 is refused", cr(1, "run-as: package not debuggable: com.familyhub.app") == "refused")
+check("older wording 'is not debuggable' / 'Unknown package' refused", cr(1, "run-as: Package 'x' is not debuggable") == "refused" and cr(1, "run-as: unknown package: x") == "refused")
+check("a shell uid answer means debuggable (REL-1 not closed)", cr(0, "uid=10190(u0_a190) gid=10190 groups=...") == "allowed" and cr(1, "uid=1") == "allowed")
+check("EMPTY output is unclear, never a pass (the run 50366674701 symptom)", cr(1, "") == "unclear" and cr(0, "") == "unclear")
+check("refusal text with exit 0 is unclear (cannot trust it)", cr(0, "run-as: package not debuggable: x") == "unclear")
+check("garbage is unclear", cr(1, "something else") == "unclear")
 print("ALL PASSED" if not fails else f"FAILURES: {fails}"); sys.exit(1 if fails else 0)
