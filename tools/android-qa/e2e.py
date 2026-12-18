@@ -1400,8 +1400,16 @@ def release_inert(c):
     apk = os.environ.get("QA_RELEASE_APK")
     if not apk or not os.path.exists(apk):
         raise Fail("BLOCKED (not a product defect): QA_RELEASE_APK not provided")
-    snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k in ("expenses", "items") for sc in ("family", "private")])
-    before = snap()
+    paths = [(k, sc) for k in ("expenses", "items") for sc in ("family", "private")]
+    snap = lambda: json.dumps([sorted(d["_id"] for d in c.db(k, sc)) for k, sc in paths])
+    # Full content, so a mismatch can be attributed (run 50371722149 failed this check without saying what changed).
+    full = lambda: {f"{k}/{sc}": {d["_id"]: json.dumps({a: b for a, b in d.items() if a != "_id"}, sort_keys=True, default=str) for d in c.db(k, sc)} for k, sc in paths}
+    before = snap(); before_full = full()
+    time.sleep(3)
+    control = snap()   # control: nothing of ours is running; if this already differs the database is changing by itself, not through the release app
+    c.step(f"database control snapshot before any release step: {'UNCHANGED' if control == before else 'CHANGED BY ITSELF'}; counts {[len(x) for x in json.loads(before)]}")
+    if control != before:
+        raise Fail("BLOCKED (not a product defect): the emulator database changed on its own before the release APK was installed, so inertness cannot be judged")
     # --- preflight: the file itself, then the emulator's state, then the install with its exit code and stderr kept ---
     size, digest = apk_identity(apk)
     want = (os.environ.get("QA_RELEASE_SHA256") or "").lower()
@@ -1465,6 +1473,15 @@ def release_inert(c):
     if _notif_present():
         raise Fail("release build posted the QA dose notification")
     if snap() != before:
+        now_full = full(); diff = []
+        for key in sorted(set(before_full) | set(now_full)):
+            b, n = before_full.get(key, {}), now_full.get(key, {})
+            diff += [f"+{key}/{i}" for i in n if i not in b] + [f"-{key}/{i}" for i in b if i not in n] + [f"~{key}/{i}" for i in n if i in b and n[i] != b[i]]
+        c.step("DATABASE DIFF (before -> after the release start): " + (", ".join(diff[:20]) or "ids equal, content differs"))
+        for i in [x[1:].split("/", 2) for x in diff[:3] if x[0] == "+"]:
+            c.step(f"new document {i[0]}/{i[1]}/{i[2]}: {now_full[i[0] + '/' + i[1]][i[2]][:300]}")
+        log = adb("logcat", "-d", "-t", "400").splitlines()
+        c.step("app log (DemoActivity/Firestore/DemoStore lines): " + " | ".join(l[-140:] for l in log if any(w in l for w in ("DemoActivity", "DemoStore", "Firestore", "RecordRepository")))[:900])
         raise Fail("release build wrote to the emulator database through a debug flag")
 
 def two_account_safety(c):
