@@ -43,7 +43,7 @@ object Split {
         val out = LinkedHashMap<String, Double>()
         // A comma between two digits is a thousands separator (1,200 or 1,20,000), not a new person.
         for (part in text.split(Regex("(?<!\\d),|,(?!\\d)|[;\\n]"))) {
-            val m = Regex("^\\s*(.+?)\\s*[:=]?\\s*₹?\\s*(-?[0-9][0-9,]*(?:\\.[0-9]+)?)\\s*%?\\s*$").find(part) ?: continue
+            val m = Regex("^\\s*(.+?)\\s*[:=]?\\s*₹?\\s*(-?[0-9][0-9,]*(?:\\.[0-9]+)?)\\s*[%x×]?\\s*$").find(part) ?: continue
             val raw = m.groupValues[1].trim()
             val name = people.firstOrNull { it.equals(raw, ignoreCase = true) } ?: raw
             val v = m.groupValues[2].replace(",", "").toDoubleOrNull() ?: continue
@@ -91,7 +91,8 @@ object Split {
             }
             PERCENT -> {
                 val d = parseDetail(e.detail, people)
-                if (d.isEmpty() || abs(d.values.sum() - 100.0) > 0.01) null else byWeights(total, d)
+                // Within one hundredth of a percent of 100: three people at 33.33% (99.99) is a valid split, not an error.
+                if (d.isEmpty() || abs(Math.round(d.values.sum() * 100) - 10_000L) > 1L) null else byWeights(total, d)
             }
             SHARES -> byWeights(total, parseDetail(e.detail, people))
             else -> if (with.isEmpty()) null else byWeights(total, with.associateWith { 1.0 })

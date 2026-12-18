@@ -8,8 +8,8 @@ import kotlin.math.roundToLong
  * Month-end forecast from your own entries only (no AI, nothing leaves the phone).
  *
  * - Spending to come = your usual spending per day in the last 3 complete months, for the days left. With no
- *   history yet, this month's own pace is used. A month that started with one big payment is therefore not
- *   multiplied out to the whole month.
+ *   history yet, this month's own pace is used, but only from the 7th day of the month: before that there is
+ *   no projection ("not enough history yet"), so one early payment is never multiplied out to the whole month.
  * - Income to come = your usual monthly income (median of the last 3 complete months) minus what has already
  *   arrived, never below zero.
  * - Dues before month end (card bills, EMIs, bills, subscriptions, insurance) are listed with their total, the
@@ -34,7 +34,12 @@ object Forecast {
         val dues: List<Ledger.Due>,
         val duesTotal: Long,
         /** Your monthly budget, if set (0 = none). */
-        val budget: Long
+        val budget: Long,
+        /**
+         * True when there is no complete earlier month and fewer than [MIN_PACE_DAYS] days of this one have passed: a pace
+         * from so few days would multiply one early payment out to the whole month (FC-1), so no projection is made.
+         */
+        val thinHistory: Boolean = false
     ) {
         val projectedSpend get() = spentSoFar + spendToCome
         val projectedIncome get() = incomeSoFar + incomeToCome
@@ -44,6 +49,7 @@ object Forecast {
         val overBudget get() = if (budget > 0) max(0L, projectedSpend - budget) else 0L
         /** "On track", "Spending more than usual" or "Spending less than usual". */
         val pace: String get() = when {
+            thinHistory -> "Not enough history yet to forecast the month"
             usualMonthSpend <= 0 -> "First month: forecast from this month's pace"
             projectedSpend > usualMonthSpend * 11 / 10 -> "Spending more than usual"
             projectedSpend < usualMonthSpend * 9 / 10 -> "Spending less than usual"
@@ -52,6 +58,9 @@ object Forecast {
     }
 
     private const val DAY = 86_400_000L
+
+    /** Days of this month needed before its own pace is used when there is no earlier month. */
+    const val MIN_PACE_DAYS = 7
 
     fun monthStart(now: Long, offset: Int): Long {
         val c = Calendar.getInstance().apply { timeInMillis = now }
@@ -90,13 +99,13 @@ object Forecast {
         val spendToCome = if (hist.isNotEmpty()) {
             // Usual per-day spending, scaled to the days left.
             (usualSpend.toDouble() / daysInMonth * daysLeft).roundToLong()
-        } else if (todayIndex > 0) {
+        } else if (todayIndex >= MIN_PACE_DAYS) {
             (t.spent.toDouble() / todayIndex * daysLeft).roundToLong()
         } else 0L
         val incomeToCome = max(0L, usualIncome - t.income)
         val dues = EmiLink.open(Ledger.dues(data, start, end, now), data, now).filter { it.status != "PAID" }.sortedBy { it.dueMillis }
         val duesTotal = dues.sumOf { Ledger.paise(it.amount) }
         return Result(start, end, daysInMonth, daysLeft, t.spent, spendToCome, t.income, incomeToCome, usualSpend, usualIncome,
-            hist.size, dues, duesTotal, Ledger.paise(budgetRupees))
+            hist.size, dues, duesTotal, Ledger.paise(budgetRupees), thinHistory = hist.isEmpty() && todayIndex < MIN_PACE_DAYS)
     }
 }

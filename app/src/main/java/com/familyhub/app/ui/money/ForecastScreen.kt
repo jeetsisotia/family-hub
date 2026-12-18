@@ -40,11 +40,18 @@ fun ForecastScreen(env: AppEnv) {
             item {
                 GlassCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("By ${day.format(Date(res.monthEnd))} you will probably have spent", style = MaterialTheme.typography.bodyMedium)
-                        Text(r(res.projectedSpend), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        Text(res.pace, style = MaterialTheme.typography.titleSmall,
-                            color = if (res.pace.startsWith("Spending more")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                        if (res.budget > 0) {
+                        if (res.thinHistory) {
+                            Text("Spent so far this month", style = MaterialTheme.typography.bodyMedium)
+                            Text(r(res.spentSoFar), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            Text("Not enough history yet to forecast the month. The forecast starts from the 7th day, or once you have a complete earlier month.",
+                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Text("By ${day.format(Date(res.monthEnd))} you will probably have spent", style = MaterialTheme.typography.bodyMedium)
+                            Text(r(res.projectedSpend), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            Text(res.pace, style = MaterialTheme.typography.titleSmall,
+                                color = if (res.pace.startsWith("Spending more")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        }
+                        if (res.budget > 0 && !res.thinHistory) {
                             val frac = (res.projectedSpend.toFloat() / res.budget).coerceIn(0f, 1f)
                             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                 color = if (res.overBudget > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -59,18 +66,20 @@ fun ForecastScreen(env: AppEnv) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${month.format(Date(res.monthStart))} so far and to come", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Line("Spent so far", r(res.spentSoFar))
-                        Line("Likely in the next ${res.daysLeft} days", r(res.spendToCome))
-                        HorizontalDivider()
                         Line("Income so far", r(res.incomeSoFar))
-                        Line("Income still expected", r(res.incomeToCome))
-                        HorizontalDivider()
-                        Line(if (res.projectedKept >= 0) "Left at month end" else "Short at month end", r(kotlin.math.abs(res.projectedKept)), bold = true)
+                        if (!res.thinHistory) {
+                            Line("Likely in the next ${res.daysLeft} days", r(res.spendToCome))
+                            Line("Income still expected", r(res.incomeToCome))
+                            HorizontalDivider()
+                            Line(if (res.projectedKept >= 0) "Left at month end" else "Short at month end", r(kotlin.math.abs(res.projectedKept)), bold = true)
+                        }
                     }
                 }
             }
             item {
                 Text(
                     if (res.historyMonths > 0) "Based on your usual month (last ${res.historyMonths} complete month${if (res.historyMonths > 1) "s" else ""}): spending ${r(res.usualMonthSpend)}, income ${r(res.usualMonthIncome)}. Card bill payments and transfers are not counted as spending."
+                    else if (res.thinHistory) "No complete earlier month yet and less than a week of this one, so no forecast is made. Dues below are still real."
                     else "No complete earlier month yet, so this uses this month's pace. It gets better once you have a full month of entries.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
