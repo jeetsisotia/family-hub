@@ -82,7 +82,7 @@ check("aapt2 output without application element is rejected (GATE-4)", raises(aa
 check("a debuggable attribute on a CHILD element does not count for the application", aapt2_debuggable(
     "  E: manifest (line=2)\n    E: application (line=5)\n      E: activity (line=9)\n        A: http://schemas.android.com/apk/res/android:debuggable(0x0101000f)=true\n") is False)
 fake = tempfile.mkdtemp() + "/aapt2"
-open(fake, "w").write("#!/bin/sh\necho boom >&2\nexit 3\n"); os.chmod(fake, 0o755)
+open(fake, "w").write("#!/bin/sh\necho boom >&2\nexit 3\n"); os.chmod(fake, 0o700)
 check("failing aapt2 command is rejected (GATE-4)", raises(run_aapt2_xmltree, fake, "x.apk") is True)
 
 # ---- the gate end to end on synthetic APKs
