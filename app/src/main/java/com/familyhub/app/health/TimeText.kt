@@ -91,4 +91,11 @@ object TimeText {
         val p = parse(text)
         return !p.clean || p.times != legacyReading(text)
     }
+
+    /**
+     * The times reminders are actually scheduled for (TIME-8). A saved schedule whose meaning changed with the strict
+     * reading ([needsReview]) keeps ringing exactly as it did before until the person reviews and re-saves it, so no
+     * reminder moves or disappears silently. Anything already clean uses the strict reading.
+     */
+    fun activeTimes(text: String): List<Pair<Int, Int>> = if (needsReview(text)) legacyReading(text) else parse(text).times
 }
