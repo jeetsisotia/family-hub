@@ -62,7 +62,7 @@ fun nextOccurrenceOf(r: Rec, start: Long, repeat: String, now: Long = System.cur
 // ---------- module definitions ----------
 
 /** TIME is "HH:mm" text picked on a clock; empty means all day. */
-enum class FieldType { TEXT, MULTILINE, NUMBER, DATE, CHOICE, MEMBER, BOOL, PHOTO, TIME }
+enum class FieldType { TEXT, MULTILINE, NUMBER, DATE, CHOICE, MEMBER, BOOL, PHOTO, TIME, TIMES }
 
 data class FieldDef(
     val key: String,
@@ -670,7 +670,7 @@ val MedicinesModule = ModuleDef(
         FieldDef("title", "Medicine name", required = true),
         FieldDef("memberName", "For", FieldType.MEMBER),
         FieldDef("dose", "Dose (for example 1 tablet or 5 ml)"),
-        FieldDef("times", "Times, 24-hour (for example 08:00, 20:00)", required = true),
+        FieldDef("times", "Times of day", FieldType.TIMES, required = true),
         FieldDef("food", "When", FieldType.CHOICE, listOf("After food", "Before food", "With food", "Any time")),
         FieldDef("startMillis", "Start date", FieldType.DATE),
         FieldDef("endMillis", "Last day (leave empty if ongoing)", FieldType.DATE),

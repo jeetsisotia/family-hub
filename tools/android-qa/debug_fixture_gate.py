@@ -13,7 +13,7 @@ import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main"
-FLAGS = ["live_modules", "ai_script", "h2", "h2_slot", "restore_fixture"]
+FLAGS = ["live_modules", "ai_script", "h2", "h2_slot", "restore_fixture", "auth_uid"]
 bad = []
 
 demo = (APP / "java/com/familyhub/app/DemoActivity.kt").read_text().splitlines()

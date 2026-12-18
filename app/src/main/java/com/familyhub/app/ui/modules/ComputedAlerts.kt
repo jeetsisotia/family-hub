@@ -27,6 +27,10 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
     // Medicines running out: days of doses left at the scheduled times, not a fixed number of units.
     val nowMs = System.currentTimeMillis()
     for (m in items.filter { it.str("type") == "medicine" && it["isDeleted"] != true }) {
+        // A saved schedule whose times are not understood, or would now be read differently than before, is shown for checking.
+        if (com.familyhub.app.health.TimeText.needsReview(m.str("times"))) {
+            out.add(AlertItem("Check the times for " + m.str("title"), "Reminder times need a look", nowMs, "medicines", true))
+        }
         val stock = m.num("stock") ?: continue
         val end = m.lng("endMillis")
         if (end != null && daysUntil(end) < 0) continue

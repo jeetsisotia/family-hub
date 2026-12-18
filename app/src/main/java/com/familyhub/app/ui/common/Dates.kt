@@ -53,25 +53,8 @@ fun dayInMonth(monthMillis: Long, day: Int): Long {
     return c.timeInMillis
 }
 
-/** Reads "08:00, 20:30" or "8 am, 9:15pm" into (hour, minute) pairs. Bad parts are skipped. */
-fun parseTimes(text: String): List<Pair<Int, Int>> {
-    val out = ArrayList<Pair<Int, Int>>()
-    for (raw in text.split(",", ";", "/", "\n")) {
-        val t = raw.trim().lowercase(Locale.US)
-        if (t.isEmpty()) continue
-        val pm = t.endsWith("pm") || t.endsWith("p.m.")
-        val am = t.endsWith("am") || t.endsWith("a.m.")
-        val digits = t.replace(Regex("[^0-9:.]"), "").replace('.', ':')
-        val parts = digits.split(":").filter { it.isNotEmpty() }
-        val h0 = parts.getOrNull(0)?.toIntOrNull() ?: continue
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
-        var h = h0
-        if (pm && h < 12) h += 12
-        if (am && h == 12) h = 0
-        if (h in 0..23 && m in 0..59) out.add(h to m)
-    }
-    return out.distinct().sortedWith(compareBy({ it.first }, { it.second }))
-}
+/** Reads "08:00, 20:30" or "8 am, 9:15pm" into (hour, minute) pairs. Text that is not understood is not scheduled (see TimeText.parse for the report). */
+fun parseTimes(text: String): List<Pair<Int, Int>> = com.familyhub.app.health.TimeText.parse(text).times
 
 fun timeLabel(h: Int, m: Int): String = "%02d:%02d".format(h, m)
 
