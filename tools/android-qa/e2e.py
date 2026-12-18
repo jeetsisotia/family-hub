@@ -198,17 +198,25 @@ class Ctx:
     def keyboard_up(self):
         return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 
-    def fill(self, label, value, clear=False):
+    def fill(self, label, value, clear=False, first_edit_ok=False):
         """Type into the input whose caption (a text node drawn inside the field) starts with `label`.
         clear=True empties the field first (for edits)."""
-        s = self.screen()
-        caps = [n for n in s.nodes if n["text"].lower().startswith(label.lower()) and n["cls"] == "TextView"]
         field = None
-        for cap in caps:
-            cx, cy = s.center(cap)
-            inside = [n for n in s.nodes if n["cls"] == "EditText" and n["b"][0] <= cx <= n["b"][2] and n["b"][1] <= cy <= n["b"][3]]
-            if inside:
-                field = inside[0]; break
+        for attempt in range(4):          # a long form keeps later fields below the fold: scroll and look again
+            s = self.screen()
+            caps = [n for n in s.nodes if n["text"].lower().startswith(label.lower()) and n["cls"] == "TextView"]
+            for cap in caps:
+                cx, cy = s.center(cap)
+                inside = [n for n in s.nodes if n["cls"] == "EditText" and n["b"][0] <= cx <= n["b"][2] and n["b"][1] <= cy <= n["b"][3]]
+                if inside:
+                    field = inside[0]; break
+            if field is not None or first_edit_ok:
+                break
+            adb("shell", "input", "swipe", "540", "1900", "540", "1000", "400"); time.sleep(0.8)
+        if field is None and first_edit_ok:
+            edits = [n for n in s.nodes if n["cls"] == "EditText"]
+            if len(edits) == 1:
+                field = edits[0]; self.step(f"no caption '{label}'; the screen has exactly one input field, using it")
         if field is None:
             raise Fail(f"no input field captioned '{label}'", s)
         x, y = s.center(field); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.8)
@@ -1190,7 +1198,7 @@ def search_no_egress(c):
     c.launch("search", extra=AUTH); time.sleep(3)
     base, readable = _app_remote_peers()
     c.step(f"before typing: {len(base)} remote peer(s) (readable={readable})")
-    c.fill("Search everything", "paracetamol Rajesh HDFC 4321", clear=True)
+    c.fill("Search everything", "paracetamol Rajesh HDFC 4321", clear=True, first_edit_ok=True)
     seen = set()
     for _ in range(6):
         time.sleep(1.5); peers, _r = _app_remote_peers(); seen |= peers
@@ -1219,7 +1227,8 @@ def s1_concurrent_edit(c):
         raise Fail("harness: could not seed the S1 record")
     c.launch("wishlist", extra=AUTH + LIVE_MODULES); time.sleep(3)
     if not c.screen().has("QA S1 Wish"):
-        raise Fail("BLOCKED (not a product defect): the debug demo shows static sample data for this module; it needs the opt-in debug flag live_modules=1 in DemoActivity.kt (owner approval pending on #118)", c.screen()); c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
+        raise Fail("BLOCKED (not a product defect): the debug demo shows static sample data for this module; it needs the opt-in debug flag live_modules=1 in DemoActivity.kt (owner approval pending on #118)", c.screen())
+    c.tap("QA S1 Wish", exact=True, wait=2); c.snap("opened record")
     try:
         c.tap_scrolling("Edit")
     except Exception:
@@ -1298,7 +1307,7 @@ def restore_fixture(kind):
             raise Fail("BLOCKED (not a product defect): Restore screen/picker not reachable in this build", c.screen())
         c.tap("Choose backup file", wait=4); c.snap("after picking the synthetic backup")
         if kind == "same":
-            c.tap_scrolling("Restore", exact=False, wait=6)
+            c.tap_scrolling("Restore", exact=True, wait=6)
         time.sleep(6)
         fam = {d["_id"]: d for d in c.db("expenses", "family")}; prv = {d["_id"]: d for d in c.db("expenses", "private")}
         c.step(f"persisted family={sorted(fam)} private={sorted(prv)}")
@@ -1390,8 +1399,9 @@ def main():
     areas = set(filter(None, (x.strip() for x in a.areas.split(","))))
     scenarios = FIXTURES if a.fixtures else SCENARIOS + (module_scenarios() if a.modules else [])
     if a.list:
+        only_l = set(filter(None, a.only.split(",")))
         for name, area, _ in scenarios:
-            if areas and area not in areas:
+            if (areas and area not in areas) or (only_l and name not in only_l):
                 continue
             print(f"{name}\t{area}\t{'warnable' if name in WARNABLE else 'strict'}")
         return

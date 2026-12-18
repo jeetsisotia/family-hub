@@ -23,6 +23,10 @@ on:
         description: Run ONLY the independent investigation fixtures (F6 assistant retry, S1 concurrent edit) in an agreed CI window
         type: boolean
         default: false
+      e2e_only:
+        description: With e2e_fixtures, run only these fixtures (comma-separated scenario names); empty = all fixtures
+        type: string
+        default: ""
       e2e_modules:
         description: Also run the generic create scenario of every supported module form (validation of new e2e scenarios; adds ~25 scenarios)
         type: boolean
@@ -310,7 +314,8 @@ jobs:
     env:
       E2E_AREAS: ${{ needs.plan.outputs.e2e == 'all' && ' ' || needs.plan.outputs.e2e }}
       E2E_MODULES: ${{ inputs.e2e_fixtures && '--fixtures' || (inputs.e2e_modules && '--modules' || '') }}
-      QA_RELEASE_APK: ${{ inputs.e2e_fixtures && format('{0}/release/SARAH-AI-2.1.357-sms.apk', github.workspace) || '' }}
+      E2E_ONLY: ${{ inputs.e2e_only }}
+      QA_RELEASE_APK: ${{ inputs.e2e_fixtures && inputs.e2e_only == '' && format('{0}/release/SARAH-AI-2.1.357-sms.apk', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -359,7 +364,7 @@ jobs:
           sleep 2; cat ../netproxy.log; curl -s localhost:8080 >/dev/null && echo "QA network proxy is up"
       # Release-inert check (fixtures run only): the PUBLISHED Build 357 release APK, verified against the release's own SHA-256 before use.
       - name: Download the published Build 357 release APK (fixtures run only)
-        if: ${{ inputs.e2e_fixtures }}
+        if: ${{ inputs.e2e_fixtures && inputs.e2e_only == '' }}
         run: |
           mkdir -p release
           curl -sSL --retry 3 -o release/SARAH-AI-2.1.357-sms.apk https://github.com/jeetsisotia/family-hub/releases/download/build-357/SARAH-AI-2.1.357-sms.apk
@@ -380,11 +385,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r -g apk/smsE2e/app-smsE2e.apk
-            python3 tools/android-qa/e2e.py --out e2e-results --areas "$E2E_AREAS" $E2E_MODULES
+            python3 tools/android-qa/e2e.py --out e2e-results --areas "$E2E_AREAS" --only "$E2E_ONLY" $E2E_MODULES
       - name: Gate on scenario results
         if: ${{ !cancelled() }}
         run: |
-          python3 tools/android-qa/e2e.py --list --areas "$E2E_AREAS" $E2E_MODULES > e2e-results/expected.tsv
+          python3 tools/android-qa/e2e.py --list --areas "$E2E_AREAS" --only "$E2E_ONLY" $E2E_MODULES > e2e-results/expected.tsv
           test -s e2e-results/e2e-results.jsonl || { echo "::error::No e2e results"; exit 1; }
           python3 - <<'PY'
           import collections, json, os
