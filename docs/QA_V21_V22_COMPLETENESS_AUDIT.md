@@ -5,7 +5,7 @@ Owner: independent QA. Requirement source: `docs/SARAH_AI_VERSION_ROADMAP.md` ro
 Columns: ID | requirement | evidence so far | severity of any gap | expected behaviour | owner | recommended milestone.
 
 ## Method and first-pass result (19 Dec, SOURCE only)
-1. **Engine-to-screen integration (done, whole `money/` package):** every engine object in `app/.../money/*.kt` has at least one caller outside its own file. My first grep missed aliased imports (`BudgetPace as B`, `val NW = ...NetWorthHistory`); after checking by name, **no orphan engine found.** Screens for Insights, Financial health, Budget planner, Goals and Money plans are registered routes (`ExtraRoutes.kt` "insights", "fin_health", "budget_planner"; `Phase2Screens.kt` "goals"). **`MoneyPlansUi` has no caller found outside its own file by name: verify it is reachable (possible inaccessible screen).** Owner: Primary. Severity: Medium until confirmed.
+1. **Engine-to-screen integration (done, whole `money/` package):** every engine object in `app/.../money/*.kt` has at least one caller outside its own file. My first grep missed aliased imports (`BudgetPace as B`, `val NW = ...NetWorthHistory`); after checking by name, **no orphan engine found.** Screens for Insights, Financial health, Budget planner, Goals and Money plans are registered routes (`ExtraRoutes.kt` "insights", "fin_health", "budget_planner"; `Phase2Screens.kt` "goals"). `MoneyPlansScreen` was checked and is reachable (see AUD-1).
 2. **Keyword presence scan for 2.2 items (very weak evidence, only says "a file mentions it")**: FX/currency 20 files, tax 19, reimbursement 2, sinking funds 2, emergency fund 3, financial calendar 2, anomaly/unusual 7, insurance claim 16, PPF/NPS/FD 4, XLSX 3, CSV 10, salary 15, refund 34, tags 26, receipt/proof 21, foreclosure 2, billing cycle/cashback 11. **"Annual review": no file mentions it** (FY/CY summary exists in `MoneyPlans`; a narrative annual review was not found).
 
 ## 2.2 Money Intelligence checklist (each row to be closed with SOURCE + UNIT + EMULATOR evidence)
@@ -43,7 +43,7 @@ Columns: ID | requirement | evidence so far | severity of any gap | expected beh
 | F21-10 | Physical-device acceptance of notifications and recovery | **BLOCKED: no physical device** |
 
 ## Findings to date from this audit
-- **AUD-1 (Medium, to verify):** `MoneyPlansUi` has no external caller by name; confirm the Money plans screen is reachable from navigation or it is an inaccessible screen.
-- **AUD-2 (Medium, candidate):** no "annual review" found while the roadmap lists "reports/annual review"; FY/CY summary exists.
+- **AUD-1 (CLOSED, not a gap):** `MoneyPlansScreen` is routed as "money_plans" (`ExtraRoutes.kt:200`) and listed in the Money hub as "Plans & reviews" (`Hubs.kt:78`). My name-based grep only missed it because the file is `MoneyPlansUi.kt`.
+- **AUD-2 (Medium, candidate):** no "annual review" text found while the roadmap lists "reports/annual review"; FY/CY summary exists under "Plans & reviews" (the hub name suggests reviews exist): read `MoneyPlansUi.kt` to confirm.
 - **AUD-3 (Low):** reimbursement and lending appear in only two files; confirm a complete user-facing flow, not only a field.
 Severity and ownership will be revised after verification. Next steps: close AUD-1/2/3 by reading navigation and screens, then take M22 rows in the order above.
