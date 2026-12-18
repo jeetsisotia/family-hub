@@ -60,3 +60,15 @@ Conclusion: foreign currency is **SMS/statement parsing complete, workflow incom
 
 ## Findings shared for Primary's closure matrix (reconcile later)
 Year review, Reimbursements, Lending and Sinking funds exist as tabs of "Plans & reviews" (`MoneyPlansUi.kt:60`, hub entry `Hubs.kt:78`), and their calculations pass 23 independent UNIT checks; salary detection, net worth, tax records, loan foreclosure/reversal, insurance claims/renewal are still to audit.
+
+## Loans: prepayment, foreclosure, partial payments, reversals (19 Dec; UNIT probe of the real `Ledger.loanStatus` on synthetic data + SOURCE)
+Synthetic loan: 10,00,000 at 9% for 120 months, first EMI 5 Jan 2026, EMI 12,667.58, "today" 20 May 2026.
+| Case | Observed (UNIT, local JVM) |
+|---|---|
+| 4 EMIs recorded | paid 4, outstanding principal 9,79,095.99 (correct) |
+| plus a 2,00,000 lump-sum prepayment recorded as an unnumbered EMI payment | paid 5, **outstanding 9,73,771.63, 115 instalments left**: the lump sum only marks one more instalment paid; principal falls by that instalment's principal (about 5,324), not by 2,00,000 |
+| plus 8,00,000 recorded against instalment 5 (a closing payment) | **outstanding still 9,73,771.63, 115 instalments left**: the loan cannot be closed or foreclosed by recording the payment |
+- **LOAN-1 (Medium, CONFIRMED at unit level, engine behaviour):** the loan model is a fixed original amortisation schedule plus a count of paid instalments. A prepayment, foreclosure or any payment above the EMI is not applied to principal and the schedule is never re-amortised, so outstanding principal, remaining instalments, interest payable and net worth stay overstated after a real prepayment.
+- **LOAN-2 (Medium, SOURCE):** the "What if I prepay?" card is calculation only (`FinanceScreens.kt:993`, "nothing is recorded"); there is no user flow to RECORD a prepayment or a foreclosure and no "loan closed" state found in `loanStatus`. Expected: a recorded prepayment lowers principal immediately and lets the person choose reduce-tenure or reduce-EMI (the same two modes `LoanPrepay` already computes); a closing payment marks the loan closed.
+- **LOAN-3 (Low, SOURCE):** partial payments ARE handled: payments to one instalment add up, a rupee or 2% shortfall counts as paid, otherwise status PARTIAL and the instalment stays open. `EmiLinkUi.kt:121` warns when a payment exceeds the EMI. Reversal: a deleted payment un-pays (live filter) and a merged-into entry is excluded; there is no explicit "reversed EMI" state, so a bank reversal must be handled by deleting or editing the entry.
+Owner: Primary. Recommended milestone: 2.2 (listed in "loans/EMI partial/reversal/prepay/foreclose"). The unit probe is `/scratch` only, to be turned into `tools/ledger-test/QaLoanPrepaymentGapTest.kt` (report-only until Primary decides) before it is cited as a regression test.
