@@ -40,7 +40,7 @@ Missing functionality and missing acceptance evidence are counted apart.
 | RQ-22-01 | Loan accounting: prepayment, closing payment, reversal, partial payment, closure state (QA LOAN-1/2/3) | existing-extended | Ledger.loanStatus | LoanLedgerTest 18/18; recording screen on loan card (source only, not compiled here) | tested |
 | RQ-22-02 | Foreign currency: manual entry, original amount and currency (QA FX-1) | existing-extended | ForeignMoney, finance form | ForeignMoneyTest 21/21; form fields (source only) | tested |
 | RQ-22-03 | Exchange rate amount, date and source, entered by the person, never guessed (FX-2) | new | RQ-22-02 | ForeignMoneyTest | tested |
-| RQ-22-04 | Missing-rupee review clears once the amount is entered (FX-3) | existing-extended | RQ-22-02 | ForeignMoneyTest; defect confirmed in code | tested |
+| RQ-22-04 | Missing-rupee review clears once the amount is entered (FX-3) | existing-extended | RQ-22-02 | ForeignMoneyTest incl. stored-document checks (FX-3b: removed fields now deleted in Firestore); not compiled or run on a device yet | developed |
 | RQ-22-05 | Per-currency reporting and settlement view (FX-4) | new | RQ-22-02 | Helper tested; no report screen yet | developed |
 | RQ-22-06 | Interest rate change on a floating loan | new | RQ-22-01 | None | planned |
 | RQ-22-07 | Statements and card fees; refunds and disputes | existing-extended | Card engine | Partial | designed |
