@@ -51,6 +51,10 @@ object LoanPayments {
         return Split(v(PRINCIPAL), v(INTEREST), v(FEE), v(PENALTY), v(FORECLOSURE_CHARGE), v(EXCESS), v(UNALLOCATED))
     }
 
+    /** Generic edits must not change a saved lender allocation. Correct it through the loan payment flow. */
+    fun amountEditAllowed(record: Map<String, Any?>, newAmountPaise: Long): Boolean =
+        Ledger.type(record) != "EMI" || splitOf(record) == null || newAmountPaise == Ledger.paiseOf(record)
+
     private fun Map<String, Any?>.num(k: String): Long? = (this[k] as? Number)?.toLong()
     private fun Map<String, Any?>.str(k: String): String = (this[k] as? String).orEmpty()
 
@@ -166,6 +170,7 @@ object LoanPayments {
         val eid = Ledger.id(event); val did = Ledger.id(debit)
         if (eid.isBlank() || did.isBlank()) return EmiLink.Plan(emptyList(), "This entry is not saved yet.")
         if (!isEvent(event)) return EmiLink.Plan(emptyList(), "Only a prepayment or closing payment can be linked this way.")
+        if (Ledger.hasRefundLink(event) || Ledger.hasRefundLink(debit)) return EmiLink.Plan(emptyList(), "Unlink refunds before linking a bank debit.")
         if (eid == did) return EmiLink.Plan(emptyList(), "Choose the bank debit, not the payment itself.")
         if (Ledger.isPersonal(event) != Ledger.isPersonal(debit)) return EmiLink.Plan(emptyList(), "Choose a debit in the payment's space.")
         if (!Ledger.live(debit) || debit.str("mergedInto").isNotBlank() || isEvent(debit)) return EmiLink.Plan(emptyList(), "That debit is already used.")
@@ -203,6 +208,7 @@ object LoanPayments {
 
     /** Removes a link made by [linkToBankDebit]: the debit goes back to how it was and the entry merged into it counts again. */
     fun unlinkBankDebit(debit: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long): EmiLink.Plan {
+        if (Ledger.hasRefundLink(debit)) return EmiLink.Plan(emptyList(), "Unlink refunds before unlinking this bank debit.")
         val back = debit["loanLinkUndo"] as? Map<*, *> ?: return EmiLink.Plan(emptyList(), "This is not a linked payment.")
         val did = Ledger.id(debit)
         val changes = ArrayList<EmiLink.Change>()

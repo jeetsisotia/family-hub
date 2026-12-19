@@ -134,6 +134,43 @@ fun main() {
     check("the summary shows each kind apart", LoanPayments.summary("L1", listOf(rec3 + ("id" to "x")), false).let { it.penalties == 20_000L && it.foreclosureCharges == 50_000L && it.excess == 120_000L && it.interest == 300_000L && it.fees == 10_000L && it.expense == 380_000L })
     check("parts that leave nothing for the loan are refused", LoanPayments.split("PREPAY", 1000L, 5000L, LoanPayments.Parts(interest = 600L, fee = 400L)) == null)
     check("a negative part is refused", LoanPayments.split("PREPAY", 1000L, 5000L, LoanPayments.Parts(penalty = -1L)) == null)
+    // EXCESS-1: a lender credit repays declared excess before reducing consumption.
+    val excessPayment = mapOf<String, Any?>("id" to "excess", "type" to "EMI", "amountInr" to 100000.0,
+        "principalPaise" to 7_000_000L, "interestPaise" to 500_000L, "excessPaise" to 2_500_000L,
+        "isPaid" to true, "accountId" to "A1", "dateMillis" to now)
+    val credit1 = mapOf<String, Any?>("id" to "credit1", "type" to "INCOME", "amountInr" to 10000.0, "accountId" to "A1", "isPaid" to true, "dateMillis" to now)
+    val firstRefund = Ledger.refundChange(excessPayment, credit1, false)!!
+    val afterFirst = excessPayment + firstRefund.purchase
+    val linkedCredit = credit1 + firstRefund.credit
+    check("returning 10,000 excess leaves spending at 5,000", Ledger.spendAmount(afterFirst) == 5000.0)
+    check("only 15,000 excess remains due", Ledger.loanExcessDuePaise(listOf(afterFirst)) == 1_500_000L)
+    check("the receiving account gains the credit once", Ledger.accountBalance(acct, listOf(afterFirst, linkedCredit), emptyList(), now).balance == 910000.0)
+    check("refunding the same credit again is a no-op", Ledger.refundChange(afterFirst, linkedCredit, false) == null)
+    val secondCredit = credit1 + mapOf("id" to "credit2", "amountInr" to 17000.0)
+    val secondRefund = Ledger.refundChange(afterFirst, secondCredit, false)!!
+    val afterSecond = afterFirst + secondRefund.purchase
+    check("mixed credit clears excess then reduces expense by 2,000", Ledger.loanExcessDuePaise(listOf(afterSecond)) == 0L && Ledger.spendAmount(afterSecond) == 3000.0)
+    check("only 3,000 refundable cash remains; not principal", Ledger.refundableRemainingPaise(afterSecond) == 300_000L)
+    check("excessive refund is refused", runCatching { Ledger.refundChange(afterSecond, credit1 + ("id" to "third"), false) }.isFailure)
+    val undone = afterSecond + Ledger.refundChange(afterSecond, linkedCredit, true)!!.purchase
+    check("unlinking one credit recomputes excess and spending without drift", Ledger.loanExcessDuePaise(listOf(undone)) == 800_000L && Ledger.spendAmount(undone) == 5000.0)
+    val zeroExpense = excessPayment + mapOf("interestPaise" to 0L, "excessPaise" to 3_000_000L)
+    check("zero spending still has 30,000 available to refund", Ledger.spendAmount(zeroExpense) == 0.0 && Ledger.refundableRemainingPaise(zeroExpense) == 3_000_000L)
+    check("zero spending excess can be cleared", Ledger.loanExcessDuePaise(listOf(zeroExpense + Ledger.refundChange(zeroExpense, credit1 + ("amountInr" to 30000.0), false)!!.purchase)) == 0L)
+    check("cross-space and reversed loan payment refunds rejected", runCatching { Ledger.refundChange(excessPayment, credit1 + ("_private" to true), false) }.isFailure && runCatching { Ledger.refundChange(excessPayment + ("reversed" to true), credit1, false) }.isFailure)
+    check("EDIT-1: ordinary editor preserves the original amount of a split loan payment", LoanPayments.amountEditAllowed(excessPayment, 10_000_000L) && !LoanPayments.amountEditAllowed(excessPayment, 8_000_000L) && LoanPayments.amountEditAllowed(legacy, 8_000_000L))
+    val rng = kotlin.random.Random(369)
+    repeat(1000) {
+        val principal = rng.nextLong(1, 1_000_000)
+        val excess = rng.nextLong(0, 100_000)
+        val expenses = rng.nextLong(0, 100_000)
+        val refunded = rng.nextLong(0, excess + expenses + 1)
+        val row = excessPayment + mapOf("amountInr" to Ledger.rupees(principal + excess + expenses), "principalPaise" to principal, "excessPaise" to excess, "refundAmount" to Ledger.rupees(refunded))
+        require(Ledger.paise(Ledger.spendAmount(row)) == expenses - maxOf(0L, refunded - excess))
+        require(Ledger.loanExcessRemainingPaise(row) == maxOf(0L, excess - refunded))
+        require(Ledger.refundableRemainingPaise(row) == excess + expenses - refunded)
+    }
+    check("1,000 random refund allocations conserve paise", true)
     // edits keep the parts adding up to the cash that moved
     var cur: Map<String, Any?> = rec3
     for (newAmt in listOf(80_500_000L, 80_000_000L, 50_000L, 1L, 90_000_000L)) {

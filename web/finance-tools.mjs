@@ -105,8 +105,11 @@ export function loanExcessPaise(row) {
 }
 // How far a recorded prepayment or closing payment lowers the loan: its principal, or the whole amount when it was saved without a split.
 export const loanLiabilityPaise = row => number(row?.principalPaise) !== null ? loanPrincipalPaise(row) : paise(n(row, "amountInr"));
+// Same excess-first allocation as Android: excess returned is not a spending refund.
+export const loanExcessRemainingPaise = row => Math.max(0, loanExcessPaise(row) - Math.max(0, paise(n(row, "refundAmount"))));
+export const refundableRemainingPaise = row => Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - Math.max(0, paise(n(row, "refundAmount"))));
 export function purchaseNetAmount(row) {
-  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount")) - loanPrincipalPaise(row) - loanExcessPaise(row)));
+  return rupees(Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - Math.max(loanExcessPaise(row), Math.max(0, paise(n(row, "refundAmount"))))));
 }
 export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
 export function canChangePostingStatus(record) {
@@ -130,7 +133,7 @@ export function refundChange(purchase, credit, unlink = false) {
   if (!purchase.id || !credit.id || purchase.id === credit.id || !sameScope(purchase, credit)) {
     throw new Error("Choose two different entries in the same space.");
   }
-  const spend = !purchase.notExpense && ["EXPENSE", "BILL", "EMI"].includes(type(purchase)) && (unlink || isPosted(purchase));
+  const spend = !purchase.notExpense && ["EXPENSE", "BILL", "EMI"].includes(type(purchase)) && (unlink || (isPosted(purchase) && purchase.reversed !== true && !str(purchase, "mergedInto")));
   if (!live(purchase) || !live(credit) || !spend || type(credit) !== "INCOME") {
     throw new Error("Choose an active expense and refund credit.");
   }
@@ -150,7 +153,7 @@ export function refundChange(purchase, credit, unlink = false) {
   if (unlink && applied < amount && !(applied === 0 && saved === null)) {
     throw new Error("This refund total needs reconciliation before unlinking.");
   }
-  if (!unlink && amount > gross - applied) throw new Error("The credit exceeds the remaining refundable amount.");
+  if (!unlink && amount > refundableRemainingPaise(purchase)) throw new Error("The credit exceeds the remaining refundable amount (principal corrections are separate).");
   return {
     purchase: { refundAmount: rupees(unlink ? Math.max(0, applied - amount) : applied + amount) },
     credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, isRefund: true, notExpense: true }
