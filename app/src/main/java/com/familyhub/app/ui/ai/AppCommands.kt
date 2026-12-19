@@ -52,7 +52,7 @@ object AppCommands {
         // Planner and expense questions (schedule, bills, week summary, reminders to set…), answered on the phone.
         PlannerAnswers.handle(text, env)?.let { return it }
         return when {
-            EMERGENCY.containsMatchIn(s) && CHANGE.containsMatchIn(s) -> emergency(text, env)
+            EMERGENCY.containsMatchIn(s) -> contactCommand(text, env)
             REFUND.containsMatchIn(s) -> refunds(env)
             DUP.containsMatchIn(s) -> duplicates(env, page)
             NOT_EXPENSE.containsMatchIn(s) -> notExpense(text, env)
@@ -246,7 +246,12 @@ object AppCommands {
         "doctor" to "Doctor", "neighbour" to "Neighbour", "neighbor" to "Neighbour"
     )
 
-    private fun emergency(text: String, env: AppEnv): Result {
+    fun contactCommand(text: String, env: AppEnv): Result? {
+        val normalized = text.lowercase(Locale.ROOT)
+        if (!EMERGENCY.containsMatchIn(normalized)) return null
+        if (!CHANGE.containsMatchIn(normalized)) return Result("Manage emergency contacts in My Profile.", emptyList())
+        if (env.userDoc.isEmpty() || env.uid.isBlank() || env.uid != env.profile.uid)
+            return Result("Wait for My Profile to load, then ask again.", emptyList())
         val phone = Regex("(\\+?\\d[\\d\\s-]{8,14}\\d)").find(text.asciiDigits())?.value?.filter { it.isDigit() || it == '+' }.orEmpty()
         if (phone.count { it.isDigit() } < 10) {
             return Result("Tell me the name and number, for example \"add emergency contact Papa 98765 43210\".", emptyList())
@@ -266,12 +271,14 @@ object AppCommands {
             else -> 2
         }
         val replacing = slot == 2 && !(env.userDoc["emergency2Phone"] as? String).isNullOrBlank()
+        val offer = com.familyhub.app.data.remote.ContactOffer(env.uid, env.userDoc, env.familyIds, slot)
+        val visibility = if (offer.shared) "Your active family cards will show this name and number." else "This contact stays private."
         return Result(
-            "Saved on your phone and in My Profile, never sent to the AI." +
+            "Tap Save to update My Profile online. $visibility" +
                 if (replacing) " Both contacts are filled, so this replaces contact 2 (${env.userDoc["emergency2Name"] ?: ""})." else "",
             listOf(
                 AiAction(
-                    kind = "emergency", title = name, phone = phone, value = relation, count = slot
+                    kind = "emergency", title = name, phone = phone, value = relation, count = slot, contactOffer = offer, local = true
                 )
             )
         )
