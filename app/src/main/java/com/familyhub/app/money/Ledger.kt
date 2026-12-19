@@ -878,6 +878,9 @@ object Ledger {
         // Declared history covers the earliest EMIs that have already fallen due, never a future one.
         var declared = history.count
         val list = ArrayList<Installment>(n)
+        // The unrounded principal of each instalment: the outstanding principal is summed from these and rounded once, so it never
+        // drifts from the true balance by the accumulated per-row rounding (LOAN-4: up to about Rs 1 on a 240-month loan).
+        val exactPrincipal = ArrayList<Double>(n)
         for (i in 1..n) {
             val due = dayOfMonth(first, Calendar.getInstance().apply { timeInMillis = first }.get(Calendar.DAY_OF_MONTH), i - 1)
             // A prepayment recorded on or before this due date lowers the principal before this instalment's interest is worked out.
@@ -915,13 +918,14 @@ object Ledger {
                 due <= today + 7 * DAY -> "DUE"
                 else -> "UPCOMING"
             }
+            exactPrincipal.add(principalPart)
             list.add(Installment(i, due, round2(principalPart + interest), round2(principalPart), round2(interest), round2(bal), status, paid = rupees(paidHere ?: 0L)))
         }
         // A closing payment settles every instalment up to it, paid on time or not: nothing stays overdue on a closed loan.
         if (closedMillis != null) list.replaceAll { if (it.status != "PAID") it.copy(status = "PAID") else it }
         val paidCount = list.count { it.status == "PAID" }
         val lastPaid = list.lastOrNull { it.status == "PAID" }
-        val outstanding = if (list.isEmpty()) (if (closedMillis != null) 0.0 else p) else (list.filter { it.status != "PAID" }.sumOf { it.principal })
+        val outstanding = if (list.isEmpty()) (if (closedMillis != null) 0.0 else p) else (list.indices.filter { list[it].status != "PAID" }.sumOf { exactPrincipal[it] })
         return LoanStatus(
             id(loan), loan.s("title"), p, rate, n, round2(e), paidCount, list.size - paidCount, round2(outstanding),
             round2(list.filter { it.status != "PAID" }.sumOf { it.interest }), round2(list.sumOf { it.interest }),
