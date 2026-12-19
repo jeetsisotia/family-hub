@@ -10,6 +10,7 @@ internal object ProfileSave {
         cardFields: Set<String>, requestedFamilies: List<String>
     ) {
         require(cardFields.all { it in publicFields }) { "Unexpected profile sharing field." }
+        require(opened["shareContact"] == current["shareContact"]) { "Contact sharing changed." }
         require(fields.all { opened[it] == current[it] }) { "Profile changed on another device." }
         val families = (current["familyIds"] as? List<*>)?.filterIsInstance<String>().orEmpty() +
             listOfNotNull(current["activeFamilyId"] as? String)

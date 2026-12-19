@@ -1210,21 +1210,12 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             check(auth.currentUser === account) { "Account changed." }
             val current = checkNotNull(tx.get(profileRef).data) { "Profile unavailable." }
             ProfileSave.validate(opened, current, data.keys, card.keys, families)
-            val memberships = families.map { familyRef(it).collection("members").document(uid) }
+            val memberships = if (card.isEmpty()) emptyList() else families.map { familyRef(it).collection("members").document(uid) }
             val active = memberships.filter { tx.get(it).getString("status") == "ACTIVE" }
             check(auth.currentUser === account) { "Account changed." }
             tx.update(profileRef, data)
             active.forEach { tx.update(it, card) }
         }.await()
-    }
-
-    /** Copies what the person chose to share into their member card in every family they belong to. */
-    fun updateMemberCards(uid: String, familyIds: List<String>, data: Map<String, Any?>) {
-        for (f in familyIds.distinct()) {
-            if (f.isBlank()) continue
-            familyRef(f).collection("members").document(uid).set(data, SetOptions.merge())
-                .addOnFailureListener { Log.w("RecordRepository", "member card update failed for $f", it) }
-        }
     }
 
     suspend fun familyInfos(ids: List<String>): List<FamilyInfo> {
