@@ -56,7 +56,8 @@ object FinHealth {
 
         val liquid = sum.bank + sum.cash
         val goals = items.filter { it["type"] == "goal" && it["archived"] != true }.sumOf { (it["savedInr"] as? Number)?.toDouble() ?: 0.0 }
-        val assets = liquid + goals
+        // A refundable excess paid to a lender is money owed to the person: an asset, not spending and not a lower loan.
+        val assets = liquid + goals + Ledger.rupees(Ledger.loanExcessDuePaise(expenses.filter { Ledger.live(it) }))
         val debts = sum.cardOutstanding + sum.loanOutstanding
         val hasAccounts = sum.accounts.isNotEmpty()
 

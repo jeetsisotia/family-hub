@@ -96,10 +96,17 @@ export function loanPrincipalPaise(row) {
   if (p === null) return 0;
   return Math.min(Math.max(0, Math.trunc(p)), paise(n(row, "amountInr")));
 }
+// A refundable excess declared on a loan payment (money paid above what was owed, due back from the lender): neither spending nor a lower loan balance.
+export function loanExcessPaise(row) {
+  if (type(row) !== "EMI") return 0;
+  const x = number(row?.excessPaise);
+  if (x === null) return 0;
+  return Math.min(Math.max(0, Math.trunc(x)), paise(n(row, "amountInr")) - loanPrincipalPaise(row));
+}
 // How far a recorded prepayment or closing payment lowers the loan: its principal, or the whole amount when it was saved without a split.
 export const loanLiabilityPaise = row => number(row?.principalPaise) !== null ? loanPrincipalPaise(row) : paise(n(row, "amountInr"));
 export function purchaseNetAmount(row) {
-  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount")) - loanPrincipalPaise(row)));
+  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount")) - loanPrincipalPaise(row) - loanExcessPaise(row)));
 }
 export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
 export function canChangePostingStatus(record) {

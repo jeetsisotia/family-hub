@@ -25,6 +25,12 @@ test("spending: principal is not spending, interest and charges are (QA WEB-7 co
   assert.equal(loanPrincipalPaise({ type: "EXPENSE", principalPaise: 5 }), 0);
 });
 
+test("a refundable excess is neither spending nor a lower balance (the same rule as Android)", () => {
+  assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 805000, principalPaise: 80000000, excessPaise: 120000, isPaid: true }), 3800);
+  assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 1000, principalPaise: 99999, excessPaise: 99999999 }), 0, "an excess above the payment never makes spending negative");
+  assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, excessPaise: 5000 }), 100, "only loan payments carry an excess");
+});
+
 test("a prepayment is not counted as an instalment, and it lowers the balance by its principal", () => {
   const ev = event("PREPAY", at(2025, 6, 10), 2000000, "p1");
   const s = loanStatus(loan, [ev], now);

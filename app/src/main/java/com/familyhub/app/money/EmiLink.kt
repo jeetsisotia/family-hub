@@ -205,6 +205,10 @@ object EmiLink {
         // A bank debit counted as "Not an expense" stays out of spending only if it is not the EMI payment: as the
         // payment it now counts once, in place of the merged entry.
         if (txn["notExpense"] == true) fields["notExpense"] = false
+        // The linked bank debit is the payment of this instalment: record how it divides (principal is not spending; interest and charges are).
+        LoanPayments.instalmentSplit(inst, Ledger.paiseOf(txn))?.let { sp ->
+            fields[LoanPayments.PRINCIPAL] = sp.principal; fields[LoanPayments.INTEREST] = sp.interest; fields[LoanPayments.FEE] = sp.fee
+        }
         fields["updatedAt"] = now
         val undo = LinkedHashMap<String, Any?>()
         for (k in fields.keys) undo[k] = txn[k]

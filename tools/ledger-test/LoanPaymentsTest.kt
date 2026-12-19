@@ -17,9 +17,9 @@ fun main() {
     val part = LoanPayments.split("PREPAY", 20_000_000L, 80_000_000L, 0L)!!
     check("a part-prepayment is all principal", part.principal == 20_000_000L && part.interest == 0L && part.fee == 0L && part.expense == 0L)
     val close = LoanPayments.split("FORECLOSE", 80_500_000L, 80_000_000L, 100_000L)!!
-    check("closing: principal left cleared, the rest is interest, the lender fee is a fee (8,00,000 + 4,000 + 1,000)", close.principal == 80_000_000L && close.interest == 400_000L && close.fee == 100_000L && close.total == 80_500_000L)
+    check("closing: the principal left is cleared; the fee stays a fee; the rest is NOT assumed to be interest, it is unallocated", close.principal == 80_000_000L && close.interest == 0L && close.fee == 100_000L && close.unallocated == 400_000L && close.total == 80_500_000L)
     check("a fee at or above the amount is refused", LoanPayments.split("PREPAY", 1000L, 5000L, 1000L) == null && LoanPayments.split("PREPAY", 1000L, 5000L, -1L) == null)
-    check("over-paying a part-prepayment keeps the excess visible as interest, never lost", LoanPayments.split("PREPAY", 900L, 500L, 0L)!!.let { it.principal == 500L && it.interest == 400L && it.total == 900L })
+    check("over-paying a part-prepayment keeps the excess visible as unallocated, never as interest and never lost", LoanPayments.split("PREPAY", 900L, 500L, 0L)!!.let { it.principal == 500L && it.interest == 0L && it.unallocated == 400L && it.total == 900L })
 
     // record and spending
     val s = LoanPayments.split("PREPAY", 20_050_000L, 80_000_000L, 50_000L)!!
@@ -84,6 +84,20 @@ fun main() {
     check("an income entry is refused", !LoanPayments.linkToBankDebit(e, debit + ("type" to "INCOME"), now).ok)
     check("an ordinary EMI entry is not a prepayment link", !LoanPayments.linkToBankDebit(mapOf("id" to "x", "type" to "EMI"), debit, now).ok)
 
+    // matching candidates and unlinking
+    val other = debit + mapOf("id" to "d2", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 12), "title" to "second debit")
+    val wrongAmount = debit + mapOf("id" to "d3", "amountInr" to 200_501.0)
+    val tooFar = debit + mapOf("id" to "d4", "dateMillis" to date(2026, 11, 1))
+    val cands = LoanPayments.debitCandidates(e + ("dateMillis" to date(2026, 12, 10)), listOf(debit, other, wrongAmount, tooFar, e), 6)
+    check("candidates: the same amount within a week, nearest first; other amounts, far dates and the payment itself are left out", cands.map { it["id"] } == listOf("d1", "d2"))
+    check("a linked debit is recognised", LoanPayments.isLinkedDebit(d2) && !LoanPayments.isLinkedDebit(debit))
+    val un = LoanPayments.unlinkBankDebit(d2, both, now)
+    check("unlinking has a plan for the debit and the merged entry", un.ok && un.changes.size == 2)
+    val d3 = apply(d2, un.changes); val e3 = apply(e2, un.changes)
+    check("unlinking gives the bank debit back exactly (an ordinary expense again)", d3["loanEvent"] == null && d3["principalPaise"] == null && Ledger.type(d3) == "EXPENSE" && d3["loanLinkUndo"] == null)
+    check("unlinking gives the entry back (counts, and touches its account again)", e3["mergedInto"] == null && e3["accountId"] == "A1" && e3["loanLinkMergedUndo"] == null)
+    check("an unlinked debit that was never linked here has nothing to undo", !LoanPayments.unlinkBankDebit(debit, both, now).ok)
+
     // dues and display
     val dues = Ledger.dues(mapOf("items" to listOf(loan), "expenses" to listOf(e + ("dueDateMillis" to date(2026, 12, 10)))), date(2026, 12, 1), date(2026, 12, 31), now)
     check("a prepayment never appears as a scheduled EMI row in the calendar", dues.none { it.sourceId == "e1" || it.title.contains("prepayment") })
@@ -91,8 +105,59 @@ fun main() {
     check("the summary shows cash out, principal, interest and fees apart", sm.cashOut == 40_100_000L)
     check("the summary expense is interest plus fees only", sm.expense == 100_000L && sm.principal == 40_000_000L && sm.fees == 100_000L)
     val inst = Ledger.loanStatus(loan, emptyList(), now).schedule.first()
-    val isplit = LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi))
-    check("a scheduled instalment splits into its principal and interest", isplit.principal == Ledger.paise(inst.principal) && isplit.total == Ledger.paise(inst.emi) && isplit.interest > 0)
+    val isplit = LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi))!!
+    check("a scheduled instalment paid in full splits into its principal and interest", isplit.principal == Ledger.paise(inst.principal) && isplit.total == Ledger.paise(inst.emi) && isplit.interest > 0 && isplit.fee == 0L)
+    check("a charge above the EMI is unallocated until classified, never principal and never assumed to be a fee or interest", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) + 5_000L)!!.let { it.unallocated == 5_000L && it.fee == 0L && it.principal == isplit.principal && it.total == Ledger.paise(inst.emi) + 5_000L })
+    check("a part payment is wholly unallocated: the lender's allocation is not guessed", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) / 2)!!.let { it.principal == 0L && it.interest == 0L && it.unallocated == Ledger.paise(inst.emi) / 2 })
+    check("a rupee short still counts as paid in full", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) - 100L) != null)
+    val f = LoanPayments.instalmentFields(loan, emptyList(), 1, Ledger.paise(inst.emi), now)
+    val emiRec = mapOf<String, Any?>("id" to "i1", "type" to "EMI", "loanId" to "L1", "installmentNo" to 1.0, "amountInr" to inst.emi, "isPaid" to true, "dateMillis" to inst.dueMillis) + f
+    check("a paid instalment counts only its interest as spending", Math.abs(Ledger.spendAmount(emiRec) - inst.interest) < 0.011)
+    check("a paid instalment without a split counts in full, as before", Ledger.spendAmount(emiRec - "principalPaise") == inst.emi)
+    check("the instalment is still paid on the schedule and the account loses the full EMI", Ledger.loanStatus(loan, listOf(emiRec), now).schedule.first().status == "PAID" && Ledger.accountBalance(acct, listOf(emiRec + ("accountId" to "A1")), emptyList(), now).moneyOut == inst.emi)
+    val bank = mapOf<String, Any?>("id" to "b1", "type" to "EXPENSE", "title" to "ACH EMI", "amountInr" to inst.emi, "dateMillis" to inst.dueMillis, "isPaid" to true, "accountId" to "A1", "category" to "Other")
+    val lp = EmiLink.link(loan, inst, bank, listOf(bank), now)
+    check("linking a bank debit to an instalment records the split on the debit", lp.ok && lp.changes.first().fields["principalPaise"] == Ledger.paise(inst.principal))
+    check("undoing the link removes the split again", lp.changes.first().undo["principalPaise"] == null)
+
+
+    // distinct parts: penalty, foreclosure charge, refundable excess, unallocated
+    val parts = LoanPayments.Parts(interest = 300_000L, fee = 10_000L, penalty = 20_000L, foreclosureCharge = 50_000L, excess = 120_000L)
+    val sp3 = LoanPayments.split("FORECLOSE", 80_000_000L + 500_000L, 80_000_000L - 0L, parts)!!
+    check("every stated part is kept apart and the principal is what is left", sp3.interest == 300_000L && sp3.fee == 10_000L && sp3.penalty == 20_000L && sp3.foreclosureCharge == 50_000L && sp3.excess == 120_000L && sp3.total == 80_500_000L)
+    check("the 8,00,000 principal is cleared and nothing is unclassified when the statement accounts for everything", sp3.principal == 80_000_000L && sp3.unallocated == 0L)
+    val rec3 = LoanPayments.eventRecord(loan, "FORECLOSE", "TENURE", 80_500_000L, sp3, date(2026, 12, 10), "A1" to "HDFC", "u", "J", now, "op")
+    check("spending counts interest, fee, penalty and foreclosure charge (3,800) but not principal and not the refundable excess", Math.abs(Ledger.spendAmount(rec3) - 3_800.0) < 0.001)
+    check("the refundable excess is neither spending nor a lower loan balance, but is tracked as due back (1,200)", Ledger.loanExcessPaise(rec3) == 120_000L && LoanPayments.excessDue(listOf(rec3 + ("id" to "x"))) == 120_000L)
+    check("a refund received against the excess reduces what is still due back", LoanPayments.excessDue(listOf(rec3 + ("refundAmount" to 1000.0))) == 20_000L)
+    check("a reversed or deleted payment has no excess due", LoanPayments.excessDue(listOf(rec3 + ("reversed" to true))) == 0L && LoanPayments.excessDue(listOf(rec3 + ("isDeleted" to true))) == 0L)
+    check("the summary shows each kind apart", LoanPayments.summary("L1", listOf(rec3 + ("id" to "x")), false).let { it.penalties == 20_000L && it.foreclosureCharges == 50_000L && it.excess == 120_000L && it.interest == 300_000L && it.fees == 10_000L && it.expense == 380_000L })
+    check("parts that leave nothing for the loan are refused", LoanPayments.split("PREPAY", 1000L, 5000L, LoanPayments.Parts(interest = 600L, fee = 400L)) == null)
+    check("a negative part is refused", LoanPayments.split("PREPAY", 1000L, 5000L, LoanPayments.Parts(penalty = -1L)) == null)
+    // edits keep the parts adding up to the cash that moved
+    var cur: Map<String, Any?> = rec3
+    for (newAmt in listOf(80_500_000L, 80_000_000L, 50_000L, 1L, 90_000_000L)) {
+        cur = cur + LoanPayments.afterAmountEdit(cur, newAmt) + ("amountInr" to Ledger.rupees(newAmt))
+        check("after editing the amount to $newAmt paise the parts still add up exactly", LoanPayments.splitOf(cur)!!.total == newAmt)
+    }
+    check("editing keeps the principal first and puts any extra into unallocated, never interest", LoanPayments.afterAmountEdit(rec3, 90_000_000L).let { (it["principalPaise"] as Long) == 80_000_000L && (it["unallocatedPaise"] as Long) == 9_500_000L && (it["interestPaise"] as Long) == 300_000L })
+    check("a record with no split is left alone by an edit", LoanPayments.afterAmountEdit(legacy, 1000L).isEmpty())
+    // several bank debits match: the person must choose
+    val dA = mapOf<String, Any?>("id" to "da", "type" to "EXPENSE", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 10), "isPaid" to true)
+    val dB = dA + ("id" to "db")
+    val amb = LoanPayments.debitCandidates(e + ("dateMillis" to date(2026, 12, 10)), listOf(dA, dB), 6)
+    check("two matching debits are ambiguous: no automatic link", LoanPayments.ambiguous(amb) && amb.size == 2 && !LoanPayments.ambiguous(amb.take(1)))
+    // retries and unlinking keep exact accounting: link, unlink, link again changes nothing twice
+    val p1 = LoanPayments.linkToBankDebit(e, debit, now); val dd = apply(debit, p1.changes); val ee = apply(e, p1.changes)
+    val p2 = LoanPayments.unlinkBankDebit(dd, listOf(dd, ee), now); val d4 = apply(dd, p2.changes); val e4 = apply(ee, p2.changes)
+    val p3 = LoanPayments.linkToBankDebit(e4, d4, now); val d5 = apply(d4, p3.changes); val e5 = apply(e4, p3.changes)
+    check("link, unlink and link again leaves exactly one outflow and one liability reduction", Ledger.accountBalance(acct, listOf(d5 + ("id" to "d1"), e5), emptyList(), now).moneyOut == 200_500.0 && e5["mergedInto"] == "d1")
+    check("a debit already carrying a payment cannot be linked twice (retry or sync replay)", !LoanPayments.linkToBankDebit(e5, d5, now).ok)
+    // partial instalment: nothing is guessed, spending is the whole payment as before
+    val halfPaid = Ledger.paise(inst.emi) / 2
+    val partRec = mapOf<String, Any?>("id" to "pp", "type" to "EMI", "loanId" to "L1", "installmentNo" to 1.0, "amountInr" to Ledger.rupees(halfPaid), "isPaid" to true, "dateMillis" to inst.dueMillis) + LoanPayments.instalmentFields(loan, emptyList(), 1, halfPaid, now)
+    check("a part payment of an EMI carries an unallocated breakdown and counts in full until the lender's allocation is known", LoanPayments.splitOf(partRec)!!.unallocated == halfPaid && Math.abs(Ledger.spendAmount(partRec) - Ledger.rupees(halfPaid)) < 0.001)
+    check("a part payment leaves the instalment part-paid, not paid", Ledger.loanStatus(loan, listOf(partRec), now).schedule.first().status == "PARTIAL")
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
