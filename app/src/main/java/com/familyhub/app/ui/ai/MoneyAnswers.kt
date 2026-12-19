@@ -114,6 +114,12 @@ object MoneyAnswers {
             val f = com.familyhub.app.money.Forecast.compute(env.data, System.currentTimeMillis(), env.family.monthlyBudget)
             val r = { p: Long -> inr(com.familyhub.app.money.Ledger.rupees(p)) }
             val kept = f.projectedKept
+            if (f.thinHistory) return AppCommands.Result(
+                "It is too early to forecast the month: there is no complete earlier month yet and less than a week of this one. So far you have spent ${r(f.spentSoFar)} this month. " +
+                    (if (f.duesTotal > 0) "${f.dues.size} payment${if (f.dues.size > 1) "s" else ""} worth ${r(f.duesTotal)} still due this month. " else "") +
+                    "Details: Money → Month-end forecast.",
+                emptyList()
+            )
             return AppCommands.Result(
                 "By month end you will probably have spent ${r(f.projectedSpend)} (${r(f.spentSoFar)} so far, about ${r(f.spendToCome)} in the next ${f.daysLeft} days). " +
                     f.pace + ". " +

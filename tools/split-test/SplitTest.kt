@@ -52,6 +52,14 @@ fun main() {
     val settlement = Split.Transfer("member:b", "member:a", 50.0)
     check("the same settlement snapshot has one compatible payment ID", Split.paymentIdentity(settlement, listOf(row)) ==
         "split_pay_a7e6bf49d4d6ebc0fa89984875ebb9d8ad34811b2ef880263a61a09647281f6a")
+    // Valid splits that used to be refused: three people at 33.33% each (99.99, within 0.01 of 100) and "2x" for shares.
+    val trio = listOf("Asha", "Ravi", "Dadi")
+    val p3 = Split.shares(Split.Expense("p3", 100.0, "Asha", emptyList(), Split.PERCENT, "Asha 33.33, Ravi 33.33, Dadi 33.33"), trio)
+    check("33.33% x 3 is accepted and the shares add up to the amount", p3 != null && Math.round(p3.values.sum() * 100) == 10_000L, p3)
+    check("percentages 0.02 short of 100 are still refused", Split.shares(Split.Expense("p4", 100.0, "Asha", emptyList(), Split.PERCENT, "Asha 33.33, Ravi 33.32, Dadi 33.33"), trio) == null)
+    check("percentages over 100 are still refused", Split.shares(Split.Expense("p5", 100.0, "Asha", emptyList(), Split.PERCENT, "Asha 60, Ravi 50"), trio) == null)
+    val sx = Split.shares(Split.Expense("sx", 90.0, "Asha", emptyList(), Split.SHARES, "Asha 2x, Ravi 1x"), trio)
+    check("shares written as 2x and 1x are read", sx == mapOf("Asha" to 60.0, "Ravi" to 30.0), sx)
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

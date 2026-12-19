@@ -169,28 +169,32 @@ object AlarmScheduler {
         val out = ArrayList<Planned>()
         val today = startOfDay(now)
 
-        for (m in items.filter { it.str("type") == "medicine" }) {
-            val times = com.familyhub.app.health.TimeText.activeTimes(m.str("times"))
-            if (times.isEmpty()) continue
-            val start = m.lng("startMillis")?.let { startOfDay(it) }
-            val end = m.lng("endMillis")?.let { startOfDay(it) }
+        val zone = java.time.ZoneId.systemDefault()
+        for (m in items.filter { it.str("type") == "medicine" && it["isDeleted"] != true }) {
+            // Paused, discontinued and archived medicines never ring (their records and history stay); as-needed ones have no times.
+            if (!com.familyhub.app.health.MedicineModel.isActive(m) || com.familyhub.app.health.MedicineModel.isAsNeeded(m)) continue
             val taken = m["taken"] as? Map<*, *>
+            val skipped = m["skipped"] as? Map<*, *>
             val path = docPath(m, familyId, uid)
+            val unit = com.familyhub.app.health.MedicineModel.unit(m)
             for (dayOffset in 0..1) {
                 val day = today + dayOffset * DAY_MS
-                if (start != null && day < start) continue
-                if (end != null && day > end) continue
-                for ((h, min) in times) {
+                val date = java.time.Instant.ofEpochMilli(day).atZone(zone).toLocalDate()
+                // The start day, last day and repeat pattern (every other day, weekdays, ...) decide which rows are due today.
+                for (row in com.familyhub.app.health.MedicineModel.dueOn(m, zone, date)) {
+                    val h = row.time.hour; val min = row.time.minute
                     val at = atTime(day, h, min)
                     val slot = dayKey(day) + "_" + "%02d%02d".format(h, min)
-                    if (taken?.get(slot) == true) continue
+                    if (taken?.get(slot) == true || skipped?.get(slot) == true) continue
+                    val amount = row.qty?.let { com.familyhub.app.health.inventory.Qty.text(it) + " " + unit }.orEmpty()
                     val text = listOf(
-                        m.str("dose"),
-                        m.str("food"),
+                        m.str("dose").ifBlank { amount },
+                        row.food,
                         m.str("memberName").takeIf { it.isNotBlank() }?.let { "for $it" }.orEmpty()
                     ).filter { it.isNotBlank() }.joinToString(" • ")
                     // A second, gentle check 30 minutes later if it still is not marked as taken.
                     val check = at + 30 * 60_000L
+                    val hasStock = com.familyhub.app.health.MedicineLedger.stockOf(m) != null
                     if (check > now && check <= horizon) {
                         out.add(
                             Planned(
@@ -201,7 +205,7 @@ object AlarmScheduler {
                                 kind = "medicine_check",
                                 path = path,
                                 slot = slot,
-                                hasStock = m.num("stock") != null
+                                hasStock = hasStock
                             )
                         )
                     }
@@ -215,7 +219,7 @@ object AlarmScheduler {
                             kind = "medicine",
                             path = path,
                             slot = slot,
-                            hasStock = m.num("stock") != null
+                            hasStock = hasStock
                         )
                     )
                 }

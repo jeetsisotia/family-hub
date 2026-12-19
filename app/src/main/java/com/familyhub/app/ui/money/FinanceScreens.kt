@@ -991,7 +991,23 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                 }
             }
             // 2.2: what a part-prepayment or closing the loan now would do (calculation only; nothing is recorded).
-            if (l.outstandingPrincipal > 0 && l.emi > 0) item { PrepayCard(l) }
+            if (l.outstandingPrincipal > 0 && l.emi > 0) item {
+                PrepayCard(l) { amountInr, event, mode ->
+                    scope.launch {
+                        try {
+                            val data = HashMap<String, Any?>()
+                            data["type"] = "EMI"; data["title"] = loan.str("title") + if (event == "FORECLOSE") " closing payment" else " prepayment"
+                            data["loanId"] = recordId; data["loanEvent"] = event; data["prepayMode"] = mode
+                            data["amountInr"] = amountInr; data["category"] = "Loan"; data["dateMillis"] = System.currentTimeMillis()
+                            data["isPaid"] = true; data["isDeleted"] = false; data["memberUid"] = env.uid; data["memberName"] = env.profile.name
+                            data["createdAt"] = System.currentTimeMillis()
+                            env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan))
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(context, "Could not save: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
             item { Text("EMI CALENDAR • tap an EMI to link its bank payment or record one", style = MaterialTheme.typography.labelMedium) }
             items(l.schedule, key = { it.no }) { s ->
                 Row(
@@ -1091,9 +1107,20 @@ fun TransferScreen(env: AppEnv) {
 
 /** "What if I prepay?" on a loan: interest and months saved, from this loan's own figures; bank charges not included. */
 @Composable
-private fun PrepayCard(l: Ledger.LoanStatus) {
+private fun PrepayCard(l: Ledger.LoanStatus, onRecord: (amountInr: Double, event: String, mode: String) -> Unit) {
+    var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var open by rememberSaveable { mutableStateOf(false) }
     var amountText by rememberSaveable { mutableStateOf("") }
+    confirm?.let { c ->
+        val amt = amountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+        if (amt == null) confirm = null else AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(if (c == "FORECLOSE") "Record closing payment?" else "Record prepayment?") },
+            text = { Text("${inr(amt)} paid towards ${l.title}" + if (c == "FORECLOSE") ", closing the loan." else if (c.endsWith("EMI")) ", keeping the months and lowering the EMI." else ", keeping the EMI so the loan ends sooner.") },
+            confirmButton = { TextButton(onClick = { confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE")); amountText = ""; open = false }) { Text("Record") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
+        )
+    }
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1127,7 +1154,17 @@ private fun PrepayCard(l: Ledger.LoanStatus) {
                         }
                     }
                 }
-                Text("From this loan's principal left, rate and EMI. Your bank's prepayment or foreclosure charges, and which option it allows, are not included. Nothing is recorded.",
+                if (prepay != null) {
+                    val closing = prepay >= balance
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (closing) TextButton(onClick = { confirm = "FORECLOSE" }) { Text("Record closing payment") }
+                        else {
+                            TextButton(onClick = { confirm = "PREPAY:TENURE" }) { Text("Record: keep EMI") }
+                            TextButton(onClick = { confirm = "PREPAY:EMI" }) { Text("Record: lower EMI") }
+                        }
+                    }
+                }
+                Text("The numbers above are a calculation. Recording saves the payment you actually made, so this loan's balance and schedule follow it; your bank's own statement stays the final word. Prepayment or foreclosure charges are not included.",
                     style = MaterialTheme.typography.labelSmall)
             }
         }

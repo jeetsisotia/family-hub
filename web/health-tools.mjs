@@ -1,6 +1,6 @@
 /** Manual-health contracts from HealthScreen, PeriodScreen/PeriodMath, HealthMath
  * and GymScreens. Pure bookkeeping only: no sensors, network, AI or advice. */
-import { recordDateToMillis, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+import { recordDateToMillis, recordDateInput, normalizeRecordTime, canonicalMedicineTimes } from "./record-catalog.mjs";
 
 export const HEALTH_DAY = 86400000;
 export const PERIOD_FLOWS = ["Light", "Medium", "Heavy"];
@@ -24,9 +24,34 @@ export function medicineTimes(text) {
   return [...new Set(String(text || "").split(/[,;/\n]/).map(normalizeRecordTime).filter(Boolean))].sort();
 }
 
+// Android-only medicine fields (status, frequency) are respected here without being edited: a paused, discontinued or archived
+// medicine has no scheduled doses, and an as-needed one has none either (it stays listed separately, never reminded).
+const INACTIVE_MEDICINE = new Set(["paused", "discontinued", "archived"]);
+export function medicineInactive(medicine) { return medicine?.archived === true || INACTIVE_MEDICINE.has(String(medicine?.status ?? "").trim().toLowerCase()); }
+export function medicineAsNeeded(medicine) { return /^as[ -]?needed$/i.test(String(medicine?.frequency ?? "").trim()); }
+export function medicineScheduled(medicine) { return !medicineInactive(medicine) && !medicineAsNeeded(medicine); }
+export function asNeededMedicines(items) { return items.filter((row) => active(row) && row.type === "medicine" && !medicineInactive(row) && medicineAsNeeded(row)); }
+
+/** A saved text the browser cannot read the same way Android does (legacy space-separated or unreadable): shown for review, never rewritten. */
+export function medicineNeedsReview(medicine) {
+  const text = String(medicine?.times ?? "").trim();
+  if (!text) return false;
+  const { bad } = canonicalMedicineTimes(text);
+  return bad.length > 0 || String(text).split(/[,;/\n]/).some((part) => /^\d{1,2}:\d{2}\s+\d{1,2}:\d{2}/.test(part.trim()));
+}
+/** Quantity for one dose time: the per-time amount when the counts line up, else 1. Exact to 6 decimals, in micro-units. */
+export function medicineDoseMicros(medicine, time) {
+  const times = medicineTimes(medicine?.times), qty = String(medicine?.doseQty ?? "").split(",").map((part) => part.trim());
+  if (qty.length !== times.length) return 1_000_000;
+  const text = qty[times.indexOf(time)];
+  if (!/^\d{1,12}(\.\d{1,6})?$/.test(text || "")) return 1_000_000;
+  const micros = Math.round(Number(text) * 1_000_000);
+  return micros > 0 ? micros : 1_000_000;
+}
+
 export function medicineDoses(items, now = Date.now()) {
   const day = healthDayKey(now), today = startOfDay(now), out = [];
-  for (const medicine of items.filter((row) => active(row) && row.type === "medicine")) {
+  for (const medicine of items.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row))) {
     if ((finite(medicine.startMillis) && today < startOfDay(medicine.startMillis)) ||
         (finite(medicine.endMillis) && today > startOfDay(medicine.endMillis))) continue;
     for (const time of medicineTimes(medicine.times)) {
@@ -135,7 +160,7 @@ export function healthOverview(state, now = state.now ?? Date.now()) {
   const rows = (state.items || []).filter(active), day = healthDayKey(now);
   const water = (state.activity || []).find((row) => row.id === day && row._private === true);
   return { day, water: water && finite(water.water) ? { value: water.water, recorded: true } : { value: null, recorded: false },
-    doses: medicineDoses(rows, now), adherence: medicineAdherence(rows, now),
+    doses: medicineDoses(rows, now), asNeeded: asNeededMedicines(rows), needsReview: rows.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row) && medicineNeedsReview(row)), adherence: medicineAdherence(rows, now),
     habits: rows.filter((row) => row.type === "habit").map((row) => ({ ...row, done: Array.isArray(row.doneDays) && row.doneDays.includes(day), streak: habitStreak(row.doneDays, now) })),
     food: foodSummary(rows, now), gym: gymHistory(rows), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
     currentPeriod: currentPeriod(rows, now), prediction: periodPrediction(rows, now),
@@ -220,7 +245,22 @@ export function healthPlan(intent, state) {
       if (!dose) throw new Error("That dose is not scheduled on this day.");
       if (dose.taken === desired) return finish(desired ? "Dose already marked taken." : "Dose already unmarked.", true);
       const data = { [`taken.${dose.slot}`]: desired, ...audit };
-      if (finite(current.stock)) data.stock = current.stock + (desired ? -1 : 1);
+      if (finite(current.stock)) {
+        // Exact micro-unit arithmetic. A take never drives the count below zero; an undo gives back only what that take removed.
+        const micros = medicineDoseMicros(current, time), have = Math.max(0, Math.round(current.stock * 1_000_000));
+        if (desired) {
+          const used = Math.min(micros, have);
+          data.stock = (have - used) / 1_000_000;
+          data[`stockUsed.${dose.slot}`] = used > 0; data[`stockShort.${dose.slot}`] = used < micros; data[`stockDeducted.${dose.slot}`] = used / 1_000_000;
+        } else {
+          const known = current.stockDeducted?.[dose.slot], flagged = current.stockUsed?.[dose.slot];
+          // Never guess what a short dose took: with no recorded amount, a dose flagged short gives back nothing here (WEB-2b).
+          const short = current.stockShort?.[dose.slot] === true;
+          const back = finite(known) ? Math.round(known * 1_000_000) : flagged === false || short ? 0 : micros;
+          data.stock = (have + back) / 1_000_000;
+          data[`stockUsed.${dose.slot}`] = false; data[`stockShort.${dose.slot}`] = false; data[`stockDeducted.${dose.slot}`] = 0;
+        }
+      }
       write(ref, data, type);
       return finish(desired ? "Dose marked taken." : "Dose unmarked; stock restored when tracked.");
     }
@@ -322,3 +362,4 @@ export const GYM_PLANS = [
   {"name": "Legs", "about": "Quads, hamstrings, glutes, calves.", "items": [{"exercise": "Squat", "target": "4×6–8"}, {"exercise": "Romanian deadlift", "target": "3×8"}, {"exercise": "Leg press", "target": "3×10"}, {"exercise": "Leg curl", "target": "3×12"}, {"exercise": "Calf raise", "target": "4×15"}]},
   {"name": "Home, no equipment", "about": "Anywhere, 25 minutes.", "items": [{"exercise": "Push-up", "target": "4×AMRAP"}, {"exercise": "Lunge", "target": "3×12 each"}, {"exercise": "Burpee", "target": "3×10"}, {"exercise": "Plank", "target": "3×45 s"}, {"exercise": "Crunch", "target": "3×15"}]},
 ];
+export { canonicalMedicineTimes };

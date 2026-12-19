@@ -13,7 +13,7 @@ object WaterSync {
         if (uid.isBlank() || !dayKey.matches(day)) emptyList()
         else changes.filter {
             it.uid == uid && it.day == day && operationId.matches(it.id) && it.delta in -30..30 && it.delta != 0
-        }.distinctBy { it.id }.sortedBy { it.at }
+        }.distinctBy { it.id }.sortedWith(compareBy({ it.at }, { it.id }))   // same instant: by operation id, so the result never depends on arrival order (WT-1)
 
     /**
      * Merge against the latest server value in a transaction. The operation map

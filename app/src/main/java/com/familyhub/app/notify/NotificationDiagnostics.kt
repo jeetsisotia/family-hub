@@ -89,6 +89,10 @@ object NotificationDiagnostics {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
             if (!runCatching { am.canScheduleExactAlarms() }.getOrDefault(true)) lines.add("Exact alarms are not allowed, so medicine reminders can arrive late. Allow \"Alarms & reminders\" for this app.")
         }
+        // Background limits differ between phone makers and can delay reminders; the app only reports it and never asks to bypass it.
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (pm != null && !runCatching { pm.isIgnoringBatteryOptimizations(ctx.packageName) }.getOrDefault(true))
+            lines.add("Battery saving is on for this app. Some phones then delay reminders; if one arrives late, choose \"Unrestricted\" or \"No restrictions\" for this app in the phone's battery settings. This cannot be promised after a force-stop.")
         return Overview(rows, lines)
     }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
+  medicineInactive, medicineAsNeeded, asNeededMedicines, medicineNeedsReview, canonicalMedicineTimes,
   healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
   habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
   gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
@@ -20,7 +21,8 @@ const apply = (state, plan) => {
     const existing = out[mutation.collection].find((row) => row.id === mutation.id && !!row._private === mutation.private);
     const data = mutation.op === "update" ? { ...existing } : {};
     for (const [key, value] of Object.entries(mutation.data)) {
-      if (key.startsWith("taken.")) data.taken = { ...data.taken, [key.slice(6)]: value };
+      const dot = key.indexOf(".");
+      if (dot > 0) data[key.slice(0, dot)] = { ...data[key.slice(0, dot)], [key.slice(dot + 1)]: value };
       else data[key] = value;
     }
     out = withHealthDocuments(out, [{ ...mutation, data }]);
@@ -235,4 +237,82 @@ test("native library, plans and period choice contracts cannot silently drift", 
   const period = readFileSync(new URL("app/src/main/java/com/familyhub/app/ui/health/PeriodScreen.kt", root), "utf8");
   assert.deepEqual(PERIOD_FLOWS, strings(period.split("\n").find((line) => line.includes("val FLOWS ="))));
   assert.deepEqual(PERIOD_SYMPTOMS, strings(period.split("\n").find((line) => line.includes("val SYMPTOMS ="))));
+});
+
+test("WEB-6: paused, discontinued and archived medicines have no doses; as-needed has none and is listed separately", () => {
+  const rows = [med({ id: "a" }), med({ id: "p", status: "Paused" }), med({ id: "d", status: "discontinued" }), med({ id: "r", status: "Archived" }), med({ id: "n", frequency: "As needed" }), med({ id: "x", status: "Active" })];
+  assert.deepEqual([...new Set(medicineDoses(rows, now).map((dose) => dose.medicine.id))].sort(), ["a", "x"]);
+  assert.deepEqual(asNeededMedicines(rows).map((row) => row.id), ["n"]);
+  assert.equal(healthOverview(base(rows), now).doses.every((dose) => ["a", "x"].includes(dose.medicine.id)), true);
+  assert.ok(medicineInactive(rows[1]) && medicineAsNeeded(rows[4]));
+});
+
+test("WEB-1/2: stock never goes negative, partial amounts are exact, undo gives back only what was taken", () => {
+  const intent = (time, taken) => ({ kind: "medicine-taken", record: { id: "m", private: true }, day: "20261127", time, taken });
+  let state = base([med({ id: "m", times: "08:00, 21:00", doseQty: "0.25, 1.5", stock: 1.5 })]);
+  state = apply(state, healthPlan(intent("08:00", true), state));
+  assert.equal(state.items[0].stock, 1.25);
+  state = apply(state, healthPlan(intent("21:00", true), state));            // wants 1.5, only 1.25 left: short
+  assert.equal(state.items[0].stock, 0);
+  assert.equal(state.items[0].stockShort["20261127_2100"], true);
+  assert.equal(state.items[0].stockDeducted["20261127_2100"], 1.25);
+  state = apply(state, healthPlan(intent("21:00", false), state));            // gives back exactly 1.25
+  assert.equal(state.items[0].stock, 1.25);
+  state = apply(state, healthPlan(intent("08:00", false), state));
+  assert.equal(state.items[0].stock, 1.5);
+  // nothing in stock: the dose is recorded, stock stays 0, and undo does not invent a unit
+  let zero = base([med({ id: "m", times: "08:00", stock: 0 })]);
+  zero = apply(zero, healthPlan(intent("08:00", true), zero));
+  assert.equal(zero.items[0].stock, 0); assert.equal(zero.items[0].taken["20261127_0800"], true);
+  zero = apply(zero, healthPlan(intent("08:00", false), zero));
+  assert.equal(zero.items[0].stock, 0);
+  // an Android short dose (stockUsed false) is undone on the web without adding stock
+  const android = base([med({ id: "m", times: "08:00", stock: 0, taken: { "20261127_0800": true }, stockUsed: { "20261127_0800": false } })]);
+  assert.equal(apply(android, healthPlan(intent("08:00", false), android)).items[0].stock, 0);
+  // legacy dose ticked before these fields existed: one unit comes back, as before
+  const legacy = base([med({ id: "m", times: "08:00", stock: 4, taken: { "20261127_0800": true } })]);
+  assert.equal(apply(legacy, healthPlan(intent("08:00", false), legacy)).items[0].stock, 5);
+  // 1,000 take/undo pairs of 0.1 leave exactly the start
+  let drift = base([med({ id: "m", times: "08:00", doseQty: "0.1", stock: 3 })]);
+  for (let i = 0; i < 1000; i++) { drift = apply(drift, healthPlan(intent("08:00", true), drift)); drift = apply(drift, healthPlan(intent("08:00", false), drift)); }
+  assert.equal(drift.items[0].stock, 3);
+});
+
+test("WEB-3: a duplicate web tap changes nothing; a stale view is re-read", () => {
+  const intent = { kind: "medicine-taken", record: { id: "m", private: true }, day: "20261127", time: "08:00", taken: true };
+  let state = base([med({ id: "m", times: "08:00", stock: 5 })]);
+  state = apply(state, healthPlan(intent, state));
+  const again = healthPlan(intent, state);
+  assert.equal(again.mutations.length, 0);
+  assert.equal(state.items[0].stock, 4);
+  assert.ok(healthPlan(intent, base([med({ id: "m", times: "08:00", stock: 5 })])).reads.length > 0);   // the adapter re-reads these in a transaction
+});
+
+test("WEB-5: a web dose write leaves Android-only fields untouched", () => {
+  const androidOnly = { unit: "mL", frequency: "Every day", status: "Active", doseQty: "10, 5", doseFood: "Before food, ", ledgerBase: 100, ledger: { a: { k: "take" } }, markedBy: { x: "a" }, ledgerMirror: 100, scheduleFrom: 1 };
+  const intent = { kind: "medicine-taken", record: { id: "m", private: true }, day: "20261127", time: "08:00", taken: true };
+  const state = base([med({ id: "m", times: "08:00, 21:00", stock: 100, ...androidOnly })]);
+  const plan = healthPlan(intent, state);
+  for (const key of Object.keys(androidOnly)) assert.ok(!(key in plan.mutations[0].data), `${key} not written by the web dose update`);
+  const next = apply(state, plan).items[0];
+  for (const [key, value] of Object.entries(androidOnly)) assert.deepEqual(next[key], value);
+});
+
+test("WEB-4: canonical times; ambiguous legacy text is flagged and left alone", () => {
+  assert.deepEqual(canonicalMedicineTimes("8am; 20:30 /21:15").times, ["08:00", "20:30", "21:15"]);
+  assert.deepEqual(canonicalMedicineTimes("08:00 20:00").times, ["08:00", "20:00"]);
+  assert.deepEqual(canonicalMedicineTimes("0800, soon").bad, ["0800", "soon"]);
+  assert.equal(medicineNeedsReview({ times: "08:00 20:00" }), true);
+  assert.equal(medicineNeedsReview({ times: "08:00, 20:00" }), false);
+  assert.deepEqual(medicineDoses([med({ id: "l", times: "08:00 20:00" })], now).map((dose) => dose.time), ["08:20"]);      // the established (legacy) reading is kept, as on Android; it is only flagged
+  assert.equal(healthOverview(base([med({ id: "l", times: "08:00 20:00" })]), now).needsReview.length, 1);
+});
+
+test("WEB-2b: undoing a short dose with no recorded amount gives back nothing, and never guesses a full dose", () => {
+  const slot = "20261127_0800";
+  const short = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true } });
+  const undo = (row) => apply(base([row]), healthPlan({ kind: "medicine-taken", record: select(row), day: "20261127", time: "08:00", taken: false }, base([row]))).items[0];
+  assert.equal(undo(short).stock, 0.5, "no amount was recorded, so none is invented");
+  const withAmount = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true }, stockDeducted: { [slot]: 1.5 } });
+  assert.equal(undo(withAmount).stock, 2, "with the amount Android recorded, the undo gives back exactly 1.5");
 });

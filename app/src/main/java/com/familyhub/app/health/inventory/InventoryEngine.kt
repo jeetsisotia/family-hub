@@ -41,6 +41,28 @@ object Qty {
     fun sameUnit(a: String, b: String) = a.isNotBlank() && b.isNotBlank() && a.trim().lowercase() == b.trim().lowercase()
 }
 
+/**
+ * Exact conversion between units that are defined by a fixed ratio: volume (mL, L) and mass (mcg, mg, g). Everything else
+ * (tablets, capsules, drops, puffs, patches, doses ...) has no defined relationship to a volume or a mass and is never converted:
+ * mg to mL, drops to mL and tablet to mL need a validated product-specific relationship that this app does not guess.
+ * Factors are powers of ten, so BigDecimal arithmetic is exact.
+ */
+object Units {
+    private val FACTOR: Map<String, Pair<String, BigDecimal>> = mapOf(
+        "ml" to ("volume" to BigDecimal.ONE), "l" to ("volume" to BigDecimal(1000)),
+        "mcg" to ("mass" to BigDecimal("0.001")), "mg" to ("mass" to BigDecimal.ONE), "g" to ("mass" to BigDecimal(1000)),
+    )
+    private fun f(u: String) = FACTOR[u.trim().lowercase()]
+    fun compatible(a: String, b: String) = Qty.sameUnit(a, b) || (f(a) != null && f(a)?.first == f(b)?.first)
+    /** [value] in [from] expressed in [to]; null when the two units have no defined fixed ratio. */
+    fun convert(value: BigDecimal, from: String, to: String): BigDecimal? {
+        if (Qty.sameUnit(from, to)) return value
+        val a = f(from) ?: return null; val b = f(to) ?: return null
+        if (a.first != b.first) return null
+        return value.multiply(a.second).divide(b.second)
+    }
+}
+
 sealed class InvEvent {
     abstract val id: String
     abstract val at: Long
@@ -129,8 +151,15 @@ object InventoryEngine {
             val seen = processed[e.id]
             if (seen != null) { if (seen != e.payload() && seen != "CONFLICT") { conflicts.add(e.id); rejected[e.id] = "id already used with a different payload" }; continue }
             val unitOf = when (e) { is InvEvent.Take -> e.unit; is InvEvent.Refill -> e.unit; is InvEvent.Adjust -> e.unit; else -> null }
-            if (unitOf != null && !Qty.sameUnit(unitOf, start.unit)) { rejected[e.id] = "unit '${unitOf.trim()}' is not the medicine's unit '${start.unit}' (units are never converted)"; processed[e.id] = e.payload(); continue }
+            if (unitOf != null && !Units.compatible(unitOf, start.unit)) { rejected[e.id] = "unit '${unitOf.trim()}' cannot be converted to the medicine's unit '${start.unit}' (no defined ratio)"; processed[e.id] = e.payload(); continue }
             processed[e.id] = e.payload()
+            val orig = e
+            val e: InvEvent = if (unitOf == null || Qty.sameUnit(unitOf, start.unit)) orig else when (orig) {
+                is InvEvent.Take -> orig.copy(unit = start.unit, scheduled = Units.convert(orig.scheduled, unitOf, start.unit)!!, taken = orig.taken?.let { Units.convert(it, unitOf, start.unit)!! })
+                is InvEvent.Refill -> orig.copy(unit = start.unit, quantity = Units.convert(orig.quantity, unitOf, start.unit)!!)
+                is InvEvent.Adjust -> orig.copy(unit = start.unit, newStock = Units.convert(orig.newStock, unitOf, start.unit)!!)
+                else -> orig
+            }
             when (e) {
                 is InvEvent.Take -> {
                     if (e.occurrenceId in taken) { rejected[e.id] = "this dose is already recorded as taken"; pending.remove(e.id); continue }

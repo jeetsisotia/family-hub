@@ -54,7 +54,13 @@ object HealthMath {
     const val GRACE_MS = 60 * 60_000L
 
     /** One medicine: its times each day, its dates, and the doses marked taken ("yyyyMMdd_HHmm"). */
-    data class MedPlan(val times: List<Pair<Int, Int>>, val start: Long?, val end: Long?, val taken: Set<String>)
+    data class MedPlan(
+        val times: List<Pair<Int, Int>>, val start: Long?, val end: Long?, val taken: Set<String>,
+        /** Doses skipped on purpose: not counted as taken and not counted as missed. */
+        val skipped: Set<String> = emptySet(),
+        /** When the repeat pattern is not every day: the times due on a given date (year, month 1-12, day). Null = [times] every day. */
+        val timesOn: ((Int, Int, Int) -> List<Pair<Int, Int>>)? = null
+    )
 
     data class Adherence(val scheduled: Int, val taken: Int) {
         val missed: Int get() = scheduled - taken
@@ -92,9 +98,12 @@ object HealthMath {
                 val day = startOfDay(today - i * DAY_MS + 12 * 60 * 60_000L)
                 if (start != null && day < start) continue
                 if (end != null && day > end) continue
-                for ((h, mi) in m.times.distinct()) {
+                val cal = Calendar.getInstance().apply { timeInMillis = day }
+                val dueTimes = m.timesOn?.invoke(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)) ?: m.times
+                for ((h, mi) in dueTimes.distinct()) {
                     val due = at(day, h, mi)
                     if (due + GRACE_MS > now) continue
+                    if (slot(day, h, mi) in m.skipped && slot(day, h, mi) !in m.taken) continue
                     scheduled++
                     if (slot(day, h, mi) in m.taken) taken++
                 }

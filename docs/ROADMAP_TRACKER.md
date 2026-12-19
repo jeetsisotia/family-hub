@@ -14,7 +14,7 @@ The IDs below identify existing work packages, not new competing work items. Cro
 | A05 | 2.5 | Navigation, Home, Smart Inbox, Quick Add | P1 | Partial / planned | Canonical routes, Back, Chat/SOS, no dead ends |
 | A06 | 2.4/4.x | One assistant, agents, memory, capture, verified actions | P1 | Partial | Capability matrix, scope/cost/approval/action evidence |
 | A07 | 2.1/2.2 | Finance ledger, SMS, reconciliation | P0/P1 | In progress | Build 343 published; dedupe, notification navigation and OnePlus acceptance not certified |
-| A08 | 2.3 | Health, fitness, connected sources | P1 | Partial (18 Dec 2026: vitals trends, gym records, neutral BMI, medicine supply/stock fixes, account-scoped safety data released through Build 358; medicine redesign specified) | [Medicine redesign](MEDICINE_MANAGEMENT_REDESIGN.md), [Health addendum](HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md); QA H4/H8-H15 open until redesign phases pass; no physical-device acceptance yet |
+| A08 | 2.3 | Health, fitness, connected sources | P1 | Partial (18 Dec 2026: vitals trends, gym records, neutral BMI, medicine supply/stock fixes, account-scoped safety data on main as of Build 366 (Build 358 was a candidate that was never published); medicine redesign specified) | [Medicine redesign](MEDICINE_MANAGEMENT_REDESIGN.md), [Health addendum](HEALTH_INTELLIGENCE_ROADMAP_ADDENDUM.md); QA H4/H8-H15 open until redesign phases pass; no physical-device acceptance yet |
 | A09 | 2.6–2.7 | Communication, family, life, privacy | P1 | Partial | Calls, permissions, shared records, scheduling |
 | A10 | 2.7–2.8/5.x | Travel, career, utilities, creative | P1/P2 | Partial | Supported flows, real integration evidence |
 | A11 | Continuous/2.9/3.4 | Integration and QA | P0 gate | In progress | Existing QA matrix; emulator and physical evidence separate |
@@ -50,3 +50,6 @@ The original SUPER_APP_FREE_BLUEPRINT.md is still missing and is **not** claimed
 | R8 advanced | Communication, browser, travel, health, family, shopping, creative, developer | Chat/calls/GIFs (picker animates, #148), browser, trips, health, family, shopping (web parity #133/#134) | Partial | Per-area audit |
 | R9 optimisation/release | Parity, performance, a11y, security, signed upgrade | Upgrade over 214 automated (API 34/28); contrast/keyboard suites; CodeQL | In Progress | Performance baseline (startup, Web Vitals) |
 | Security & cost | §I | ₹0 cost gate, CodeQL, rules tests (audit fixed #139), #117 PostHog on hold (owner) | Ongoing | Keep gates green |
+
+| 2.5 premium UI/UX (19 Dec) | Owner-approved direction: 2.5.0–2.5.9, five-vs-four navigation evaluation, Settings restructure (12 sections), AI agent + embedded browser requirements | Direction recorded in SARAH_AI_VERSION_ROADMAP.md; nothing implemented | Planned | 2.5.0 audit and app previews before any navigation change; Build 367 not delayed |
+| Requirement closure (19 Dec) | One canonical matrix v2.1 to v10, lifecycle states, existing-vs-new | `docs/REQUIREMENT_CLOSURE_MATRIX.md` (57 rows; 0 accepted or closed) | Planned/in progress | Audit each family's remaining requirements into it |

@@ -626,7 +626,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 "Unlink recorded renewals before moving this subscription."
             }
             val merged = HashMap<String, Any?>(clean(existing))
-            merged.putAll(clean(data))
+            val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
+            merged.putAll(writes)
+            removes.forEach { merged.remove(it) }
             ref.set(merged).await()
             val old = target(familyId, uid, collection, wasPrivate).document(id)
             try {
@@ -636,7 +638,11 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 old.update(mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid, "movedToPrivate" to true)).await()
             }
         } else {
-            ref.set(clean(data), SetOptions.merge()).await()
+            // A key marked Removed is deleted from the stored record; a merge save would otherwise keep it.
+            val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
+            val payload = HashMap<String, Any?>(writes)
+            removes.forEach { payload[it] = FieldValue.delete() }
+            ref.set(payload, SetOptions.merge()).await()
         }
         // Automations and the activity list hear about every successful save.
         com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(

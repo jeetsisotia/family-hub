@@ -1075,6 +1075,19 @@ function parseValue(key, label, kind, value, required, constraints = {}) {
 }
 
 /**
+ * Strict reading used on SAVE. Each entry (split on , ; / or a new line) must be one clock time; the result is canonical "HH:mm, HH:mm".
+ * Space-only separation ("08:00 20:00") is read as separate times only when every part is a clean 24-hour HH:mm.
+ */
+export function canonicalMedicineTimes(text) {
+  const entries = String(text ?? "").split(/[,;/\n]/).map((part) => part.trim()).filter(Boolean), times = [], bad = [];
+  for (const entry of entries) {
+    const parts = /^\d{1,2}:\d{2}(\s+\d{1,2}:\d{2})+$/.test(entry) ? entry.split(/\s+/) : [entry];
+    for (const part of parts) { const time = normalizeRecordTime(part); if (time && /^\d{1,2}[:.]\d{2}\s*(am|pm|a\.m\.|p\.m\.)?$/i.test(part.trim()) || time && /^\d{1,2}\s*(am|pm|a\.m\.|p\.m\.)$/i.test(part.trim())) times.push(time); else bad.push(part); }
+  }
+  return { times: [...new Set(times)].sort(), bad };
+}
+
+/**
  * Return a field PATCH for updateDoc, or a complete set of editor fields for a
  * new record. No scope, ID, attachment or sync metadata is copied from input.
  * Absent and hidden fields stay untouched on edits. The caller retains all
@@ -1087,6 +1100,11 @@ export function serializeRecordValues(type, values, { existing = null, now = Dat
     if (existing && !has(input, key)) continue;
     if (!isRecordFieldVisible(type, key, draft)) continue;
     out[key] = parseValue(key, label, kind, draft[key], required, spec.fieldMeta?.[key]);
+    if (type === "medicine" && key === "times" && out[key] && String(existing?.times ?? "").trim() !== String(out[key]).trim()) {   // unchanged legacy text is never rewritten
+      const { times, bad } = canonicalMedicineTimes(out[key]);
+      if (bad.length || !times.length) throw new RecordValidationError(key, `${label}: "${bad[0] ?? out[key]}" is not a time. Use 24-hour times such as 08:00, 20:00.`);
+      out[key] = times.join(", ");
+    }
   }
   for (const [key, value] of Object.entries(spec.constants || {})) {
     if (!has(draft, key)) out[key] = value;

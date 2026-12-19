@@ -276,6 +276,8 @@ jobs:
           cat > smoke.sh <<'SCRIPT'
           #!/bin/bash
           PKG=com.familyhub.app
+          # Section clock: one line per section so the next run measures real seconds per section (CI optimisation; no check is affected).
+          sect() { echo "$(date +%s) $1" >> shots/section-times.txt; }
           screen_text() {
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
             adb pull /sdcard/ui.xml "shots/$1.xml" >/dev/null 2>&1
@@ -292,6 +294,7 @@ jobs:
           # enabled only when BuildConfig.DEBUG) run on the debuggable test edition of the SAME code (smsE2e: same R8
           # settings and signing key). The production APK itself is proven by the production gate, the upgrade check
           # (install, launch, not debuggable, run-as refused) and the Android 16 job.
+          sect prologue
           adb install -r apk/app-smsE2e.apk
           adb logcat -c
           adb shell am start -W -n $PKG/.MainActivity
@@ -361,6 +364,7 @@ jobs:
 
           # ---- The assistant changes a Finance category: a real save in a local test database (Firestore emulator
           # on this computer, reached from the phone emulator at 10.0.2.2), read back from it, then Undo. ----
+          sect the-assistant-changes-a-finance-category
           tap_text() {
             for try in 1 2 3; do
               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
@@ -435,6 +439,7 @@ jobs:
           adb shell am force-stop $PKG
 
           # ---- Due Summary: tap the header to fold and open it ----
+          sect due-summary
           tap_desc() {
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "shots/$2.xml" >/dev/null 2>&1
             B=$(grep -o "content-desc=\"$1[^\"]*\"[^>]*bounds=\"\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]\"" "shots/$2.xml" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -1)
@@ -451,6 +456,7 @@ jobs:
           adb shell am force-stop $PKG
 
           # ---- AI screen (connected layout) at different text sizes and widths ----
+          sect ai-screen
           demo universal_connected "" 6 no
           demo dark:universal_connected "" 6 no
           adb shell settings put system font_scale 1.3
@@ -466,12 +472,15 @@ jobs:
           demo universal_connected "" 6 no
 
           # ---- Health, Documents and Reminders add forms, light and dark ----
+          sect health-documents-and-reminders-add-forms
           for r in form:vitals form:medicines form:documents form:reminders dark:form:vitals dark:form:medicines dark:form:documents dark:form:reminders; do demo "$r" "" 7 no; done
 
           # ---- Phase 1: family activity, document expiry, recurring payments (light and dark) ----
+          sect phase-1
           for r in activity recurring documents dark:activity dark:recurring dark:documents; do demo "$r" "" 7 no; done
           demo form:documents "" 7 scroll
           # ---- Phase 2: shopping lists, calendar 2.0, subscriptions, maintenance and vehicles (light and dark) ----
+          sect phase-2
           for r in shopping calendar subscriptions maintenance vehicles dark:shopping dark:calendar dark:subscriptions dark:maintenance; do demo "$r" "" 7 no; done
           adb shell am start -W -n $PKG/.DemoActivity --es route calendar >/dev/null 2>&1; sleep 7; screen_text p2cal
           seen '1 clash' p2cal "calendar: the dentist and PTM clash is flagged"
@@ -495,6 +504,7 @@ jobs:
           adb shell am force-stop $PKG
 
           # ---- Phase 3: savings goals, budget planner, money insights, reports (light and dark) ----
+          sect phase-3
           for r in goals budget_planner money_intel reports dark:goals dark:budget_planner dark:money_intel dark:reports; do demo "$r" "" 7 no; done
           adb shell am start -W -n $PKG/.DemoActivity --es route budget_planner >/dev/null 2>&1; sleep 7; screen_text p3b
           seen 'Category limits' p3b "budget: planned against actual by category"
@@ -516,8 +526,10 @@ jobs:
           adb shell am force-stop $PKG
 
           # ---- Phase 4: the family planner in the assistant (answered on the phone) and the weekly brief ----
+          sect phase-4
           askq() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route ask --es ask "$1" >/dev/null 2>&1; sleep 8; shot "demo_ask_$2"; screen_text "ask_$2"; adb shell am force-stop $PKG; }
           # ---- Universal search and Liquid Glass (27 Nov 22:38) ----
+          sect universal-search-and-liquid-glass
           srch() { adb shell cmd statusbar collapse >/dev/null 2>&1; adb shell am start -W -n $PKG/.DemoActivity --es route "$1" --es ask "$2" >/dev/null 2>&1; sleep 8; shot "demo_$3"; screen_text "$3"; adb shell am force-stop $PKG; }
           srch home none home_search; seen 'Search or ask' home_search "home: the search bar is on Home"
           # Card and account tagging: unlinked bank entries are found, and every entry can be tagged by hand.
@@ -568,6 +580,7 @@ jobs:
           srch dark:search_q Netflix search_dark; seen 'All (' search_dark "search: dark theme"
           srch dark:home none home_dark_glass; seen 'Search or ask' home_dark_glass "home: dark theme with search"
           # ---- Chat: photos, voice messages, files, typing (28 Nov) ----
+          sect chat
           srch "chat:dm_asha_demo-user" none chat_dm
           if ! grep -q 'Asha is typing' shots/chat_dm.xml; then
             echo "typing line not in the first screen read; lines mentioning typing:"; grep -o '[a-z-]*="[^"]*yping[^"]*"' shots/chat_dm.xml || echo "(none)"
@@ -592,6 +605,7 @@ jobs:
           seen 'Show when I' chat_gal2 "chat: shared media with the typing privacy switch"
           adb shell am force-stop $PKG
           # ---- Group calls (screens only; real calls need two phones) and the Calls screen ----
+          sect group-calls
           srch group_ringing none grp_ring; seen 'started a group call' grp_ring "group call: incoming invitation names who started it"
           seen 'Join' grp_ring "group call: Join and Decline buttons"
           notseen 'with you, Demo User' grp_ring "group call: invitation does not list me twice"
@@ -601,6 +615,7 @@ jobs:
           seen 'Fair connection' grp_call "group call: network quality shown"
           srch calls none calls_grp; seen 'Start a group call' calls_grp "calls: start a group call button"
           # ---- Call service (10 Dec): the foreground service that keeps a call alive must survive rapid start/stop, no live call, a missing microphone permission and a background transition ----
+          sect call-service
           call_stress() {
             local label="$1" background="$2"
             local bad0=$(adb logcat -d | grep -c "FATAL EXCEPTION: main\|ForegroundServiceDidNotStart")
@@ -623,6 +638,7 @@ jobs:
           call_stress "microphone denied" no
           adb shell pm grant $PKG android.permission.RECORD_AUDIO >/dev/null 2>&1
           # ---- Call keyboard (10 Dec): a call screen opening over a focused chat box must close the keyboard and keep it closed ----
+          sect call-keyboard
           adb shell am start -W -n $PKG/.DemoActivity --es route call_keyboard >/dev/null 2>&1; sleep 4
           kb_before=$(adb shell dumpsys input_method | grep -c "mInputShown=true"); echo "INFO keyboard shown before the call screen: $kb_before"
           sleep 5; shot demo_call_keyboard; screen_text call_kb
@@ -635,12 +651,14 @@ jobs:
           if [ "$kb_back" = 0 ]; then r=PASS; else r=FAIL; fi; echo "CHECK call keyboard: not reopened after background and return: $r"; echo "CHECK call keyboard: not reopened after background and return: $r" >> shots/checks.txt
           adb shell am force-stop $PKG
           # ---- Savings challenges and the widget privacy setting ----
+          sect savings-challenges-and-the-widget-privac
           srch challenges none chal; seen 'Challenge progress' chal "challenges: progress card"
           seen 'behind plan' chal "challenges: 52-week shows how far behind plan"
           seen 'days with no spending' chal "challenges: no-spend days worked out from Finance"
           seen 'I saved' chal "challenges: one tap to record this week's saving"
           srch dark:challenges none chal_dark; seen 'Challenge progress' chal_dark "challenges: dark theme"
           # ---- Per-member section access (28 Nov) ----
+          sect per-member-section-access
           srch access_sheet none acc_sheet; seen 'Access for Ravi' acc_sheet "access: admin sheet for one member"
           seen 'View only' acc_sheet "access: None / View only / Full choices"
           seen 'enforce this' acc_sheet "access: sheet says the rules enforce it"
@@ -650,6 +668,7 @@ jobs:
           srch "limited:chat:dm_asha_demo-user" none acc_chat; seen 'not allowed you to send' acc_chat "access: view-only chat cannot send"
           srch subscriptions none acc_full; seen 'content-desc="Add"' acc_full "access: full access keeps the Add button"
           # ---- Update checker (28 Nov) ----
+          sect update-checker
           srch update_available none upd_new; seen 'Update available: SARAH AI 2.1.999' upd_new "updates: newer release shown with its version"
           srch version_notes none ver_notes; seen 'New in this version' ver_notes "version: what's new in plain words"; seen 'Take the app tour again' ver_notes "version: the tour can be replayed"
           srch tour none tour; seen 'Welcome to SARAH AI' tour "tour: first page for a new member"; seen 'Skip' tour "tour: can be skipped"
@@ -658,6 +677,7 @@ jobs:
           seen 'same key as this app' upd_new "updates: says Android checks the signature"
           srch update_current none upd_cur; seen 'up to date' upd_cur "updates: up to date when no newer build"
           # ---- Travel planner and expense splitting (28 Nov) ----
+          sect travel-planner-and-expense-splitting
           srch settle none split_all; seen 'Shared spending' split_all "split: shared spending summary"
           seen 'Record payment' split_all "split: fewest payments with Record payment"
           seen 'Jaipur' split_all "split: filter by trip"
@@ -672,6 +692,7 @@ jobs:
           seen '2 of 4' trip_head "travel: packing progress"
           seen 'Going: Asha, Ravi' trip_head "travel: who is going"
           # ---- Memories: photos, reactions, comments (28 Nov) ----
+          sect memories
           srch memories none mem_list; seen 'On this day' mem_list "memories: on this day from earlier years"
           seen 'Goa trips (1)' mem_list "memories: albums with counts"
           srch "memory:mem-goa" none mem_detail; seen 'Photos (2)' mem_detail "memories: photo album on a memory"
@@ -681,9 +702,11 @@ jobs:
           seen 'content-desc="Photo"' mem_detail "memories: photos load (free plan storage)"
           srch "limited:memory:mem-goa" none mem_ro; seen 'Photos (2)' mem_ro "memories: still visible with limited access"
           # ---- Offline and sync (28 Nov) ----
+          sect offline-and-sync
           srch sync_offline none sync_off; seen '2 changes will sync' sync_off "sync: offline notice with waiting changes"
           srch sync_saved none sync_ok; seen 'All changes saved' sync_ok "sync: all changes saved"
           # ---- Bank SMS by share or paste; inbox access remains opt-in ----
+          sect bank-sms-by-share-or-paste-inbox-access-
           srch import none imp_screen
           # The sample results sit at the top of this screen, so the buttons can be just below the visible part: scroll once.
           if ! grep -q 'Paste SMS' shots/imp_screen.xml; then
@@ -695,7 +718,9 @@ jobs:
           seen 'Read bank SMS' imp_screen "import: offers opt-in bank SMS access"
           srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
+          sect super-app-screens
           # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
+          sect app-hub-smoke-fixture
           rm -f shots/sa_hub_browser.{xml,png} shots/sa_hub_ai_tasks.{xml,png} shots/hub_search.{xml,png} || exit 1
           hub_capture() {
             local name="$1" invocation remote_xml remote_png partial_xml partial_png
@@ -808,6 +833,7 @@ jobs:
           srch orders none sa_orders; seen 'Orders' sa_orders "orders and returns screen opens"
           srch places none sa_places; seen 'Saved Places' sa_places "saved places screen opens"
           # ---- ALZÉRA platform (spaces, profile, automations, privacy, approvals, AI providers, connected apps, sharing) ----
+          sect alz-ra-platform
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'Family Centre' az_you "you: grouped (Family Centre first)"; notseen 'Open App Hub' az_you "you: no second App Hub button (UAT 244)"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
           srch apps_hub none az_hub; seen 'Money' az_hub "apps: App Hub groups every tool by area"; seen 'Search workspaces' az_hub "apps: App Hub search"
@@ -865,6 +891,7 @@ jobs:
           srch space_sharing none az_share; seen 'Nothing is shared until' az_share "sharing: off until you turn it on"
           srch children none az_kids; seen 'Children' az_kids "children and guardians screen opens"
           # ---- ALZÉRA phases E–J (memory, model lab, plugins, trip planner, family centre, inbox, decisions, learning, research, capture) ----
+          sect alz-ra-phases-e-j
           srch ai_memory none az_mem; seen 'remembers only what you add' az_mem "AI memory: only what you add"
           srch model_lab none az_lab; seen 'second opinion' az_lab "model lab: compare providers"
           srch plugins none az_plug; seen 'no code is downloaded' az_plug "plugins: declarative, no downloaded code"
@@ -880,6 +907,7 @@ jobs:
           # ---- Real-time bank SMS receiver: only the system may wake it ----
           # Open the app once first: an app left force-stopped by an earlier section is in Android's "stopped" state and
           # receives no broadcasts until the person opens it (the same as on a phone).
+          sect real-time-bank-sms-receiver
           adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1; sleep 5
           # Never clear the log (the final crash check reads it): look only at lines after this point.
           # Line counts are useless once the ring buffer wraps, so mark the device time and read from there.
@@ -915,6 +943,7 @@ jobs:
           echo "CHECK sms receiver: after the permission is revoked, SMS no longer wake it: $r" | tee -a shots/checks.txt
 
           # ---- Small screen (360 dp) with large text (130%), light and dark: screenshots for review, crash check ----
+          sect small-screen
           adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.3
           for r in home finance settle travel memories memory:mem-goa import settings access_sheet update_available chat_list chat:dm_asha_demo-user more family_tab challenges dark:home dark:finance dark:settle dark:memory:mem-goa; do
             demo "$r" "" 6 no; n=$(echo "$r" | tr ':' '_'); mv "shots/demo_${n}-full.png" "shots/bigfont_${n}-full.png" 2>/dev/null
@@ -1015,6 +1044,18 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: ./shard.sh
+
+      # Seconds per section for this shard, for rebalancing the shards from measurements (tools/ci-analysis/shard_calibrate.py).
+      - name: Section timings
+        if: always()
+        run: |
+          [ -s shots/section-times.txt ] || { echo "No section times recorded."; exit 0; }
+          {
+            echo "### Smoke shard ${{ matrix.shard }}: seconds per section"
+            echo '```'
+            awk 'NR>1{printf "%5d  %s\n", $1-t, n} {t=$1; n=$2}' shots/section-times.txt
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Each shard must pass its own checks; smoke-gate enforces the combined minimum below.
       - name: Check this shard's results

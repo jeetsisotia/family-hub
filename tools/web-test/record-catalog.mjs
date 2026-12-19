@@ -97,6 +97,10 @@ const optionSources = {
 };
 const kinds = { TEXT: "text", MULTILINE: "area", NUMBER: "number", DATE: "date", MEMBER: "member", BOOL: "boolean", TIME: "time", TIMES: "text" };
 const seen = new Set();
+// Fields that exist only in the Android app by an owner rule ("ANDROID ONLY": the browser app is not changed in this phase).
+// A record the browser re-saves keeps these fields, the dose ledger and the dose markers (mergeRecordValues starts from the existing record; asserted below).
+// Medicine redesign: the unit the amounts and stock are counted in, how often, and the status (paused / stopped / archived).
+const ANDROID_ONLY_FIELDS = { medicine: ["unit", "frequency", "status"] };
 let nativeFieldCount = 0;
 for (const path of moduleFiles) {
   const source = withoutComments(read(path));
@@ -123,6 +127,7 @@ for (const path of moduleFiles) {
         assert.ok(spec.externalMediaFields?.some((field) => field.key === key), `${type}.${key} remains explicitly preserved media`);
         continue;
       }
+      if (ANDROID_ONLY_FIELDS[type]?.includes(key)) { assert.ok(!spec.fields.some(([name]) => name === key), `${type}.${key} is Android-only: do not half-add it to the browser`); continue; }
       nativeFieldCount++;
       const field = spec.fields.find(([name]) => name === key);
       assert.ok(field, `Missing browser field ${type}.${key}`);
@@ -143,6 +148,12 @@ for (const path of moduleFiles) {
 }
 for (const type of Object.keys(RECORD_SPECS)) assert.ok(seen.has(type), `No invented mobile item type: ${type}`);
 assert.equal(SPECIALIZED_RECORDS.travel.col, "trips");
+{
+  const kept = mergeRecordValues("medicine", { title: "Syrup", times: "08:00, 20:00" },
+    { existing: { unit: "mL", frequency: "Weekdays (Mon–Fri)", status: "Paused", doseQty: "10, 5", ledger: { a: { k: "take" } }, taken: { "20261218_0800": true }, ledgerBase: 100 } });
+  assert.equal(kept.unit, "mL"); assert.equal(kept.status, "Paused"); assert.equal(kept.doseQty, "10, 5");
+  assert.deepEqual(kept.ledger, { a: { k: "take" } }); assert.equal(kept.ledgerBase, 100);
+}
 
 const now = new Date(2026, 10, 30, 18, 4).getTime();
 const noon = recordDateToMillis("2026-11-30");
@@ -207,11 +218,18 @@ assert.ok(!("createdByUid" in serializeRecordValues("habit", { title: "Walk", cr
 for (const [type, spec] of Object.entries(RECORD_SPECS)) {
   const values = getRecordDefaults(type, { now, userName: "Asha" });
   for (const [key, , kind, required] of spec.fields) {
-    if (required && !values[key]) values[key] = kind === "number" ? 1 : Array.isArray(kind) ? kind[0] : "Example";
+    if (required && !values[key]) values[key] = kind === "number" ? 1 : Array.isArray(kind) ? kind[0] : type === "medicine" && key === "times" ? "08:00" : "Example";
   }
   const record = serializeRecordValues(type, values, { now, userName: "Asha" });
   assert.ok(!("id" in record || "_private" in record || "familyId" in record), `${type}: editor cannot change storage scope`);
   if (spec.autoCreatedAt) assert.equal(record.createdAtMillis, now);
 }
+
+// WEB-4: medicine times are validated and saved canonically; unchanged legacy text is never rewritten
+assert.equal(serializeRecordValues("medicine", { title: "A", times: "8am; 20:30 /21:15" }).times, "08:00, 20:30, 21:15");
+assert.equal(serializeRecordValues("medicine", { title: "A", times: "08:00 20:00" }).times, "08:00, 20:00");
+assert.throws(() => serializeRecordValues("medicine", { title: "A", times: "08:00, soon" }), RecordValidationError);
+assert.throws(() => serializeRecordValues("medicine", { title: "A", times: "0800" }), RecordValidationError);
+assert.equal(serializeRecordValues("medicine", { title: "A2", times: "08:00 20:00" }, { existing: { type: "medicine", title: "A", times: "08:00 20:00" } }).times, "08:00 20:00");
 
 console.log(`record-catalog: ${Object.keys(RECORD_SPECS).length} browser schemas, ${nativeFieldCount} native fields, specialist exclusions and serialization contracts passed (${fileURLToPath(root)})`);

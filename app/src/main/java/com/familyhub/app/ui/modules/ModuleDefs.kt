@@ -670,12 +670,17 @@ val MedicinesModule = ModuleDef(
         FieldDef("title", "Medicine name", required = true),
         FieldDef("memberName", "For", FieldType.MEMBER),
         FieldDef("dose", "Dose (for example 1 tablet or 5 ml)"),
-        // The label text is the one the browser schema uses (parity test); the picker shows its own heading.
+        // Android-only fields (see tools/web-test/record-catalog.mjs): the unit the quantities and stock are counted in, how often, and the status.
+        FieldDef("unit", "Unit of each dose and of the stock", FieldType.CHOICE, com.familyhub.app.health.MedicineModel.UNITS),
+        FieldDef("frequency", "How often", FieldType.CHOICE, com.familyhub.app.health.MedicineModel.FREQUENCIES),
+        // The label text is the one the browser schema uses (parity test); the picker shows its own heading, with a quantity and
+        // an instruction for each time. Required except for an "As needed" medicine (ModuleScreen.buildRecord, MedicineModel.problem).
         FieldDef("times", "Times, 24-hour (for example 08:00, 20:00)", FieldType.TIMES, required = true),
         FieldDef("food", "When", FieldType.CHOICE, listOf("After food", "Before food", "With food", "Any time")),
         FieldDef("startMillis", "Start date", FieldType.DATE),
         FieldDef("endMillis", "Last day (leave empty if ongoing)", FieldType.DATE),
         FieldDef("stock", "Tablets or doses left", FieldType.NUMBER),
+        FieldDef("status", "Status", FieldType.CHOICE, com.familyhub.app.health.MedicineModel.STATUSES),
         FieldDef("notes", "Notes (doctor, purpose)", FieldType.MULTILINE)
     ),
     dateKeys = listOf(DateKey("endMillis", "Course ends")), alertOverdue = false, alertDays = 3,

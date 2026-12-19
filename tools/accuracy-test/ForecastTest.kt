@@ -27,6 +27,14 @@ fun forecastChecks(check: (String, Boolean) -> Unit) {
     // No history: this month's own pace.
     val r3 = Forecast.compute(mapOf("expenses" to listOf(tx("EXPENSE", 1000.0, at(2026, 11, 2)))), now)
     check("forecast: no history uses this month's pace (1,000 in 10 days -> 3,000)", r3.historyMonths == 0 && r3.projectedSpend == 300_000L)
+    // FC-1: one big payment on 1 December with no history is not multiplied out to the month.
+    val r3b = Forecast.compute(mapOf("expenses" to listOf(tx("EXPENSE", 10000.0, at(2026, 12, 1)))), at(2026, 12, 2))
+    check("forecast FC-1: day 2, no history -> no projection, flagged", r3b.thinHistory && r3b.spendToCome == 0L && r3b.projectedSpend == 1_000_000L && r3b.pace.startsWith("Not enough history"))
+    val r3c = Forecast.compute(mapOf("expenses" to listOf(tx("EXPENSE", 10000.0, at(2026, 12, 1)))), at(2026, 12, 6, 23))
+    check("forecast FC-1: still thin on day 6", r3c.thinHistory)
+    val r3d = Forecast.compute(mapOf("expenses" to listOf(tx("EXPENSE", 7000.0, at(2026, 12, 1)))), at(2026, 12, 7, 9))
+    check("forecast FC-1: from day 7 the month's own pace is used", !r3d.thinHistory && r3d.spendToCome > 0)
+    check("forecast FC-1: with a complete earlier month it is never thin", !r.thinHistory && !Forecast.compute(mapOf("expenses" to hist), at(2026, 12, 1, 0)).thinHistory)
     // A month whose records start mid-month (imported later) is not used as history.
     val partial = listOf(tx("EXPENSE", 500.0, at(2026, 10, 20)), tx("EXPENSE", 2000.0, at(2026, 11, 2)))
     val r4 = Forecast.compute(mapOf("expenses" to partial), now)

@@ -1005,6 +1005,14 @@ fun TransactionForm(
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
     var merchantReview by remember { mutableStateOf<Pair<Rec, String>?>(null) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
+    // Spending in another currency: kept beside the rupee amount, never converted by guess.
+    val fxDateFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    var fxOpen by remember { mutableStateOf(existing?.str("foreignCurrency").orEmpty().isNotBlank()) }
+    var fxCurrency by remember { mutableStateOf(existing?.str("foreignCurrency").orEmpty()) }
+    var fxAmount by remember { mutableStateOf(existing?.num("foreignAmount")?.toString().orEmpty()) }
+    var fxRate by remember { mutableStateOf(existing?.num("fxRate")?.toString().orEmpty()) }
+    var fxRateDate by remember { mutableStateOf(existing?.num("fxRateDateMillis")?.let { fxDateFmt.format(Date(it.toLong())) }.orEmpty()) }
+    var fxSource by remember { mutableStateOf(existing?.str("fxRateSource").orEmpty()) }
     var dateMillis by remember { mutableLongStateOf(existing?.lng("dateMillis") ?: noonToday()) }
     // A member a Family Admin set to view-only Finance may still keep their own (Personal) entries, but must not be
     // offered a Family save the security rules will refuse (QA e2e finance_view_only, run 48793117234).
@@ -1043,6 +1051,16 @@ fun TransactionForm(
         if (existing != null) data.putAll(existing.filterKeys { it != "id" && it != PRIVATE_FLAG })
         data["type"] = if (simple) (if (kind == FinanceMonth.Kind.INCOME) "INCOME" else "EXPENSE") else oldType
         data["amountInr"] = amt
+        run {
+            val rd = fxRateDate.trim().takeIf { it.isNotEmpty() }?.let { runCatching { fxDateFmt.parse(it)?.time }.getOrNull() ?: run { error = "Write the rate date as yyyy-mm-dd."; return } }
+            val fx = com.familyhub.app.money.ForeignMoney.fields(if (fxOpen) fxCurrency else "", if (fxOpen) fxAmount else "", if (fxOpen) fxRate else "", rd, fxSource)
+            if (fx.error != null) { error = fx.error; return }
+            // Cleared foreign fields are removed from the stored record explicitly: a merge save keeps any key that is merely absent.
+            com.familyhub.app.money.ForeignMoney.KEYS.forEach { data.remove(it) }
+            data.putAll(com.familyhub.app.money.ForeignMoney.removals(existing))
+            data.putAll(fx.fields)
+        }
+        com.familyhub.app.money.ForeignMoney.settle(existing, data)
         data["category"] = cat
         data["title"] = title.trim().ifBlank { cat }
         data["dateMillis"] = dateMillis
@@ -1060,7 +1078,7 @@ fun TransactionForm(
                 data["account"] = ""
             }
         }
-        if (photo != null) data["proofPhoto"] = photo else data.remove("proofPhoto")
+        if (photo != null) data["proofPhoto"] = photo else if (existing?.containsKey("proofPhoto") == true) data["proofPhoto"] = com.familyhub.app.money.Removed else data.remove("proofPhoto")
         data["familyId"] = env.familyId
         data["updatedAt"] = System.currentTimeMillis()
         if (existing == null) {
@@ -1104,8 +1122,10 @@ fun TransactionForm(
         return
     }
     GlassBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+      // Save and Cancel stay pinned under the scrolling fields, so a long form (category list, foreign currency, receipt) never hides them.
+      Column(Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(if (existing == null) "Add transaction" else "Edit transaction", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -1123,6 +1143,9 @@ fun TransactionForm(
                 textStyle = MaterialTheme.typography.headlineSmall,
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
+            if (existing?.get("rupeeAmountMissing") == true) {
+                Text("The rupee amount was not in the bank message. Enter what your statement shows in the box above, then save.", style = MaterialTheme.typography.bodySmall)
+            }
             Text("Category", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (cats + listOfNotNull(category.takeIf { it.isNotBlank() && cats.none { c -> c.equals(it, true) } })).forEach { c ->
@@ -1193,21 +1216,47 @@ fun TransactionForm(
                 }
                 Switch(checked = onlyMe, onCheckedChange = { onlyMe = it })
             }
-            if (!showReceipt) {
-                TextButton(onClick = { showReceipt = true }) {
-                    Icon(Icons.Outlined.AttachFile, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add a receipt (optional)")
+            // The foreign-currency link sits on the same line as the receipt link while both are closed, so the form is no taller than before
+            // and Save stays where it was on small screens.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { fxOpen = !fxOpen }) { Text(if (fxOpen) "Remove foreign currency" else "Paid in another currency?") }
+                if (!showReceipt) {
+                    TextButton(onClick = { showReceipt = true }) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add a receipt (optional)")
+                    }
                 }
-            } else {
+            }
+            if (fxOpen) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassInputField(value = fxCurrency, onValueChange = { fxCurrency = it.uppercase().filter { ch -> ch.isLetter() }.take(3) },
+                        label = { Text("Currency") }, singleLine = true, modifier = Modifier.weight(1f))
+                    GlassInputField(value = fxAmount, onValueChange = { v -> fxAmount = v.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
+                        label = { Text("Amount charged") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(2f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassInputField(value = fxRate, onValueChange = { v -> fxRate = v.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
+                        label = { Text("Rate (₹ per 1)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    GlassInputField(value = fxRateDate, onValueChange = { fxRateDate = it.take(10) },
+                        label = { Text("Rate date (yyyy-mm-dd)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                GlassInputField(value = fxSource, onValueChange = { fxSource = it.take(60) },
+                    label = { Text("Rate from (statement, bank, app)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                val hint = fxAmount.replace(",", "").toDoubleOrNull()?.let { fa -> fxRate.replace(",", "").toDoubleOrNull()?.let { r -> com.familyhub.app.money.ForeignMoney.impliedInr(fa, r) } }
+                Text(if (hint != null) "At this rate the charge is about ${inr(hint)}. The rupee amount above is what is saved; enter what your statement shows." else
+                    "The rupee amount above stays what your statement shows. No rate is added unless you enter one.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (showReceipt) {
                 com.familyhub.app.ui.modules.PhotoField("Receipt or payment proof", photo) { photo = it }
             }
-            error?.let { Text(it, color = Red) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Save") }
-            }
         }
+        error?.let { Text(it, color = Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Save") }
+        }
+      }
     }
     if (pickDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
