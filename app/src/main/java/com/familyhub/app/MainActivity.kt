@@ -582,7 +582,7 @@ class MainActivity : FragmentActivity() {
                             val editParts = route?.takeIf { it.startsWith("edit:") }?.removePrefix("edit:")?.split(":", limit = 2)
                             val editKey = editParts?.getOrNull(1)
                             val moduleDef = if (editParts != null) ModuleByRoute[editParts[0]]
-                                else route?.let { if (it == "finance_all") FinanceModule else ModuleByRoute[it] }
+                                else route?.let { if (it == "finance_all") FinanceModule.copy(title = "All ledger entries") else ModuleByRoute[it] }
                             val openPageAi: (String) -> Unit = { title -> askAi(title, "") }
                             val pageAi: ((String) -> Unit)? = if (route?.startsWith("assistant") == true) null else openPageAi
                             androidx.compose.runtime.CompositionLocalProvider(com.familyhub.app.ui.ai.LocalPageAi provides pageAi) {
@@ -627,7 +627,8 @@ class MainActivity : FragmentActivity() {
                                 key(moduleDef.route, editKey) {
                                     ModuleScreen(
                                         editOnly = editKey,
-                                        overview = if (moduleDef.kind == "finance") financeOverview
+                                        showModuleSummary = route != "finance_all",
+                                        overview = if (moduleDef.kind == "finance" && route != "finance_all") financeOverview
                                             else if (moduleDef.route in com.familyhub.app.ui.family.ModuleOverviewRoutes) ({ com.familyhub.app.ui.family.ModuleOverview(moduleDef.route, envFor(currentFamily)) }) else null,
                                         def = moduleDef,
                                         familyId = activeFamilyId,

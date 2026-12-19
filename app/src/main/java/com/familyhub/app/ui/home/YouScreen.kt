@@ -32,25 +32,47 @@ data class LibCategory(val title: String, val color: Color, val items: List<LibI
 /** The app library: every area exactly once, grouped. It is App Hub; You keeps profile, family and account. */
 val LIBRARY: List<LibCategory> = listOf(
     LibCategory("Money", Color(0xFF1F7A5A), listOf(
-        LibItem("finance", "Finance", Icons.Outlined.AccountBalanceWallet), LibItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
-        LibItem("cards", "Credit cards", Icons.Outlined.CreditCard), LibItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
-        LibItem("due_calendar", "Bills due", Icons.Outlined.EventNote), LibItem("budget_planner", "Budgets", Icons.Outlined.PieChart),
-        LibItem("insights", "Insights", Icons.Outlined.Insights), LibItem("reports", "Reports", Icons.Outlined.Description),
-        LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions), LibItem("goals", "Savings goals", Icons.Outlined.Savings),
-        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck), LibItem("settle", "Settle up", Icons.Outlined.Handshake),
+        // Common daily jobs first, then planning, analysis and maintenance. Every destination is direct.
+        LibItem("finance", "Finance", Icons.Outlined.AccountBalanceWallet),
+        LibItem("transactions", "Transactions", Icons.Outlined.ReceiptLong),
+        LibItem("accounts_home", "Accounts", Icons.Outlined.AccountBalance),
+        LibItem("cards", "Credit cards", Icons.Outlined.CreditCard),
+        LibItem("loans_home", "Loans & EMIs", Icons.Outlined.RequestQuote),
+        LibItem("due_calendar", "Bills due", Icons.Outlined.EventNote),
+        LibItem("transfer", "Transfer", Icons.Outlined.SwapHoriz),
+        LibItem("settle", "Settle up", Icons.Outlined.Handshake),
+        LibItem("budget_planner", "Budgets", Icons.Outlined.PieChart),
+        LibItem("investments_home", "Investments", Icons.Outlined.ShowChart),
+        LibItem("goals", "Savings goals", Icons.Outlined.Savings),
+        LibItem("challenges", "Savings challenges", Icons.Outlined.EmojiEvents),
+        LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
+        LibItem("recurring", "Recurring payments", Icons.Outlined.EventRepeat),
+        LibItem("policies", "Insurance policies", Icons.Outlined.Shield),
+        LibItem("money_plans", "Plans & reviews", Icons.Outlined.EventNote),
+        LibItem("insights", "Insights", Icons.Outlined.Insights),
+        LibItem("money_intel", "Money insights", Icons.Outlined.Lightbulb),
+        LibItem("forecast", "Month-end forecast", Icons.Outlined.ShowChart),
+        LibItem("fin_health", "Financial health", Icons.Outlined.MonitorHeart),
+        LibItem("reports", "Reports", Icons.Outlined.Description),
+        LibItem("fx_report", "Foreign currency", Icons.Outlined.SwapHoriz),
+        LibItem("finance_all", "All ledger entries", Icons.Outlined.ReceiptLong),
+        LibItem("categories", "Categories", Icons.Outlined.Category),
+        LibItem("merchant_rules", "Category rules", Icons.Outlined.Rule),
         LibItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
-        LibItem("money_intel", "Money insights", Icons.Outlined.PieChart)
+        LibItem("statement_import", "Import statement", Icons.Outlined.Description),
+        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck)
     )),
     LibCategory("Health", Color(0xFFB23A4E), listOf(
-        LibItem("health_hub", "Health", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
+        LibItem("health_hub", "Health overview", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
         LibItem("medicines", "Medicines", Icons.Outlined.Medication), LibItem("periods", "Periods", Icons.Outlined.WaterDrop),
-        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart)
+        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart),
+        LibItem("workouts", "Workouts", Icons.Outlined.DirectionsRun), LibItem("health", "Doctors & records", Icons.Outlined.MedicalServices)
     )),
     LibCategory("Life", Color(0xFFB8893B), listOf(
         LibItem("calendar", "Calendar", Icons.Outlined.CalendarMonth), LibItem("planner", "Daily planner", Icons.Outlined.Today),
-        LibItem("reminders", "Reminders", Icons.Outlined.Alarm), LibItem("reminders_hub", "Renewals", Icons.Outlined.EventRepeat),
+        LibItem("reminders", "Reminders", Icons.Outlined.Alarm), LibItem("alerts", "Due soon", Icons.Outlined.NotificationsActive),
         LibItem("habits", "Habits", Icons.Outlined.SelfImprovement), LibItem("notes", "Family notes", Icons.Outlined.StickyNote2),
-        LibItem("capture_inbox", "Captured", Icons.Outlined.Inbox)
+        LibItem("capture_inbox", "Captured", Icons.Outlined.Inbox), LibItem("weekly_brief", "Weekly brief", Icons.Outlined.Summarize)
     )),
     LibCategory("Family", Color(0xFFA4673F), listOf(
         LibItem("family", "Members", Icons.Outlined.Groups), LibItem("command_centre", "Command centre", Icons.Outlined.SpaceDashboard),
@@ -59,15 +81,14 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("school", "School", Icons.Outlined.Backpack), LibItem("notices", "Notice board", Icons.Outlined.Campaign),
         LibItem("staff", "Staff", Icons.Outlined.Badge), LibItem("emergency", "Emergency info", Icons.Outlined.LocalHospital),
         LibItem("shared_with_me", "Shared with you", Icons.Outlined.Share), LibItem("activity", "Activity", Icons.Outlined.History),
-        LibItem("chats", "Chat", Icons.Outlined.ChatBubbleOutline), LibItem("calls", "Calls", Icons.Outlined.Call),
-        LibItem("life_hub", "Family life", Icons.Outlined.FamilyRestroom)
+        LibItem("chats", "Chat", Icons.Outlined.ChatBubbleOutline), LibItem("calls", "Calls", Icons.Outlined.Call)
     )),
     LibCategory("Home & Living", Color(0xFF3E7D74), listOf(
         LibItem("shopping", "Shopping list", Icons.Outlined.ShoppingCart), LibItem("household", "Household", Icons.Outlined.HomeWork),
         LibItem("meals", "Meal planner", Icons.Outlined.RamenDining), LibItem("maintenance", "Maintenance", Icons.Outlined.Build),
         LibItem("property", "Property", Icons.Outlined.Apartment), LibItem("pets", "Pets", Icons.Outlined.Pets),
         LibItem("orders", "Orders & returns", Icons.Outlined.LocalShipping), LibItem("wishlist", "Saved products", Icons.Outlined.BookmarkBorder),
-        LibItem("home_hub", "Home & living", Icons.Outlined.HomeWork)
+        LibItem("chores", "Chores", Icons.Outlined.CleaningServices), LibItem("home_vault", "Home vault", Icons.Outlined.Inventory2)
     )),
     LibCategory("Travel & Vehicles", Color(0xFF4B3A78), listOf(
         LibItem("travel", "Travel", Icons.Outlined.FlightTakeoff), LibItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar),
@@ -83,15 +104,14 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("career_profile", "Career profile", Icons.Outlined.Badge)
     )),
     LibCategory("Studio & Tools", Color(0xFF5B5D66), listOf(
-        LibItem("connectors", "Connected apps", Icons.Outlined.Link), LibItem("services", "Services", Icons.Outlined.Apps),
-        LibItem("plugins", "Plugins", Icons.Outlined.Extension), LibItem("tools", "Utilities", Icons.Outlined.Handyman),
-        LibItem("browser", "Browser", Icons.Outlined.Language), LibItem("more", "Everything A–Z", Icons.Outlined.GridView),
+        LibItem("services", "Services", Icons.Outlined.Apps),
+        LibItem("tools", "Utilities", Icons.Outlined.Handyman),
+        LibItem("browser", "Browser", Icons.Outlined.Language),
         LibItem("memories", "Memories", Icons.Outlined.PhotoLibrary), LibItem("agent_tasks", "Tasks for me", Icons.Outlined.SmartToy),
-        LibItem("agent", "AI tasks", Icons.Outlined.Hub), LibItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
+        LibItem("agent", "AI tasks", Icons.Outlined.Hub),
         LibItem("model_lab", "Model lab", Icons.Outlined.Science),
         LibItem("assistant", "SARAH", Icons.Outlined.AutoAwesome), LibItem("omni", "AI command center", Icons.Outlined.SpaceDashboard),
-        LibItem("ai_providers", "AI providers", Icons.Outlined.Tune), LibItem("app_design", "App design", Icons.Outlined.Apps),
-        LibItem("privacy", "Privacy center", Icons.Outlined.Lock), LibItem("approvals", "Approvals", Icons.Outlined.Shield)
+        LibItem("approvals", "Approvals", Icons.Outlined.Shield)
     )),
 )
 
@@ -197,7 +217,7 @@ private fun YouGroup(title: String, rows: List<Triple<String, String, ImageVecto
 }
 
 /**
- * You (UAT of build 244): profile and the active space, then Family Centre, Privacy & Security, Activity & Approvals,
+ * You (UAT of build 244): profile and the active space, then Family Centre, Privacy & Security,
  * Personalization, Settings and Help & About. Each destination appears once; App Hub is the header shortcut, so the
  * large "Open App Hub" button is gone. Family budget lives in Money Insights and the invite code in Members and
  * invites, so neither is repeated here.
@@ -229,17 +249,11 @@ fun YouScreen(env: AppEnv) {
     val familyRows = listOf(
         Triple("family", "Members and invitations", Icons.Outlined.Groups),
         Triple("families", "Families", Icons.Outlined.Diversity3),
-        Triple("children", "Children & guardians", Icons.Outlined.ChildCare),
-        Triple("command_centre", "Family management", Icons.Outlined.SpaceDashboard),
-        Triple("safety", "Safety & SOS", Icons.Outlined.Shield)
+        Triple("children", "Children & guardians", Icons.Outlined.ChildCare)
     ).filter { routeVisible(it.first) }
     val privacyRows = listOf(
         Triple("space_sharing", "Personal sharing", Icons.Outlined.Share),
         Triple("privacy", "Privacy & security", Icons.Outlined.Security)
-    ).filter { routeVisible(it.first) }
-    val activityRows = listOf(
-        Triple("activity", "Family activity", Icons.Outlined.History),
-        Triple("approvals", "Pending approvals", Icons.Outlined.PanTool)
     ).filter { routeVisible(it.first) }
     val personalRows = listOf(
         Triple("arrange_home", "Customize Home", Icons.Outlined.Dashboard),
@@ -279,7 +293,6 @@ fun YouScreen(env: AppEnv) {
         }
         item { YouGroup("Family Centre", familyRows, env.navigate) }
         item { YouGroup("Privacy & Security", privacyRows, env.navigate) }
-        item { YouGroup("Activity & Approvals", activityRows, env.navigate) }
         item {
             YouGroup("Personalization", personalRows, env.navigate) {
                 ListItem(headlineContent = { Text("Language · भाषा") }, supportingContent = { Text(if (hi) "हिन्दी" else "English") },
