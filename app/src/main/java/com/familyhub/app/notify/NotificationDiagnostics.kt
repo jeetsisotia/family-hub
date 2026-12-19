@@ -23,7 +23,8 @@ import java.util.Calendar
  */
 object NotificationDiagnostics {
     data class Row(val label: String, val channelId: String, val summary: String, val reasons: List<String>, val exists: Boolean)
-    data class Overview(val rows: List<Row>, val lines: List<String>)
+    data class Notice(val text: String, val intent: Intent)
+    data class Overview(val rows: List<Row>, val notices: List<Notice>)
 
     private val categories = listOf(
         Triple("Medicines and timed reminders", Notifier.CH_TIMED, Category.MEDICINE),
@@ -37,6 +38,8 @@ object NotificationDiagnostics {
         Triple("Step counter", Notifier.CH_STEPS, Category.STEP_PROGRESS),
         Triple("Location sharing", Notifier.CH_LOCATION, Category.LOCATION_SHARING),
     )
+
+    val channelLabels = categories.map { it.first }
 
     fun read(ctx: Context): Overview {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -80,21 +83,25 @@ object NotificationDiagnostics {
             }
             Row(label, id, summary, d.reasons.filter { it != "default for an actionable alert" }, ch != null)
         }
-        val lines = ArrayList<String>()
-        if (!postOk) lines.add("Notification permission is not allowed for this app.")
-        if (!enabled) lines.add("Notifications for this app are turned off in the phone settings.")
-        if (filter != Interruption.ALL) lines.add("Do Not Disturb is on; the app never bypasses it.")
-        if (ringerQuiet) lines.add("The phone is on silent or vibrate.")
+        val notices = mutableListOf<Notice>()
+        if (!postOk || !enabled) notices += Notice("Notifications are off. Review notification permissions.", appSettingsIntent(ctx))
+        if (filter != Interruption.ALL) notices += Notice(
+            "Do Not Disturb is on. Review your phone’s sound settings.", Intent(Settings.ACTION_SOUND_SETTINGS))
+        if (ringerQuiet) notices += Notice("Your phone is on silent or vibrate.", Intent(Settings.ACTION_SOUND_SETTINGS))
         if (Build.VERSION.SDK_INT >= 31) {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-            if (!runCatching { am.canScheduleExactAlarms() }.getOrDefault(true)) lines.add("Exact alarms are not allowed, so medicine reminders can arrive late. Allow \"Alarms & reminders\" for this app.")
+            if (!runCatching { am.canScheduleExactAlarms() }.getOrDefault(true)) notices += Notice(
+                "Medicine reminders may arrive late. Review Alarms & reminders.",
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + ctx.packageName)))
         }
-        // Background limits differ between phone makers and can delay reminders; the app only reports it and never asks to bypass it.
-        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        if (pm != null && !runCatching { pm.isIgnoringBatteryOptimizations(ctx.packageName) }.getOrDefault(true))
-            lines.add("Battery saving is on for this app. Some phones then delay reminders; if one arrives late, choose \"Unrestricted\" or \"No restrictions\" for this app in the phone's battery settings. This cannot be promised after a force-stop.")
-        return Overview(rows, lines)
+        val power = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (power != null && !runCatching { power.isIgnoringBatteryOptimizations(ctx.packageName) }.getOrDefault(true))
+            notices += Notice("Battery limits may delay reminders. Review Battery in App info.", detailsIntent(ctx))
+        return Overview(rows, notices)
     }
+
+    fun detailsIntent(ctx: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))
 
     fun channelSettingsIntent(ctx: Context, channelId: String): Intent =
         Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
@@ -104,8 +111,12 @@ object NotificationDiagnostics {
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** A harmless test alert on one category (no personal content), so the person can hear what that category does. */
-    fun sendTest(ctx: Context, label: String, channelId: String) {
-        if (!Notifier.canPost(ctx)) return
+    fun sendTest(ctx: Context): Boolean = runCatching {
+        val (label, channelId) = categories.first { it.third == Category.MEDICINE }
+        val manager = androidx.core.app.NotificationManagerCompat.from(ctx)
+        if (!Notifier.canPost(ctx) || !manager.areNotificationsEnabled()) return@runCatching false
+        val channel = manager.getNotificationChannel(channelId) ?: return@runCatching false
+        if (channel.importance == NotificationManager.IMPORTANCE_NONE) return@runCatching false
         val n = androidx.core.app.NotificationCompat.Builder(ctx, channelId)
             .setSmallIcon(ctx.applicationInfo.icon)
             .setContentTitle("Test alert")
@@ -113,6 +124,7 @@ object NotificationDiagnostics {
             .setAutoCancel(true)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).notify(("test_" + channelId).hashCode(), n) }
-    }
+        manager.notify(("test_" + channelId).hashCode(), n)
+        true
+    }.getOrDefault(false)
 }

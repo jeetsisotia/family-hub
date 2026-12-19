@@ -253,3 +253,13 @@ NAVIGATION SOURCE AUDIT: PASS — 93 direct discovery routes; {'context/QA': 34,
 | `wishlist` | canonical | Explore / Home & Living / Saved products |
 | `workouts` | canonical | Explore / Health / Workouts |
 | `you` | settings | You |
+
+## Android Settings and alerts follow-up
+
+RQ-25-01/02/03/04, staged on top of da566cf0. The owner navigation notes through 223bcd07 are reconciled in the blueprint, tracker and matrix. Android remains the target through 2.9. No optional desktop or Web work.
+
+Settings uses a persistent search field and one set of matching sections for content and empty-state announcements. Try “silent”, “incoming calls”, “AI memory”, “back up” and an unmatched term. Verify 48 dp controls, a single TalkBack switch target, large type and the keyboard in portrait and landscape. Screens without a navigation callback must not advertise hidden destinations.
+
+Alert diagnostics refresh when returning from Android settings. The diagnostic links open sound, alarms, app info or channel settings as applicable. A blocked test notification must explain the failure. A successful submission does not prove audible delivery. Check a blocked category, denial, silent mode, Do Not Disturb and an unavailable settings activity on a device. Keep N-CH-3 open for default sound policy. No existing channel is forcibly changed.
+
+Local source evidence: 93 direct routes, 203 matrix routes, 12 planner self-tests and six debug guards. Standalone SettingsSearchTest and notification policy checks pass. Channel audit reports N-CH-3. No rendered, build, CI or device evidence on this branch. All twelve requested Settings sections, quiet hours, lock-screen privacy, category controls and remaining Profile flows still require acceptance.

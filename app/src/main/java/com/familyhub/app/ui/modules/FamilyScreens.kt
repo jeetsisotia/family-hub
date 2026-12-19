@@ -15,6 +15,15 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.familyhub.app.notify.NotificationDiagnostics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -442,16 +451,15 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Settings", onBack = onBack)
         val ctx = LocalContext.current
-        var query by remember { mutableStateOf(initialQuery) }
-        val q = query.trim().lowercase()
-        fun shows(vararg words: String) = q.isEmpty() || words.any { it.lowercase().contains(q) }
-        val display = arrayOf("Appearance", "Theme", "System", "Light mode", "Dark mode", "Accessibility", "Text size", "Feedback")
-        val notifications = arrayOf("Notifications", "Morning brief", "Time", "Private widgets", "Widget")
-        val ai = arrayOf("AI & Intelligence", "AI providers", "Gemini", "OpenRouter", "Groq", "AI settings", "AI memory")
-        val connected = arrayOf("Connected Apps", "Gmail", "Calendar", "Connectors")
-        val data = arrayOf("Data & Storage", "Data & backup", "Backup", "Restore", "Recently deleted", "Reset")
-        val devices = arrayOf("Devices & Web", "Web", "Computer", "Send the link")
-        val advanced = arrayOf("Advanced", "Sign out", "Switch Google account", "Account", "Plugins")
+        var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+        val results = remember(query, onOpen != null) {
+            settingsResults(query, onOpen != null, NotificationDiagnostics.channelLabels)
+        }
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.runtime.LaunchedEffect(query) {
+            if (listState.firstVisibleItemIndex != 0) listState.scrollToItem(0)
+        }
         val worker = com.familyhub.app.work.MorningBriefWorker
         var brief by remember { mutableStateOf(worker.enabled(ctx)) }
         var briefTime by remember { mutableIntStateOf(worker.time(ctx)) }
@@ -462,20 +470,35 @@ fun SettingsScreen(
             }.time
         )
         var privateWidgets by remember { mutableStateOf(com.familyhub.app.widget.HomeWidgets.isPrivate(ctx)) }
+        com.familyhub.app.core.theme.GlassInputField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            label = { Text("Search settings") },
+            placeholder = { Text("Try sound, AI memory or backup") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                }
+            },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+        if (query.isNotBlank()) {
+            val message = when (results.size) {
+                0 -> "No matching settings. Try a different word."
+                1 -> "1 matching section"
+                else -> "${results.size} matching sections"
+            }
+            Text(message, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        }
         LazyColumn(
+            state = listState, modifier = Modifier.weight(1f).imePadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                com.familyhub.app.core.theme.GlassInputField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text("Search settings") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") } },
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                )
-            }
-            if (onOpen != null && shows(*display)) item {
+            if (onOpen != null && SettingsSection.DISPLAY in results) item(key = "DISPLAY") {
                 com.familyhub.app.core.theme.GroupedSection(title = "Display") {
                     com.familyhub.app.core.theme.GroupedRow(
                         "Appearance", note = "System, Light or Dark", icon = Icons.Outlined.Palette, tile = 5
@@ -485,7 +508,7 @@ fun SettingsScreen(
                     ) { onOpen("app_design") }
                 }
             }
-            if (shows(*notifications)) item {
+            if (SettingsSection.NOTIFICATIONS in results) item(key = "NOTIFICATIONS") {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Notifications",
                     footer = "Family overview and Shopping list show shared items from the active family. Private widgets show counts without names."
@@ -512,56 +535,71 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (shows(*notifications, "Sound", "Alerts", "Silent")) item {
-                var diag by remember { mutableStateOf(com.familyhub.app.notify.NotificationDiagnostics.read(ctx)) }
+            if (SettingsSection.ALERTS in results) item(key = "ALERTS") {
+                var diag by remember(ctx) { mutableStateOf(NotificationDiagnostics.read(ctx)) }
+                val owner = LocalLifecycleOwner.current
+                DisposableEffect(owner, ctx) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) diag = NotificationDiagnostics.read(ctx)
+                    }
+                    owner.lifecycle.addObserver(observer)
+                    onDispose { owner.lifecycle.removeObserver(observer) }
+                }
+                fun openSettings(intent: Intent) {
+                    val opened = runCatching { ctx.startActivity(intent) }.isSuccess
+                    if (!opened) runCatching { ctx.startActivity(NotificationDiagnostics.detailsIntent(ctx)) }
+                        .onFailure { Toast.makeText(ctx, "Open App info in Android Settings.", Toast.LENGTH_LONG).show() }
+                }
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Alerts and sound",
-                    footer = "Shows what each kind of alert does on this phone and why. SARAH AI never overrides Do Not Disturb or your phone's category settings; tap a row to change them in the phone settings."
+                    footer = "Tap a category to review it in Android Settings. Your phone controls sound, vibration and Do Not Disturb."
                 ) {
-                    diag.lines.forEach { line ->
-                        com.familyhub.app.core.theme.GroupedRow(line, icon = Icons.Outlined.WarningAmber, tile = 1) {
-                            ctx.startActivity(com.familyhub.app.notify.NotificationDiagnostics.appSettingsIntent(ctx))
+                    diag.notices.forEach { notice ->
+                        com.familyhub.app.core.theme.GroupedRow(notice.text, icon = Icons.Outlined.WarningAmber, tile = 1) {
+                            openSettings(notice.intent)
                         }
                     }
                     diag.rows.forEach { r ->
                         com.familyhub.app.core.theme.GroupedRow(
                             r.label,
-                            note = (listOf(r.summary) + r.reasons.take(2)).joinToString(". ").take(180),
+                            note = (listOf(r.summary) + r.reasons.take(2)).joinToString(". "),
                             icon = Icons.Outlined.Notifications, tile = 3
                         ) {
-                            if (r.exists) runCatching { ctx.startActivity(com.familyhub.app.notify.NotificationDiagnostics.channelSettingsIntent(ctx, r.channelId)) }
+                            openSettings(if (r.exists) NotificationDiagnostics.channelSettingsIntent(ctx, r.channelId)
+                                else NotificationDiagnostics.appSettingsIntent(ctx))
                         }
                     }
                     com.familyhub.app.core.theme.GroupedRow("Send a test alert", note = "Posts a harmless test on the medicine category", icon = Icons.Outlined.Notifications, tile = 4) {
-                        val m = diag.rows.firstOrNull()
-                        if (m != null) com.familyhub.app.notify.NotificationDiagnostics.sendTest(ctx, m.label, m.channelId)
-                        diag = com.familyhub.app.notify.NotificationDiagnostics.read(ctx)
+                        val submitted = NotificationDiagnostics.sendTest(ctx)
+                        Toast.makeText(ctx, if (submitted) "Test sent. Sound depends on your phone settings."
+                            else "Test not sent. Check notification permission and the medicine category.", Toast.LENGTH_LONG).show()
+                        diag = NotificationDiagnostics.read(ctx)
                     }
                     com.familyhub.app.core.theme.GroupedRow("Refresh", icon = Icons.Outlined.Schedule, tile = 3, divider = false) {
-                        diag = com.familyhub.app.notify.NotificationDiagnostics.read(ctx)
+                        diag = NotificationDiagnostics.read(ctx)
                     }
                 }
             }
             if (onOpen != null) {
-                if (shows(*ai)) item {
+                if (SettingsSection.AI in results) item(key = "AI") {
                     com.familyhub.app.core.theme.GroupedSection(title = "AI & Intelligence") {
                         com.familyhub.app.core.theme.GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
                         com.familyhub.app.core.theme.GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
                         com.familyhub.app.core.theme.GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
                     }
                 }
-                if (shows(*connected)) item {
+                if (SettingsSection.CONNECTED in results) item(key = "CONNECTED") {
                     com.familyhub.app.core.theme.GroupedSection(title = "Connected Apps") {
                         com.familyhub.app.core.theme.GroupedRow("Connected apps", note = "Accounts SARAH AI may read with your permission", icon = Icons.Outlined.Link, tile = 5, divider = false) { onOpen("connectors") }
                     }
                 }
-                if (shows(*data)) item {
+                if (SettingsSection.DATA in results) item(key = "DATA") {
                     com.familyhub.app.core.theme.GroupedSection(title = "Data & Storage") {
                         com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
                     }
                 }
             }
-            if (shows(*devices)) item {
+            if (SettingsSection.DEVICES in results) item(key = "DEVICES") {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Devices & Web",
                     footer = "Open it in Chrome or Edge on Windows, Linux or a Chromebook and sign in with the same Google account. Use the install icon in the address bar to keep it as an app."
@@ -575,7 +613,7 @@ fun SettingsScreen(
                     }
                 }
             }
-            if (shows(*advanced)) item {
+            if (SettingsSection.ADVANCED in results) item(key = "ADVANCED") {
                 com.familyhub.app.core.theme.GroupedSection(
                     title = "Advanced",
                     footer = "Your family's data lives in your own private Firebase project and is visible only to approved family members. " +
@@ -593,11 +631,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (q.isNotEmpty() && !shows(*notifications, *devices, *advanced) &&
-                (onOpen == null || !shows(*display, *ai, *connected, *data))) item {
-                Text("Nothing in Settings matches \"$query\".",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
-            }
+
         }
     }
 }
